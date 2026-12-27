@@ -195,7 +195,7 @@ public sealed partial class Episode
         return null;
     }
 
-    public ActorView View(string actor) => controls.Project(board.Project(KnowledgeOf(actor)
+    public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
         .View(NowUs) with { Addresses = delivery.Addresses(actor) }));
 
     public bool Connection(string from, string to) => terminals.Resolve(from) is { } source &&

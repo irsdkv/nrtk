@@ -67,6 +67,9 @@ static class BoardChecks
         ActorView View(string actor) => board.Project(new(actor, now, null, null, null, null));
 
         Connect();
+        Check.That(View("b").Permissions.Length == 3 && View("b").Permissions.All(p =>
+                p.Key.Actor == "b" && p.Key.Scope == "roads" && p.Key.Endpoint == "service" && p.Allowed),
+            "The reader knows its own three permissions before any publication, but no private section.");
         var mark = new BoardEdit("roads", "bridge", 0, new(10, 20), "Закрыт", 0, 7);
         Check.That(board.Edit("a", mark, now), "Send the initial publication through the link.");
         Advance(300_000);

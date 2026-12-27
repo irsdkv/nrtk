@@ -6,6 +6,7 @@ internal sealed class Board
 {
     private readonly Journal journal;
     private readonly Delivery delivery;
+    private readonly Func<string, ImmutableArray<Permission>>? known;
     private readonly MailProfile mail;
     private readonly BoardSubscription[] subscriptions;
     private readonly Dictionary<string, string> addresses;
@@ -21,6 +22,29 @@ internal sealed class Board
         // Keep the immutable decision inputs until a delivery changes them.
         public ImmutableArray<ReceivedMark> Visible;
         public ImmutableArray<BoardReply> Results;
+        private ImmutableArray<Permission> prior;
+        public ImmutableArray<Permission> Permissions;
+
+        // A managed right is known at the sender only through its last notice.
+        // Include other permitted sections even before the first publication.
+        public ImmutableArray<Permission> Project(ImmutableArray<Permission> known)
+        {
+            if (!Permissions.IsDefault && prior == known) return Permissions;
+            prior = known;
+            var result = known.ToBuilder();
+            foreach (var grant in Grants.Values)
+            {
+                void Add(PermissionKind kind, bool allowed)
+                {
+                    var key = new PermissionKey(grant.Actor, kind, Address, Scope: grant.Scope);
+                    if (allowed && !known.Any(p => p.Key == key)) result.Add(new(key));
+                }
+                Add(PermissionKind.BoardRead, grant.Read);
+                Add(PermissionKind.BoardPublish, grant.Publish);
+                Add(PermissionKind.BoardEdit, grant.Edit);
+            }
+            return Permissions = result.ToImmutable();
+        }
     }
 
     public static void Validate(Scenario scenario)
@@ -45,8 +69,10 @@ internal sealed class Board
         }
     }
 
-    public Board(Scenario scenario, Journal journal, Delivery delivery)
+    public Board(Scenario scenario, Journal journal, Delivery delivery,
+        Func<string, ImmutableArray<Permission>>? known = null)
     {
+        this.known = known;
         this.journal = journal;
         this.delivery = delivery;
         mail = scenario.Mail;
@@ -69,6 +95,7 @@ internal sealed class Board
         if (!readers.TryGetValue(grant.Actor, out var reader) || !reader.Grants.ContainsKey(grant.Scope))
             throw new InvalidDataException("Участнику не назначен этот раздел публикаций.");
         reader.Grants[grant.Scope] = grant;
+        reader.Permissions = default;
     }
 
     public long NextUs { get; private set; }
@@ -95,9 +122,14 @@ internal sealed class Board
     private static bool MayWrite(Reader reader, string scope, bool publish) =>
         reader.Grants.TryGetValue(scope, out var grant) && (publish ? grant.Publish : grant.Edit);
 
+    private bool MayRequest(string actor, Reader reader, string scope, PermissionKind kind) =>
+        reader.Project(known?.Invoke(actor) ?? []).Any(p => p.Allowed && p.Key.Kind == kind &&
+            p.Key.Actor == actor && p.Key.Endpoint == reader.Address && p.Key.Scope == scope);
+
     public bool Edit(string actor, BoardEdit edit, long nowUs)
     {
-        if (!readers.TryGetValue(actor, out var reader) || !MayWrite(reader, edit.Scope, edit.ExpectedVersion == 0) ||
+        if (!readers.TryGetValue(actor, out var reader) || !MayRequest(actor, reader, edit.Scope,
+                edit.ExpectedVersion == 0 ? PermissionKind.BoardPublish : PermissionKind.BoardEdit) ||
             string.IsNullOrWhiteSpace(edit.Id) || edit.ExpectedVersion < 0 ||
             (edit.Delete ? edit.ExpectedVersion == 0 : string.IsNullOrWhiteSpace(edit.Text)) ||
             !double.IsFinite(edit.Position.X) || !double.IsFinite(edit.Position.Y) ||
@@ -108,7 +140,7 @@ internal sealed class Board
 
     public bool Read(string actor, string scope)
     {
-        if (!readers.TryGetValue(actor, out var reader) || reader.Grants.GetValueOrDefault(scope)?.Read != true)
+        if (!readers.TryGetValue(actor, out var reader) || !MayRequest(actor, reader, scope, PermissionKind.BoardRead))
             return false;
         BoardRead read = new(scope, [.. reader.Copies.Values.Where(c => c.Mark.Scope == scope)
             .Select(c => new BoardVersion(c.Mark.Id, c.Mark.Version))]);
@@ -187,7 +219,7 @@ internal sealed class Board
         if (reader.Visible.IsDefault) reader.Visible = [.. reader.Copies.Values.Where(c => !c.Mark.Deleted)];
         if (reader.Results.IsDefault)
             reader.Results = [.. reader.Replies.Values.Select(r => r with { OperationId = Message.Number(r.OperationId) })];
-        return view with { Marks = reader.Visible, BoardReplies = reader.Results };
+        return view with { Marks = reader.Visible, BoardReplies = reader.Results, Permissions = reader.Project(view.Permissions) };
     }
 
     public IEnumerable<BoardRevision> Publications(string side) =>

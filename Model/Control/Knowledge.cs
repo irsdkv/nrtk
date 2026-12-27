@@ -24,6 +24,8 @@ internal sealed partial class Controls
         scenario.PermissionAdmins.Contains(new(actor, key)) ||
         key.Kind == PermissionKind.Candidate && Allowed(new(actor, PermissionKind.ManageFunction, key.Endpoint, key.Function));
 
+    public ImmutableArray<Permission> KnownPermissions(string actor) => known[actor].Permissions;
+
     public ActorView Project(ActorView view)
     {
         var info = known[view.Actor];

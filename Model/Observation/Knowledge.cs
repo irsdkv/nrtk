@@ -77,6 +77,7 @@ public sealed partial class Knowledge(string actor, string vehicle)
             view.Contact is { } mark && (mark.Source != vehicle || mark.SampleUs > view.ContactReceivedUs || view.ContactReceivedUs > nowUs))
             throw new InvalidDataException("Сведения не соответствуют оператору или времени записи.");
         RestoreStreams(view, nowUs);
+        RestoreMail(view, nowUs);
         observations = view.Observations;
         self = view.Self;
         selfReceivedUs = view.SelfReceivedUs;
@@ -86,6 +87,7 @@ public sealed partial class Knowledge(string actor, string vehicle)
 
     public ActorView View(long nowUs) => new(actor, nowUs, self, selfReceivedUs, contact, contactReceivedUs)
     {
+        Assignment = assignment, Inbox = inbox,
         Observations = observations, Feeds = feeds, Peers = peers, Streams = streams
     };
 }

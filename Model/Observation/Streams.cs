@@ -42,6 +42,7 @@ public sealed partial class Knowledge
 
     public Knowledge(ActorProfile profile) : this(profile.Actor, profile.Vehicle)
     {
+        assignment = new(profile.Side, profile.Vehicle, profile.Destination, profile.Local, profile.MaxAgeUs);
         feeds = profile.Feeds.Any(f => f.Source == profile.Vehicle)
             ? [.. profile.Feeds] : [new(profile.Vehicle), .. profile.Feeds];
     }

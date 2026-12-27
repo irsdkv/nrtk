@@ -245,6 +245,11 @@ public partial class Battle
                 };
                 Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
                 if (request.Reason != null) Line(request.Reason);
+                if (!world)
+                {
+                    Line("\nЕсли несколько заявок закрыты одновременно, в списке видна лишь одна из них.");
+                    Line("Сверяйте номер с ответом склада. При повторе ответ «Заявка принята» не означает новую поставку. Для новой укажите другой номер.");
+                }
                 if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
                     Line($"Конец текущего этапа в {At(trip.DueUs)}");
             }

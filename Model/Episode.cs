@@ -67,6 +67,7 @@ public sealed partial class Episode
     }
 
     public Scenario Scenario { get; }
+    public string? PlayerSide => Scenario.PlayerSide;
     public Terrain Terrain { get; }
     public FieldEffects Fields { get; }
     public IReadOnlyList<Machine> Machines => units.Select(u => u.Inspect()).ToArray();

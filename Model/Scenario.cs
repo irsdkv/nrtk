@@ -39,6 +39,8 @@ public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKin
 public sealed partial record Scenario(int Format, string Map, int Seed, long DurationUs,
     long IntervalUs, long CommandLifetimeUs, Placement[] Vehicles, ActorProfile[] Actors, Goal[] Goals)
 {
+    public string? PlayerSide { get; init; }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         RespectRequiredConstructorParameters = true,
@@ -91,6 +93,9 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException($"Проверьте область и список машин для цели стороны {goal.Side}.");
         }
 
+        if (PlayerSide != null && !Actors.Any(a => a.Side == PlayerSide))
+            throw new InvalidDataException("Выберите сторону с доступными акторами.");
+        Organization.Validate(this);
         Knowledge.Validate(this);
         Delivery.Validate(this);
         Board.Validate(this);
@@ -117,6 +122,9 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         foreach (var actor in Actors)
         {
             Operators.Validate(actor);
+            actor.Program.Validate();
+            if (actor.Side == PlayerSide && !actor.Program.AcceptsText)
+                throw new InvalidDataException($"Актору «{actor.Actor}» нужна программа с поддержкой текста.");
             if (actor.Briefing is { } note && (string.IsNullOrWhiteSpace(note.Text) ||
                 !actor.Addresses.Any(a => a.Address == note.Address) || note.Scope != null &&
                 !Boards.Any(b => b.Grants.Any(g => g.Actor == actor.Actor && g.Scope == note.Scope))))

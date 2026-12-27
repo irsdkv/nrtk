@@ -1,6 +1,3 @@
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Godot;
 using File = System.IO.File;
 
@@ -225,18 +222,8 @@ public partial class Battle : Control
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (report != null)
         {
-            var run = new
-            {
-                episode.NowUs, episode.Scenario.Map, episode.Scenario.Seed, episode.CutReturnUs,
-                episode.Results, episode.Machines, episode.Events
-            };
-            var options = new JsonSerializerOptions
-            {
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                Converters = { new JsonStringEnumConverter<FunctionKind>() }
-            };
             using var stream = File.Create(report);
-            JsonSerializer.Serialize(stream, run, options);
+            episode.WriteReport(stream);
         }
         if (auto) GetTree().Quit();
     }

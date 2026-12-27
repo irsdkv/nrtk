@@ -6,7 +6,8 @@ public sealed partial class Episode
     private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
-        Transport.State Transport, Delivery.State Delivery, Board.State Board, byte[]? History = null);
+        Transport.State Transport, Delivery.State Delivery, Board.State Board,
+        string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null);
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
@@ -35,13 +36,16 @@ public sealed partial class Episode
         return new(4, Cycle.Capture(), controls.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
-            terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture());
+            terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
+            ModelVersion, GroupWaitSeconds);
     }
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
     {
         if (saved.Format != 4 || saved.Programs == null || saved.Authority == null)
             throw new InvalidDataException("Откройте сохранение формата 4. Для прежних форматов используйте приложение, создавшее файл.");
+        if (saved.ModelVersion != ModelVersion || saved.GroupWaitSeconds != GroupWaitSeconds)
+            throw new InvalidDataException("Версия модели или предел ожидания группы не совпадает. Откройте бой в создавшей его версии приложения.");
         return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved, history);
     }
 

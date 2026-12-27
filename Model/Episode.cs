@@ -69,7 +69,7 @@ public sealed partial class Episode : IDisposable
             Restore(saved);
             return;
         }
-        journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed}");
+        journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed} · {RunDescription}");
         ProcessEvents();
     }
 

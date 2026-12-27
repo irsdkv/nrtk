@@ -99,6 +99,7 @@ public partial class Workshop : Control
 
         Place(Text("КАТАЛОГ", 13, Muted, true), 20, 90, 210, 24);
         library = Place(Choice([]), 20, 118, 217, 34);
+        library.MouseEntered += () => library.TooltipText = library.Text;
         Place(Button("Открыть", Open), 20, 160, 94, 34);
         Place(Button("+ Платформа", NewPlatform), 121, 160, 116, 34);
         Place(Text("СОСТАВ", 13, Muted, true), 20, 211, 212, 24);
@@ -156,8 +157,8 @@ public partial class Workshop : Control
     private void ListBuilds()
     {
         library.Clear();
-        foreach (var b in ReadyBuilds) library.AddItem(Caption(b));
-        foreach (var b in drafts.Builds) library.AddItem($"{b.Id}  ·  черновик");
+        foreach (var b in ReadyBuilds) library.AddItem($"В. {b.Version}  ·  {b.Id}");
+        foreach (var b in drafts.Builds) library.AddItem($"Черновик  ·  {b.Id}");
     }
 
     private void Open()

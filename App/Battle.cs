@@ -8,7 +8,7 @@ public partial class Battle : Control
     private Episode episode = null!;
     private string catalogJson = "";
     private string? report, summary;
-    private bool auto, saveRequested;
+    private bool auto, saveRequested, archiveView;
     private long? cutReturnUs;
 
     private readonly CancellationTokenSource lifetime = new();
@@ -24,7 +24,7 @@ public partial class Battle : Control
         try
         {
             var selected = new Dictionary<string, string>();
-            string preset = "pass";
+            string? preset = null, archive = null;
             string? map = null, player = null;
             bool comparison = false;
             string[] args = OS.GetCmdlineUserArgs();
@@ -38,6 +38,7 @@ public partial class Battle : Control
                             throw new ArgumentException("Выберите одну программу для каждого актора.");
                         i += 2;
                         break;
+                    case "--resume" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): archive = args[++i]; break;
                     case "--command": preset = "command"; break;
                     case "--campaign": preset = "campaign"; break;
                     case "--service": preset = "service"; break;
@@ -53,34 +54,19 @@ public partial class Battle : Control
                 }
 
             catalogJson = ReadResource("res://Scenario/catalog.json");
-            var scenario = ReadPreset(preset);
-            if (map != null) scenario = scenario with { Map = map };
-            if (player != null) scenario = scenario with { PlayerSide = player };
-            if (comparison) scenario = scenario with { Mode = DecisionMode.Comparison };
-            foreach (string actor in selected.Keys)
-                if (!scenario.Actors.Any(a => a.Actor == actor))
-                    throw new ArgumentException($"Нет актора «{actor}».");
-            var token = lifetime.Token;
-            for (int i = 0; i < scenario.Actors.Length; i++)
+            if (archive == null) await StartPreset(preset ?? "pass", map, player, comparison, selected);
+            else
             {
-                var actor = scenario.Actors[i];
-                if (selected.TryGetValue(actor.Actor, out var path))
+                if (preset != null || map != null || player != null || comparison || cutReturnUs != null || selected.Count > 0)
+                    throw new ArgumentException("Архив открывается со своими условиями и составом участников.");
+                var loaded = Episode.LoadSave(archive);
+                if (!loaded.Finished)
                 {
-                    var spec = await LocalProgram.ProbeAsync(path, actor.Role, token);
-                    scenario.Actors[i] = actor with { Program = spec };
+                    loaded.Dispose();
+                    throw new InvalidDataException("Для просмотра выберите архив завершённого боя.");
                 }
-            }
-            var next = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
-            try
-            {
-                var prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors, selected, next.Cycle.Memory, token);
-                token.ThrowIfCancellationRequested();
-                Install(next, prepared);
-            }
-            catch
-            {
-                next.Dispose();
-                throw;
+                Install(loaded);
+                archiveView = true;
             }
             if (DisplayServer.GetName() == "headless")
             {
@@ -96,12 +82,47 @@ public partial class Battle : Control
             MouseFilter = MouseFilterEnum.Stop;
             SetupWindow();
             if (episode.Finished) Finish();
+            if (archiveView && !auto) Notify("Просмотр архива завершённого боя");
             SetProcessInput(true);
             SetProcess(true);
         }
         catch (Exception error)
         {
             if (!lifetime.IsCancellationRequested) Fail(error);
+        }
+    }
+
+    private async Task StartPreset(string preset, string? map, string? player, bool comparison,
+        Dictionary<string, string> selected)
+    {
+        var scenario = ReadPreset(preset);
+        if (map != null) scenario = scenario with { Map = map };
+        if (player != null) scenario = scenario with { PlayerSide = player };
+        if (comparison) scenario = scenario with { Mode = DecisionMode.Comparison };
+        foreach (string actor in selected.Keys)
+            if (!scenario.Actors.Any(a => a.Actor == actor))
+                throw new ArgumentException($"Нет актора «{actor}».");
+        var token = lifetime.Token;
+        for (int i = 0; i < scenario.Actors.Length; i++)
+        {
+            var actor = scenario.Actors[i];
+            if (selected.TryGetValue(actor.Actor, out var path))
+            {
+                var spec = await LocalProgram.ProbeAsync(path, actor.Role, token);
+                scenario.Actors[i] = actor with { Program = spec };
+            }
+        }
+        var next = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
+        try
+        {
+            var prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors, selected, next.Cycle.Memory, token);
+            token.ThrowIfCancellationRequested();
+            Install(next, prepared);
+        }
+        catch
+        {
+            next.Dispose();
+            throw;
         }
     }
 
@@ -113,6 +134,7 @@ public partial class Battle : Control
         episode?.Dispose();
         DisposePrograms();
         episode = next;
+        archiveView = false;
         programs = prepared ?? [];
         saveRequested = false;
     }
@@ -173,6 +195,11 @@ public partial class Battle : Control
 
     private void Save()
     {
+        if (archiveView)
+        {
+            Notify("Просмотр завершённого боя. Личное сохранение не изменено.");
+            return;
+        }
         saveRequested = !episode.CanSave;
         if (saveRequested)
         {
@@ -219,6 +246,9 @@ public partial class Battle : Control
         }
     }
 
+    private Stream ReportFile(string path) =>
+        archiveView ? File.Open(path, FileMode.CreateNew, System.IO.FileAccess.Write) : File.Create(path);
+
     private void Finish()
     {
         DisposePrograms();
@@ -226,12 +256,12 @@ public partial class Battle : Control
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (summary != null)
         {
-            using var stream = File.Create(summary);
+            using var stream = ReportFile(summary);
             episode.WriteSummary(stream);
         }
         if (report != null)
         {
-            using var stream = File.Create(report);
+            using var stream = ReportFile(report);
             episode.WriteReport(stream);
         }
         if (auto) GetTree().Quit();

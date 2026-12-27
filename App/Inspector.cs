@@ -213,7 +213,14 @@ public partial class Battle
                 return;
             }
             panel.Closed += ReturnToMap;
-            panel.Started += (next, prepared) => { ReturnToMap(); Open(next, prepared); };
+            panel.Started += (next, prepared) =>
+            {
+                ReturnToMap();
+                Open(next, prepared);
+                if (!next.Finished) return;
+                try { Finish(); }
+                catch (Exception error) { Fail(error); }
+            };
             workshop = panel;
         }
         episode.Paused = true;

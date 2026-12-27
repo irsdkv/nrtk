@@ -83,7 +83,7 @@ public partial class Workshop
         Dictionary<string, LocalProgram>? prepared = null;
         try
         {
-            prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors,
+            prepared = next.Finished ? [] : await LocalProgram.PrepareAsync(next.Scenario.Actors,
                 trusted.ToDictionary(p => p.Key, p => p.Value.Path), next.Cycle.Memory, token);
             token.ThrowIfCancellationRequested();
             CloseSetup(true);

@@ -17,6 +17,21 @@ public sealed record ResearchResult(SideResult[] Sides, EquipmentResult[] Equipm
     Dictionary<string, int> Consumed, PendingMessage[] Messages, PendingEffect[] Effects, Highlight[] Highlights,
     Dictionary<string, int> Actions, Dictionary<string, int> Missed);
 
+public sealed partial record Catalog
+{
+    // Match the same exact build, version and part as a physical exchange.
+    public Dictionary<string, PowerProfile> SpareSources()
+    {
+        var sources = new Dictionary<string, PowerProfile>();
+        foreach (var build in Builds)
+        foreach (var part in build.Design.Parts)
+            if (part.Profile.Kind is PartKind.Battery or PartKind.Generator)
+                sources.Add(WorkOrder.Model(build, part.Id),
+                    part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly));
+        return sources;
+    }
+}
+
 public sealed partial class Episode
 {
     // Use the original version and overrides, including damage and partial
@@ -72,14 +87,7 @@ public sealed partial class Episode
         var consumed = inventory.Requests.GroupBy(r => r.Order.Item)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Order.Quantity - r.Remaining));
 
-        // A generator's spare stores fuel as equivalent µJ, just like the fitted part.
-        var fuelUjPerMl = new Dictionary<string, decimal>();
-        foreach (var build in Installed().Builds)
-        foreach (var part in build.Design.Parts.Where(p => p.Profile.Kind == PartKind.Generator))
-        {
-            var profile = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
-            fuelUjPerMl.Add(WorkOrder.Model(build, part.Id), profile.JoulesPerMl * 1_000_000m);
-        }
+        var spareSources = Installed().SpareSources();
 
         SideResult Totals(string side)
         {
@@ -96,12 +104,14 @@ public sealed partial class Episode
             {
                 if (item.Spare is not { } before || !warehouses.Contains(item.Warehouse)) continue;
                 var after = stock.Item(item.Id).Spare!;
-                if (fuelUjPerMl.TryGetValue(before.Model, out var perMl))
+                var profile = spareSources.GetValueOrDefault(before.Model);
+                if (profile is { JoulesPerMl: > 0 })
                 {
+                    decimal perMl = profile.JoulesPerMl * 1_000_000m;
                     initialFuel += before.EnergyUj / perMl;
                     fuel += after.EnergyUj / perMl;
                 }
-                else
+                else if (profile?.CapacityUj > 0 || item.Kind == StockKind.Battery)
                 {
                     initial += before.EnergyUj;
                     remaining += after.EnergyUj;

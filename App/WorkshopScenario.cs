@@ -265,7 +265,12 @@ public partial class Workshop
         var builds = ReadyBuilds;
         var used = scenario.Vehicles.Select(v => builds.SingleOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
             ?? throw new InvalidDataException($"Не найдена версия сборки для «{v.Vehicle}».")).Distinct().ToArray();
-        return Episode.Load(Scenario.Write(new Catalog(supplied.Format, used)), Scenario.Write(scenario), cutReturnUs);
+        var catalog = new Catalog(supplied.Format, used);
+        var sources = catalog.SpareSources();
+        foreach (var item in scenario.Stock)
+            if (item.Kind == StockKind.Module && item.Spare is { EnergyUj: > 0 } spare && !sources.ContainsKey(spare.Model))
+                throw new InvalidDataException($"«{item.Id}» · нет сборки для модуля с энергией. Верните версию сборки или замените модуль в «Склад и резерв».");
+        return Episode.Load(Scenario.Write(catalog), Scenario.Write(scenario), cutReturnUs);
     }
 
     private void Alert(string text, bool error = false)

@@ -32,7 +32,9 @@ public sealed class Mechanics
     public Transform3 World(Pose carrier, string id) => Design.OnBoard(id) || Design.Towed(id)
         ? GroundMotion.World(carrier, terrain, Design, id) : Design.PoseOf(id);
 
-    public IReadOnlyList<Obstacle> LooseBodies => Design.Parts
+    // Every detached subtree has a root distinct from the platform.
+    public IReadOnlyList<Obstacle> LooseBodies =>
+        !Design.Parts.Any(p => p.Parent == null && p.Profile.Kind != PartKind.Platform) ? [] : Design.Parts
         .Where(p => !Design.OnBoard(p.Id) && !Design.Towed(p.Id))
         .Select(p => Obstacle.From(Design.PoseOf(p.Id), p.Profile)).ToArray();
 

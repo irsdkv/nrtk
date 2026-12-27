@@ -55,13 +55,23 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
     public Part Root => Parts.FirstOrDefault(p => p.Profile.Kind == PartKind.Platform)
         ?? throw new ArgumentException("Нет платформы.");
 
-    public Part Get(string id) => Parts.FirstOrDefault(p => p.Id == id)
-        ?? throw new ArgumentException($"Нет части «{id}».");
+    public Part Get(string id)
+    {
+        foreach (var part in Parts) if (part.Id == id) return part;
+        throw new ArgumentException($"Нет части «{id}».");
+    }
 
-    public Port PortOf(string id, string port) => Get(id).Profile.Ports.FirstOrDefault(p => p.Id == port)
-        ?? throw new ArgumentException($"Нет точки «{port}» у части «{id}».");
+    public Port PortOf(string id, string port)
+    {
+        foreach (var p in Get(id).Profile.Ports) if (p.Id == port) return p;
+        throw new ArgumentException($"Нет точки «{port}» у части «{id}».");
+    }
 
-    public Part? Owner(FunctionKind function) => Parts.FirstOrDefault(p => p.Profile.Functions.Contains(function));
+    public Part? Owner(FunctionKind function)
+    {
+        foreach (var part in Parts) if (part.Profile.Functions.Contains(function)) return part;
+        return null;
+    }
 
     private IEnumerable<Part> Branch(string id)
     {

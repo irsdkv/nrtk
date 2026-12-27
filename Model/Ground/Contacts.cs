@@ -59,22 +59,34 @@ internal static partial class Contacts
             var v = u.Velocity;
             if (!terrain.HasSupport(p) || terrain.HasSupport(new(p.X + v.X * 1e-6, p.Y + v.Y * 1e-6))) return true;
         }
+        // A resting vehicle often remains on the same part for many steps.
+        // A contact only suggests a candidate. Test both bodies in their current poses.
+        if (u.Contact.Touches is { } touches)
+            foreach (var touch in touches)
+            {
+                if (touch.Vehicle == null || touch.OtherPart == null || !u.Design.OnBoard(touch.Part)) continue;
+                var other = Array.Find(units, v => v.Vehicle == touch.Vehicle);
+                if (other == null || other == u || other.Launch.Mount?.Carrier == u.Vehicle ||
+                    !other.Design.Parts.Any(p => p.Id == touch.OtherPart) || !other.Design.OnBoard(touch.OtherPart)) continue;
+                if (RestsOn(Obstacle.From(u.World(touch.Part), u.Design.Get(touch.Part).Profile),
+                    Obstacle.From(other.World(touch.OtherPart), other.Design.Get(touch.OtherPart).Profile))) return true;
+            }
+        bool RestsOn(Obstacle body, Obstacle other) =>
+            Math.Abs(body.Bottom(terrain) - other.Bottom(terrain) - other.Height) <= Precision &&
+            body.Center.DistanceTo(other.Center) < body.Radius + other.Radius - Precision;
         foreach (var part in u.Design.Parts)
         {
             if (!u.Design.OnBoard(part.Id)) continue;
             var body = Obstacle.From(u.World(part.Id), part.Profile);
             if (body.Center != u.Pose.Position && Math.Abs(body.Bottom(terrain) - terrain.HeightAt(body.Center)) <= Precision)
                 return true;
-            bool RestsOn(Obstacle other) =>
-                Math.Abs(body.Bottom(terrain) - other.Bottom(terrain) - other.Height) <= Precision &&
-                body.Center.DistanceTo(other.Center) < body.Radius + other.Radius - Precision;
-            if (terrain.Obstacles.Any(RestsOn) || obstacles.Any(RestsOn)) return true;
+            if (terrain.Obstacles.Any(o => RestsOn(body, o)) || obstacles.Any(o => RestsOn(body, o))) return true;
             foreach (var other in units)
             {
                 if (other == u || other.Launch.Mount?.Carrier == u.Vehicle) continue;
                 foreach (var candidate in other.Design.Parts)
                     if (other.Design.OnBoard(candidate.Id) &&
-                        RestsOn(Obstacle.From(other.World(candidate.Id), candidate.Profile))) return true;
+                        RestsOn(body, Obstacle.From(other.World(candidate.Id), candidate.Profile))) return true;
             }
         }
         return false;

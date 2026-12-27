@@ -303,6 +303,8 @@ public sealed partial class Episode : IDisposable
     private void Admit(BattleUnit u, Command command)
     {
         string? reason = controls.Rejection(u, command);
+        if (reason == null && command.Function == FunctionKind.Drive && command.Flight == null && u.Build.Flight != null)
+            reason = "Для управления полётом укажите режим и скорость";
         var power = u.Allocate();
         if (u.Unavailable(FunctionKind.Controller, power) != null)
             reason = "Контроллер недоступен";

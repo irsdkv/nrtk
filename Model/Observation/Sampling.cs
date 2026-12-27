@@ -150,7 +150,7 @@ public sealed partial class Episode
             available ? error : 0, state.HasBattery, state.HasPayload)
         {
             NavigationAvailable = available, NavigationUs = available ? NowUs : null,
-            AltitudeM = altitude, Flight = state.Flight, Guidance = u.Flight?.Target ?? u.Target
+            AltitudeM = altitude, Flight = state.Flight, Guidance = state.Guidance
         };
     }
 

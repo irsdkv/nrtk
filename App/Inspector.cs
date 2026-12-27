@@ -73,6 +73,9 @@ public partial class Battle
         PopulateRoles();
         nodes = MakeButton("Узлы", 936, 496, 90, 32, () => ShowNodes());
         Paint(nodes, Teal, Colors.White);
+        instructions = MakeButton("Вводные", 936, 496, 90, 32, ShowBriefing);
+        Paint(instructions, Teal, Colors.White);
+        instructions.TooltipText = "Задачи, назначения, устав и указание выбранному актору · Пауза";
         nodes.TooltipText = "Оборудование выбранной машины · Пауза";
         MapControls();
         filter = MakeButton("Все", 1033, 496, 103, 32, () =>
@@ -262,11 +265,12 @@ public partial class Battle
     public override void _Input(InputEvent input)
     {
         if (workshop?.Visible == true) return;
-        if (diagnostics != null)
+        if (sheet != null || diagnostics != null)
         {
             if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
             {
-                CloseNodes();
+                if (sheet != null) CloseSheet();
+                else CloseNodes();
                 GetViewport().SetInputAsHandled();
             }
             return;
@@ -323,6 +327,7 @@ public partial class Battle
         Paint(units, Team(selected), Colors.White);
         RefreshLayers();
         nodes.Visible = view == null;
+        instructions.Visible = view != null;
         DeskControls();
         filter.Text = detailed ? "Все" : "Главное";
         QueueRedraw();

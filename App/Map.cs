@@ -128,20 +128,34 @@ public partial class Battle
                 labels.Add(new Rect2(Pixel(position) - Vector2.One * 16, Vector2.One * 32));
         DrawPublications();
         if (!showTask) return;
+        // The initial waypoint and the last admitted destination can differ.
+        // An actor only sees a route received in that actor's own telemetry.
+        foreach (var row in roster)
+        {
+            if (view == null && row != Selected) continue;
+            if (row.Guidance is { } route && ground.Contains(route))
+            {
+                var tint = row.Sample is { } sample && Stale(sample.SampleUs) ? Muted : Teal;
+                var age = row.Sample == null ? "" : $" · {Age(row.Sample.SampleUs)} назад";
+                DrawCircle(Pixel(route), 5, tint);
+                Caption(Pixel(route), $"Маршрут · {row.Vehicle}{age}", tint);
+            }
+            if (row.Destination is { } point && point != row.Guidance && ground.Contains(point))
+                DrawTarget(point, $"Исходная точка · {row.Vehicle}");
+        }
+
+        void DrawTarget(Point target, string label)
+        {
+            var destination = Pixel(target);
+            DrawCircle(destination, 5, Teal, false, 2, true);
+            Caption(destination, label, Teal);
+        }
+
         if (view != null)
         {
             foreach (var task in view.Brief.Tasks)
                 if (task is { State: TaskState.Active, Destination: { } target } && ground.Contains(target))
                     DrawTarget(target, $"Задача · {task.Id}");
-            if (view.Assignment is { Vehicle.Length: > 0 } assignment)
-                DrawTarget(assignment.Destination, $"Исходная точка · {assignment.Vehicle}");
-
-            void DrawTarget(Point target, string label)
-            {
-                var destination = Pixel(target);
-                DrawCircle(destination, 5, Teal, false, 2, true);
-                Caption(destination, label, Teal);
-            }
             return;
         }
         foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
@@ -212,7 +226,7 @@ public partial class Battle
             Text(389, 222 + i * 36, surfaces[i].Name, 15, Ink);
         }
         Text(96, 365, "X — вправо, Y — вниз. Наведите курсор, чтобы увидеть высоту.", 15, Ink);
-        Text(96, 392, "Пунктир ведёт к заданной точке. Стрелка показывает курс.", 15, Ink);
+        Text(96, 392, "Пунктир ведёт к точке. Залитый круг — принятый маршрут.", 15, Ink);
         Text(96, view == null ? 515 : 470, "Ромб — публикация. Серый цвет с возрастом — старая запись.", 15, Ink);
         if (view == null)
         {

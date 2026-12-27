@@ -5,7 +5,10 @@ namespace Nrtk;
 public sealed record Outcome(string Side, bool Achieved, string Reason);
 public sealed partial record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
     bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true,
-    double Z = 0, string Skin = "", bool Wing = false);
+    double Z = 0, string Skin = "", bool Wing = false)
+{
+    public Point? Guidance { get; init; }
+}
 
 public sealed partial class Episode : IDisposable
 {

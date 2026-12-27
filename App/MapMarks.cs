@@ -181,13 +181,13 @@ public partial class Battle
     {
         var point = Pixel(pose.Position);
         Color tint = stale ? Muted : Team(index);
-        if (showTask && roster[index].Destination is { } destination && (actual == null || selected == index))
+        if (showTask && (roster[index].Guidance ?? roster[index].Destination) is { } destination &&
+            episode.Terrain.Contains(destination) && (actual == null || selected == index))
         {
             var target = Pixel(destination);
             if (point.DistanceTo(target) > 26)
             {
                 DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
-                if (actual != null) DrawCircle(target, 5, tint, false, 2, true);
             }
         }
         if (selected == index) Ring(point, close ? 14 : 21, tint, stale);

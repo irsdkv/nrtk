@@ -20,6 +20,7 @@ public partial class Battle
     private sealed record VehicleRow(string Vehicle, string Side, string? Operator, bool Local, Point? Destination,
         Machine? World = null, Telemetry? Sample = null, long? ReceivedUs = null, bool Access = true)
     {
+        public Point? Guidance => World?.Guidance ?? Sample?.Guidance;
         public Point? Position => World?.Pose.Position ??
             (Sample != null && PositionTime(Sample) != null ? Sample.Pose.Position : null);
         public bool Known => World != null || Sample != null;
@@ -266,7 +267,7 @@ public partial class Battle
             if (!sample.NavigationAvailable) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
         else Line("Положение неизвестно", Muted);
-        if (row.Sample?.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", Teal);
+        if (row.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
         if ((row.World?.Flight ?? row.Sample?.Flight) is { } flight) Line(FlightLine(flight), Muted);
         if (row.Known)
         {

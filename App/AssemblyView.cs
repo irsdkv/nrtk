@@ -133,7 +133,7 @@ public partial class AssemblyView : VBoxContainer
 
     public void Present(Build build, string selectedId, bool fit = false)
     {
-        bool changed = draft == null || draft.Design != build.Design;
+        bool changed = draft != build;
         draft = build;
         selected = selectedId;
         if (!IsNodeReady()) return;
@@ -155,7 +155,7 @@ public partial class AssemblyView : VBoxContainer
         foreach (var part in design.Parts)
         {
             var p = part.Profile;
-            var body = PartSkin.Create(p);
+            var body = PartSkin.Create(draft, part);
             body.Transform = Pose(design.PoseOf(part.Id));
             body.Scale = new((float)p.LengthM, (float)p.HeightM, (float)p.WidthM);
             bodies.Add(part.Id, body);

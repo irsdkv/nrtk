@@ -5,8 +5,13 @@ namespace Nrtk;
 // Pick the profile box. Neither decorative details nor supports add interaction volume.
 internal static class PartSkin
 {
-    public static Node3D Create(PartProfile profile)
+    public static Node3D Create(Build build, Part part)
     {
+        var profile = part.Profile;
+        var drive = build.Design.Owner(FunctionKind.Drive);
+        var flight = build.Flight;
+        if (flight != null && (drive == null || !build.Design.Installed(drive.Id) || !build.Design.Installed(part.Id)))
+            flight = null;
         var body = new Node3D();
         var paint = Finish(Color.FromString(profile.Skin, new Color("608494")));
         var dark = Finish(new Color("283437"));
@@ -15,11 +20,11 @@ internal static class PartSkin
         var amber = Finish(new Color("ffad36"));
         var glass = Finish(new Color("45d9d6"), 0.25f);
 
-        void Box(Material material, float x, float y, float z, float length, float height, float width)
+        void Box(Material material, float x, float y, float z, float length, float height, float width, float yaw = 0)
             => body.AddChild(new MeshInstance3D
             {
                 Mesh = new BoxMesh { Size = new(length, height, width), Material = material },
-                Position = new(x, y, z)
+                Position = new(x, y, z), Rotation = new(0, yaw, 0)
             });
 
         // Cylinder axis defaults to Y. Use the scaled dimensions to keep wheels and lenses round.
@@ -48,6 +53,23 @@ internal static class PartSkin
             body.AddChild(drum);
         }
 
+        void Rotor(float x, float z)
+        {
+            // Use the shorter horizontal dimension to keep the guard circular.
+            float sx = (float)Math.Min(1, profile.WidthM / profile.LengthM);
+            float sz = (float)Math.Min(1, profile.LengthM / profile.WidthM);
+            body.AddChild(new MeshInstance3D
+            {
+                Mesh = new TorusMesh { InnerRadius = .125f, OuterRadius = .142f, Rings = 32, RingSegments = 8, Material = dark },
+                Position = new(x, .11f, z), Scale = new(sx, 4, sz)
+            });
+            Drum(dark, new(x, .01f, z), .09f, .46f);
+            Box(dark, x, .11f, z, .021f * sx, .06f, .265f * sz);
+            Box(amber, x, .25f, z, .26f * sx, .05f, .026f * sz);
+            Box(rubber, x, .25f, z, .21f * sx, .06f, .028f * sz);
+            Drum(trim, new(x, .295f, z), .057f, .12f);
+        }
+
         void Case()
         {
             Box(dark, 0, -.42f, 0, .94f, .16f, .94f);
@@ -59,6 +81,44 @@ internal static class PartSkin
         int[] sides = [-1, 1];
         switch (profile.Kind)
         {
+            case PartKind.Platform when flight != null:
+                bool wing = flight.Wing != null;
+                float spine = wing ? .27f : .41f;
+                Box(dark, 0, -.24f, 0, .9f, .52f, spine * .94f);
+                Box(paint, 0, .22f, 0, .97f, .56f, spine);
+                Box(amber, .49f, .17f, 0, .02f, .17f, spine * .6f);
+                foreach (int side in sides)
+                {
+                    if (wing)
+                    {
+                        Box(paint, .04f, .01f, .28f * side, .31f, .29f, .44f);
+                        Box(trim, .17f, .17f, .28f * side, .044f, .05f, .44f);
+                        Box(amber, .04f, .17f, .46f * side, .31f, .05f, .038f);
+                        Box(dark, -.41f, -.01f, .13f * side, .16f, .18f, .145f);
+                        Box(paint, -.41f, .25f, .19f * side, .16f, .5f, .025f);
+                        if (flight.Hover != null)
+                        {
+                            Box(dark, 0, -.1f, .35f * side, .7f, .25f, .07f);
+                            foreach (int end in sides) Rotor(.35f * end, .35f * side);
+                        }
+                    }
+                    else
+                    {
+                        foreach (int end in sides)
+                        {
+                            Box(paint, .25f * end, -.12f, .25f * side, .31f, .26f, .063f, -end * side * Mathf.Pi / 4);
+                            Rotor(.35f * end, .35f * side);
+                        }
+                    }
+                }
+                break;
+            case PartKind.Platform when drive == null:
+                Case();
+                foreach (int side in sides)
+                    Box(trim, 0, .48f, side * .43f, .91f, .04f, .035f);
+                for (int i = -3; i <= 3; i++)
+                    Box(dark, i * .042f, .47f, 0, .02f, .02f, .39f);
+                break;
             case PartKind.Platform:
                 Box(dark, 0, -.34f, 0, .93f, .32f, .92f);
                 Box(paint, 0, .08f, 0, .96f, .58f, .98f);
@@ -76,6 +136,15 @@ internal static class PartSkin
                 for (int i = -3; i <= 3; i++)
                     Box(dark, .482f, .07f, i * .041f, .01f, .32f, .025f);
                 break;
+            case PartKind.Drive when flight != null && part == drive:
+                Box(paint, 0, .31f, 0, .56f, .38f, .43f);
+                foreach (int side in sides)
+                {
+                    Box(dark, 0, -.42f, .27f * side, .72f, .16f, .06f);
+                    foreach (int end in sides)
+                        Box(trim, end * .21f, -.03f, side * .23f, .05f, .75f, .13f);
+                }
+                break;
             case PartKind.Drive:
                 Box(paint, 0, .07f, 0, .85f, .8f, .66f);
                 foreach (int side in sides)
@@ -92,6 +161,15 @@ internal static class PartSkin
                         Box(dark, i * .057f, -.44f, side * .39f, .036f, .12f, .22f);
                 }
                 break;
+            case PartKind.Camera when profile.Functions.Contains(FunctionKind.Camera)
+                && build.Sensors is [{ Channel: SensorChannel.Sound }]:
+                Drum(paint, new(0, -.39f, 0), .95f, .22f);
+                Drum(dark, new(0, .04f, 0), .66f, .66f);
+                for (int i = -2; i <= 2; i++)
+                    Drum(trim, new(0, .04f + i * .115f, 0), .74f, .045f);
+                Drum(paint, new(0, .41f, 0), .76f, .14f);
+                Drum(rubber, new(0, .48f, 0), .44f, .04f);
+                break;
             case PartKind.Camera:
                 Drum(dark, new(0, -.42f, 0), .83f, .16f);
                 Box(trim, 0, -.25f, 0, .44f, .28f, .53f);
@@ -107,6 +185,26 @@ internal static class PartSkin
                     Drum(dark, new(0, -.08f, side * .28f), .24f, .12f);
                     Drum(trim, new(0, .24f, side * .28f), .08f, .52f);
                 }
+                break;
+            case PartKind.Payload when profile.Functions.Contains(FunctionKind.Payload)
+                && build.Effect.Impact.Zone is { Light: > 0 }:
+                Drum(dark, new(0, -.42f, 0), .65f, .16f);
+                Box(trim, 0, -.2f, 0, .23f, .32f, .48f);
+                Box(paint, -.06f, .15f, 0, .48f, .7f, .97f);
+                Box(amber, .19f, .15f, 0, .09f, .66f, .95f);
+                Box(dark, .24f, .15f, 0, .08f, .61f, .9f);
+                var bulb = Finish(new Color("fff7d4"));
+                bulb.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
+                for (int i = -1; i <= 1; i++)
+                    foreach (int row in sides)
+                        Drum(bulb, new(.29f, .15f + row * .145f, i * .28f), .23f, .04f, Vector3.Right);
+                break;
+            case PartKind.Payload when flight != null:
+                Box(dark, 0, -.36f, 0, .84f, .28f, .46f);
+                Box(paint, 0, -.1f, 0, .86f, .45f, .57f);
+                foreach (int side in sides)
+                    Box(dark, .27f * side, -.1f, 0, .09f, .49f, .59f);
+                Box(amber, 0, .13f, 0, .27f, .02f, .15f);
                 break;
             case PartKind.Payload:
                 Drum(dark, new(0, -.39f, 0), .93f, .22f);

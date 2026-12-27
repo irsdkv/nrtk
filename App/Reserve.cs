@@ -71,7 +71,7 @@ public partial class Battle
         var last = CaptionAt("", 24, 629, 418, 112, Muted);
         last.Name = "StockLast";
 
-        CaptionAt("Заявки и поставки", 490, 90, 644, 26, Teal, 20);
+        CaptionAt("Заявки и поставки", 490, 90, 644, 26, Teal, 17);
         var orders = Choice("StockOrders", 490, 122, 458);
         var cancel = SheetButton("Отменить", 961, 122, 173);
         var info = Put(new RichTextLabel
@@ -91,6 +91,7 @@ public partial class Battle
         {
             var balance = SelectedBalance();
             var request = SelectedRequest();
+            orders.TooltipText = orders.Text;
             bool canOrder = !episode.Finished && !issuer.Disabled;
             read.Disabled = !canOrder;
             send.Disabled = !canOrder || destination.Disabled || balance is not { Free: > 0 };
@@ -101,8 +102,10 @@ public partial class Battle
                 StockStage.Returning or StockStage.Used or StockStage.Cancelled;
             var receipt = actor != null ? ledger.Last : issuer.Disabled ? null : episode.View(issuer.Text).Stock.Last;
             last.Text = receipt == null ? "" :
-                $"{receipt.Warehouse} · {receipt.Id}\nЗапрос в {At(receipt.SentUs)} · " +
-                (receipt.ReceivedUs is { } at ? $"ответ в {At(at)}\n{receipt.Answer}" : "ответ не получен");
+                $"Последний запрос в {At(receipt.SentUs)} · " +
+                (receipt.ReceivedUs is { } at ? $"ответ в {At(at)}\n{receipt.Answer}" : "ответ не получен") +
+                $"\n{receipt.Warehouse} · {receipt.Id}";
+            last.TooltipText = last.Text;
             status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
                 : actor == null && balance == null ? "Без запасов отправка заявок недоступна."
                 : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
@@ -173,6 +176,15 @@ public partial class Battle
                 return;
             }
             var order = new StockOrder(id.Text, item.Warehouse, item.Id, destination.Text, amount);
+            int closed = Array.FindIndex(requests, r => r.Order == order &&
+                r.Stage is StockStage.Cancelled or StockStage.Returned or StockStage.Used);
+            if (closed >= 0)
+            {
+                orders.Select(closed);
+                Render();
+                Submit("Заявка закрыта. Повтор не отправлен. Для новой поставки укажите другой номер.", null);
+                return;
+            }
             Submit(episode.RequestStock(issuer.Text, order), order.Id);
         };
         cancel.Pressed += () =>

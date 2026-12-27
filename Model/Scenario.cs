@@ -10,12 +10,13 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
     {
         if (string.IsNullOrWhiteSpace(Id) || Version <= 0)
             throw new InvalidDataException("Укажите название и положительный номер версии сборки.");
-        Assembly.Validate();
+        Assembly.Validate(fixedBattery: Design == null);
         Drive.Validate();
         Camera.Validate();
         Effect.Validate();
         Radio.Validate();
         Design?.Validate();
+        Equipment.Validate(this);
     }
 }
 

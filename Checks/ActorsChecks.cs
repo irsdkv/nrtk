@@ -37,5 +37,47 @@ static class ActorsChecks
             Operators.Decide(profile, depleted) == new Decision(null, "Заряды закончились") &&
             Operators.Decide(profile, view).Request == action,
             "Distinguish delivered depletion from other failures without changing a frozen earlier view.");
+        Reference(profile, moving);
+    }
+
+    private static void Reference(ActorProfile profile, ActorView view)
+    {
+        var program = new ReferenceProgram();
+        ProgramReply Run(ActorView input, string? previous = "{}") =>
+            program.DecideAsync(new(default, input, previous), default).Result;
+
+        var pilot = profile with
+        {
+            Role = ActorRole.Onboard, Local = true, Charter = "Жди задачи",
+            Flight = new(AirMode.Hover, 4, 1, LaunchAction.Vertical), CruiseAltitudeM = 5,
+            InitialTasks = [new("route", "Занять точку", profile.Destination)]
+        };
+        var brief = Organization.Initial(pilot);
+        var self = view.Self! with
+        {
+            Flight = new(AirMode.Hover, 4, 0, null, false, false, LaunchAction.None, null, null),
+            AltitudeM = 5, Guidance = pilot.Destination
+        };
+        var flight = view with
+        {
+            Brief = brief, Self = self, Assignment = new(pilot.Side, pilot.Vehicle, default, true, pilot.MaxAgeUs),
+            Settings = new(pilot.Flight, pilot.CruiseAltitudeM, null, null),
+            Controls = [new("car", FunctionKind.Drive, "op", 1), new("car", FunctionKind.Payload, "op", 2)],
+            Permissions = [new(new("op", PermissionKind.Candidate, "car", FunctionKind.Drive)),
+                new(new("op", PermissionKind.Candidate, "car", FunctionKind.Payload))]
+        };
+        var redirect = flight with { Brief = brief with { Directive = new("К точке 45 82", "route", TextAuthor.Player, 1) } };
+        var reply = Run(redirect);
+        ReferenceProgram.Validate(ProgramSpec.Reference, reply.Memory);
+        Check.That(Run(flight).Actions is [{ Command.Function: FunctionKind.Payload }] &&
+            reply.Actions is [{ Command: { Flight: not null, Target: { X: 45, Y: 82 } } }] &&
+            Run(redirect, reply.Memory).Actions.Length == 0 &&
+            Run(redirect with { Controls = [new("car", FunctionKind.Drive, "op", 3)] }, reply.Memory).Actions.Length == 1,
+            "A new destination changes an active flight before optional payload use. Suppression remembers the assignment.");
+        Check.That(Run(redirect with { Controls = [] }).Actions.Length == 0 &&
+            Run(redirect with { Permissions = [] }).Actions.Length == 0 &&
+            Run(redirect with { Brief = brief with { Tasks = [] } }).Actions.Length == 0 &&
+            Run(flight with { NowUs = 4_000_000 }).Actions.Length == 0,
+            "A task cannot replace delivered telemetry, permission or assignment. The personal charter can require a task.");
     }
 }

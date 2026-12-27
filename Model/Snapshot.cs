@@ -3,10 +3,7 @@ namespace Nrtk;
 public sealed partial class Episode
 {
     // The only legal checkpoint is after a complete group, before any next call.
-    // Both built-in operators are stateless. Their inputs come from delivered
-    // knowledge and the immutable assignments, not from re-reading the world.
-    private const string ProgramId = "operators/1/stateless";
-    private sealed record SavedBattle(int Format, string Program, Scenario Scenario, Catalog Catalog,
+    private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
         Transport.State Transport, Delivery.State Delivery, Board.State Board, byte[]? History = null);
@@ -35,7 +32,7 @@ public sealed partial class Episode
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return new(4, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
+        return new(4, Cycle.Capture(), controls.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture());
@@ -43,7 +40,7 @@ public sealed partial class Episode
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
     {
-        if (saved.Format != 4 || saved.Program != ProgramId)
+        if (saved.Format != 4 || saved.Programs == null || saved.Authority == null)
             throw new InvalidDataException("Откройте сохранение формата 4. Для прежних форматов используйте приложение, создавшее файл.");
         return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved, history);
     }
@@ -51,8 +48,9 @@ public sealed partial class Episode
     private void Restore(SavedBattle saved)
     {
         NowUs = saved.NowUs;
-        if (NowUs < 0 || NowUs > Scenario.DurationUs || !Finished && NowUs % Scenario.IntervalUs != 0 ||
-            saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (Finished ? Scenario.Goals.Length : 0) ||
+        bool ended = NowUs == Scenario.DurationUs;
+        if (NowUs < 0 || NowUs > Scenario.DurationUs || !ended && NowUs % Scenario.IntervalUs != 0 ||
+            saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (ended ? Scenario.Goals.Length : 0) ||
             saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side))
             throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
 
@@ -110,6 +108,7 @@ public sealed partial class Episode
         terminals.Restore(saved.Terminals);
         delivery.Restore(saved.Delivery);
         board.Restore(saved.Board, NowUs);
+        controls.Restore(saved.Authority);
         transport.Restore(saved.Transport);
         ValidateWork();
         foreach (var effect in saved.Effects)

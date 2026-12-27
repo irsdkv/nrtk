@@ -10,10 +10,24 @@ public sealed partial class Episode
     public void SetFeed(string actor, Feed feed)
     {
         EnsureBoundary();
+        controls.EnsureUnmanaged(actor, feed.Source, PermissionKind.Telemetry, PermissionKind.Live);
         KnowledgeOf(actor).SetFeed(feed);
         journal.Add(NowUs, "intervention", actor,
             $"Доступ к {feed.Source} · телеметрия {(feed.Telemetry ? "да" : "нет")} · наблюдения {(feed.Live ? "да" : "нет")}",
             audience: actor);
+    }
+
+    private Telemetry Filter(string actor, Telemetry state)
+    {
+        if (state.Control == null) return state.ForPeer();
+        var visible = controls.Visible(actor, state.Vehicle, state.Control);
+        return state with
+        {
+            Control = visible,
+            Guidance = visible?.Drive.Actor == actor && Unit(state.Vehicle).Control.Drive.Actor == actor
+                ? state.Guidance : null,
+            LastResult = state.LastResult is { } r && delivery.SentBy(actor, r.CommandId) ? r : null
+        };
     }
 
     private void SubmitReading(BattleUnit u, Reading reading)
@@ -30,9 +44,8 @@ public sealed partial class Episode
             if (access.Telemetry)
             {
                 // Only the assigned operator's snapshot carries the original signal for interpretation.
-                var own = state.LastResult is { } result && !delivery.SentBy(actor, result.CommandId)
-                    ? state with { LastResult = null } : state;
-                var snapshot = receiver.Vehicle == source ? reading with { Self = own } : new Reading(state.ForPeer(), null, 0);
+                var snapshot = receiver.Vehicle == source
+                    ? reading with { Self = Filter(actor, state) } : new Reading(state.ForPeer(), null, 0);
                 delivery.Send(source, actor, new(Reading: snapshot), radio.ReadingBytes, radio.LifetimeUs,
                     replaceKey: source, local: local);
             }

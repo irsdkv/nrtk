@@ -1,18 +1,24 @@
 namespace Nrtk;
 
-// A controller checks the assignment in force on arrival. An operator can
-// cite only the initially supplied version or one received in telemetry.
-public sealed record ControlGrant(long Number = 1, bool Active = true);
+public sealed record ControlGrant(long Number = 1, bool Active = true, string? Actor = null);
 
 public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, ControlGrant Nodes)
 {
-    public static readonly Assignments Initial = new(new(), new(), new());
+    public static readonly Assignments Initial = new(new(1, false), new(1, false), new(1, false));
 
     public ControlGrant For(FunctionKind function) => function switch
     {
         FunctionKind.Drive => Drive,
         FunctionKind.Payload => Payload,
         FunctionKind.Controller => Nodes,
+        _ => throw new ArgumentException("Для этой функции нет команд оператора.")
+    };
+
+    internal Assignments With(FunctionKind function, ControlGrant grant) => function switch
+    {
+        FunctionKind.Drive => this with { Drive = grant },
+        FunctionKind.Payload => this with { Payload = grant },
+        FunctionKind.Controller => this with { Nodes = grant },
         _ => throw new ArgumentException("Для этой функции нет команд оператора.")
     };
 }
@@ -22,8 +28,8 @@ public sealed partial record Telemetry
 {
     public Assignments? Control { get; init; }
 
-    internal Telemetry ForPeer() => Control == null && LastResult == null
-        ? this : this with { Control = null, LastResult = null };
+    internal Telemetry ForPeer() => Control == null && LastResult == null && Guidance == null
+        ? this : this with { Control = null, LastResult = null, Guidance = null };
 }
 
 internal sealed partial class BattleUnit { public Assignments Control = Assignments.Initial; }
@@ -35,20 +41,15 @@ public sealed partial record ActorProfile
 
 public sealed partial class Episode
 {
+    public Assignments AssignmentsFor(string vehicle) => Unit(vehicle).Control;
+    public IEnumerable<Permission> Permissions => controls.Permissions;
+    public IReadOnlyList<Preparation> Preparations => controls.Preparations;
+    internal bool Allowed(PermissionKey key) => controls.Allowed(key);
+
     public void SetControl(string vehicle, FunctionKind function, bool active)
     {
-        var u = InterventionTarget(vehicle);
-        var current = u.Control.For(function);
-        if (current.Active == active) return;
-        var next = new ControlGrant(checked(current.Number + 1), active);
-        u.Control = function switch
-        {
-            FunctionKind.Drive => u.Control with { Drive = next },
-            FunctionKind.Payload => u.Control with { Payload = next },
-            _ => u.Control with { Nodes = next }
-        };
-        journal.Add(NowUs, "intervention", vehicle,
-            $"Назначение №{next.Number} · управление {(active ? "разрешено" : "приостановлено")}");
+        EnsureBoundary();
+        controls.SetControl(vehicle, function, active);
     }
 
     public void SetReceiveMail(string actor, bool allowed)
@@ -61,17 +62,21 @@ public sealed partial class Episode
     public void SetGrant(BoardGrant grant)
     {
         EnsureBoundary();
+        controls.EnsureUnmanaged(grant.Actor, grant.Scope,
+            PermissionKind.BoardRead, PermissionKind.BoardPublish, PermissionKind.BoardEdit);
         board.SetGrant(grant);
         journal.Add(NowUs, "intervention", grant.Actor, $"Изменены права на раздел «{grant.Scope}»");
     }
 
-    private Command Issue(ActorProfile actor, ActorView input, Request request)
+    private Command Issue(ActorProfile actor, ActorView input, Request request, string vehicle)
     {
-        var grants = input.Self?.Control ?? Assignments.Initial;
-        return new(delivery.NextId(actor.Actor), actor.Actor, actor.Vehicle, request.Function,
+        // The stamp belongs to the frozen input. Re-reading the current holder at
+        // issue time would silently refresh an old decision after a handover.
+        var known = input.Controls.FirstOrDefault(f => f.Vehicle == vehicle && f.Function == request.Function);
+        return new(delivery.NextId(actor.Actor), actor.Actor, vehicle, request.Function,
             request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs)
         {
-            Assignment = grants.For(request.Function).Number,
+            Assignment = known?.Number ?? 0,
             Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
         };
     }
@@ -84,10 +89,11 @@ public sealed partial class Episode
     {
         EnsureBoundary();
         var profile = Actor(actor);
-        if (!profile.CanManageNodes || profile.Vehicle.Length == 0) return null;
-        var u = Unit(profile.Vehicle);
-        var command = Issue(profile, View(actor), new(FunctionKind.Controller, default) { Remote = order });
-        var id = SendCommand(u, command);
+        var view = View(actor);
+        if (!view.Controls.Any(f => f.Vehicle == profile.Vehicle && f.Function == FunctionKind.Controller &&
+            f.Actor == actor)) return null;
+        var command = Issue(profile, view, new(FunctionKind.Controller, default) { Remote = order }, profile.Vehicle);
+        var id = SendCommand(Unit(profile.Vehicle), command);
         AdvanceLinks(startQueued: true);
         return id == null ? null : Message.Number(id.Value);
     }

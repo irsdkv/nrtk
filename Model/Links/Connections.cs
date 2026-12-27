@@ -18,6 +18,7 @@ public sealed partial class Episode
     private readonly Transport transport;
     private readonly Delivery delivery;
     private readonly Board board;
+    private readonly Controls controls;
 
     // An implicit point-to-point assignment expands into ordinary directed links.
     // A kit replaces its built-in radio with separate controller cables and relays.
@@ -108,7 +109,7 @@ public sealed partial class Episode
 
     private long NextLinkEvent()
     {
-        long next = Math.Min(transport.NextUs, Math.Min(delivery.NextUs, board.NextUs));
+        long next = Math.Min(Math.Min(transport.NextUs, controls.NextUs), Math.Min(delivery.NextUs, board.NextUs));
         foreach (var outage in Scenario.Outages)
         {
             if (outage.FromUs > NowUs) next = Math.Min(next, outage.FromUs);
@@ -120,7 +121,24 @@ public sealed partial class Episode
     private void AdvanceLinks(bool startQueued)
     {
         terminals.Refresh(NowUs);
-        transport.Settle(delivery.Completed, delivery.Receive);
+        // Rights change at the destination. Process all arrivals at this instant
+        // before acting on the commands they can invalidate.
+        transport.Settle(delivery.Completed, ReceiveAtBoundary);
+        if (arrivals.Count > 0)
+        {
+            foreach (var (message, address) in arrivals)
+                if (message.Body.PermissionChange != null) delivery.Receive(message, address);
+        }
+        controls.Advance();
+        if (arrivals.Count > 0)
+        {
+            foreach (var (message, address) in arrivals)
+                if (message.Body.Handover != null) delivery.Receive(message, address);
+            foreach (var (message, address) in arrivals)
+                if (message.Body.PermissionChange == null && message.Body.Handover == null)
+                    delivery.Receive(message, address);
+            arrivals.Clear();
+        }
         if (startQueued)
         {
             transport.Start();
@@ -138,9 +156,14 @@ public sealed partial class Episode
         }
     }
 
+    private readonly List<(Message Message, string Address)> arrivals = [];
+    private void ReceiveAtBoundary(Message message, string address) => arrivals.Add((message, address));
+
     private DeliveryResult? Deliver(Message message, string recipient)
     {
         var body = message.Body;
+        if (body.Handover != null || body.PermissionChange != null || body.ControlNotice != null)
+            return controls.Apply(message, recipient);
         if (body.Command is { } command)
         {
             var receiver = Unit(recipient);
@@ -161,8 +184,8 @@ public sealed partial class Episode
         return null;
     }
 
-    public ActorView View(string actor) => board.Project(KnowledgeOf(actor)
-        .View(NowUs) with { Addresses = delivery.Addresses(actor) });
+    public ActorView View(string actor) => controls.Project(board.Project(KnowledgeOf(actor)
+        .View(NowUs) with { Addresses = delivery.Addresses(actor) }));
 
     public bool Connection(string from, string to) => terminals.Resolve(from) is { } source &&
         terminals.Resolve(to) is { } target && transport.CanReach(source, target);

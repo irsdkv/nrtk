@@ -93,6 +93,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         }
         long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
+        if (!local && recipients.Length == 1 && actors.TryGetValue(sender, out var a) && a.Local &&
+            actors.TryGetValue(recipients[0], out var b) && b.Local && a.Vehicle == b.Vehicle)
+            local = true;
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
             body, confirm && !local ? profile.RetryUs : null, replaceKey);
         if (local)
@@ -195,7 +198,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             if (result == null) return;
             // Streams, reads and service responses do not retain an episode's worth of snapshots.
             if (message.RetryUs != null || message.Body.Command != null || message.Body.Text != null ||
-                message.Body.Forwarded != null)
+                message.Body.Forwarded != null || message.Body.Handover != null || message.Body.PermissionChange != null)
             {
                 var receipt = new Receipt(message, address, now, result);
                 received[message.Id] = receipts == null ? [receipt] : [.. receipts, receipt];

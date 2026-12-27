@@ -62,6 +62,8 @@ internal sealed class Board
         Schedule(0);
     }
 
+    public BoardGrant Grant(string actor, string scope) => readers[actor].Grants[scope];
+
     public void SetGrant(BoardGrant grant)
     {
         if (!readers.TryGetValue(grant.Actor, out var reader) || !reader.Grants.ContainsKey(grant.Scope))

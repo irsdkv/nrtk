@@ -1,0 +1,131 @@
+using static System.FormattableString;
+
+namespace Nrtk;
+
+public sealed record MailSend(string Address, string Text, Contact? Forwarded = null, bool Confirm = false);
+
+public sealed partial record ActorAction
+{
+    public Request? Command { get; init; }
+    public string? Vehicle { get; init; }
+    public MailSend? Send { get; init; }
+    public BoardEdit? Edit { get; init; }
+    public string? Read { get; init; }
+
+    internal bool Single()
+    {
+        int count = (Command != null ? 1 : 0) + (Send != null ? 1 : 0) + (Edit != null ? 1 : 0) +
+            (Read != null ? 1 : 0) + (PermissionChange != null ? 1 : 0) + (Handover != null ? 1 : 0);
+        return count == 1 && (Vehicle == null || Command != null);
+    }
+}
+
+public sealed partial class Episode
+{
+    private readonly ReferenceProgram reference = new();
+    private readonly Dictionary<string, IActorProgram> programs = [];
+    public DecisionCycle Cycle { get; }
+
+    // Loading a checkpoint does not execute anything named by the file.
+    public void Bind(string actor, IActorProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        if (!Actor(actor).Program.External || Cycle.Opened && !Cycle.TechnicalPause)
+            throw new InvalidOperationException("Нельзя заменить программу во время решения.");
+        programs[actor] = program;
+    }
+
+    private IActorProgram ResolveProgram(string actor) => !Actor(actor).Program.External ? reference :
+        programs.TryGetValue(actor, out var program) ? program :
+        throw new InvalidOperationException("Подключите программу актора.");
+
+    private bool Ready(ActorProfile actor)
+    {
+        if (!actor.Local) return true;
+        var unit = Unit(actor.Vehicle);
+        return unit.Unavailable(FunctionKind.Controller, unit.Allocate()) == null;
+    }
+
+    private void ProgramFailed(ProgramCall call, string reason) =>
+        journal.Add(NowUs, "program-error", call.Id.Actor, reason, input: call.Input,
+            decision: new(call.Id.Cycle, call.Id.Attempt, call.Memory, null));
+
+    private void Apply(DecisionResult[] group)
+    {
+        // Only changes applied on board can affect the admission of this
+        // group's commands. Remote orders keep their original queue order.
+        foreach (var result in group)
+            if (result.Reply != null)
+                foreach (var action in result.Reply.Actions)
+                    if (LocalChange(result.Call.Id.Actor, action))
+                        Dispatch(result.Call.Input, action, null);
+
+        foreach (var (call, reply) in group)
+        {
+            string actor = call.Id.Actor;
+            var input = call.Input;
+            var actions = reply?.Actions ?? [];
+            var command = actions.Length > 0 ? Prepare(input, actions[0]) : null;
+            string source = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
+            if (input.Contact is { } mark) source += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
+            string number = command == null ? "" : $"№{Message.Number(command.Id)} ";
+            string reason = reply == null ? "Не успел" : actions.Length == 0 ? $"Нет действия · {reply.Reason}" : reply.Reason;
+            journal.Add(NowUs, "decision", actor, $"{number}{reason} · {source}",
+                command?.Id, actor, input, command, new(call.Id.Cycle, call.Id.Attempt, call.Memory, reply));
+            for (int i = 0; i < actions.Length; i++)
+            {
+                var action = actions[i];
+                if (LocalChange(actor, action)) continue;
+                if (i > 0)
+                {
+                    command = Prepare(input, action);
+                    if (command != null)
+                        journal.Add(NowUs, "command", actor, $"Команда №{Message.Number(command.Id)}",
+                            command.Id, actor, request: command);
+                }
+                Dispatch(input, action, command);
+            }
+        }
+    }
+
+    private bool LocalChange(string actor, ActorAction action) =>
+        (action.Handover is { } h && Local(actor, h.Vehicle) ||
+         action.PermissionChange?.Key is { } k && (actor == k.Endpoint || Local(actor, k.Endpoint) ||
+            actors.TryGetValue(k.Endpoint, out var receiver) && receiver.Local && Local(actor, receiver.Vehicle))) && action.Single();
+
+    private Command? Prepare(ActorView input, ActorAction action)
+    {
+        if (action.Command is not { } request || !action.Single()) return null;
+        var actor = Actor(input.Actor);
+        var vehicle = action.Vehicle ?? actor.Vehicle;
+        if (!input.Controls.Any(f => f.Vehicle == vehicle && f.Function == request.Function) ||
+            !Terrain.Contains(request.Target) || request.TargetZ is double z && !double.IsFinite(z)) return null;
+        return Issue(actor, input, request, vehicle);
+    }
+
+    private void Dispatch(ActorView input, ActorAction action, Command? command)
+    {
+        string actor = input.Actor;
+        string? problem = "Проверьте вид, адресата и параметры запроса";
+        if (action.Single() && Ready(Actor(actor)))
+        {
+            if (command != null)
+            {
+                if (SendCommand(Unit(command.Vehicle), command) != null) return;
+            }
+            else if (action.Handover != null || action.PermissionChange?.Key != null)
+            {
+                if (controls.Send(input, action) != null) return;
+            }
+            else if (action.Send is { } send)
+            {
+                if ((send.Forwarded == null || input.Knows(send.Forwarded)) &&
+                    delivery.SendMail(actor, send.Address, send.Text, send.Forwarded, send.Confirm) != null) return;
+            }
+            else if (action.Edit is { Scope: not null } edit && edit.ObservedUs <= input.NowUs &&
+                board.Edit(actor, edit, NowUs)) return;
+            else if (action.Read != null && board.Read(actor, action.Read)) return;
+        }
+        journal.Add(NowUs, "action-refused", actor, problem, command?.Id, actor);
+    }
+}

@@ -74,7 +74,7 @@ internal static partial class Flight
             throw new InvalidDataException("Недопустимое сохранённое состояние полёта.");
     }
 
-    // Called only after identity and freshness checks. The fixed operator has no terrain or world reference.
+    // Called only after identity and freshness checks. The operator has no terrain or world reference.
     public static Decision? Decide(ActorProfile actor, ActorView view, Decision? payload)
     {
         var self = view.Self!;
@@ -104,7 +104,7 @@ internal static partial class Flight
         double speed = mode == AirMode.Hover ? Math.Min(plan.Speed, remaining) : plan.Speed;
         // The accepted route keeps running while another function uses this decision.
         // The altitude controller requests one second of correction from the measured height.
-        if (payload?.Request != null && !approach && mode == status.Mode &&
+        if (payload?.Request != null && !approach && mode == status.Mode && self.Guidance == actor.Destination &&
             Math.Abs(speed - status.Speed) < 1e-9 && Math.Abs(climb - status.Climb) <= self.ErrorM)
             return payload;
         return Send(new(mode, approach && mode == AirMode.Hover ? 0 : speed, approach ? -1 : climb),

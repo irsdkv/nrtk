@@ -91,7 +91,7 @@ public sealed partial class Knowledge(string actor, string vehicle)
 
     public ActorView View(long nowUs) => new(actor, nowUs, self, selfReceivedUs, contact, contactReceivedUs)
     {
-        Assignment = assignment, Inbox = inbox, Brief = brief,
+        Assignment = assignment, Inbox = inbox, Brief = brief, Settings = settings,
         Observations = observations, Feeds = feeds, Peers = peers, Streams = streams
     };
 }

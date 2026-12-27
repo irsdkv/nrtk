@@ -24,8 +24,6 @@ public static class Operators
     public static Decision Decide(ActorProfile profile, ActorView view)
     {
         var decision = Choose(profile, view);
-        if (decision.Request is { } order && view.Self?.Control?.For(order.Function).Active == false)
-            decision = new(null, "Управление приостановлено");
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
@@ -55,7 +53,11 @@ public static class Operators
         }
 
         if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
-        Decision? payload = FieldEffects.Decide(profile, view);
+        if (self.Flight == null && profile.CanDrive && self.Drive && self.Guidance is { } old &&
+            old != profile.Destination)
+            return new(new(FunctionKind.Drive, profile.Destination), "Изменение маршрута");
+
+        Decision? payload = profile.CanUsePayload ? FieldEffects.Decide(profile, view) : null;
 
         // Near the waypoint, an accepted drive continues while the operator uses the payload.
         double remaining = self.Pose.Position.DistanceTo(profile.Destination);
@@ -66,11 +68,13 @@ public static class Operators
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
         if (Flight.Decide(profile, view, payload) is { } flight) return flight;
-        if (payload != null) return payload;
+        if (payload?.Request != null) return payload;
         if (drive)
-            return new(new(FunctionKind.Drive, profile.Destination), "Движение к цели");
+            return self.Guidance == profile.Destination ? new(null, "Маршрут уже принят") :
+                new(new(FunctionKind.Drive, profile.Destination), "Движение к цели");
+        if (payload != null) return payload;
         if (!profile.CanUsePayload)
-            return new(null, "Нет права на воздействие");
+            return new(null, "Воздействие не поручено");
         if (!self.HasPayload)
             return new(null, "Нагрузка не установлена");
         if (self.Charges <= 0)

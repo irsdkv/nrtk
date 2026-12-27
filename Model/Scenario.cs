@@ -96,6 +96,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         if (PlayerSide != null && !Actors.Any(a => a.Side == PlayerSide))
             throw new InvalidDataException("Выберите сторону с доступными акторами.");
         Organization.Validate(this);
+        Controls.Validate(this);
         Knowledge.Validate(this);
         Delivery.Validate(this);
         Board.Validate(this);

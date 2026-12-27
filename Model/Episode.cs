@@ -17,7 +17,6 @@ public sealed partial class Episode : IDisposable
     private readonly Dictionary<string, BattleUnit> machines;
     private readonly Dictionary<string, ActorProfile> actors;
     private readonly Dictionary<string, Knowledge> knowledge;
-    private (ActorView Input, Decision Decision)[] pending = [];
 
     private ActorProfile Actor(string actor) => actors[actor];
     private BattleUnit Unit(string vehicle) => machines[vehicle];
@@ -58,6 +57,10 @@ public sealed partial class Episode : IDisposable
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
             (message, _, result) => board!.Reply(message, result));
         board = new(scenario, journal, delivery);
+        controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission);
+        Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
+        foreach (var actor in scenario.Actors)
+            if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
         if (saved != null)
         {
             Restore(saved);
@@ -67,7 +70,11 @@ public sealed partial class Episode : IDisposable
         ProcessEvents();
     }
 
-    public void Dispose() => journal.Dispose();
+    public void Dispose()
+    {
+        Cycle.Abort();
+        journal.Dispose();
+    }
 
     public Scenario Scenario { get; }
     public string? PlayerSide => Scenario.PlayerSide;
@@ -78,14 +85,19 @@ public sealed partial class Episode : IDisposable
     public IReadOnlyList<Entry> EventsFor(string actor) => journal.For(actor);
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
-    public bool Finished => NowUs == Scenario.DurationUs;
-    public bool CanSave => Finished || NowUs == boundaryUs;
-    public bool Paused { get; set; }
+    public bool Finished => Results.Count != 0;
+    public bool CanSave => !Cycle.Opened && (Finished || NowUs == boundaryUs);
+    public bool Paused { get => Cycle.Paused; set => Cycle.Paused = value; }
     public double Speed { get; set; } = 1;
 
     // Rendering contributes a budget. Neither a short frame nor a pause splits a model step.
     public void Advance(double realSeconds, bool stopForSave = false)
     {
+        if (Cycle.Waiting)
+        {
+            ReleaseGroup();
+            return;
+        }
         if (Paused || Finished || stopForSave && CanSave) return;
         if (!double.IsFinite(realSeconds) || realSeconds < 0 || !double.IsFinite(Speed) || Speed <= 0)
             throw new ArgumentOutOfRangeException();
@@ -97,7 +109,7 @@ public sealed partial class Episode : IDisposable
             budgetUs -= elapsed;
             Move(elapsed);
             ProcessEvents();
-            if (stopForSave && CanSave)
+            if (Cycle.Waiting || stopForSave && CanSave)
             {
                 budgetUs = 0;
                 break;
@@ -110,6 +122,13 @@ public sealed partial class Episode : IDisposable
         if (Paused) return;
         while (!Finished)
         {
+            if (Cycle.Waiting)
+            {
+                ReleaseGroup();
+                if (Cycle.TechnicalPause) return;
+                if (Cycle.Waiting) Thread.Sleep(1);
+                continue;
+            }
             Move(PlanStep());
             ProcessEvents();
         }
@@ -161,8 +180,8 @@ public sealed partial class Episode : IDisposable
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
             {
-                var inputs = Scenario.Actors.Select(a => View(a.Actor)).ToArray();
-                pending = inputs.Select(input => (input, Operators.Decide(Actor(input.Actor), input))).ToArray();
+                var inputs = Scenario.Actors.Where(Ready).Select(a => View(a.Actor)).ToArray();
+                Cycle.Open(NowUs / Scenario.IntervalUs + 1, inputs);
             }
         }
         ObserveRadio(nodes.Where(n => transport.Emitting(n.Id)).Select(n => terminals.Endpoint(n.Id)));
@@ -211,11 +230,25 @@ public sealed partial class Episode : IDisposable
             SampleSensors();
             sampleUs += Second;
         }
-        if (NowUs == boundaryUs && NowUs != 0)
-            foreach (var (input, decision) in pending) Apply(input, decision);
-        AdvanceLinks(startQueued: true);
+        if (Cycle.Opened && NowUs == boundaryUs)
+        {
+            Cycle.ReachBoundary();
+            ReleaseGroup();
+        }
+        else SettleBoundary();
+    }
 
-        if (Finished)
+    private void ReleaseGroup()
+    {
+        if (Cycle.Collect() is not { } group) return;
+        Apply(group);
+        SettleBoundary();
+    }
+
+    private void SettleBoundary()
+    {
+        AdvanceLinks(startQueued: true);
+        if (NowUs == Scenario.DurationUs)
             Results = Scenario.Goals.Select(Evaluate).ToArray();
     }
 
@@ -244,8 +277,11 @@ public sealed partial class Episode : IDisposable
     {
         var owner = Actor(actor);
         var known = KnowledgeOf(actor);
-        if (!known.Receive(reading, NowUs, owner.Interpretation, random)) return;
-        var state = reading.Self;
+        // A grant may have been withdrawn during transmission. Never refresh a
+        // delayed report from the current holder, only filter the saved values.
+        var state = Filter(actor, reading.Self);
+        if (!known.Receive(reading with { Self = state }, NowUs, owner.Interpretation, random)) return;
+        controls.Observe(actor, state);
         if (state.Vehicle != owner.Vehicle)
         {
             journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: actor);
@@ -261,32 +297,9 @@ public sealed partial class Episode : IDisposable
             state.LastResult?.CommandId, actor);
     }
 
-    private void Apply(ActorView input, Decision decision)
-    {
-        var actor = Actor(input.Actor);
-        Command? command = decision.Request is { } request
-            ? Issue(actor, input, request)
-            : null;
-        string reference = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
-        if (input.Contact is { } mark) reference += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
-        string action = command == null ? "" : $"№{Message.Number(command.Id)} ";
-        journal.Add(NowUs, "decision", actor.Actor, $"{action}{decision.Reason} · {reference}",
-            command?.Id, actor.Actor, input, command);
-        if (command != null) SendCommand(Unit(command.Vehicle), command);
-        if (decision.Briefing is { } note)
-        {
-            delivery.SendMail(actor.Actor, note.Address, note.Text, confirm: true);
-            if (note.Scope != null)
-                board.Edit(actor.Actor, new(note.Scope, actor.Vehicle, 0, actor.Destination, note.Text, input.NowUs, 0), NowUs);
-        }
-    }
-
     private void Admit(BattleUnit u, Command command)
     {
-        string? reason = Operators.Rejection(Actor(command.Actor), command, NowUs);
-        if (reason == null && (u.Control.For(command.Function) is not { Active: true } assignment ||
-            assignment.Number != command.Assignment))
-            reason = "Назначение управления недействительно";
+        string? reason = controls.Rejection(u, command);
         var power = u.Allocate();
         if (u.Unavailable(FunctionKind.Controller, power) != null)
             reason = "Контроллер недоступен";

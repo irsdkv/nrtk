@@ -1,0 +1,111 @@
+using System.Collections.Immutable;
+
+namespace Nrtk;
+
+public sealed record Feed(string Source, bool Telemetry = true, bool Live = false);
+public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000);
+public sealed record PeerTelemetry(Telemetry State, long ReceivedUs);
+public sealed record ObservationSlice(string Source, long Sequence, long SampleUs,
+    ImmutableArray<Observation> Observations)
+{
+    public bool Equals(ObservationSlice? other) => other != null && Source == other.Source &&
+        Sequence == other.Sequence && SampleUs == other.SampleUs && Observations.SequenceEqual(other.Observations);
+
+    public override int GetHashCode() => HashCode.Combine(Source, Sequence, SampleUs);
+}
+
+public sealed record ReceivedSlice(ObservationSlice Slice, long ReceivedUs,
+    Contact? LastContact = null, long? ContactReceivedUs = null);
+
+public sealed partial record Scenario
+{
+    public LiveProfile Live { get; init; } = new();
+}
+
+public sealed partial record ActorProfile
+{
+    public Feed[] Feeds { get; init; } = [];
+}
+
+public sealed partial record ActorView
+{
+    public ImmutableArray<Feed> Feeds { get; init; } = [];
+    public ImmutableArray<PeerTelemetry> Peers { get; init; } = [];
+    public ImmutableArray<ReceivedSlice> Streams { get; init; } = [];
+}
+
+public sealed partial class Knowledge
+{
+    private ImmutableArray<Feed> feeds = [new(vehicle)];
+    private ImmutableArray<PeerTelemetry> peers = [];
+    private ImmutableArray<ReceivedSlice> streams = [];
+
+    public Knowledge(ActorProfile profile) : this(profile.Actor, profile.Vehicle)
+    {
+        feeds = profile.Feeds.Any(f => f.Source == profile.Vehicle)
+            ? [.. profile.Feeds] : [new(profile.Vehicle), .. profile.Feeds];
+    }
+
+    internal static void Validate(Scenario scenario)
+    {
+        if (scenario.Live.Bytes <= 0 || scenario.Live.LifetimeUs <= 0 ||
+            scenario.Live.LifetimeUs > long.MaxValue - scenario.DurationUs)
+            throw new InvalidDataException("Проверьте объём и срок доставки порций наблюдения.");
+        foreach (var actor in scenario.Actors)
+            if (actor.Feeds.Any(f => f == null ||
+                !scenario.Actors.Any(a => a.Vehicle == f.Source && a.Side == actor.Side)) ||
+                actor.Feeds.DistinctBy(f => f.Source).Count() != actor.Feeds.Length)
+                throw new InvalidDataException($"Проверьте источники данных для {actor.Actor}.");
+    }
+
+    internal Feed? Access(string source) => feeds.FirstOrDefault(f => f.Source == source);
+
+    internal void SetFeed(Feed feed)
+    {
+        var current = Access(feed.Source) ?? throw new ArgumentException("Неизвестный источник данных.");
+        feeds = feeds.Replace(current, feed);
+    }
+
+    private bool ReceivePeer(Telemetry state, long receivedUs)
+    {
+        var previous = peers.FirstOrDefault(p => p.State.Vehicle == state.Vehicle);
+        if (state.Sequence <= previous?.State.Sequence) return false;
+        var next = new PeerTelemetry(KeepNavigation(state, previous?.State), receivedUs);
+        peers = previous == null ? peers.Add(next) : peers.Replace(previous, next);
+        return true;
+    }
+
+    internal bool ReceiveLive(ObservationSlice slice, long receivedUs)
+    {
+        if (Access(slice.Source)?.Live != true) return false;
+        var previous = streams.FirstOrDefault(s => s.Slice.Source == slice.Source);
+        if (slice.Sequence <= previous?.Slice.Sequence) return false;
+        var latest = slice.Observations.Select(o => o.Area).OfType<Contact>().MaxBy(c => c.SampleUs);
+        var next = latest != null && (previous?.LastContact == null || latest.SampleUs > previous.LastContact.SampleUs)
+            ? new ReceivedSlice(slice, receivedUs, latest, receivedUs)
+            : new ReceivedSlice(slice, receivedUs, previous?.LastContact, previous?.ContactReceivedUs);
+        streams = previous == null ? streams.Add(next) : streams.Replace(previous, next);
+        return true;
+    }
+
+    private void RestoreStreams(ActorView view, long nowUs)
+    {
+        // A revoked source still owns its last delivered value. Check its identity, not today's grant.
+        if (view.Feeds.Any(f => f == null) ||
+            !view.Feeds.Select(f => f.Source).SequenceEqual(feeds.Select(f => f.Source)) ||
+            view.Peers.Any(p => p?.State == null || p.State.Vehicle == vehicle || Access(p.State.Vehicle) == null ||
+                p.State.Sequence <= 0 || p.State.SampleUs < 0 || p.State.SampleUs > p.ReceivedUs ||
+                p.State.NavigationUs > p.State.SampleUs || p.ReceivedUs > nowUs) ||
+            view.Peers.DistinctBy(p => p.State.Vehicle).Count() != view.Peers.Length ||
+            view.Streams.Any(s => s?.Slice == null || Access(s.Slice.Source) == null ||
+                s.Slice.Sequence <= 0 || s.Slice.SampleUs < 0 || s.Slice.SampleUs > s.ReceivedUs ||
+                s.ReceivedUs > nowUs || s.Slice.Observations.Any(o => Invalid(o, s.Slice.Source, s.Slice.SampleUs)) ||
+                (s.LastContact == null) != (s.ContactReceivedUs == null) || s.ContactReceivedUs > s.ReceivedUs ||
+                s.LastContact is { } c && (c.Source != s.Slice.Source || c.SampleUs > s.ContactReceivedUs || c.ErrorM <= 0)) ||
+            view.Streams.DistinctBy(s => s.Slice.Source).Count() != view.Streams.Length)
+            throw new InvalidDataException("Проверьте источники и время получения сохранённых данных.");
+        feeds = view.Feeds;
+        peers = view.Peers;
+        streams = view.Streams;
+    }
+}

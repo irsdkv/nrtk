@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace Nrtk;
@@ -20,12 +21,13 @@ public sealed record Observation(SensorChannel Channel, long SampleUs, bool ByOp
 
 public sealed partial record ActorView
 {
-    public IReadOnlyList<Observation> Observations { get; init; } = [];
+    public ImmutableList<Observation> Observations { get; init; } = [];
 
     // Decision inputs retain value equality across save/load, including the measured rows.
     public bool Equals(ActorView? other) => other != null && Actor == other.Actor && NowUs == other.NowUs &&
         Self == other.Self && SelfReceivedUs == other.SelfReceivedUs && Contact == other.Contact &&
-        ContactReceivedUs == other.ContactReceivedUs && Observations.SequenceEqual(other.Observations);
+        ContactReceivedUs == other.ContactReceivedUs && Observations.SequenceEqual(other.Observations) &&
+        Feeds.SequenceEqual(other.Feeds) && Peers.SequenceEqual(other.Peers) && Streams.SequenceEqual(other.Streams);
 
     public override int GetHashCode() => HashCode.Combine(Actor, NowUs, Self, SelfReceivedUs, Contact, ContactReceivedUs);
 }

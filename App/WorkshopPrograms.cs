@@ -21,7 +21,7 @@ public partial class Workshop
         path.MouseEntered += () => path.TooltipText = path.Text;
         path.PlaceholderText = "Полный путь к исполняемому файлу";
         if (trusted.TryGetValue(actor.Actor, out var approved)) path.Text = approved.Path;
-        else if (spec.External) Note("Файл не подключён. Подтвердите запуск перед боем или выберите контрольную программу.");
+        else if (spec.External) Note("Файл не подключён. Выберите файл и подтвердите запуск или назначьте контрольную программу.");
         if (spec.External)
             form.AddChild(Act("Назначить контрольную программу", () =>
                 UpdatePlan(WithActor(actor with { Program = ProgramSpec.Reference })), null, true));
@@ -67,7 +67,7 @@ public partial class Workshop
                 if (actor.Side == scenario.PlayerSide && !offered.AcceptsText)
                     throw new InvalidDataException($"Программа «{offered.Id}» не поддерживает текст, необходимый игроку.");
                 trusted[actor.Actor] = (actor.Role, offered, file);
-                UpdatePlan(WithActor(actor with { Program = offered }));
+                UpdatePlan(WithActor(actor with { Program = offered }), approvedActor: actor.Actor);
             });
         }, Teal, true));
         actions.AddChild(Act("Сбросить выбор", () =>

@@ -11,7 +11,7 @@ public partial class Workshop
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";
-    private readonly Stack<(Plan Plan, string? Source)> undo = new();
+    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor)> undo = new();
     private Scenario scenario = null!;
     private LineEdit planName = null!;
     private Label status = null!;
@@ -124,7 +124,7 @@ public partial class Workshop
             Vehicles = plan.Data.Vehicles.Select(v => v with { Side = plan.Data.SideOf(v.Vehicle) }).ToArray()
         };
         Organization.Validate(data);
-        if (!initial) undo.Push((new(planName.Text, scenario), currentName));
+        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null));
         trusted.Clear();
         scenario = data;
         tab = 0;
@@ -157,16 +157,18 @@ public partial class Workshop
         Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
     }
 
-    private void UpdatePlan(Scenario next)
+    private void UpdatePlan(Scenario next, string? approvedActor = null)
     {
-        undo.Push((new(planName.Text, scenario), currentName));
+        undo.Push((new(planName.Text, scenario), currentName, approvedActor));
         scenario = next;
         RecordPlan();
     }
 
     private void Undo()
     {
-        var (previous, source) = undo.Pop();
+        var (previous, source, approvedActor) = undo.Pop();
+        // Different files can advertise identical program metadata.
+        if (approvedActor != null) trusted.Remove(approvedActor);
         currentName = source;
         scenario = previous.Data;
         planName.Text = previous.Name;

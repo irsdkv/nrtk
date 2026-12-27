@@ -1,0 +1,246 @@
+namespace Nrtk;
+
+public sealed record TransportResource(string Id, double BytesPerSecond);
+public sealed record TransportLink(string Id, string From, string To, string[] Resources,
+    double BytesPerSecond, long LatencyUs, double Success = 1, bool Multicast = false, string? Line = null);
+
+internal sealed record Endpoint(string Address, string Node);
+internal readonly record struct LinkCondition(double BytesPerSecond, double Success,
+    double SourceBytesPerSecond = double.PositiveInfinity);
+
+// Paths contain link IDs. An empty path is a source waiting for its first route.
+// Each batch occupies one queue slot (measured in bytes) or one physical transfer.
+internal sealed partial class Transport
+{
+    internal sealed record Copy(Endpoint Target, string[] Path);
+    internal sealed record Batch(Message Message, int Attempt, string Node, long QueuedUs,
+        int Hop, Copy[] Copies, long RecheckUs = long.MaxValue);
+    internal sealed record Active(Batch Batch, double[] Chances, double Rate, long SinceUs, double PriorBytes);
+    internal sealed record Flight(Batch Batch, long DueUs);
+    internal sealed record State(long NowUs, double ReleasedBytes, Batch[] Waiting, Active[] Sending, Flight[] Sent);
+
+    private readonly Dictionary<string, TerminalProfile> nodes;
+    private readonly Dictionary<string, TransportLink> links;
+    private readonly Dictionary<string, double> rates;
+    private readonly ILookup<string, TransportLink> outgoing;
+    private readonly Func<string, TerminalState> status;
+    private readonly Func<TransportLink, LinkCondition> condition;
+    private readonly Func<string, bool>? startSender;
+    private readonly Action<string>? stopSender;
+    private readonly Random random;
+    private readonly Journal journal;
+    private readonly List<Batch> waiting = [];
+    private readonly List<Active> active = [];
+    private readonly List<Flight> sent = [];
+    private readonly HashSet<string> occupied = [];
+    private double releasedBytes;
+
+    public Transport(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources,
+        Func<string, TerminalState> status, Func<TransportLink, LinkCondition> condition,
+        Random random, Journal journal, Func<string, bool>? startSender = null, Action<string>? stopSender = null)
+    {
+        Validate(nodes, links, resources);
+        this.nodes = nodes.ToDictionary(n => n.Id);
+        this.links = links.ToDictionary(l => l.Id);
+        var bandwidth = resources.ToDictionary(r => r.Id, r => r.BytesPerSecond);
+        rates = links.ToDictionary(l => l.Id, l => Math.Min(l.BytesPerSecond, l.Resources.Min(r => bandwidth[r])));
+        outgoing = links.OrderBy(l => l.Id, StringComparer.Ordinal).ToLookup(l => l.From);
+        this.status = status;
+        this.condition = condition;
+        this.random = random;
+        this.journal = journal;
+        this.startSender = startSender;
+        this.stopSender = stopSender;
+    }
+
+    public static void Validate(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources)
+    {
+        static bool Invalid(double rate) => !double.IsFinite(rate) || rate <= 0;
+        var names = new HashSet<string>();
+        var channels = new HashSet<string>();
+        var edges = new HashSet<string>();
+        if (nodes.Any(n => n == null || string.IsNullOrWhiteSpace(n.Id) || !names.Add(n.Id) || n.QueueBytes <= 0) ||
+            resources.Any(r => r == null || string.IsNullOrWhiteSpace(r.Id) || !channels.Add(r.Id) || Invalid(r.BytesPerSecond)) ||
+            links.Any(l => l == null || string.IsNullOrWhiteSpace(l.Id) || !edges.Add(l.Id) ||
+                !names.Contains(l.From) || !names.Contains(l.To) || l.From == l.To ||
+                l.Resources.Length == 0 || l.Resources.Distinct().Count() != l.Resources.Length ||
+                !l.Resources.All(channels.Contains) || Invalid(l.BytesPerSecond) || l.LatencyUs < 0 ||
+                !double.IsFinite(l.Success) || l.Success is < 0 or > 1))
+            throw new InvalidDataException("Проверьте узлы, очереди, соединения, скорость, задержку и вероятность доставки.");
+    }
+
+    public long NowUs { get; private set; }
+    public bool Sending(string node)
+    {
+        foreach (var a in active)
+            if (a.Batch.Node == node) return true;
+        return false;
+    }
+
+    public bool Emitting(string node)
+    {
+        foreach (var a in active)
+            if (a.Batch.Node == node && Edge(a.Batch).Line == null) return true;
+        return false;
+    }
+
+    public bool Receiving(string node)
+    {
+        foreach (var a in active)
+            for (int i = 0; i < a.Batch.Copies.Length; ++i)
+                if (a.Chances[i] >= 0 && links[a.Batch.Copies[i].Path[a.Batch.Hop]].To == node) return true;
+        return false;
+    }
+    public double SentBytes => releasedBytes + active.Sum(Progress);
+
+    private TransportLink Edge(Batch batch) => links[batch.Copies[0].Path[batch.Hop]];
+    private long After(long us) => NowUs > long.MaxValue - us ? long.MaxValue : NowUs + us;
+    private double Progress(Active a) => Math.Min(a.Batch.Message.Bytes, a.PriorBytes + (NowUs - a.SinceUs) * a.Rate / 1e6);
+
+    // Anchor completion at the last rate change. Additional model steps and saves
+    // do not re-round the remaining duration or accumulate integration error.
+    private static long Finish(Active a)
+    {
+        double us = Math.Ceiling((a.Batch.Message.Bytes - a.PriorBytes) * 1e6 / a.Rate);
+        return us >= long.MaxValue - a.SinceUs ? long.MaxValue : a.SinceUs + Math.Max(1, (long)us);
+    }
+
+    public long NextUs
+    {
+        get
+        {
+            long next = long.MaxValue;
+            foreach (var b in waiting) next = Math.Min(next, Math.Min(b.Message.DeadlineUs, b.RecheckUs));
+            foreach (var a in active) next = Math.Min(next, Math.Min(a.Batch.Message.DeadlineUs, Finish(a)));
+            foreach (var f in sent) next = Math.Min(next, Math.Min(f.Batch.Message.DeadlineUs, f.DueUs));
+            return next;
+        }
+    }
+
+    private bool Ready(TransportLink link) =>
+        status(link.To) == TerminalState.Ready && condition(link).BytesPerSecond > 0;
+
+    private string[] Route(string from, string to, int bytes)
+    {
+        if (status(from) != TerminalState.Ready) return [];
+        var reached = new Dictionary<string, TransportLink>();
+        var frontier = new Queue<string>();
+        frontier.Enqueue(from);
+        while (frontier.TryDequeue(out var node))
+        {
+            foreach (var edge in outgoing[node])
+            {
+                if (edge.To == from || reached.ContainsKey(edge.To) ||
+                    edge.To != to && (!nodes[edge.To].Relay || nodes[edge.To].QueueBytes < bytes) ||
+                    !Ready(edge)) continue;
+                reached.Add(edge.To, edge);
+                if (edge.To == to)
+                {
+                    var path = new List<string>();
+                    for (var end = to; end != from; end = reached[end].From) path.Add(reached[end].Id);
+                    path.Reverse();
+                    return [.. path];
+                }
+                frontier.Enqueue(edge.To);
+            }
+        }
+        return [];
+    }
+
+    private bool Compatible(Batch a, Batch b)
+    {
+        if (a.Node != b.Node || a.Message != b.Message || a.Hop != b.Hop ||
+            a.Attempt != b.Attempt || a.RecheckUs != long.MaxValue || b.RecheckUs != long.MaxValue) return false;
+        var x = Edge(a);
+        var y = Edge(b);
+        return x.Multicast && y.Multicast && x.BytesPerSecond == y.BytesPerSecond &&
+            (x.Id == y.Id || x.Line == null && y.Line == null &&
+            x.Resources.Length == y.Resources.Length && x.Resources.All(y.Resources.Contains));
+    }
+
+    private void Group(List<Batch> queue, Batch b)
+    {
+        int index = queue.FindIndex(other => Compatible(other, b));
+        if (index < 0) queue.Add(b);
+        else queue[index] = queue[index] with { Copies = [.. queue[index].Copies, .. b.Copies] };
+    }
+
+    private long Available(string node)
+    {
+        long free = nodes[node].QueueBytes;
+        foreach (var b in waiting)
+            if (b.Node == node && b.Message.DeadlineUs > NowUs) free -= b.Message.Bytes;
+        return free;
+    }
+
+    public string[] TrySend(Message message, int attempt, string origin, Endpoint[] destinations)
+    {
+        if (destinations.Length == 0 || message.Bytes <= 0 || message.DeadlineUs <= NowUs ||
+            status(origin) == TerminalState.Destroyed) return [];
+        var batches = new List<Batch>();
+        foreach (var target in destinations.OrderBy(d => d.Address, StringComparer.Ordinal))
+        {
+            var path = Route(origin, target.Node, message.Bytes);
+            Group(batches, new(message, attempt, origin, NowUs, 0, [new(target, path)],
+                path.Length == 0 ? After(1_000_000) : long.MaxValue));
+        }
+
+        long free = Available(origin);
+        if (message.ReplaceKey != null)
+        {
+            bool Replaceable(Batch b) => b.Hop == 0 && b.Node == origin && b.Message.Sender == message.Sender &&
+                b.Message.ReplaceKey == message.ReplaceKey && b.Message.Recipients.Length == message.Recipients.Length &&
+                b.Message.Recipients.All(message.Recipients.Contains) && b.Message.DeadlineUs > NowUs;
+            foreach (var b in waiting)
+                if (Replaceable(b)) free += b.Message.Bytes;
+            if ((long)batches.Count * message.Bytes > free)
+            {
+                Log(batches[0], "overflow", "недостаточно места для снимка", true);
+                return [];
+            }
+            waiting.RemoveAll(b =>
+            {
+                if (!Replaceable(b)) return false;
+                Log(b, "replaced", "заменён новым снимком");
+                return true;
+            });
+        }
+
+        var accepted = new List<string>();
+        foreach (var b in batches)
+        {
+            if (free < message.Bytes)
+            {
+                Log(b, "overflow", "очередь заполнена", true);
+                continue;
+            }
+            waiting.Add(b);
+            free -= message.Bytes;
+            foreach (var c in b.Copies) accepted.Add(c.Target.Address);
+            Log(b, "queued", "в очереди", true);
+        }
+        return [.. accepted];
+    }
+
+    public void CancelWaiting(long messageId, string address)
+    {
+        for (int i = waiting.Count - 1; i >= 0; --i)
+        {
+            var b = waiting[i];
+            if (b.Hop != 0 || b.Message.Id != messageId) continue;
+            var kept = b.Copies.Where(c => c.Target.Address != address).ToArray();
+            if (kept.Length == 0) waiting.RemoveAt(i);
+            else waiting[i] = b with { Copies = kept };
+        }
+    }
+
+    private void Log(Batch b, string kind, string text, bool local = false)
+    {
+        var m = b.Message;
+        string source = b.Hop == 0 ? m.Sender : b.Node;
+        bool visible = local && b.Hop == 0 && m.Body.Ack == null;
+        string targets = visible ? "" : " → " + string.Join(", ", b.Copies.Select(c => c.Target.Address));
+        journal.Add(NowUs, kind, source, $"№{m.Id} · попытка {b.Attempt}{targets}. {text}",
+            m.Body.Command?.Id, visible ? m.Sender : null);
+    }
+}

@@ -37,6 +37,18 @@ public sealed class Journal
     private readonly List<Entry> entries = [];
     public IReadOnlyList<Entry> Entries => entries.AsReadOnly();
 
+    internal void Restore(Entry[] history, long nowUs)
+    {
+        long previous = 0;
+        foreach (var entry in history)
+        {
+            if (entry.Order != entries.Count + 1 || entry.TimeUs < previous || entry.TimeUs > nowUs)
+                throw new InvalidDataException("Нарушен порядок сохранённой истории.");
+            previous = entry.TimeUs;
+            entries.Add(entry);
+        }
+    }
+
     // Hidden events must not leave sequence gaps in the participant's timeline.
     public IReadOnlyList<Entry> For(string actor) => entries
         .Where(e => e.Audience != null && e.Audience == actor)

@@ -22,7 +22,7 @@ public sealed partial class Episode
     public static Episode Load(string catalogJson, string scenarioJson, long? cutReturnUs = null) =>
         new(Scenario.Read<Catalog>(catalogJson), Scenario.Read<Scenario>(scenarioJson), cutReturnUs);
 
-    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs)
+    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null)
     {
         Scenario = scenario;
         var builds = scenario.Resolve(catalog, Terrain);
@@ -37,6 +37,12 @@ public sealed partial class Episode
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
         cutUs = cutReturnUs ?? long.MaxValue;
+        if (saved != null)
+        {
+            random = new EpisodeRandom(saved.Random);
+            Restore(saved);
+            return;
+        }
         random = new EpisodeRandom(scenario.Seed);
         journal.Add(0, "start", Terrain.Id, $"Начало боя · генератор {scenario.Seed}");
         ProcessEvents();

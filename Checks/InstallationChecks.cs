@@ -21,10 +21,15 @@ static class InstallationChecks
             battle.View(first.Actor).Self is { Camera: true } &&
             battle.EventsFor(first.Actor).All(e => e.Kind != "intervention"),
             "The first received reading predates the switch. The operator cannot see current research interventions.");
+        var resumed = Episode.Resume(battle.Snapshot());
+        Check.That(resumed.Snapshot() == battle.Snapshot(), "Loading must restore a moving winch without re-sampling.");
         battle.Advance(1);
         Check.That(battle.View(first.Actor).Self is { Camera: false } && battle.Machines[0].Drive,
             "Only the next delivered reading reflects the camera outage; movement still has power.");
         battle.RunToEnd();
+        resumed.RunToEnd();
+        Check.That(resumed.Snapshot() == battle.Snapshot(),
+            "The continued run preserves part poses, detached cargo, fuel, journal and all decisions.");
         var left = battle.Inspect(a);
         var right = battle.Inspect(b);
         Check.That(left.Design.Get("box").Parent == null && right.Design.Get("box").Parent == "winch" &&

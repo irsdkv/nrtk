@@ -1,0 +1,95 @@
+namespace Nrtk;
+
+public sealed partial class Episode
+{
+    // The only legal checkpoint is after a complete group, before any next call.
+    // Both built-in operators are stateless. Their inputs come from delivered
+    // knowledge and the immutable assignments, not from re-reading the world.
+    private const string ProgramId = "operators/1/stateless";
+    private sealed record SavedBattle(int Format, string Program, Scenario Scenario, Catalog Catalog,
+        long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
+        Entry[] History, Outcome[] Results);
+    private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, long RequestCount,
+        string? SampleProblem,
+        ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
+        EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage);
+    private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
+
+    public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
+
+    // Retain only installed build versions. A later catalog edit must not be
+    // consulted by either a continuation or a fresh start from these inputs.
+    private Catalog Installed() =>
+        new(2, units.Select(u => u.Build).DistinctBy(b => (b.Id, b.Version)).ToArray());
+
+    public Episode Restart() => new(Installed(), Scenario, CutReturnUs);
+
+    public string Snapshot()
+    {
+        if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");
+        var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.RequestCount,
+            u.SampleProblem, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
+                new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
+            u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture())).ToArray();
+        return Scenario.Write(new SavedBattle(1, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
+            random.Capture(), states, [.. effects], [.. Events], [.. Results]));
+    }
+
+    public static Episode Resume(string json)
+    {
+        var saved = Scenario.Read<SavedBattle>(json);
+        if (saved.Format != 1 || saved.Program != ProgramId)
+            throw new InvalidDataException("Неизвестный формат сохранения или программа оператора.");
+        return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved);
+    }
+
+    private void Restore(SavedBattle saved)
+    {
+        NowUs = saved.NowUs;
+        if (NowUs < 0 || NowUs > Scenario.DurationUs || !Finished && NowUs % Scenario.IntervalUs != 0 ||
+            saved.Units.Length != units.Length || saved.Results.Length != (Finished ? units.Length : 0) ||
+            saved.Results.Zip(units).Any(pair => pair.First?.Side != pair.Second.Actor.Side) ||
+            saved.History.FirstOrDefault() is not { Kind: "start", TimeUs: 0 })
+            throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
+
+        boundaryUs = NowUs;
+        sampleUs = NowUs - NowUs % Second + Second;
+        Results = saved.Results;
+        journal.Restore(saved.History, NowUs);
+        foreach (var (u, state) in units.Zip(saved.Units))
+        {
+            if (state.Link.NowUs != NowUs || state.RequestCount != state.Link.Operations.Length ||
+                state.Parts.Length != u.Design.Parts.Length || !Terrain.Contains(state.Pose.Position) ||
+                state.Connections.Except(u.Design.Connections).Any())
+                throw new InvalidDataException($"Повреждено состояние машины «{u.Actor.Vehicle}».");
+
+            // Rejoin mutable placement with the exact physical profiles stored
+            // once in the embedded build. Loose coordinates are already world poses.
+            var parts = state.Parts.Select((p, i) =>
+            {
+                var part = u.Design.Parts[i];
+                if (part.Id != p.Id) throw new InvalidDataException("Изменён состав установленной техники.");
+                return part with { Parent = p.Parent, Mount = p.Mount, Local = p.Local, Cargo = p.Cargo, Offset = p.Offset };
+            }).ToArray();
+            u.Assembly.Design = u.Design with { Parts = parts, Connections = state.Connections };
+            u.Design.Validate();
+            u.Pose = state.Pose;
+            u.Target = state.Target;
+            u.Result = state.Result;
+            u.SampleProblem = state.SampleProblem;
+            u.RequestCount = state.RequestCount;
+            u.Knowledge.Restore(state.Knowledge, NowUs);
+            u.Link.Restore(state.Link);
+            u.Equipment.Restore(state.Equipment);
+            u.Payload.Restore(state.Damage, NowUs);
+            u.Mechanics.Restore(state.Mechanics);
+        }
+        foreach (var effect in saved.Effects)
+        {
+            if (effect.DueUs <= NowUs || !units.Any(u => u.Actor.Vehicle == effect.Command.Vehicle &&
+                u.Actor.Actor == effect.Command.Actor && u.Build.Effect == effect.Profile))
+                throw new InvalidDataException("Неверный срок или источник ожидающего воздействия.");
+            effects.Add(effect);
+        }
+    }
+}

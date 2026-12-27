@@ -55,12 +55,20 @@ static class EpisodeChecks
         Check.That(!framed.CanSave && framed.Paused && pausedAt is > 2_000_000 and < 3_000_000 && framed.NowUs == pausedAt &&
             framed.Events.Count == count && frozen.SequenceEqual(framed.Machines),
             "Pause between decisions must freeze motion, energy and messages.");
+        try
+        {
+            framed.Snapshot();
+            throw new Exception("Saving an unfinished decision must be rejected.");
+        }
+        catch (InvalidOperationException) { }
         framed.Paused = false;
         framed.Speed = 4;
         framed.Advance(5, stopForSave: true);
         Check.That(framed.CanSave && framed.NowUs == 3_000_000 &&
             framed.Events.Count(e => e.Kind == "decision") == 6,
             "Stop after both results at the next boundary, before starting any new call.");
+        framed = Episode.Resume(framed.Snapshot());
+        framed.Speed = 4;
         for (int i = 0; i < 600 && !framed.Finished; i++)
         {
             framed.Advance((i % 3 + 1) / 60.0);
@@ -70,10 +78,24 @@ static class EpisodeChecks
             framed.Results.SequenceEqual(battle.Results) && framed.Machines.SequenceEqual(battle.Machines),
             "Variable frames, speed and view reads must not change the event sequence or state.");
 
+        var pending = Episode.Load(catalog, scenario);
+        pending.Advance(18);
+        string snapshot = pending.Snapshot();
+        Check.That(JsonNode.Parse(snapshot)!["Effects"]!.AsArray().Count > 0,
+            "Exercise a pending impact and the recovery timer.");
+        var continued = Episode.Resume(snapshot);
+        continued.RunToEnd();
+        Check.That(continued.Snapshot() == battle.Snapshot(),
+            "Continuation must not reapply a decision, reroll an earlier estimate or drop a pending effect.");
+
         var cut = Episode.Load(catalog, scenario, 2_100_000);
         cut.Advance(2);
         var before = cut.View(first.Actor);
+        var alternative = Episode.Resume(cut.Snapshot());
         cut.RunToEnd();
+        alternative.RunToEnd();
+        Check.That(cut.Snapshot() == alternative.Snapshot(),
+            "An outstanding message and the future return cut must survive a save.");
         var after = cut.View(first.Actor);
         Check.That(before.Self != null && after == before with { NowUs = cut.NowUs } &&
             cut.Machines[0].Pose.Position == first.Destination && !cut.Machines[0].Payload &&
@@ -98,9 +120,18 @@ static class EpisodeChecks
         input["Goals"]![1]!["Function"] = "Drive";
         var partial = Episode.Load(catalog, input.ToJsonString());
         partial.RunToEnd();
-        Check.That(partial.CanSave && partial.NowUs == 25_500_000 && partial.Events.Count(e => e.Kind == "decision") == 50 &&
+        Check.That(Episode.Resume(partial.Snapshot()).Snapshot() == partial.Snapshot() &&
+            partial.CanSave && partial.NowUs == 25_500_000 && partial.Events.Count(e => e.Kind == "decision") == 50 &&
             partial.Results.Count(r => r.Achieved) == 1,
             "A fractional tail advances the world without extra decisions. Goals are independent.");
+        var broken = JsonNode.Parse(partial.Snapshot())!;
+        broken["Results"]![0] = null;
+        try
+        {
+            Episode.Resume(broken.ToJsonString());
+            throw new InvalidOperationException("A finished save must contain the result for each side.");
+        }
+        catch (InvalidDataException) { }
         input["DurationUs"] = 1_000_000;
         input["Actors"]![0]!["Local"] = true;
         var local = Episode.Load(catalog, input.ToJsonString());
@@ -161,7 +192,11 @@ static class EpisodeChecks
         {
             var battle = Episode.Load(Scenario.Write(new Catalog(2, [build with { Design = design }])),
                 Scenario.Write(scenario with { DurationUs = 4_000_000 }));
+            battle.Advance(1);
+            var resumed = Episode.Resume(battle.Snapshot());
             battle.RunToEnd();
+            resumed.RunToEnd();
+            Check.That(battle.Events.SequenceEqual(resumed.Events), "Loading cannot create a second outage report.");
             return battle;
         }
 

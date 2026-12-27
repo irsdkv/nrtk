@@ -24,5 +24,19 @@ public sealed class Knowledge(string actor, string vehicle)
         return true;
     }
 
+    internal void Restore(ActorView view, long nowUs)
+    {
+        if (view.Actor != actor || view.NowUs != nowUs ||
+            (view.Self == null) != (view.SelfReceivedUs == null) ||
+            (view.Contact == null) != (view.ContactReceivedUs == null) ||
+            view.Self is { } own && (own.Vehicle != vehicle || own.SampleUs > view.SelfReceivedUs || view.SelfReceivedUs > nowUs) ||
+            view.Contact is { } mark && (mark.Source != vehicle || mark.SampleUs > view.ContactReceivedUs || view.ContactReceivedUs > nowUs))
+            throw new InvalidDataException("Сведения не соответствуют оператору или времени записи.");
+        self = view.Self;
+        selfReceivedUs = view.SelfReceivedUs;
+        contact = view.Contact;
+        contactReceivedUs = view.ContactReceivedUs;
+    }
+
     public ActorView View(long nowUs) => new(actor, nowUs, self, selfReceivedUs, contact, contactReceivedUs);
 }

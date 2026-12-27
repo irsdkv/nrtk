@@ -111,6 +111,11 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException($"Не найдена машина или версия сборки для {actor.Actor}.");
             if (!terrain.Contains(placement.Start.Position) || !terrain.Contains(actor.Destination))
                 throw new InvalidDataException($"Недопустимая точка старта или назначения для {actor.Vehicle}.");
+            try { Flight.Validate(actor, build); }
+            catch (InvalidDataException error)
+            {
+                throw new InvalidDataException($"{actor.Vehicle} · {build.Id} · {error.Message}", error);
+            }
             return build;
         }).ToArray();
     }

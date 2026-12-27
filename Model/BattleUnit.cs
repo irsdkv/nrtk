@@ -125,6 +125,7 @@ internal sealed partial class BattleUnit
         var power = Allocate();
         return new(Actor.Vehicle, Actor.Side, Pose, Equipment.EnergyUj, Equipment.Charges,
             Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
-            Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin);
+            Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin)
+            { Flight = Nrtk.Flight.Inspect(this) };
     }
 }

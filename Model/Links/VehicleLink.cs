@@ -56,13 +56,14 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
 
     // The episode settles energy for the elapsed interval before applying availability changes.
     public void Advance(long nowUs, bool radioAvailable, bool returnEnabled,
-        Action<Command> admit, Action<Reading> receive)
+        Action<Command> admit, Action<Reading> receive, bool startQueued = true)
     {
         if (nowUs < now || nowUs > NextUs)
             throw new ArgumentOutOfRangeException(nameof(nowUs), "Пропущена граница события связи.");
         now = nowUs;
-        commands.Advance(now, radioAvailable, radioAvailable, admit);
-        readings.Advance(now, radioAvailable && returnEnabled, true, receive);
+        // A completed return transmission releases its power before command admission.
+        readings.Advance(now, radioAvailable && returnEnabled, true, receive, startQueued);
+        commands.Advance(now, radioAvailable, radioAvailable, admit, startQueued);
     }
 
     private sealed class Direction<T>(string from, string to, RadioProfile profile, int bytes, Journal journal)
@@ -102,7 +103,7 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
                 commandId.HasValue ? from : null);
         }
 
-        public void Advance(long now, bool connected, bool receiverReady, Action<T> receive)
+        public void Advance(long now, bool connected, bool receiverReady, Action<T> receive, bool startQueued)
         {
             if (active != null && finish == now)
             {
@@ -132,7 +133,7 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
                 }
             }
 
-            if (connected && active == null && waiting.TryDequeue(out active))
+            if (startQueued && connected && active == null && waiting.TryDequeue(out active))
             {
                 long duration = (bytes * 1_000_000L + profile.BytesPerSecond - 1) / profile.BytesPerSecond;
                 finish = checked(now + duration);

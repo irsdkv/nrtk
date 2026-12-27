@@ -1,0 +1,34 @@
+{
+  "Format": 1,
+  "Map": "valley-1",
+  "Seed": 42,
+  "DurationUs": 60000000,
+  "IntervalUs": 1000000,
+  "CommandLifetimeUs": 5000000,
+  "Vehicles": [
+    {
+      "Vehicle": "Атлас", "BuildId": "Гранит", "Version": 1,
+      "Start": { "Position": { "X": 21, "Y": 85 }, "Heading": -0.7 }
+    },
+    {
+      "Vehicle": "Вега", "BuildId": "Гранит", "Version": 1,
+      "Start": { "Position": { "X": 139, "Y": 75 }, "Heading": 2.5 }
+    }
+  ],
+  "Actors": [
+    {
+      "Side": "Север", "Actor": "Альфа", "Vehicle": "Атлас",
+      "Destination": { "X": 61, "Y": 78 },
+      "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false
+    },
+    {
+      "Side": "Юг", "Actor": "Бета", "Vehicle": "Вега",
+      "Destination": { "X": 99, "Y": 82 },
+      "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false
+    }
+  ],
+  "Goals": [
+    { "Side": "Север", "Center": { "X": 80, "Y": 80 }, "RadiusM": 25, "Function": "Payload" },
+    { "Side": "Юг", "Center": { "X": 80, "Y": 80 }, "RadiusM": 25, "Function": "Payload" }
+  ]
+}

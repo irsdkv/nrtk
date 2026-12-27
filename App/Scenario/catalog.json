@@ -1,0 +1,51 @@
+{
+  "Format": 1,
+  "Builds": [
+    {
+      "Id": "Гранит",
+      "Version": 1,
+      "Assembly": {
+        "Battery": { "CapacityUj": 18000000000, "OutputWatts": 510 },
+        "TransmitWatts": 20,
+        "SampleUj": 100000,
+        "ShotUj": 5000000,
+        "Charges": 4
+      },
+      "Drive": {
+        "SpeedMps": 3,
+        "TurnRadPerSec": 1.6,
+        "IdleWatts": 40,
+        "MaxWatts": 460,
+        "JoulesPerMeter": 108,
+        "JoulesPerRadian": 32,
+        "MassKg": 30,
+        "UphillEfficiency": 0.8,
+        "RadiusM": 1
+      },
+      "Camera": {
+        "RangeMeters": 70,
+        "Quality": 0.99,
+        "ErrorMeters": 0.5,
+        "NavigationErrorMeters": 0.1
+      },
+      "Effect": {
+        "DelayUs": 500000,
+        "BusyUs": 3000000,
+        "HitChance": 0.95,
+        "Energy": 10,
+        "TransmissionPerM": 0.999,
+        "DamagePerEnergy": 1,
+        "Durability": 12,
+        "Armor": 0.1
+      },
+      "Radio": {
+        "BytesPerSecond": 512,
+        "CommandBytes": 64,
+        "ReadingBytes": 128,
+        "LatencyUs": 500000,
+        "LifetimeUs": 10000000,
+        "QueueBytes": 8192
+      }
+    }
+  ]
+}

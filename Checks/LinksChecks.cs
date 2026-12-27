@@ -9,6 +9,34 @@ static class LinksChecks
 
     public static void Run()
     {
+        var design = AssemblyDesign.Standard();
+        var camera = design.Get("camera");
+        var port = design.PortOf("camera", "bus");
+        camera.Profile.Ports[Array.IndexOf(camera.Profile.Ports, port)] = port with { BytesPerSecond = 256 };
+        design = design with
+        {
+            Connections = [.. design.Connections.Where(c => c.From != "radio" || c.Service != Service.Data),
+                new("radio", "bus", "camera", "bus", Service.Data)]
+        };
+        design.Validate();
+        double forward = VehicleLink.DataRate(design, "radio", "controller", _ => true);
+        double back = VehicleLink.DataRate(design, "controller", "radio", _ => true);
+        var slow = new VehicleLink("a", "v", Radio, new Journal());
+        slow.Send(Drive);
+        slow.Send(Sample);
+        slow.Advance(0, true, true, _ => { }, _ => { }, commandRate: forward, readingRate: back);
+        slow.Advance(2_000_000, true, true, _ => { }, _ => { });
+        slow.Advance(2_500_000, true, true, _ => { }, _ => { });
+        Check.That(forward == 256 && back == 4096 && slow.NextUs == 4_000_000 &&
+            VehicleLink.DataRate(design, "radio", "controller", id => id != "camera") == 0,
+            "Only the relayed command slows down or loses its path on relay failure.");
+
+        var reduced = new VehicleLink("a", "v", Radio, new Journal());
+        reduced.Restore(slow.Capture());
+        reduced.Advance(3_000_000, true, true, _ => { }, _ => { }, commandRate: 128);
+        Check.That(reduced.NextUs == long.MaxValue && slow.NextUs == 4_000_000,
+            "A slower route cannot complete a saved transmission at the original rate.");
+
         var journal = new Journal();
         var link = new VehicleLink("a", "v", Radio, journal);
         List<Command> commands = [];

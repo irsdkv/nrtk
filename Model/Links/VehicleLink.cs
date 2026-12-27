@@ -21,7 +21,7 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
 
     public sealed record Item<T>(T Value, long Deadline, string Name, long? CommandId);
     public sealed record Flight<T>(Item<T> Item, long Due);
-    public sealed record Channel<T>(Item<T>[] Waiting, Item<T>? Active, long Finish, Flight<T>[] Sent);
+    public sealed record Channel<T>(Item<T>[] Waiting, Item<T>? Active, long Finish, double Rate, Flight<T>[] Sent);
     public sealed record State(long NowUs, Channel<Command> Commands, Channel<Reading> Readings, Command[] Operations);
 
     public State Capture() => new(now, commands.Capture(), readings.Capture(), operations.Values.ToArray());
@@ -74,16 +74,42 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
         readings.Enqueue(now, reading, $"Снимок №{reading.Self.Sequence}", replace: true);
     }
 
+    // The two directions have separate budgets. Use the widest available
+    // directed path, never sum parallel routes into a new radio capacity.
+    public static double DataRate(AssemblyDesign design, string from, string to, Func<string, bool> available)
+    {
+        if (!available(from)) return 0;
+        var rates = new Dictionary<string, double> { [from] = double.PositiveInfinity };
+        var pending = new Queue<string>();
+        pending.Enqueue(from);
+        while (pending.TryDequeue(out var id))
+        {
+            foreach (var edge in design.Connections)
+            {
+                if (edge.Service != Service.Data || edge.From != id || !available(edge.To)) continue;
+                double limit = Math.Min(design.PortOf(id, edge.FromPort).BytesPerSecond,
+                    design.PortOf(edge.To, edge.ToPort).BytesPerSecond);
+                double rate = Math.Min(rates[id], limit);
+                if (rate <= rates.GetValueOrDefault(edge.To)) continue;
+                rates[edge.To] = rate;
+                if (edge.To != to) pending.Enqueue(edge.To);
+            }
+        }
+        return rates.GetValueOrDefault(to);
+    }
+
     // The episode settles energy for the elapsed interval before applying availability changes.
     public void Advance(long nowUs, bool radioAvailable, bool returnEnabled,
-        Action<Command> admit, Action<Reading> receive, bool startQueued = true)
+        Action<Command> admit, Action<Reading> receive, bool startQueued = true,
+        double commandRate = double.PositiveInfinity, double readingRate = double.PositiveInfinity)
     {
         if (nowUs < now || nowUs > NextUs)
             throw new ArgumentOutOfRangeException(nameof(nowUs), "Пропущена граница события связи.");
         now = nowUs;
         // A completed return transmission releases its power before command admission.
-        readings.Advance(now, radioAvailable && returnEnabled, true, receive, startQueued);
-        commands.Advance(now, radioAvailable, radioAvailable, admit, startQueued);
+        readings.Advance(now, radioAvailable && returnEnabled && readingRate > 0, true, receive, startQueued, readingRate);
+        bool forward = radioAvailable && commandRate > 0;
+        commands.Advance(now, forward, forward, admit, startQueued, commandRate);
     }
 
     private sealed class Direction<T>(string from, string to, RadioProfile profile, int bytes, Journal journal)
@@ -92,16 +118,19 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
         private Queue<Flight<T>> sent = new();
         private Item<T>? active;
         private long finish;
+        private double activeRate;
 
-        public Channel<T> Capture() => new(waiting.ToArray(), active, finish, sent.ToArray());
+        public Channel<T> Capture() => new(waiting.ToArray(), active, finish, activeRate, sent.ToArray());
 
         public void Restore(Channel<T> state, long now)
         {
             waiting = new(state.Waiting);
             active = state.Active;
             finish = state.Finish;
+            activeRate = state.Rate;
             sent = new(state.Sent);
-            if (NextUs <= now || waiting.Count > profile.QueueBytes / bytes ||
+            if (active != null && (activeRate <= 0 || activeRate > profile.BytesPerSecond) ||
+                NextUs <= now || waiting.Count > profile.QueueBytes / bytes ||
                 waiting.Zip(waiting.Skip(1)).Any(pair => pair.First.Deadline > pair.Second.Deadline) ||
                 sent.Zip(sent.Skip(1)).Any(pair => pair.First.Due > pair.Second.Due))
                 throw new InvalidDataException("Повреждены сроки или очередь передачи.");
@@ -136,7 +165,8 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
                 commandId.HasValue ? from : null);
         }
 
-        public void Advance(long now, bool connected, bool receiverReady, Action<T> receive, bool startQueued)
+        public void Advance(long now, bool connected, bool receiverReady, Action<T> receive, bool startQueued,
+            double rate)
         {
             if (active != null && finish == now)
             {
@@ -145,7 +175,9 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
                 Log(now, active, "sent", "передача завершена", local: true);
                 active = null;
             }
-            if (active != null && (now >= active.Deadline || !connected))
+            // A slower replacement path cannot sustain an in-progress transfer.
+            // Already sent records keep their latency deadlines.
+            if (active != null && (now >= active.Deadline || !connected || rate < activeRate))
             {
                 if (now >= active.Deadline) Expire(now, active, local: true);
                 else Log(now, active, "interrupted", "передача прервана");
@@ -168,8 +200,9 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
 
             if (startQueued && connected && active == null && waiting.TryDequeue(out active))
             {
-                long duration = (bytes * 1_000_000L + profile.BytesPerSecond - 1) / profile.BytesPerSecond;
-                finish = checked(now + duration);
+                activeRate = Math.Min(rate, profile.BytesPerSecond);
+                double duration = Math.Ceiling(bytes * 1_000_000d / activeRate);
+                finish = duration > active.Deadline - now ? long.MaxValue : checked(now + (long)duration);
                 Log(now, active, "sending", $"передача {bytes} байт", local: true);
             }
         }

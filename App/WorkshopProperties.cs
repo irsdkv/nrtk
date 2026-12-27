@@ -133,6 +133,12 @@ public partial class Workshop
         return () => Parse<T>(input.Text, label);
     }
 
+    private Func<double?> Optional(string label, double? value)
+    {
+        var input = InputField(label, value?.ToString(CultureInfo.InvariantCulture) ?? "");
+        return () => string.IsNullOrWhiteSpace(input.Text) ? null : Parse<double>(input.Text, label);
+    }
+
     private static T Parse<T>(string text, string label) where T : struct, System.Numerics.INumber<T> =>
         T.TryParse(text.Replace(',', '.'), CultureInfo.InvariantCulture, out var v) && T.IsFinite(v)
             ? v : throw new ArgumentException($"Проверьте число в поле «{label}».");

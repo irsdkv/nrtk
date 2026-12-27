@@ -27,7 +27,15 @@ public partial class Workshop
         var armor = Number("Поглощение   0…1", p.Resistance.Armor);
         var outage = Number("Защита от отказа   0…1", p.Resistance.OutageResistance);
         Hint("Поглощение уменьшает урон. Защита от отказа сокращает время отключения.");
-        return () => Update(p with { Resistance = new(durability(), armor(), outage()) });
+        Hint("При столкновении урон зависит от массы и квадрата скорости. Учитывается только превышение порога.");
+        var contact = p.Resistance.Contact;
+        var threshold = Number("Порог удара, Дж ≥ 0", contact.Tolerance);
+        var damage = Number("Урон на 1 Дж ≥ 0", contact.DamagePerSeverity);
+        return () => Update(p with { Resistance = p.Resistance with
+        {
+            Durability = durability(), Armor = armor(), OutageResistance = outage(),
+            Contact = new(damage(), threshold())
+        } });
     }
 
     private Func<Build> Power()
@@ -89,10 +97,13 @@ public partial class Workshop
         var cross = Number("Поперечный ≥ 0", d.MaxCrossGrade);
         var speed = Number("Скорость на грунте ×", d.RoughSpeedFactor);
         var energy = Number("Расход на грунте ×", d.RoughCostFactor);
+        Hint("Предел скорости свободного падения. Оставьте второе поле пустым, чтобы использовать одно значение для любой нагрузки.");
+        var fall = Number("Без груза, м/с > 0", d.FreeFallMps);
+        var loadedFall = Optional("С грузом, м/с > 0", d.FullFreeFallMps);
         return () => draft with { Drive = d with { SpeedMps = empty(), FullSpeedMps = full(), JoulesPerMeter = cost(),
             FullJoulesPerMeter = costFull(), TurnRadPerSec = turn(), JoulesPerRadian = turnCost(), IdleWatts = idle(),
             MaxWatts = max(), UphillEfficiency = uphill(), MaxGrade = grade(), MaxCrossGrade = cross(),
-            RoughSpeedFactor = speed(), RoughCostFactor = energy() } };
+            RoughSpeedFactor = speed(), RoughCostFactor = energy(), FreeFallMps = fall(), FullFreeFallMps = loadedFall() } };
     }
 
     private Func<Build> Camera()
@@ -122,7 +133,9 @@ public partial class Workshop
 
     private Func<Build> Payload()
     {
+        Browse(["Доставка и расход", "Воздействие"]);
         var e = draft.Effect;
+        if (item == 1) return Impact(e.Impact);
         var method = InputField("Способ доставки", e.Delivery.Method, true);
         var delay = Micro("Доставка, с > 0", e.Delivery.DelayUs);
         var busy = Micro("Занятость, с > 0", e.Delivery.BusyUs);
@@ -132,10 +145,44 @@ public partial class Workshop
         var shot = Micro("На применение, Дж > 0", draft.Assembly.ShotUj);
         var energy = Number("Энергия заряда > 0", e.Load.Energy);
         var factor = Number("Передача на 1 м   0…1", e.Load.TransmissionPerM);
-        var damage = Number("Урон на единицу ≥ 0", e.Impact.DamagePerEnergy);
-        var outage = Micro("Отказ, с ≥ 0", e.Impact.OutageUs);
-        return () => draft with { Effect = new(new(method.Text, delay(), busy(), chance()),
-            new(load.Text, energy(), factor()), new(damage(), outage())),
-            Assembly = draft.Assembly with { Charges = count(), ShotUj = shot() } };
+        return () => draft with { Effect = e with
+        {
+            Delivery = new(method.Text, delay(), busy(), chance()), Load = new(load.Text, energy(), factor())
+        }, Assembly = draft.Assembly with { Charges = count(), ShotUj = shot() } };
+    }
+
+    private Func<Build> Impact(ImpactProfile impact)
+    {
+        int active = impact.Zone != null ? 1 : impact.WorkReachM > 0 ? 2 : 0;
+        var mode = Pick(["Урон или отказ", "Временная зона", "Инженерные работы"], active);
+        int harm = fields.GetChildCount();
+        Hint("Задайте урон, время отказа или оба значения. Нулевой радиус означает точечное воздействие.");
+        var damage = Number("Урон на единицу ≥ 0", impact.DamagePerEnergy);
+        var outage = Micro("Отказ, с ≥ 0", impact.OutageUs);
+        var radius = Number("Радиус, м ≥ 0", impact.RadiusM);
+
+        int zone = fields.GetChildCount();
+        Hint("Свет повышает освещённость цели. Пропускание ниже единицы ухудшает видимость через зону.");
+        var range = Number("Радиус зоны, м > 0", impact.RadiusM);
+        var duration = Micro("Длительность, с > 0", impact.Zone?.DurationUs ?? 8_000_000);
+        var light = Number("Свет   0…1", impact.Zone?.Light ?? 1);
+        var visibility = Number("Пропускание   0…1", impact.Zone?.Visibility ?? 1);
+
+        int work = fields.GetChildCount();
+        var reach = Number("Досягаемость, м > 0", impact.WorkReachM);
+        Hint("В разделе «Доставка и расход» задайте вероятность попадания 1. Занятость должна быть не короче доставки, которая определяет время работы.");
+        void ShowMode(long selectedMode)
+        {
+            for (int i = harm; i < fields.GetChildCount(); i++)
+                fields.GetChild<Godot.Control>(i).Visible = selectedMode == (i < zone ? 0 : i < work ? 1 : 2);
+        }
+        ShowMode(active);
+        mode.ItemSelected += ShowMode;
+        return () => draft with { Effect = draft.Effect with { Impact = mode.Selected switch
+        {
+            0 => new(damage(), outage(), radius()),
+            1 => new(0, 0, range(), new(duration(), light(), visibility())),
+            _ => new(0, 0, WorkReachM: reach())
+        } } };
     }
 }

@@ -69,6 +69,30 @@ public partial class Workshop
         var human = SelectField("Исполнитель", ["Автоматика", "Человек"], a.Human ? 1 : 0);
         string[] vehicles = ["", .. Fleet];
         var primary = SelectField("Основная машина", ["Без машины", .. vehicles.Skip(1)], Array.IndexOf(vehicles, a.Vehicle));
+        var plan = SelectField("План полёта", ["Без плана"], 0);
+        FlightOrder? order = null;
+        double altitude = a.CruiseAltitudeM;
+        void ShowFlight(string vehicle)
+        {
+            var pilot = a.Vehicle == vehicle && a.Flight != null ? a :
+                scenario.Actors.FirstOrDefault(x => x.Vehicle == vehicle && x.Flight != null);
+            (order, altitude) = pilot != null ? (pilot.Flight, pilot.CruiseAltitudeM) : BasicFlight(vehicle);
+            plan.Clear();
+            plan.AddItem("Без плана");
+            plan.Disabled = order == null;
+            if (order == null) return;
+            string launch = order.Launch switch
+            {
+                LaunchAction.Vertical => "Вертикальный старт", LaunchAction.Runway => "Разбег",
+                LaunchAction.Guide => "Направляющая", LaunchAction.Release => "Отделение",
+                LaunchAction.Cancel => "Отмена старта", _ => "Без старта"
+            };
+            string mode = order.Mode == AirMode.Wing ? "крыло" : "зависание";
+            plan.AddItem($"{launch} · {mode} · {order.Speed:G3} м/с · высота {altitude:G3} м");
+            plan.Select(pilot != null && (vehicle != a.Vehicle || a.Flight != null) ? 1 : 0);
+        }
+        ShowFlight(a.Vehicle);
+        primary.ItemSelected += i => ShowFlight(vehicles[i]);
         var local = SelectField("Рабочее место", ["Удалённо", "На борту основной машины"], a.Local ? 1 : 0);
         var stations = Stations(Side);
         var terminal = stations.Length == 0 ? null : SelectField("Удалённый терминал",
@@ -76,7 +100,7 @@ public partial class Workshop
         var target = Coordinates(a.Destination);
         Note(terminal == null ? "Без основной машины актор здесь изолирован. Для связи через отдельную станцию откройте состав «Связь и обмен»."
             : "На борту используется терминал машины. Для удалённого актора выберите станцию со связью или оставьте его изолированным.");
-        Note("Точка служит исходной целью. Смена основной машины не передаёт управление. Для воздушной машины берётся план её пилота, если он есть.");
+        Note("Точка задаёт цель. Для взлёта выберите план полёта и отдельно назначьте управление движением. При смене машины предлагается план её пилота.");
         if (actor != null && People.Length > 1)
         {
             var remove = Act("Удалить актора и его связи", () => RemoveActor(a));
@@ -95,13 +119,10 @@ public partial class Workshop
                 Actor = id, Role = roles[role.Selected], Division = division.Text.Trim(), Human = human.Selected == 1,
                 Superior = chief.Selected == 0 ? null : chiefs[chief.Selected], Vehicle = vehicle,
                 Local = onboard, Destination = target() ?? throw new InvalidDataException("Укажите обе координаты исходной цели."),
+                Flight = plan.Selected == 1 ? order : null,
+                CruiseAltitudeM = plan.Selected == 1 ? altitude : a.CruiseAltitudeM,
                 CanDrive = false, CanUsePayload = false, CanManageNodes = false
             };
-            if (vehicle != a.Vehicle)
-            {
-                var pilot = scenario.Actors.FirstOrDefault(x => x.Vehicle == vehicle && x.Flight != null);
-                next = next with { Flight = pilot?.Flight, CruiseAltitudeM = pilot?.CruiseAltitudeM ?? a.CruiseAltitudeM };
-            }
             Operators.Validate(next);
             var port = onboard ? scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(vehicle) == true)
                 : terminal is { Selected: > 0 } ? stations[terminal.Selected - 1] : null;
@@ -111,6 +132,22 @@ public partial class Workshop
             person = id;
             UpdatePlan(edited);
         };
+    }
+
+    private (FlightOrder? Order, double Altitude) BasicFlight(string vehicle)
+    {
+        var placement = scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle);
+        if (placement == null || placement.Mount != null) return default;
+        var build = ReadyBuilds.FirstOrDefault(b => b.Id == placement.BuildId && b.Version == placement.Version);
+        if (build?.Flight is not { } flight || build.Launch is not { } launch) return default;
+        double altitude = Math.Min(5, flight.CeilingM);
+        bool transition = launch.Vertical && flight.ToWing != null && flight.ToHover != null;
+        if (flight.Wing is { } wing && (transition || launch.Runway != null))
+            return (new(AirMode.Wing, wing.Reference.Speed.Empty, 1,
+                transition ? LaunchAction.Vertical : LaunchAction.Runway), altitude);
+        if (launch.Vertical && flight.Hover is { } hover)
+            return (new(AirMode.Hover, Math.Min(4, hover.Fast.Speed.Empty), 1, LaunchAction.Vertical), altitude);
+        return default;
     }
 
     private TerminalProfile[] Stations(string team) => scenario.Terminals.Where(t => t.Station?.Side == team).ToArray();

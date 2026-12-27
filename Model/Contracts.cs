@@ -1,0 +1,48 @@
+namespace Nrtk;
+
+// Coordinates in metres, heading in radians from +X toward +Y.
+// Event times and message lifetimes are integral model microseconds.
+public readonly record struct Point(double X, double Y)
+{
+    public double DistanceTo(Point other) => double.Hypot(X - other.X, Y - other.Y);
+}
+
+public readonly record struct Pose(Point Position, double Heading);
+
+public enum FunctionKind { Drive, Camera, Payload, Controller, Radio }
+
+public sealed record Command(long Id, string Actor, string Vehicle, FunctionKind Function,
+    Point Target, long IssuedUs, long ExpiresUs);
+public sealed record ActionResult(long CommandId, bool Accepted, string Reason, long AtUs);
+
+public sealed record Telemetry(string Vehicle, long Sequence, long SampleUs, Pose Pose,
+    long EnergyUj, int Charges, bool Drive, bool Camera, bool Payload,
+    ActionResult? LastResult, double ErrorM = 0);
+
+// Source identifies the observer. A contact is an estimate without a world object ID.
+public sealed record Contact(string Source, long SampleUs, Point Estimate, double ErrorM);
+public sealed record Reading(Telemetry Self, Contact? Contact, double Raw);
+public sealed record ActorView(string Actor, long NowUs, Telemetry? Self,
+    long? SelfReceivedUs, Contact? Contact, long? ContactReceivedUs);
+
+public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
+    string Detail, long? CommandId, string? Audience);
+
+public sealed class Journal
+{
+    private readonly List<Entry> entries = [];
+    public IReadOnlyList<Entry> Entries => entries.AsReadOnly();
+
+    // Hidden events must not leave sequence gaps in the participant's timeline.
+    public IReadOnlyList<Entry> For(string actor) => entries
+        .Where(e => e.Audience != null && e.Audience == actor)
+        .Select((e, i) => e with { Order = i + 1 }).ToArray();
+
+    public void Add(long timeUs, string kind, string source, string detail,
+        long? commandId = null, string? audience = null)
+    {
+        if (timeUs < 0 || entries.Count > 0 && entries[^1].TimeUs > timeUs)
+            throw new ArgumentOutOfRangeException(nameof(timeUs));
+        entries.Add(new Entry(timeUs, entries.Count + 1, kind, source, detail, commandId, audience));
+    }
+}

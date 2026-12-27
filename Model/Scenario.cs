@@ -3,9 +3,23 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public sealed record Build(string Id, int Version, AssemblyProfile Assembly, DriveProfile Drive,
-    CameraProfile Camera, EffectProfile Effect, RadioProfile Radio);
-public sealed record Catalog(int Format, Build[] Builds);
+public sealed partial record Build(string Id, int Version, AssemblyProfile Assembly, DriveProfile Drive,
+    CameraProfile Camera, EffectProfile Effect, RadioProfile Radio, AssemblyDesign? Design = null)
+{
+    public void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(Id) || Version <= 0)
+            throw new InvalidDataException("Укажите название и положительный номер версии сборки.");
+        Assembly.Validate();
+        Drive.Validate();
+        Camera.Validate();
+        Effect.Validate();
+        Radio.Validate();
+        Design?.Validate();
+    }
+}
+
+public sealed partial record Catalog(int Format, Build[] Builds);
 public sealed record Placement(string Vehicle, string BuildId, int Version, Pose Start);
 public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKind Function);
 
@@ -18,11 +32,13 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
         RespectNullableAnnotations = true,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
-        Converters = { new JsonStringEnumConverter<FunctionKind>(allowIntegerValues: false) }
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    internal static T Read<T>(string json) where T : class =>
+    public static T Read<T>(string json) where T : class =>
         JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Пустой документ.");
+
+    public static string Write<T>(T value) where T : class => JsonSerializer.Serialize(value, Options);
 
     // Resolve exactly one version for each fixed assignment, in scenario actor order.
     internal Build[] Resolve(Catalog catalog, Terrain terrain)
@@ -41,14 +57,9 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
         var builds = new Dictionary<(string, int), Build>();
         foreach (var build in catalog.Builds)
         {
-            if (build is null || string.IsNullOrWhiteSpace(build.Id) || build.Version <= 0 ||
-                !builds.TryAdd((build.Id, build.Version), build))
+            if (build is null || !builds.TryAdd((build.Id, build.Version), build))
                 throw new InvalidDataException("Проверьте имена и версии сборок.");
-            build.Assembly.Validate();
-            build.Drive.Validate();
-            build.Camera.Validate();
-            build.Effect.Validate();
-            build.Radio.Validate();
+            build.Validate();
             var r = build.Radio;
             long txUs = (Math.Max(r.CommandBytes, r.ReadingBytes) * 1_000_000L + r.BytesPerSecond - 1) / r.BytesPerSecond;
             long[] times = [1_000_000, CommandLifetimeUs, build.Effect.DelayUs, build.Effect.BusyUs,

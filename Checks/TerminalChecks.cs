@@ -9,6 +9,10 @@ static class TerminalChecks
         var first = Scenario.Read<Catalog>(File.ReadAllText(file)).Builds[0];
         CheckRadio(first);
         var build = first.StandaloneRelay(kit: true);
+        var bus = build.Design.Get("controller");
+        build.Design.Parts[Array.IndexOf(build.Design.Parts, bus)] =
+            bus with { Profile = bus.Profile with { Kind = PartKind.Module } };
+        build.Validate();
         var terrain = new Terrain();
         var journal = new Journal();
         BattleUnit Unit() => new(new("a", "operator", "kit", default, false, false, second, true),
@@ -32,6 +36,12 @@ static class TerminalChecks
         Terminals Rack() => new([.. nodes], [u], terrain, journal, _ => []);
         var rack = Rack();
         rack.ValidateLinks([.. links]);
+        try
+        {
+            rack.ValidateLinks([new("air", "bus", "desk", ["channel"], 512, 0)]);
+            throw new Exception("A controller in a generic module cannot bypass its wired radio kit.");
+        }
+        catch (InvalidDataException) { }
         Transport Network() => new([.. nodes], [.. links], [new("channel", 512)], rack.State,
             e => new(e.Line == null ? e.BytesPerSecond : rack.WiredRate(e), 1),
             new(1), journal, rack.Start, rack.Stop);

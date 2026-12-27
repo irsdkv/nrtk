@@ -136,8 +136,13 @@ internal sealed partial class Terminals
 
     public void ValidateLinks(TransportLink[] links)
     {
-        bool WiredOnly(TerminalProfile n) => n.Station == null &&
-            carriers[n.Vehicle].Design.Get(n.Part).Profile.Kind == PartKind.Controller;
+        bool WiredOnly(TerminalProfile node)
+        {
+            if (node.Station != null) return false;
+            var profile = carriers[node.Vehicle].Design.Get(node.Part).Profile;
+            return profile.Kind == PartKind.Controller || profile.Functions.Contains(FunctionKind.Controller) &&
+                !profile.Functions.Contains(FunctionKind.Radio);
+        }
         foreach (var link in links)
         {
             if (!profiles.TryGetValue(link.From, out var source) || !profiles.TryGetValue(link.To, out var target))

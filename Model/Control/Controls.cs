@@ -67,10 +67,14 @@ internal sealed partial class Controls
     {
         string actor = input.Actor;
         string to;
+        // The same reply cannot use a version produced by its earlier actions.
+        // Older versions still travel and are checked at the endpoint.
         if (action.Handover is { } h && action.PermissionChange == null &&
-            input.Controls.Any(a => a.Vehicle == h.Vehicle && a.Function == h.Function))
+            input.Controls.Any(a => a.Vehicle == h.Vehicle && a.Function == h.Function && h.ExpectedNumber <= a.Number))
             to = h.Vehicle;
-        else if (action.PermissionChange is { } change && action.Handover == null && input.Administered.Contains(change.Key))
+        else if (action.PermissionChange is { } change && action.Handover == null &&
+            input.Administered.Contains(change.Key) &&
+            input.Permissions.Any(p => p.Key == change.Key && change.ExpectedRevision <= p.Revision))
             to = change.Key.Endpoint;
         else return null;
 

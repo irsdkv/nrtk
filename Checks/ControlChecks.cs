@@ -64,11 +64,35 @@ static class ControlChecks
             local.Events.Count(e => e.Kind == "accepted") == 1 && local.Machines[0].Pose.Position != position,
             "Same-boundary orders use the new assignment, without cancelling the old accepted route.");
 
+        FutureVersions(s);
         HumanShift(s, Candidate);
         HumanShift(s, Manager);
         InFlight(s);
         LostReply(s);
         RevokeFeed(s);
+    }
+
+    private static void FutureVersions(Scenario profile)
+    {
+        using var e = Start(profile, new((actor, cycle) => (actor, cycle) switch
+        {
+            (Chief, 1) => [Transfer(1, B), Transfer(2, A)],
+            (Chief, 2) => [Transfer(2, A), Change(Candidate, 1, false), Change(Candidate, 2, true)],
+            (Chief, 3) => [Change(Candidate, 2, true)],
+            _ => []
+        }));
+        e.Advance(1);
+        Check.That(e.AssignmentsFor(Vehicle).Drive is { Actor: B, Number: 2 } &&
+            e.EventsFor(Chief).Count(x => x.Kind == "action-refused") == 1,
+            "A second action cannot predict the next assignment before the manager learns it.");
+        e.Advance(1);
+        Check.That(e.AssignmentsFor(Vehicle).Drive is { Actor: A, Number: 3 } &&
+            e.Permissions.Single(p => p.Key == Candidate) is { Allowed: false, Revision: 2 } &&
+            e.EventsFor(Chief).Count(x => x.Kind == "action-refused") == 2,
+            "The next decision knows assignment 2, but cannot use the revision created during its own actions.");
+        e.Advance(1);
+        Check.That(e.Permissions.Single(p => p.Key == Candidate) is { Allowed: true, Revision: 3 },
+            "A manager may use the delivered revision on the next decision.");
     }
 
     private static void HumanShift(Scenario profile, PermissionKey withdraw)

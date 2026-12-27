@@ -42,9 +42,9 @@ public static class Operators
         if (!Fresh(self.SampleUs, view.SelfReceivedUs))
             return new(null, "Нужна свежая телеметрия");
 
-        // A local operator can respond to a reported cable break even after
-        // the last route to a remote workstation has disappeared.
-        if (profile.Local && profile.CanManageNodes && self.Nodes.Any(n => n.Selected && !n.Connected) &&
+        // Temporary radio silence alone is not evidence of a broken node.
+        if (profile.Local && profile.CanManageNodes &&
+            self.Nodes.Any(n => n.Selected && (!n.Connected || n.State == TerminalState.Destroyed)) &&
             !self.Nodes.Any(n => n.RemainingUs > 0))
         {
             var spare = self.Nodes.FirstOrDefault(n => !n.Selected && n.Connected && n.State != TerminalState.Destroyed)

@@ -55,6 +55,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
     {
         if (Format != 1 || catalog.Format != 2 || Map != terrain.MapId)
             throw new InvalidDataException("Неизвестная версия файла или карта.");
+        ValidateEnvironment();
         if (DurationUs <= 0 || IntervalUs <= 0 || CommandLifetimeUs <= 0)
             throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");
         if (Actors.Length != Vehicles.Length || Goals.Length != 2 ||

@@ -1,0 +1,220 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private Button submit = null!, reset = null!;
+    private Action? readPlan;
+    private bool pendingFields;
+    private int tab, side;
+    private string? person, taskId;
+    private string Side => scenario.Goals[side].Side;
+    private string[] People => scenario.Actors.Where(a => a.Side == Side).Select(a => a.Actor).ToArray();
+    private string[] Fleet => scenario.Vehicles.Where(v => v.Side == Side).Select(v => v.Vehicle).ToArray();
+
+    private void ShowSection()
+    {
+        var people = People;
+        if (person == null || person != "" && !people.Contains(person)) person = people.FirstOrDefault() ?? "";
+        var actor = scenario.Actors.FirstOrDefault(a => a.Actor == person);
+        menu.AddChild(Text("СТОРОНА И АКТОР", 14, Muted, true));
+        menu.AddChild(Navigate("Side", scenario.Goals.Select(g => g.Side), side, i =>
+        {
+            side = i;
+            person = taskId = null;
+        }));
+        menu.AddChild(Navigate("Actor", [.. people, "+ Новый актор"], actor == null ? people.Length :
+            Array.IndexOf(people, person), i =>
+        {
+            person = i == people.Length ? "" : people[i];
+            taskId = null;
+            if (tab == 0 || person == "") tab = 1;
+        }));
+        (string Name, Action Draw)[] pages =
+        [
+            ("Техника и режим", Versions), ("Участники", () => Participant(actor)),
+            ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!))
+        ];
+        if (actor == null && tab > 1) tab = 1;
+        for (int i = 0; i < pages.Length; i++)
+        {
+            int page = i;
+            var button = Act(pages[i].Name, () => { tab = page; RefreshPlan(); }, i == tab ? Teal : Pale);
+            button.Disabled = actor == null && i > 1;
+            menu.AddChild(button);
+        }
+        if (tab != 0)
+        {
+            var title = Text($"{pages[tab].Name}   ·   {Side}   /   {actor?.Actor ?? "Новый актор"}", 21, Ink, true);
+            title.ClipText = true;
+            title.TooltipText = title.Text;
+            form.AddChild(title);
+        }
+        pages[tab].Draw();
+        reset.Visible = submit.Visible = readPlan != null;
+    }
+
+    private void Participant(ActorProfile? actor)
+    {
+        var a = actor ?? new ActorProfile(Side, "", "", scenario.Goals[side].Center, false, false, 3_000_000, false);
+        var name = actor == null ? Entry("Имя и адрес", "") : null;
+        var roles = Enum.GetValues<ActorRole>();
+        var role = SelectField("Роль", roles.Select(Organization.RoleName), (int)a.Role);
+        var division = Entry("Подразделение", a.Division);
+        string[] chiefs = ["", .. People.Where(id => id != person)];
+        var chief = SelectField("Руководитель", ["Без руководителя", .. chiefs.Skip(1)], Array.IndexOf(chiefs, a.Superior ?? ""));
+        var human = SelectField("Исполнитель", ["Автоматика", "Человек"], a.Human ? 1 : 0);
+        string[] vehicles = ["", .. Fleet];
+        var primary = SelectField("Основная машина", ["Без машины", .. vehicles.Skip(1)], Array.IndexOf(vehicles, a.Vehicle));
+        var local = SelectField("Рабочее место", ["Удалённо", "На борту основной машины"], a.Local ? 1 : 0);
+        var stations = Stations(Side);
+        var terminal = stations.Length == 0 ? null : SelectField("Удалённый терминал",
+            ["Без терминала", .. stations.Select(t => t.Id)], Array.FindIndex(stations, t => t.Addresses?.Contains(person!) == true) + 1);
+        var target = Coordinates(a.Destination);
+        Note(terminal == null ? "Без основной машины актор здесь изолирован. Для связи через отдельную станцию откройте состав «Связь и обмен»."
+            : "На борту используется терминал машины. Для удалённого актора выберите станцию со связью или оставьте его изолированным.");
+        Note("Точка служит исходной целью. Смена основной машины не передаёт управление. Для воздушной машины берётся план её пилота, если он есть.");
+        if (actor != null && People.Length > 1)
+        {
+            var remove = Act("Удалить актора и его связи", () => RemoveActor(a));
+            remove.TooltipText = "Отменяет начальные назначения, подчинение и права этого участника. Машины остаются.";
+            form.AddChild(remove);
+        }
+        readPlan = () =>
+        {
+            string id = name?.Text.Trim() ?? a.Actor;
+            if (name != null) CheckAddress(id);
+            string vehicle = vehicles[primary.Selected];
+            bool onboard = local.Selected == 1;
+            if (onboard && vehicle == "") throw new InvalidDataException("Бортовому актору нужна машина.");
+            var next = a with
+            {
+                Actor = id, Role = roles[role.Selected], Division = division.Text.Trim(), Human = human.Selected == 1,
+                Superior = chief.Selected == 0 ? null : chiefs[chief.Selected], Vehicle = vehicle,
+                Local = onboard, Destination = target() ?? throw new InvalidDataException("Укажите обе координаты исходной цели."),
+                CanDrive = false, CanUsePayload = false, CanManageNodes = false
+            };
+            if (vehicle != a.Vehicle)
+            {
+                var pilot = scenario.Actors.FirstOrDefault(x => x.Vehicle == vehicle && x.Flight != null);
+                next = next with { Flight = pilot?.Flight, CruiseAltitudeM = pilot?.CruiseAltitudeM ?? a.CruiseAltitudeM };
+            }
+            Operators.Validate(next);
+            var port = onboard ? scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(vehicle) == true)
+                : terminal is { Selected: > 0 } ? stations[terminal.Selected - 1] : null;
+            var edited = WithActor(next) with { Terminals = AssignTerminal(id, port) };
+            Organization.Validate(edited);
+            person = id;
+            UpdatePlan(edited);
+        };
+    }
+
+    private TerminalProfile[] Stations(string team) => scenario.Terminals.Where(t => t.Station?.Side == team).ToArray();
+
+    private TerminalProfile[] AssignTerminal(string address, TerminalProfile? port) => scenario.Terminals.Select(t =>
+    {
+        if (t == port && t.Addresses?.Contains(address) != true)
+            return t with { Addresses = [.. t.Addresses ?? [], address] };
+        return t != port && t.Addresses?.Contains(address) == true
+            ? t with { Addresses = t.Addresses.Where(x => x != address).ToArray() } : t;
+    }).ToArray();
+
+    private void CheckAddress(string id)
+    {
+        if (id == "" || scenario.Actors.Any(a => a.Actor == id) || scenario.Vehicles.Any(v => v.Vehicle == id)
+            || scenario.Groups.Any(g => g.Name == id) || scenario.Boards.Any(b => b.Address == id))
+            throw new InvalidDataException("Укажите свободный адрес. Имена акторов, групп, машин и сервисов должны различаться.");
+    }
+
+    private Scenario WithActor(ActorProfile next) => scenario with
+    {
+        Actors = person == "" ? [.. scenario.Actors, next] :
+            scenario.Actors.Select(a => a.Actor == person ? next : a).ToArray()
+    };
+
+    private void RemoveActor(ActorProfile actor)
+    {
+        string id = actor.Actor;
+        if (scenario.Actors.Any(a => a != actor && a.InitialTasks.Any(t => t.Author == id)))
+            throw new InvalidDataException("Сначала измените автора задач, выданных этим актором.");
+        var groups = scenario.Groups.Select(g => g with { Members = g.Members.Where(m => m != id).ToArray() })
+            .Where(g => g.Members.Length != 0).ToArray();
+        bool Retained(string address) => address != id &&
+            !scenario.Groups.Any(g => g.Name == address && !groups.Any(x => x.Name == address));
+        bool Keep(PermissionKey key) => key.Actor != id && key.Endpoint != id;
+        UpdatePlan(scenario with
+        {
+            Actors = scenario.Actors.Where(a => a != actor).Select(a => a with
+            {
+                Superior = a.Superior == id ? null : a.Superior,
+                Addresses = a.Addresses.Where(m => Retained(m.Address)).ToArray(),
+                Briefing = a.Briefing != null && !Retained(a.Briefing.Address) ? null : a.Briefing
+            }).ToArray(),
+            Boards = scenario.Boards.Select(b => b with
+            {
+                Grants = b.Grants.Where(g => g.Actor != id).ToArray(),
+                Subscriptions = b.Subscriptions.Where(g => g.Actor != id).ToArray()
+            }).ToArray(),
+            Groups = groups, Terminals = AssignTerminal(id, null),
+            Permissions = scenario.Permissions.Where(p => Keep(p.Key)).ToArray(),
+            PermissionAdmins = scenario.PermissionAdmins.Where(p => Keep(p.Key) && p.Actor != id).ToArray(),
+            Functions = scenario.Functions.Select(f => f.Actor == id ? f with { Actor = null } : f).ToArray()
+        });
+    }
+
+    private void Tasks(ActorProfile a)
+    {
+        var all = a.InitialTasks;
+        var task = all.FirstOrDefault(t => t.Id == taskId) ?? (taskId == "" ? null : all.FirstOrDefault());
+        form.AddChild(Navigate("Task", [.. all.Select(t => $"{t.Id}  ·  {t.Text}"), "+ Новая задача"],
+            task == null ? all.Length : Array.IndexOf(all, task), i => taskId = i == all.Length ? "" : all[i].Id));
+        var id = task == null ? Entry("Номер или имя задачи", "") : null;
+        var authors = People;
+        var author = SelectField("Источник", ["Сценарий", .. authors], Array.IndexOf(authors, task?.Author) + 1);
+        var text = Paragraph("Порученный результат", task?.Text ?? "", 116);
+        var target = Coordinates(task?.Destination);
+        Note("Точку можно не задавать. Оставьте обе координаты пустыми. Номер задачи уникален у этого актора.");
+        if (task != null)
+        {
+            bool linked = a.Directive?.TaskId == task.Id;
+            form.AddChild(Act(linked ? "Удалить задачу и связанное указание" : "Удалить задачу", () =>
+            {
+                taskId = null;
+                UpdatePlan(WithActor(a with
+                {
+                    InitialTasks = all.Where(t => t != task).ToArray(),
+                    Directive = linked ? null : a.Directive
+                }));
+            }));
+        }
+        readPlan = () =>
+        {
+            var next = new InitialTask(task?.Id ?? id!.Text.Trim(), text.Text, target(),
+                author.Selected == 0 ? null : authors[author.Selected - 1]);
+            var edited = WithActor(a with
+            {
+                InitialTasks = task == null ? [.. all, next] : all.Select(t => t == task ? next : t).ToArray()
+            });
+            Organization.Validate(edited);
+            taskId = next.Id;
+            UpdatePlan(edited);
+        };
+    }
+
+    private void Instructions(ActorProfile a)
+    {
+        var info = Paragraph("Исходные сведения", a.InitialInfo);
+        var charter = Paragraph("Личный устав", a.Charter);
+        var directive = Paragraph("Указание · пустое поле снимает его", a.Directive?.Text ?? "");
+        var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
+            Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
+        Note("Для контрольной программы разделяйте фразы переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82», «Без воздействия».");
+        readPlan = () => UpdatePlan(WithActor(a with
+        {
+            InitialInfo = info.Text, Charter = charter.Text,
+            Directive = string.IsNullOrWhiteSpace(directive.Text) ? null :
+                new(directive.Text, link.Selected == 0 ? null : a.InitialTasks[link.Selected - 1].Id)
+        }));
+    }
+}

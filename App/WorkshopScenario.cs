@@ -26,6 +26,7 @@ public partial class Workshop
         fromMap = currentMap != null;
         if (!fromMap && !Clean()) return;
         undo.Clear();
+        pendingFields = false;
         Empty(setup);
         foreach (var c in GetChildren().OfType<Control>()) c.Visible = c == setup;
 
@@ -48,9 +49,12 @@ public partial class Workshop
 
         Put(new ColorRect { Color = Paper }, 0, 74, 1160, 686);
         Put(new ColorRect { Color = Pale }, 0, 690, 1160, 70);
-        status = Put(Text("", 15, Teal, true), 22, 694, 1116, 60);
+        status = Put(Text("", 15, Teal, true), 22, 694, 798, 60);
         status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         status.ClipText = true;
+        submit = Put(Act("Применить", () => readPlan!(), Teal, true), 842, 706, 144, 38);
+        reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
+            996, 706, 142, 38);
         Put(Text("СЦЕНАРИИ", 14, Muted, true), 22, 94, 242, 22);
         plans = Put(Choice([]), 22, 125, 242, 36);
         plans.Name = "PresetChoice";
@@ -87,7 +91,7 @@ public partial class Workshop
     {
         plans.Clear();
         foreach (var p in Presets) plans.AddItem(p.Name);
-        foreach (var p in savedPlans) plans.AddItem($"Мой · {p.Name}");
+        for (int i = 0; i < savedPlans.Length; i++) plans.AddItem($"{i + 1} · {savedPlans[i].Name}");
         plans.Select(index);
     }
 
@@ -114,8 +118,16 @@ public partial class Workshop
     {
         if (!Maps.Contains(plan.Data.Map) || plan.Data.Format != 1 || plan.Data.Goals.Length != 2)
             throw new InvalidDataException("Проверьте формат сценария, карту и цели сторон.");
+        var data = plan.Data.ExplicitControl() with
+        {
+            Vehicles = plan.Data.Vehicles.Select(v => v with { Side = plan.Data.SideOf(v.Vehicle) }).ToArray()
+        };
+        Organization.Validate(data);
         if (!initial) undo.Push((new(planName.Text, scenario), currentName));
-        scenario = plan.Data;
+        scenario = data;
+        tab = 0;
+        side = 0;
+        person = null;
         planName.Text = plan.Name;
         currentName = savedPlans.FirstOrDefault(p => p == plan)?.Name;
         RefreshPlan();
@@ -179,26 +191,46 @@ public partial class Workshop
         Empty(menu);
         Empty(form);
         body.ScrollVertical = 0;
-        menu.AddChild(Text("КАРТА", 14, Muted, true));
-        var map = Choice(Maps.Select(id => new Terrain(id).Name));
-        map.Name = "MapChoice";
-        map.Select(Array.IndexOf(Maps, scenario.Map));
-        map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
-        menu.AddChild(map);
-        Versions();
+        pendingFields = false;
+        readPlan = null;
+        submit.Visible = reset.Visible = false;
+        ShowSection();
     }
 
     private void Versions()
     {
-        form.AddChild(Text("Техника сторон", 22, Ink, true));
-        Note("Выберите сохранённую версию для каждой машины. Сценарий запоминает её номер.");
+        form.AddChild(Text("Техника и режим", 22, Ink, true));
+        var row = Row();
+        var map = Choice(Maps.Select(id => new Terrain(id).Name));
+        map.Name = "MapChoice";
+        map.Select(Array.IndexOf(Maps, scenario.Map));
+        map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
+        var sides = scenario.Goals.Select(g => g.Side).ToArray();
+        var player = Choice(["Исследователь", .. sides.Select(s => $"Игра за «{s}»")]);
+        player.Name = "PlayerSide";
+        player.Select(Array.IndexOf(sides, scenario.PlayerSide) + 1);
+        player.ItemSelected += i => UpdatePlan(scenario with { PlayerSide = i == 0 ? null : sides[i - 1] });
+        var mode = Choice(["Интерактивная игра", "Сравнение"]);
+        mode.Name = "DecisionMode";
+        mode.Select((int)scenario.Mode);
+        mode.ItemSelected += i => UpdatePlan(scenario with { Mode = (DecisionMode)i });
+        foreach (var control in new[] { map, player, mode })
+        {
+            control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(control);
+        }
+        Note("У игрока доступны акторы выбранной стороны. В сравнении опоздание программы ставит бой на техническую паузу.");
+        row = Row();
+        var caption = Text("СТОРОНА  /  МАШИНА", 14, Muted, true);
+        caption.CustomMinimumSize = new(394, 22);
+        row.AddChild(caption);
+        row.AddChild(Text("СБОРКА  /  ВЕРСИЯ", 14, Muted, true));
         var builds = ReadyBuilds;
         int number = 0;
         foreach (var v in scenario.Vehicles)
         {
-            var row = Row();
-            var actor = scenario.Actors.FirstOrDefault(a => a.Vehicle == v.Vehicle);
-            var label = Text($"{actor?.Side}  /  {v.Vehicle}  ·  {actor?.Actor}", 16, Teal, true);
+            row = Row();
+            var label = Text($"{v.Side}  /  {v.Vehicle}", 16, Teal, true);
             label.CustomMinimumSize = new(394, 35);
             label.ClipText = true;
             label.TooltipText = label.Text;
@@ -239,8 +271,9 @@ public partial class Workshop
         status.Text = status.TooltipText = text;
     }
 
-    private Button Act(string text, Action action, Color? color = null) => Button(text, () =>
+    private Button Act(string text, Action action, Color? color = null, bool edit = false) => Button(text, () =>
     {
+        if (!edit && !FieldsReady()) return;
         try { action(); }
         catch (Exception e) { Alert(LocalFile.Explain(e), true); }
     }, color);

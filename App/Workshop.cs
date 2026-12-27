@@ -322,6 +322,7 @@ public partial class Workshop : Control
 
     private void CloseSetup(bool launched = false)
     {
+        if (!FieldsReady()) return;
         foreach (var c in GetChildren().OfType<Control>()) c.Visible = c != setup;
         if (fromMap && !launched) Closed?.Invoke();
     }

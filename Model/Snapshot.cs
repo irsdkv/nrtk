@@ -6,11 +6,10 @@ public sealed partial class Episode
     // Both built-in operators are stateless. Their inputs come from delivered
     // knowledge and the immutable assignments, not from re-reading the world.
     private const string ProgramId = "operators/1/stateless";
-    private sealed record Header(int Format);
     private sealed record SavedBattle(int Format, string Program, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
-        ActorView[] Knowledge, Entry[] History, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
-        Transport.State Transport, Delivery.State Delivery, Board.State Board);
+        ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
+        Transport.State Transport, Delivery.State Delivery, Board.State Board, byte[]? History = null);
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
@@ -28,7 +27,7 @@ public sealed partial class Episode
 
     public Episode Restart() => new(Installed(), Scenario, CutReturnUs);
 
-    public string Snapshot()
+    private SavedBattle Capture()
     {
         if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");
         var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.Control,
@@ -36,21 +35,17 @@ public sealed partial class Episode
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return Scenario.Write(new SavedBattle(4, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
+        return new(4, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
-            Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Events], [.. Results], Fields.Capture(),
-            terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture()));
+            Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
+            terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture());
     }
 
-    public static Episode Resume(string json)
+    private static Episode RestoreBattle(SavedBattle saved, Journal history)
     {
-        // Read the version without retaining a second tree of the entire journal.
-        if (System.Text.Json.JsonSerializer.Deserialize<Header>(json)?.Format != 4)
+        if (saved.Format != 4 || saved.Program != ProgramId)
             throw new InvalidDataException("Откройте сохранение формата 4. Для прежних форматов используйте приложение, создавшее файл.");
-        var saved = Scenario.Read<SavedBattle>(json);
-        if (saved.Program != ProgramId)
-            throw new InvalidDataException("Неизвестный формат сохранения или программа оператора.");
-        return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved);
+        return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved, history);
     }
 
     private void Restore(SavedBattle saved)
@@ -58,14 +53,12 @@ public sealed partial class Episode
         NowUs = saved.NowUs;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !Finished && NowUs % Scenario.IntervalUs != 0 ||
             saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (Finished ? Scenario.Goals.Length : 0) ||
-            saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side) ||
-            saved.History.FirstOrDefault() is not { Kind: "start", TimeUs: 0 })
+            saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side))
             throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
 
         boundaryUs = NowUs;
         sampleUs = NowUs - NowUs % Second + Second;
         Results = saved.Results;
-        journal.Restore(saved.History, NowUs);
         foreach (var (u, state) in units.Zip(saved.Units))
         {
             if (state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||

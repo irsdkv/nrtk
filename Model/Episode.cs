@@ -7,11 +7,11 @@ public sealed partial record Machine(string Vehicle, string Side, Pose Pose, lon
     bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true,
     double Z = 0, string Skin = "", bool Wing = false);
 
-public sealed partial class Episode
+public sealed partial class Episode : IDisposable
 {
     private const long Second = 1_000_000;
     private const long MaxStepUs = Second / 10;
-    private readonly Journal journal = new();
+    private readonly Journal journal;
     private readonly EpisodeRandom random;
     private readonly BattleUnit[] units;
     private readonly Dictionary<string, BattleUnit> machines;
@@ -33,8 +33,9 @@ public sealed partial class Episode
     public static Episode Load(string catalogJson, string scenarioJson, long? cutReturnUs = null) =>
         new(Scenario.Read<Catalog>(catalogJson), Scenario.Read<Scenario>(scenarioJson), cutReturnUs);
 
-    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null)
+    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null, Journal? history = null)
     {
+        journal = history ?? new();
         Scenario = scenario;
         Terrain = new(scenario.Map);
         var builds = scenario.Resolve(catalog, Terrain);
@@ -65,6 +66,8 @@ public sealed partial class Episode
         journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed}");
         ProcessEvents();
     }
+
+    public void Dispose() => journal.Dispose();
 
     public Scenario Scenario { get; }
     public string? PlayerSide => Scenario.PlayerSide;

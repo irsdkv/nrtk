@@ -82,6 +82,8 @@ public partial class Battle : Control
         }
     }
 
+    private const string SaveFile = "user://battle-v4.nrtk";
+
     private void Save()
     {
         saveRequested = !episode.CanSave;
@@ -92,7 +94,7 @@ public partial class Battle : Control
         }
         try
         {
-            LocalFile.Write("battle-v4", episode.Snapshot(), json => Episode.Resume(json));
+            episode.Save(ProjectSettings.GlobalizePath(SaveFile));
             Notify($"Бой сохранён   ·   {episode.NowUs / 1e6:0.######} с");
         }
         catch (Exception error)
@@ -109,8 +111,7 @@ public partial class Battle : Control
     {
         try
         {
-            var json = LocalFile.Read("battle-v4");
-            if (json == null)
+            if (!Godot.FileAccess.FileExists(SaveFile))
             {
                 bool legacy = Godot.FileAccess.FileExists("user://battle-v3.json") ||
                     Godot.FileAccess.FileExists("user://battle-v2.json") ||
@@ -119,7 +120,7 @@ public partial class Battle : Control
                     : "Сохранённого боя пока нет.", true);
                 return;
             }
-            Open(Episode.Resume(json));
+            Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)));
             Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
         }
         catch (Exception error)
@@ -144,7 +145,8 @@ public partial class Battle : Control
                 Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
                 Converters = { new JsonStringEnumConverter<FunctionKind>() }
             };
-            File.WriteAllText(report, JsonSerializer.Serialize(run, options));
+            using var stream = File.Create(report);
+            JsonSerializer.Serialize(stream, run, options);
         }
         if (auto) GetTree().Quit();
     }

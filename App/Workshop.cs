@@ -38,9 +38,9 @@ public partial class Workshop : Control
         supplied = Scenario.Read<Catalog>(catalog);
         scenario = Battle.ReadPreset("pass");
         cutReturnUs = cut;
-        string? saved = LocalFile.Read("versions-v2");
-        versions = ReadLibrary(saved ?? LocalFile.Read("versions"), true);
-        drafts = ReadLibrary(LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
+        string? saved = LocalFile.Read("versions-v3");
+        versions = ReadLibrary(saved ?? LocalFile.Read("versions-v2") ?? LocalFile.Read("versions"), true);
+        drafts = ReadLibrary(LocalFile.Read("drafts-v3") ?? LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
         bool renamed = saved == null && SeparateLegacySeries();
         ListBuilds();
         Edit(supplied.Builds[0]);
@@ -75,6 +75,8 @@ public partial class Workshop : Control
             throw new InvalidDataException("Проверьте повторяющиеся имена черновиков или номера версий в каталоге.");
         foreach (var b in catalog.Builds)
         {
+            if (b.RemoteNodes is { } kit && kit.Parts.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidDataException($"Проверьте имена выносных узлов сборки «{b.Id}».");
             if (ready) b.Validate();
             else b.Design.Validate(false);
         }
@@ -310,7 +312,7 @@ public partial class Workshop : Control
         Catalog updated;
         if (ready) updated = versions.Publish(next);
         else updated = drafts with { Builds = [.. drafts.Builds.Where(b => b.Id != next.Id), next] };
-        LocalFile.Write(ready ? "versions-v2" : "drafts-v2", Scenario.Write(updated), json => ReadLibrary(json, ready));
+        LocalFile.Write(ready ? "versions-v3" : "drafts-v3", Scenario.Write(updated), json => ReadLibrary(json, ready));
         if (ready) versions = updated;
         else drafts = updated;
         ListBuilds();

@@ -29,6 +29,7 @@ public static class Operators
         if (!Fresh(self.SampleUs, view.SelfReceivedUs))
             return new(null, "Нужна свежая телеметрия");
 
+        if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
         if (FieldEffects.Decide(profile, view) is { } field) return field;
 
         // Near the waypoint, an accepted drive continues while the operator uses the payload.
@@ -37,7 +38,7 @@ public static class Operators
         if ((!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
             view.Contact is { } contact && contact.Source == profile.Vehicle &&
             Fresh(contact.SampleUs, view.ContactReceivedUs))
-            return new(new(FunctionKind.Payload, contact.Estimate), "Воздействие по свежей отметке");
+            return new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
         if (drive)
             return new(new(FunctionKind.Drive, profile.Destination), "Движение к цели");

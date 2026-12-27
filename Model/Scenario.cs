@@ -18,6 +18,7 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         Flight?.Validate(Drive.MaxWatts);
         Launch?.Validate(this);
         Camera.Validate();
+        ValidateSensors();
         Radio.Validate();
         Design.Validate();
         if (Flight != null && Design.Parts.Any(p => Design.Towed(p.Id)))
@@ -100,6 +101,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         return Actors.Select(actor =>
         {
             Operators.Validate(actor);
+            actor.Interpretation?.Validate();
             if (actor.FieldTarget is { } target && (!target.Finite() || !terrain.Contains(new(target.X, target.Y))))
                 throw new InvalidDataException($"Проверьте назначенный участок оператора {actor.Actor}.");
             var placement = Vehicles.SingleOrDefault(v => v.Vehicle == actor.Vehicle);

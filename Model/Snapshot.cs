@@ -11,7 +11,7 @@ public sealed partial class Episode
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         Entry[] History, Outcome[] Results, FieldState Fields);
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, long RequestCount,
-        string? SampleProblem,
+        string? SampleProblem, Dictionary<string, Signal> Intercepts,
         ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity);
@@ -30,7 +30,7 @@ public sealed partial class Episode
     {
         if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");
         var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.RequestCount,
-            u.SampleProblem, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
+            u.SampleProblem, u.Intercepts, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(), u.Z, u.Velocity)).ToArray();
         return Scenario.Write(new SavedBattle(2, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
@@ -84,6 +84,12 @@ public sealed partial class Episode
             u.Target = state.Target;
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;
+            foreach (var (source, signal) in state.Intercepts)
+                if (!units.Any(v => v.Actor.Vehicle == source && v.Actor.Side != u.Actor.Side) ||
+                    signal is not { Channel: SensorChannel.Radio } || signal.SampleUs > NowUs ||
+                    signal.SampleUs < sampleUs - Second)
+                    throw new InvalidDataException("Проверьте источник, время и канал сохранённого сигнала.");
+            u.Intercepts = state.Intercepts;
             u.RequestCount = state.RequestCount;
             u.Knowledge.Restore(state.Knowledge, NowUs);
             u.Link.Restore(state.Link);

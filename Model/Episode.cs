@@ -103,8 +103,6 @@ public sealed partial class Episode
     public Obstacle[] Footprint(string vehicle) => units.Single(u => u.Actor.Vehicle == vehicle).Bodies();
     public Obstacle[] Loose(string vehicle) => [.. units.Single(u => u.Actor.Vehicle == vehicle).Mechanics.LooseBodies];
 
-    private BattleUnit NearestOpponent(BattleUnit u) => units.Where(v => v.Actor.Side != u.Actor.Side)
-        .MinBy(v => v.Pose.Position.DistanceTo(u.Pose.Position))!;
     private Obstacle[] OtherBodies(BattleUnit u) =>
         [.. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies))];
 
@@ -160,6 +158,7 @@ public sealed partial class Episode
                 foreach (var u in units) u.Decision = Operators.Decide(u.Actor, u.Input!);
             }
         }
+        ObserveRadio();
         NowUs += elapsed;
         foreach (var u in units)
         {
@@ -198,35 +197,7 @@ public sealed partial class Episode
         AdvanceLinks(startQueued: false);
         if (NowUs == sampleUs)
         {
-            foreach (var u in units)
-            {
-                var power = u.Allocate();
-                var problem = u.Unavailable(FunctionKind.Controller, power);
-                if (problem != u.SampleProblem)
-                {
-                    u.SampleProblem = problem;
-                    if (problem != null)
-                        journal.Add(NowUs, "sample.missed", u.Actor.Vehicle, $"Нет снимка · контроллер · {problem}");
-                }
-                if (problem != null) continue;
-                string? unavailable = u.Unavailable(FunctionKind.Camera, power);
-                Transform3? aperture = unavailable == null
-                    ? u.World(u.Design.Owner(FunctionKind.Camera)!.Id) : null;
-                var reading = Camera.Sample(u.Actor.Vehicle, NowUs / Second + 1, NowUs, u.Pose,
-                    NearestOpponent(u).Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random,
-                    aperture, unavailable == null);
-                var state = u.Inspect();
-                reading = reading with { Self = reading.Self with
-                {
-                    Drive = state.Drive, Camera = state.Camera, Payload = state.Payload,
-                    HasBattery = state.HasBattery, HasPayload = state.HasPayload, Charges = state.HasPayload ? state.Charges : 0
-                } };
-                string result = unavailable ?? (reading.Contact == null ? "отметки нет" : "отметка есть");
-                journal.Add(NowUs, "sample", u.Actor.Vehicle,
-                    Invariant($"Снимок №{reading.Self.Sequence} · сигнал {reading.Raw:0.###} · {result}"));
-                if (u.Actor.Local) Receive(u, reading);
-                else u.Link.Send(reading);
-            }
+            SampleSensors();
             sampleUs += Second;
         }
         if (NowUs == boundaryUs && NowUs != 0)
@@ -271,9 +242,10 @@ public sealed partial class Episode
 
     private void Receive(BattleUnit u, Reading reading)
     {
-        if (!u.Knowledge.Receive(reading, NowUs)) return;
+        if (!u.Knowledge.Receive(reading, NowUs, u.Actor.Interpretation, random)) return;
         var state = reading.Self;
-        string contact = reading.Contact is { } c
+        var delivered = u.Knowledge.View(NowUs);
+        string contact = delivered.ContactReceivedUs == NowUs && delivered.Contact is { } c
             ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
         string receipt = state.LastResult is { } result ? $" · №{result.CommandId} {result.Reason}" : "";
         if (!state.Payload)

@@ -1,0 +1,231 @@
+using static System.FormattableString;
+
+namespace Nrtk;
+
+internal sealed partial class BattleUnit
+{
+    // One burst per transmitter and interval. World identities stay in this cache.
+    public Dictionary<string, Signal> Intercepts = [];
+}
+
+public sealed partial class Episode
+{
+    // Reuse contact geometry across channels at a single instant. A loose part
+    // can obscure its original carrier, so it remains in every path.
+    private sealed class SensorPaths(BattleUnit[] units, IReadOnlyList<Obstacle> sites)
+    {
+        private readonly Obstacle[] shared = [.. sites, .. units.SelectMany(v => v.Mechanics.LooseBodies)];
+        private readonly Dictionary<BattleUnit, Obstacle[]> bodies = units.Length > 2
+            ? units.ToDictionary(v => v, v => v.Bodies()) : [];
+        private readonly Dictionary<(BattleUnit, BattleUnit), Obstacle[]> paths = [];
+
+        public Obstacle[] Between(BattleUnit observer, BattleUnit source)
+        {
+            if (bodies.Count == 0) return shared;
+            if (!paths.TryGetValue((observer, source), out var cover))
+                paths[(observer, source)] = cover = [.. shared,
+                    .. bodies.Where(p => p.Key != observer && p.Key != source).SelectMany(p => p.Value)];
+            return cover;
+        }
+    }
+
+    private void ObserveRadio()
+    {
+        SensorPaths? paths = null;
+        foreach (var u in units)
+        {
+            if (u.Build.Sensors.FirstOrDefault(s => s.Channel == SensorChannel.Radio) is not { } receiver)
+                continue;
+            foreach (var source in units)
+            {
+                var signature = source.Build.Signature;
+                if (source.Actor.Side == u.Actor.Side || !source.Link.Transmitting || !source.Power.Radio ||
+                    signature.Band != receiver.Band || u.Intercepts.ContainsKey(source.Actor.Vehicle) ||
+                    u.Unavailable(FunctionKind.Camera, u.Power) != null)
+                    continue;
+                var antenna = source.World(source.Design.Owner(FunctionKind.Radio)!.Id);
+                paths ??= new(units, Fields.Obstacles);
+                if (CaptureSignal(u, receiver, antenna, signature.Radio, "Передача данных",
+                    paths.Between(u, source)) is { } signal)
+                    u.Intercepts.Add(source.Actor.Vehicle, signal);
+            }
+        }
+    }
+
+    private void SampleSensors()
+    {
+        // Admit each suite once before tracing emissions. The order of vehicles
+        // must not decide whether an active device is visible in this interval.
+        var ready = new List<(BattleUnit Unit, string? Problem)>();
+        foreach (var u in units)
+        {
+            var power = u.Allocate();
+            string? controller = u.Unavailable(FunctionKind.Controller, power);
+            if (controller != null && controller != u.SampleProblem)
+                journal.Add(NowUs, "sample.missed", u.Actor.Vehicle, $"Нет снимка · контроллер · {controller}");
+            u.SampleProblem = controller;
+            if (controller != null) continue;
+
+            string? problem = u.Unavailable(FunctionKind.Camera, power);
+            if (problem == null && !u.Equipment.TrySample()) problem = "Нет питания";
+            ready.Add((u, problem));
+        }
+
+        var paths = new SensorPaths(units, Fields.Obstacles);
+        foreach (var (u, problem) in ready)
+        {
+            var detections = new List<Observation>();
+            var signals = new List<Signal>();
+            double raw = 0;
+            int measurement = 0;
+            void Record(SensorProfile sensor, Signal? signal)
+            {
+                if (signal == null) return;
+                if (sensor == u.Build.Sensors[0]) raw = Math.Max(raw, signal.Raw);
+                if (!sensor.Active && u.Actor.Interpretation != null) signals.Add(signal);
+                if (signal.Process(u.Actor.Vehicle, measurement++, false, sensor.Automatic ?? new(), random)
+                    is { } report) detections.Add(report);
+            }
+
+            if (problem == null)
+            {
+                // Passive signals precede active returns so their measurement
+                // indices survive transfer even when the device misses one.
+                foreach (var sensor in u.Build.Sensors.OrderBy(s => s.Active))
+                {
+                    if (sensor.Channel == SensorChannel.Radio)
+                    {
+                        foreach (var signal in u.Intercepts.Values) Record(sensor, signal);
+                        foreach (var (other, admission) in ready)
+                            if (admission == null && other.Actor.Side != u.Actor.Side &&
+                                other.Build.Sensors.Any(s => s.Active && s.Band == sensor.Band))
+                                Record(sensor, CaptureSignal(u, sensor, Aperture(other), 1, "Измерительное излучение",
+                                    paths.Between(u, other)));
+                        continue;
+                    }
+                    foreach (var target in units)
+                        if (target.Actor.Side != u.Actor.Side)
+                            Record(sensor, Measure(u, sensor, target, paths.Between(u, target)));
+                }
+            }
+
+            var contact = detections.Select(d => d.Area).OfType<Contact>().MaxBy(c => c.SampleUs);
+            var self = Navigate(u);
+            var reading = new Reading(self, contact, raw) { Detections = [.. detections], Signals = [.. signals] };
+            string result = problem ?? (contact == null ? "отметки нет" : "отметка есть");
+            journal.Add(NowUs, "sample", u.Actor.Vehicle,
+                Invariant($"Снимок №{self.Sequence} · сигнал {raw:0.###} · {result}"));
+            if (u.Actor.Local) Receive(u, reading);
+            else u.Link.Send(reading);
+        }
+
+        foreach (var u in units) u.Intercepts.Clear();
+    }
+
+    private Telemetry Navigate(BattleUnit u)
+    {
+        var navigation = u.Build.Navigation;
+        bool available = Signal.Succeeds(navigation.Availability, random);
+        double error = u.Build.Camera.NavigationErrorMeters + navigation.DriftMPerSecond * (NowUs / 1e6);
+        var pose = available ? u.Pose with { Position = Signal.Estimate(u.Pose.Position, error, random) } : default;
+        double? altitude = null;
+        if (available)
+        {
+            if (u.Build.Flight != null || u.Position.Z > Terrain.HeightAt(u.Pose.Position) + 1e-4)
+                altitude = u.Position.Z + (random.NextDouble() * 2 - 1) * error;
+            else if (Terrain.Contains(pose.Position)) altitude = Terrain.HeightAt(pose.Position);
+        }
+        var state = u.Inspect();
+        return new(u.Actor.Vehicle, NowUs / Second + 1, NowUs, pose, state.EnergyUj,
+            state.HasPayload ? state.Charges : 0, state.Drive, state.Camera, state.Payload, u.Result,
+            available ? error : 0, state.HasBattery, state.HasPayload)
+        {
+            NavigationAvailable = available, NavigationUs = available ? NowUs : null,
+            AltitudeM = altitude
+        };
+    }
+
+    private static Transform3 Aperture(BattleUnit u) => u.World(u.Design.Owner(FunctionKind.Camera)!.Id);
+
+    private Signal? Measure(BattleUnit observer, SensorProfile sensor, BattleUnit target, Obstacle[] cover)
+    {
+        var signature = target.Build.Signature;
+        var root = target.Design.Root;
+        var source = target.World(root.Id);
+        bool airborne = target.Position.Z > Terrain.HeightAt(target.Pose.Position) + 1e-4;
+        bool running = target.Velocity != default || target.Watts > target.Build.DriveFloorWatts;
+        var type = target.Build.Flight != null ? "Воздушная платформа" :
+            target.Design.Owner(FunctionKind.Drive) == null ? "Станция" : "Наземная платформа";
+        double level = 1;
+        switch (sensor.Channel)
+        {
+            case SensorChannel.Visual:
+                level = Math.Min(1, Math.Max(root.Profile.LengthM, root.Profile.WidthM) / 1.6);
+                break;
+            case SensorChannel.Heat:
+                level = signature.Heat * (1 - signature.HeatMask) * (running ? 1 : .5);
+                break;
+            case SensorChannel.Sound:
+                if (!running) return null;
+                type = airborne ? "Шум полёта" : "Шум двигателя";
+                level = signature.Sound;
+                break;
+            case SensorChannel.Vibration:
+                if (!running || airborne || observer.Position.Z > Terrain.HeightAt(observer.Pose.Position) + 1e-4)
+                    return null;
+                type = "Движение";
+                level = signature.Vibration;
+                break;
+        }
+        return CaptureSignal(observer, sensor, source, level, type, cover, root.Profile.HeightM, airborne || sensor.Active);
+    }
+
+    private Signal? CaptureSignal(BattleUnit observer, SensorProfile sensor, Transform3 source, double level,
+        string kind, Obstacle[] cover, double height = 0, bool altitude = false)
+    {
+        var camera = observer.Build.Camera;
+        var origin = Aperture(observer);
+        Point from = new(origin.X, origin.Y), to = new(source.X, source.Y);
+        double distance = double.Hypot(from.DistanceTo(to), source.Z - origin.Z);
+        double raw = level * (sensor.Quality ?? camera.Quality) * (1 - distance / (sensor.RangeM ?? camera.RangeMeters));
+        if (raw <= 0 || !Terrain.Contains(from) || !Terrain.Contains(to)) return null;
+        double forest = Terrain.PathLength(from, to, SurfaceKind.Forest);
+        var sky = Scenario.Environment.At(NowUs);
+        bool Clear(double z) => Terrain.ClearRay(from, origin.Z, to, z, cover);
+        int Walls() => Terrain.Blockers(from, origin.Z, to, source.Z, cover);
+        switch (sensor.Channel)
+        {
+            case SensorChannel.Visual:
+                // Three height samples approximate partial cover. No second wall penalty.
+                int visible = (Clear(source.Z) ? 1 : 0) + (Clear(source.Z - height / 2) ? 1 : 0)
+                    + (Clear(source.Z + height / 2) ? 1 : 0);
+                raw *= visible / 3d * Math.Pow(.90, forest) * Fields.Light(to, source.Z, NowUs, sky.Daylight)
+                    * Fields.Visibility(from, origin.Z, to, source.Z, NowUs);
+                break;
+            case SensorChannel.Heat:
+                raw *= Clear(source.Z) ? Math.Pow(.92, forest) : 0;
+                break;
+            case SensorChannel.Sound:
+                raw *= Math.Pow(.98, forest) * Math.Pow(.55, Walls());
+                break;
+            case SensorChannel.Vibration:
+                raw *= Math.Pow(.99, forest) * Math.Pow(.7, Terrain.PathLength(from, to, SurfaceKind.Water))
+                    * Math.Pow(.8, Walls());
+                break;
+            case SensorChannel.Radio:
+                raw *= Math.Pow(.995, forest) * Math.Pow(.65, Walls());
+                break;
+            case SensorChannel.Radar:
+                raw *= Clear(source.Z) ? Math.Pow(.98, forest) : 0;
+                break;
+            case SensorChannel.Lidar:
+            case SensorChannel.Rangefinder:
+                raw *= Clear(source.Z) ? Math.Pow(.90, forest) : 0;
+                break;
+        }
+        if (sensor.Channel is SensorChannel.Visual or SensorChannel.Lidar or SensorChannel.Rangefinder)
+            raw *= (1 - sky.Fog) * (1 - sky.CloudLoss(origin.Z, source.Z));
+        return raw > 0 ? new(sensor.Channel, NowUs, raw, kind, source, origin,
+            sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly, altitude) : null;
+    }
+}

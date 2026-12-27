@@ -12,35 +12,79 @@ public sealed record CameraProfile(double RangeMeters, double Quality, double Er
     }
 }
 
-public static class Camera
+public enum SensorChannel { Visual, Heat, Sound, Vibration, Radio, Radar, Rangefinder, Lidar }
+
+public sealed record Processing(double Detect = 1, double Classify = 0, double Locate = 1)
 {
-    // One call per model second. Only a processed contact is exposed to the operator.
-    public static Reading Sample(string vehicle, long sequence, long nowUs, Pose pose, Point target,
-        CameraProfile profile, Equipment equipment, ActionResult? lastResult, Terrain ground, Random random,
-        Transform3? aperture = null, bool enabled = true)
+    public void Validate()
     {
-        // Navigation estimates the carrier. The sensor measures from its actual mount.
-        Point origin = aperture is { } at ? new(at.X, at.Y) : pose.Position;
-        double height = aperture is { } sensor ? sensor.Z - ground.HeightAt(origin) : 1;
-        double raw = 0;
-        if (enabled && equipment.TrySample() && ground.HasLineOfSight(origin, target, height))
-            raw = profile.Quality * Math.Max(0, 1 - origin.DistanceTo(target) / profile.RangeMeters);
+        if (Detect is not (>= 0 and <= 1) || Classify is not (>= 0 and <= 1) || Locate is not (>= 0 and <= 1))
+            throw new ArgumentException("Вероятности обработки наблюдения должны быть от 0 до 1.");
+    }
+}
 
-        Contact? contact = null;
-        if (raw > 0 && random.NextDouble() < raw)
-            contact = new Contact(vehicle, nowUs, Estimate(target, profile.ErrorMeters, random), profile.ErrorMeters);
+public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null, double? Quality = null,
+    double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false)
+{
+    internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
+}
 
-        var navigation = pose with { Position = Estimate(pose.Position, profile.NavigationErrorMeters, random) };
-        var self = new Telemetry(vehicle, sequence, nowUs, navigation, equipment.EnergyUj, equipment.Charges,
-            equipment.Available(FunctionKind.Drive), equipment.Available(FunctionKind.Camera),
-            equipment.Available(FunctionKind.Payload), lastResult, profile.NavigationErrorMeters);
-        return new Reading(self, contact, raw);
+public sealed record SignatureProfile(double Heat = 1, double HeatMask = 0, double Sound = 1,
+    double Vibration = 1, double Radio = 1, int Band = 1);
+
+public sealed record NavigationProfile(double Availability = 1, double DriftMPerSecond = 0);
+
+public sealed partial record ActorProfile
+{
+    public Processing? Interpretation { get; init; }
+}
+
+public sealed partial record Build
+{
+    public SensorProfile[] Sensors { get; init; } = [new(SensorChannel.Visual)];
+    public SignatureProfile Signature { get; init; } = new();
+    public NavigationProfile Navigation { get; init; } = new();
+
+    public void ValidateSensors()
+    {
+        if (Sensors.Length == 0 || Sensors.Any(s => s == null || !Enum.IsDefined(s.Channel) || s.Band <= 0) ||
+            Sensors.DistinctBy(s => s.Channel).Count() != Sensors.Length)
+            throw new ArgumentException("Проверьте каналы наблюдения, их уникальность и диапазоны.");
+        foreach (var sensor in Sensors)
+        {
+            new CameraProfile(sensor.RangeM ?? Camera.RangeMeters, sensor.Quality ?? Camera.Quality,
+                sensor.ErrorM ?? Camera.ErrorMeters, Camera.NavigationErrorMeters).Validate();
+            sensor.Automatic?.Validate();
+        }
+
+        if (Signature.Heat is not (>= 0 and <= 1) || Signature.HeatMask is not (>= 0 and <= 1) ||
+            Signature.Sound is not (>= 0 and <= 1) || Signature.Vibration is not (>= 0 and <= 1) ||
+            Signature.Radio is not (>= 0 and <= 1) || Signature.Band <= 0)
+            throw new ArgumentException("Проверьте уровни сигналов, тепловую маскировку и диапазон передатчика.");
+        if (Navigation.Availability is not (>= 0 and <= 1) ||
+            !double.IsFinite(Navigation.DriftMPerSecond) || Navigation.DriftMPerSecond < 0)
+            throw new ArgumentException("Проверьте доступность и скорость накопления ошибки навигации.");
     }
 
-    private static Point Estimate(Point position, double errorMeters, Random random)
+    public Build StandaloneSensor(SensorChannel channel)
     {
-        double angle = Math.Tau * random.NextDouble();
-        double radius = errorMeters * Math.Sqrt(random.NextDouble());
-        return new Point(position.X + radius * Math.Cos(angle), position.Y + radius * Math.Sin(angle));
+        string name = channel switch
+        {
+            SensorChannel.Visual => "Автономная камера",
+            SensorChannel.Sound => "Детектор шума",
+            _ => throw new ArgumentOutOfRangeException(nameof(channel))
+        };
+        var design = AssemblyDesign.Standard();
+        var parts = design.Parts.Where(p => p.Id is "hull" or "camera" or "controller" or "battery" or "radio")
+            .Select(p => p.Id == "camera" ? p with { Profile = p.Profile with { Name = name } } : p).ToArray();
+        bool Keep(string id) => parts.Any(p => p.Id == id);
+        return this with
+        {
+            Id = name, Version = 1, Flight = null, Launch = null, Assembly = Assembly with { Charges = 0 },
+            Design = new(parts, [.. design.Connections.Where(c => Keep(c.From) && Keep(c.To))],
+                ["hull", "controller"], 13, 20),
+            Sensors = [new(channel, RangeM: 150, BearingOnly: channel == SensorChannel.Sound,
+                Automatic: new(Classify: .9))]
+        };
     }
 }

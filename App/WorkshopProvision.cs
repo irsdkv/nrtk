@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public partial class Workshop
 {
-    private int provisionRow;
+    private int provisionTab, provisionRow;
 
     private void Provision()
     {
@@ -14,7 +14,15 @@ public partial class Workshop
             Note("Для склада нужен сервис стороны. Откройте «Связь и данные» → «Общая картина».");
             return;
         }
-        StockForm(warehouse);
+        (string Name, Action Draw)[] pages =
+        [
+            ("Склад и резерв", () => StockForm(warehouse)),
+            ("Маршруты", () => RouteForm(warehouse)),
+            ("Расписание поставок", () => DeliveryForm(warehouse)),
+        ];
+        Labeled("Снабжение", Navigate("ProvisionSection", pages.Select(p => p.Name), provisionTab,
+            i => { provisionTab = i; provisionRow = 0; }));
+        pages[provisionTab].Draw();
     }
 
     private void StockForm(string warehouse)
@@ -23,7 +31,7 @@ public partial class Workshop
         var kinds = Enum.GetValues<StockKind>();
         string Label(StockItem i) => $"{i.Id} · {StockItem.Label(i.Kind)} · {i.Quantity} {i.Unit}";
         if (provisionRow >= items.Length + kinds.Length) provisionRow = 0;
-        Labeled($"Склад · {warehouse}", Navigate("StockItem",
+        Labeled($"Запас · {warehouse}", Navigate("StockItem",
             [.. items.Select(Label), .. kinds.Select(k => $"+ {StockItem.Label(k)}")], provisionRow, i => provisionRow = i));
         var current = items.ElementAtOrDefault(provisionRow);
         var kind = current?.Kind ?? kinds[provisionRow - items.Length];

@@ -1,7 +1,16 @@
 namespace Nrtk;
 
-public sealed partial record ActorAction { public StockOrder? Stock { get; init; } }
-public sealed partial record ActorView { public StockView Stock { get; init; } = StockView.Empty; }
+public sealed record StockQuery(string Warehouse, string Scope);
+public sealed partial record ActorAction
+{
+    public StockOrder? Stock { get; init; }
+    public StockQuery? StockQuery { get; init; }
+}
+public sealed partial record ActorView
+{
+    public StockView Stock { get; init; } = StockView.Empty;
+    public long MailLifetimeUs { get; init; }
+}
 
 public sealed record StockReport(long OperationId, long SentUs, string Id, string Result, StockView? Ledger);
 public sealed partial record MessageContent

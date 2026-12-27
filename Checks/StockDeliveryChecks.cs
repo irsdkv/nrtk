@@ -97,5 +97,31 @@ static class StockDeliveryChecks
             { Last.Answer: null, Balances: [{ Free: 2 }] } && !pending.Allowed(key) &&
             pending.Events.Any(e => e.Kind == "stock-withheld"),
             "A saved in-flight report cannot disclose the changed count after revocation.");
+
+        const string letter = "Заявка на снабжение";
+        var remote = setup with
+        {
+            Actors = [source.Actors[0] with { Role = ActorRole.Supply, Addresses = [new(manager)] },
+                source.Actors[1], admin with { Program = ProgramSpec.Reference, Addresses = [new(actor)] }],
+            Outages = [new("in", 0, 26_000_000)]
+        };
+        using var disconnected = Episode.Load(Read("catalog.json"), Scenario.Write(remote));
+        Check.That(disconnected.SendMail(manager, actor, letter) != null, "The supplier has a reachable inbox.");
+        disconnected.Advance(6);
+        Check.That(disconnected.EventsFor(actor).Count(e => e.Kind == "stock-request") == 1 &&
+            disconnected.View(actor).Stock.Balances.IsEmpty, "The program requested its remote ledger once.");
+        using var backup = Episode.Resume(disconnected.Snapshot());
+        foreach (var run in new[] { disconnected, backup })
+        {
+            run.Advance(20);
+            Check.That(run.Inventory.Requests.IsEmpty && run.View(actor).Stock.Balances.IsEmpty &&
+                run.SendMail(manager, actor, letter) != null, "Lost queries confer no access and later letters still arrive.");
+            run.Advance(23);
+            Check.That(run.Inventory.Requests is [{ Author: "Альфа", Stage: StockStage.Ready }] &&
+                run.EventsFor(actor).Count(e => e.Kind == "stock-request") == 3 &&
+                run.View(actor).Stock.Balances.Single().Free == 1,
+                "After reconnection a new query leads to one actual issue and report.");
+        }
+        Check.That(disconnected.Snapshot() == backup.Snapshot(), "Pending requests resume once.");
     }
 }

@@ -12,14 +12,14 @@ public sealed partial class ReferenceProgram : IActorProgram
     private sealed record Delegation(string Recipient, string Id, Point Destination, string? Origin);
     private sealed record Report(string Address, Contact Contact);
     private sealed record Memory(Attempt? Last = null, Delegation? Delegated = null, Handover? Change = null,
-        Report? Sent = null, string? Requested = null, int Read = 0);
+        Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null);
 
     public static void Validate(ProgramSpec spec, string? memory)
     {
         if (spec != ProgramSpec.Reference || memory == null)
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
         var state = Scenario.Read<Memory>(memory);
-        if (state.Read < 0 || state.Last is { } last &&
+        if (state.Read < 0 || state.QueryUs < 0 || state.Last is { } last &&
             (last.Assignment <= 0 || last.SampleUs < 0 || last.SampleUs > last.SentUs))
             throw new InvalidDataException("Повреждена память о сообщениях или последней команде.");
     }

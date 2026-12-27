@@ -16,7 +16,7 @@ public sealed partial record ActorAction
     {
         int count = (Command != null ? 1 : 0) + (Send != null ? 1 : 0) + (Edit != null ? 1 : 0) +
             (Read != null ? 1 : 0) + (PermissionChange != null ? 1 : 0) + (Handover != null ? 1 : 0) +
-            (Task != null ? 1 : 0) + (Stock != null ? 1 : 0);
+            (Task != null ? 1 : 0) + (Stock != null ? 1 : 0) + (StockQuery != null ? 1 : 0);
         return count == 1 && (Vehicle == null || Command != null);
     }
 }
@@ -142,6 +142,13 @@ public sealed partial class Episode
                      (order.Operation != TaskOperation.Complete || input.Brief.Active(order.Id)))
             {
                 problem = SendTask(actor, order);
+                if (problem == null) return;
+            }
+            else if (action.StockQuery is { Warehouse: not null, Scope: not null } query &&
+                input.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor,
+                    PermissionKind.IssueStock, query.Warehouse, Scope: query.Scope)))
+            {
+                problem = SubmitStock(actor, query.Warehouse, query.Scope, new() { StockQuery = query.Scope });
                 if (problem == null) return;
             }
             else if (action.Stock is { } request)

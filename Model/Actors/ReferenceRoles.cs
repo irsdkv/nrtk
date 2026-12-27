@@ -90,16 +90,16 @@ public sealed partial class ReferenceProgram
         {
             var item = view.Inbox[i];
             if (item.Text != SupplyRequest || !CanSend(view, item.Sender)) continue;
-            string answer = view.Permissions.Any(p => p.Allowed && p.Key.Actor == view.Actor &&
-                p.Key.Kind == PermissionKind.IssueStock)
-                ? "Нет подтверждённого свободного запаса с маршрутом доставки"
-                : "Нет права на выдачу запасов";
+            var grants = view.Permissions.Where(p => p.Allowed && p.Key.Actor == view.Actor &&
+                p.Key.Kind == PermissionKind.IssueStock && p.Key.Scope != null).ToArray();
+            long? asked = i == memory.Read ? memory.QueryUs : null;
+            string? answer = grants.Length == 0 ? "Нет права на выдачу запасов" : null;
             // A general request selects the first available item and destination
             // in this actor's ledger. Only the warehouse can confirm the order.
             foreach (var balance in view.Stock.Balances)
             {
                 var stock = balance.Item;
-                if (balance.Free <= 0 || !Allowed(view,
+                if (balance.Free <= 0 || balance.ObservedUs < asked || !Allowed(view,
                     new(view.Actor, PermissionKind.IssueStock, stock.Warehouse, Scope: stock.Scope))) continue;
                 var route = view.Stock.Destinations.FirstOrDefault(d => d.Item == stock.Id);
                 if (route == null) continue;
@@ -108,8 +108,22 @@ public sealed partial class ReferenceProgram
                 answer = "Запрос выдачи подготовлен. Ожидается подтверждение склада.";
                 break;
             }
+            if (answer == null)
+            {
+                // Keep this letter until a report arrives or both message lifetimes elapse.
+                if (asked == null)
+                {
+                    foreach (var grant in grants)
+                        actions.Add(new() { StockQuery = new(grant.Key.Endpoint, grant.Key.Scope!) });
+                    memory = memory with { Read = i, QueryUs = view.NowUs };
+                    return "Запрос остатков на складе";
+                }
+                if ((view.NowUs - asked.Value) / 2 < view.MailLifetimeUs)
+                    return "Ожидание сведений со склада";
+                answer = "Нет подтверждённого свободного запаса с маршрутом доставки";
+            }
             actions.Add(new() { Send = new(item.Sender, answer, Confirm: true) });
-            memory = memory with { Read = i + 1 };
+            memory = memory with { Read = i + 1, QueryUs = null };
             return $"Ответ по заявке · {item.Sender}";
         }
         if (memory.Read != view.Inbox.Count) memory = memory with { Read = view.Inbox.Count };

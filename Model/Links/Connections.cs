@@ -201,7 +201,8 @@ public sealed partial class Episode
     }
 
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
-        .View(NowUs) with { Addresses = delivery.Addresses(actor), Stock = stock.View(actor) }));
+        .View(NowUs) with { Addresses = delivery.Addresses(actor),
+            Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs }));
 
     public bool Connection(string from, string to) => terminals.SameStation(from, to) ||
         terminals.Resolve(from) is { } source &&

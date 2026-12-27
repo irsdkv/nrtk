@@ -59,5 +59,24 @@ static class SupplyChecks
         machines.Advance(5);
         Check.That(machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
             "Reissue must keep the same machine and the energy it actually spent.");
+
+        var supplier = new ActorProfile("Север", "Снабженец", "", default, false, false, 1, false)
+            { Role = ActorRole.Supply, Addresses = [new("Альфа")] };
+        var request = scenario with
+        {
+            Actors = [baseline.Actors[0] with { Addresses = [new(supplier.Actor)], Charter = "Запроси Снабженец" },
+                baseline.Actors[1], supplier],
+            Permissions = [new(new(supplier.Actor, PermissionKind.IssueStock, "Склад", Scope: "тыл"))],
+            Terminals = [scenario.Terminals[0] with { Addresses = ["Склад", "Альфа", supplier.Actor] }],
+            Deliveries = []
+        };
+        using var granted = Episode.Load(Read("catalog.json"), Scenario.Write(request));
+        using var denied = Episode.Load(Read("catalog.json"), Scenario.Write(request with { Permissions = [] }));
+        granted.RunToEnd();
+        denied.RunToEnd();
+        Check.That(granted.Inventory.Requests is [{ Author: "Снабженец", Stage: StockStage.Ready }] &&
+            granted.View("Альфа").Stock.Balances.IsEmpty && denied.Inventory.Requests.IsEmpty &&
+            denied.View("Альфа").Inbox.Any(m => m.Text == "Нет права на выдачу запасов"),
+            "A delivered request authorises no stock by itself. Only the supplier may issue once through the warehouse.");
     }
 }

@@ -90,10 +90,24 @@ public sealed partial class ReferenceProgram
         {
             var item = view.Inbox[i];
             if (item.Text != SupplyRequest || !CanSend(view, item.Sender)) continue;
-            var permission = view.Permissions.FirstOrDefault(p => p.Allowed && p.Key.Actor == view.Actor &&
-                p.Key.Kind == PermissionKind.IssueStock);
-            string answer = permission == null ? "Нет права на выдачу запасов" :
-                $"Заявка получена. Могу распоряжаться запасом «{permission.Key.Scope}». Остаток не подтверждён.";
+            string answer = view.Permissions.Any(p => p.Allowed && p.Key.Actor == view.Actor &&
+                p.Key.Kind == PermissionKind.IssueStock)
+                ? "Нет подтверждённого свободного запаса с маршрутом доставки"
+                : "Нет права на выдачу запасов";
+            // A general request selects the first available item and destination
+            // in this actor's ledger. Only the warehouse can confirm the order.
+            foreach (var balance in view.Stock.Balances)
+            {
+                var stock = balance.Item;
+                if (balance.Free <= 0 || !Allowed(view,
+                    new(view.Actor, PermissionKind.IssueStock, stock.Warehouse, Scope: stock.Scope))) continue;
+                var route = view.Stock.Destinations.FirstOrDefault(d => d.Item == stock.Id);
+                if (route == null) continue;
+                var order = new StockOrder($"{view.Actor} · {item.Id}", stock.Warehouse, stock.Id, route.Recipient);
+                actions.Add(new() { Stock = order });
+                answer = "Запрос выдачи подготовлен. Ожидается подтверждение склада.";
+                break;
+            }
             actions.Add(new() { Send = new(item.Sender, answer, Confirm: true) });
             memory = memory with { Read = i + 1 };
             return $"Ответ по заявке · {item.Sender}";

@@ -92,6 +92,7 @@ public partial class Battle : Control
             if (auto) episode.Speed = 8;
             MouseFilter = MouseFilterEnum.Stop;
             SetupWindow();
+            if (episode.Finished) Finish();
             SetProcessInput(true);
             SetProcess(true);
         }

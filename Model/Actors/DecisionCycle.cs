@@ -201,11 +201,16 @@ public sealed class DecisionCycle
         return true;
     }
 
-    public void Abort()
+    public void Abort() => Cancel(true);
+
+    // At an early goal no unfinished decision is applied or saved.
+    internal void Discard() => Cancel(false);
+
+    private void Cancel(bool abort)
     {
         lock (gate)
         {
-            aborted = true;
+            aborted |= abort;
             foreach (var a in calls)
                 if (a != null) _ = a.Stop.CancelAsync();
             Array.Clear(calls);

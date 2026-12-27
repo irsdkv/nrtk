@@ -89,6 +89,7 @@ public sealed partial class Episode : IDisposable
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
     public bool Finished => Results.Count != 0;
+    public bool EndedEarly => Finished && NowUs < Scenario.DurationUs;
     public bool CanSave => !Cycle.Opened && (Finished || NowUs == boundaryUs);
     public bool Paused { get => Cycle.Paused; set => Cycle.Paused = value; }
     public double Speed { get; set; } = 1;
@@ -235,6 +236,7 @@ public sealed partial class Episode : IDisposable
         }
         if (Cycle.Opened && NowUs == boundaryUs)
         {
+            if (EndOnGoal()) return;
             Cycle.ReachBoundary();
             ReleaseGroup();
         }
@@ -251,8 +253,28 @@ public sealed partial class Episode : IDisposable
     private void SettleBoundary()
     {
         AdvanceLinks(startQueued: true);
-        if (NowUs == Scenario.DurationUs)
-            Results = Scenario.Goals.Select(Evaluate).ToArray();
+        if (NowUs == Scenario.DurationUs) Finish();
+        else EndOnGoal();
+    }
+
+    private bool EndOnGoal()
+    {
+        if (Scenario.EndWhen == null || NowUs >= Scenario.DurationUs ||
+            !Evaluate(Scenario.Goals.First(g => g.Side == Scenario.EndWhen)).Achieved) return false;
+        if (Cycle.Opened)
+        {
+            Cycle.Discard();
+            journal.Add(NowUs, "discard", Scenario.EndWhen, "Незавершённая группа решений отменена");
+        }
+        Finish();
+        return true;
+    }
+
+    private void Finish()
+    {
+        Results = Scenario.Goals.Select(Evaluate).ToArray();
+        foreach (var result in Results) journal.Add(NowUs, "goal", result.Side, result.Reason);
+        if (EndedEarly) journal.Add(NowUs, "end", Scenario.EndWhen!, "Досрочное завершение по цели стороны");
     }
 
     private Outcome Evaluate(Goal goal)
@@ -272,7 +294,6 @@ public sealed partial class Episode : IDisposable
             reason = goal.Function == FunctionKind.Payload && u.HasPayload && u.Payload.Durability == 0
                 ? "Нагрузка повреждена" : problem;
         }
-        journal.Add(NowUs, "goal", goal.Side, reason);
         return new(goal.Side, achieved, reason);
     }
 

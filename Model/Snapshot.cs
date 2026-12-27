@@ -53,7 +53,7 @@ public sealed partial class Episode
     private void Restore(SavedBattle saved)
     {
         NowUs = saved.NowUs;
-        bool ended = NowUs == Scenario.DurationUs;
+        bool ended = NowUs == Scenario.DurationUs || Scenario.EndWhen != null && saved.Results.Length > 0;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !ended && NowUs % Scenario.IntervalUs != 0 ||
             saved.FeedbackOffsets?.Length != actors.Count || saved.FeedbackOffsets.Any(offset => offset < 0) ||
             saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (ended ? Scenario.Goals.Length : 0) ||
@@ -119,6 +119,9 @@ public sealed partial class Episode
         controls.Restore(saved.Authority);
         transport.Restore(saved.Transport);
         ValidateWork();
+        if (EndedEarly && (!Results.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
+            !Results.SequenceEqual(Scenario.Goals.Select(Evaluate))))
+            throw new InvalidDataException("Не подтверждена цель досрочно завершённого боя.");
         foreach (var effect in saved.Effects)
         {
             if (effect.DueUs <= NowUs || !units.Any(u => u.Vehicle == effect.Command.Vehicle &&

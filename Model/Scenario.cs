@@ -44,6 +44,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
     long IntervalUs, long CommandLifetimeUs, Placement[] Vehicles, ActorProfile[] Actors, Goal[] Goals)
 {
     public string? PlayerSide { get; init; }
+    public string? EndWhen { get; init; }
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -97,6 +98,8 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException($"Проверьте область и список машин для цели стороны {goal.Side}.");
         }
 
+        if (EndWhen != null && !Goals.Any(g => g.Side == EndWhen))
+            throw new InvalidDataException("Выберите сторону для досрочной остановки по цели.");
         if (PlayerSide != null && !Actors.Any(a => a.Side == PlayerSide))
             throw new InvalidDataException("Выберите сторону с доступными акторами.");
         Organization.Validate(this);

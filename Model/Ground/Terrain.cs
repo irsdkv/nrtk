@@ -2,126 +2,138 @@ namespace Nrtk;
 
 public sealed partial class Terrain
 {
-    public const string Id = "valley-1";
+    public double Width => (heights.GetLength(1) - 1) * Grid;
+    public double Height => (heights.GetLength(0) - 1) * Grid;
 
-    // Heights in metres at 20 m spacing, north to south. The diagonal of each
-    // square runs from its NE corner to its SW corner. Each triangle is planar.
-    private const int Grid = 20;
-    private static readonly int[,] Heights =
-    {
-        { 3,  6, 4, 2, 0, 2,  4,  3, 1 },
-        { 5, 11, 8, 3, 0, 4,  8,  5, 2 },
-        { 2,  4, 5, 1, 0, 2,  6, 10, 6 },
-        { 0,  1, 1, 0, 0, 0,  1,  1, 2 },
-        { 0,  0, 0, 0, 0, 0,  0,  0, 0 },
-        { 1,  1, 0, 0, 0, 0,  1,  1, 0 },
-        { 3,  5, 8, 3, 0, 1,  4,  6, 3 },
-        { 1,  4, 9, 6, 0, 3, 11,  7, 2 },
-        { 1,  2, 4, 3, 0, 1,  5,  3, 1 }
-    };
-
-    public double Width => (Heights.GetLength(1) - 1) * Grid;
-    public double Height => (Heights.GetLength(0) - 1) * Grid;
-
-    public IReadOnlyList<Obstacle> Obstacles { get; } = Array.AsReadOnly<Obstacle>(
-    [
-        new(new(30, 40), 4, 5), new(new(38, 43), 2, 4), new(new(57, 58), 5, 6),
-        new(new(112, 35), 6, 7), new(new(125, 55), 3, 4), new(new(132, 58), 2, 3),
-        new(new(17, 111), 3, 5), new(new(46, 120), 6, 6), new(new(53, 114), 2, 3),
-        new(new(101, 105), 4, 5), new(new(128, 132), 5, 6), new(new(137, 129), 3, 5)
-    ]);
-
-    private const int RoughStart = 70, RoughEnd = 90;
-    private static readonly int[] RoughEdges = [RoughStart, RoughEnd];
-    public bool IsRough(Point p) => p.X is >= RoughStart and <= RoughEnd;
     public bool Contains(Point p) => p.X >= 0 && p.X <= Width && p.Y >= 0 && p.Y <= Height;
+
+    public SurfaceKind SurfaceAt(Point p)
+    {
+        if (!Contains(p)) throw new ArgumentOutOfRangeException(nameof(p));
+        for (int i = Surfaces.Count - 1; i >= 0; i--)
+            if (Surfaces[i].Contains(p)) return Surfaces[i].Kind;
+        return SurfaceKind.Soil;
+    }
+
+    public bool IsRough(Point p) => SurfaceAt(p) == SurfaceKind.Rough;
+    public bool HasSupport(Point p) => Contains(p) && gap?.Contains(p) != true;
 
     public bool CanStand(Point p, double radius) =>
         radius >= 0 && p.X >= radius && p.X <= Width - radius && p.Y >= radius && p.Y <= Height - radius
         && Obstacles.All(o => p.DistanceTo(o.Center) >= radius + o.Radius - 1e-9);
 
-    public double HeightAt(Point p)
+    public double HeightAt(Point p) => DeckHeightAt(p) - (gap?.Contains(p) == true ? GapDepth : 0);
+
+    // Each square is split into planar triangles along its NE–SW diagonal.
+    public double DeckHeightAt(Point p)
     {
         if (!Contains(p))
             throw new ArgumentOutOfRangeException(nameof(p));
 
-        int x = Math.Min((int)(p.X / Grid), Heights.GetLength(1) - 2);
-        int y = Math.Min((int)(p.Y / Grid), Heights.GetLength(0) - 2);
+        int x = Math.Min((int)(p.X / Grid), heights.GetLength(1) - 2);
+        int y = Math.Min((int)(p.Y / Grid), heights.GetLength(0) - 2);
         double u = p.X / Grid - x;
         double v = p.Y / Grid - y;
         return u + v <= 1
-            ? (1 - u - v) * Heights[y, x] + u * Heights[y, x + 1] + v * Heights[y + 1, x]
-            : (u + v - 1) * Heights[y + 1, x + 1] + (1 - u) * Heights[y + 1, x] + (1 - v) * Heights[y, x + 1];
-    }
-
-    public bool HasLineOfSight(Point from, Point to, double fromHeight = 1, double toHeight = 1)
-    {
-        if (!Contains(from) || !Contains(to) || !(fromHeight > 0 && toHeight > 0))
-            return false;
-        double start = HeightAt(from) + fromHeight, end = HeightAt(to) + toHeight;
-        double Ray(double t) => start + (end - start) * t;
-
-        // Within each triangle the clearance is linear. Its minimum is at an end.
-        foreach (double t in Crossings(from, to))
-            if (Ray(t) <= HeightAt(Along(from, to, t)))
-                return false;
-
-        foreach (var o in Obstacles)
-            if (Intersect(from, to, o.Center, o.Radius, out double enter, out double exit)
-                && Math.Min(Ray(enter), Ray(exit)) <= HeightAt(o.Center) + o.Height)
-                return false;
-        return true;
+            ? (1 - u - v) * heights[y, x] + u * heights[y, x + 1] + v * heights[y + 1, x]
+            : (u + v - 1) * heights[y + 1, x + 1] + (1 - u) * heights[y + 1, x] + (1 - v) * heights[y, x + 1];
     }
 
     internal Point SlopeAt(Point p)
     {
-        int x = Math.Min((int)(p.X / Grid), Heights.GetLength(1) - 2);
-        int y = Math.Min((int)(p.Y / Grid), Heights.GetLength(0) - 2);
+        int x = Math.Min((int)(p.X / Grid), heights.GetLength(1) - 2);
+        int y = Math.Min((int)(p.Y / Grid), heights.GetLength(0) - 2);
         int shift = p.X / Grid - x + p.Y / Grid - y <= 1 ? 0 : 1;
-        return new((Heights[y + shift, x + 1] - Heights[y + shift, x]) / (double)Grid,
-            (Heights[y + 1, x + shift] - Heights[y, x + shift]) / (double)Grid);
+        return new((heights[y + shift, x + 1] - heights[y + shift, x]) / (double)Grid,
+            (heights[y + 1, x + shift] - heights[y, x + shift]) / (double)Grid);
     }
 
-    internal double SurfaceLimit(Path2 path)
-    {
-        return SurfaceCuts(path).Where(t => t > 1e-10).DefaultIfEmpty(1).Min();
-    }
+    internal double SurfaceLimit(Path2 path) =>
+        SurfaceCuts(path).Where(t => t > 1e-10).DefaultIfEmpty(1).Min();
 
-    private List<double> SurfaceCuts(Path2 path)
+    // Fractions of a segment or arc at changes of slope or ground type.
+    internal List<double> SurfaceCuts(Path2 path)
     {
-        if (path.Turn == 0) return [.. Crossings(path.From, path.At(1))];
-        if (path.From == path.Pivot) return [];
         var cuts = new List<double>();
+        if (path.Turn != 0 && path.From == path.Pivot) return cuts;
         for (int line = 0; line <= Width + Height; line += Grid)
         {
             path.Crossings(cuts, 1, 0, line);
             path.Crossings(cuts, 0, 1, line);
             path.Crossings(cuts, 1, 1, line);
         }
-        foreach (int edge in RoughEdges) path.Crossings(cuts, 1, 0, edge);
+        foreach (var patch in Surfaces)
+        {
+            // Keep only the finite edges. An unrelated road elsewhere must
+            // not split a motion or introduce a rounding step in its cost.
+            int first = cuts.Count;
+            path.Crossings(cuts, 1, 0, patch.X);
+            path.Crossings(cuts, 1, 0, patch.X + patch.Width);
+            path.Crossings(cuts, 0, 1, patch.Y);
+            path.Crossings(cuts, 0, 1, patch.Y + patch.Height);
+            for (int i = cuts.Count - 1; i >= first; i--)
+            {
+                var p = path.At(cuts[i]);
+                if (p.X < patch.X - 1e-9 || p.X > patch.X + patch.Width + 1e-9 ||
+                    p.Y < patch.Y - 1e-9 || p.Y > patch.Y + patch.Height + 1e-9)
+                    cuts.RemoveAt(i);
+            }
+        }
         return cuts;
     }
 
-    private static Point Along(Point a, Point b, double t) =>
-        t == 1 ? b : new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+    private static Path2 Segment(Point from, Point to) =>
+        new(from, new(to.X - from.X, to.Y - from.Y), default, 0);
 
-    // Fractions of the segment at changes of slope or ground type. Ignore a
-    // crossing at the origin, including roundoff after the preceding leg.
-    private IEnumerable<double> Crossings(Point a, Point b)
+    // Horizontal metres along the ray. Overlapping patch areas count once.
+    public double PathLength(Point from, Point to, SurfaceKind kind)
     {
-        for (int line = 0; line <= Width + Height; line += Grid)
+        var path = Segment(from, to);
+        var cuts = SurfaceCuts(path);
+        cuts.Add(1);
+        cuts.Sort();
+        double covered = 0, last = 0;
+        foreach (double t in cuts)
         {
-            double tx = (line - a.X) / (b.X - a.X);
-            double ty = (line - a.Y) / (b.Y - a.Y);
-            double td = (line - a.X - a.Y) / (b.X - a.X + b.Y - a.Y);
-            if (tx is > 1e-10 and < 1) yield return tx;
-            if (ty is > 1e-10 and < 1) yield return ty;
-            if (td is > 1e-10 and < 1) yield return td;
+            if (t > last && SurfaceAt(path.At((t + last) / 2)) == kind) covered += t - last;
+            last = t;
         }
-        foreach (int edge in RoughEdges)
+        return covered * from.DistanceTo(to);
+    }
+
+    public bool HasLineOfSight(Point from, Point to, double fromHeight = 1, double toHeight = 1,
+        IReadOnlyList<Obstacle>? extra = null) =>
+        Contains(from) && Contains(to) &&
+        ClearRay(from, HeightAt(from) + fromHeight, to, HeightAt(to) + toHeight, extra);
+
+    public bool ClearRay(Point from, double fromZ, Point to, double toZ, IReadOnlyList<Obstacle>? extra = null)
+    {
+        if (!Contains(from) || !Contains(to) || !(fromZ > HeightAt(from) && toZ > HeightAt(to)))
+            return false;
+
+        // Within each triangle the clearance is linear. Its minimum is at an end.
+        var path = Segment(from, to);
+        foreach (double t in SurfaceCuts(path))
+            if (fromZ + (toZ - fromZ) * t <= HeightAt(path.At(t)) + 1e-9)
+                return false;
+        return Blockers(from, fromZ, to, toZ, extra) == 0;
+    }
+
+    // Solid obstructions only. Terrain occlusion is tested separately above.
+    public int Blockers(Point from, double fromZ, Point to, double toZ, IReadOnlyList<Obstacle>? extra = null)
+    {
+        int count = 0;
+        foreach (var o in Obstacles) if (Blocks(o)) count++;
+        if (extra != null)
+            foreach (var o in extra) if (Blocks(o)) count++;
+        return count;
+
+        bool Blocks(Obstacle o)
         {
-            double t = (edge - a.X) / (b.X - a.X);
-            if (t is > 1e-10 and < 1) yield return t;
+            if (!Intersect(from, to, o.Center, o.Radius, out double enter, out double exit)) return false;
+            double a = fromZ + (toZ - fromZ) * enter, b = fromZ + (toZ - fromZ) * exit;
+            double bottom = o.Bottom(this);
+            return Math.Min(a, b) <= bottom + o.Height && Math.Max(a, b) >= bottom;
         }
     }
 
@@ -130,14 +142,13 @@ public sealed partial class Terrain
         double dx = b.X - a.X, dy = b.Y - a.Y;
         double x = center.X - a.X, y = center.Y - a.Y;
         double length2 = dx * dx + dy * dy;
+        enter = 0;
+        exit = 1;
+        if (length2 == 0) return x * x + y * y < radius * radius;
         double projection = dx * x + dy * y;
         double cross = dx * y - dy * x;
         double discriminant = radius * radius * length2 - cross * cross;
-        if (discriminant <= 0 || (projection <= 0 && x * x + y * y >= radius * radius - 1e-9))
-        {
-            enter = exit = 0;
-            return false; // miss, tangent or moving away from contact
-        }
+        if (discriminant <= 0) return false;
         double root = Math.Sqrt(discriminant);
         enter = Math.Max(0, (projection - root) / length2);
         exit = Math.Min(1, (projection + root) / length2);

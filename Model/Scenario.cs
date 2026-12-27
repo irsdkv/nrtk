@@ -53,7 +53,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
     // Resolve exactly one version for each fixed assignment, in scenario actor order.
     internal Build[] Resolve(Catalog catalog, Terrain terrain)
     {
-        if (Format != 1 || catalog.Format != 2 || Map != Terrain.Id)
+        if (Format != 1 || catalog.Format != 2 || Map != terrain.MapId)
             throw new InvalidDataException("Неизвестная версия файла или карта.");
         if (DurationUs <= 0 || IntervalUs <= 0 || CommandLifetimeUs <= 0)
             throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");

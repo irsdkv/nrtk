@@ -25,6 +25,7 @@ public sealed partial class Episode
     private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null)
     {
         Scenario = scenario;
+        Terrain = new(scenario.Map);
         var builds = scenario.Resolve(catalog, Terrain);
         units = scenario.Actors.Select((actor, i) => new BattleUnit(actor,
             scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
@@ -44,12 +45,12 @@ public sealed partial class Episode
             return;
         }
         random = new EpisodeRandom(scenario.Seed);
-        journal.Add(0, "start", Terrain.Id, $"Начало боя · генератор {scenario.Seed}");
+        journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed}");
         ProcessEvents();
     }
 
     public Scenario Scenario { get; }
-    public Terrain Terrain { get; } = new();
+    public Terrain Terrain { get; }
     public IReadOnlyList<Machine> Machines => units.Select(u => u.Inspect()).ToArray();
     public IReadOnlyList<Entry> Events => journal.Entries;
     public ActorView View(string actor) => units.Single(u => u.Actor.Actor == actor).Knowledge.View(NowUs);

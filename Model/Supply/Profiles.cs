@@ -22,6 +22,8 @@ internal sealed partial class Supply
 {
     public static IEnumerable<string> Recipients(Scenario scenario, StockItem item) =>
         scenario.SupplyRoutes.Where(r => r.Warehouse == item.Warehouse &&
+            (item.Kind == StockKind.Equipment ||
+             !scenario.WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != r.Recipient)) &&
             (item.Kind != StockKind.Person || scenario.Vehicles.Any(v => v.Vehicle == r.Recipient)))
             .Select(r => r.Recipient);
 

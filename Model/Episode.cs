@@ -86,6 +86,7 @@ public sealed partial class Episode : IDisposable
         stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation,
             order => Supply.Check(scenario, order), item => Supply.Recipients(scenario, item));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
+        works = new(scenario, Unit, staff, stock, journal, () => NowUs);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
@@ -97,6 +98,7 @@ public sealed partial class Episode : IDisposable
         journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed} · {RunDescription}");
         staff.Start();
         stock.Refresh();
+        works.Start();
         ProcessEvents();
     }
 
@@ -181,7 +183,7 @@ public sealed partial class Episode : IDisposable
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         next = Math.Min(next, Math.Min(Fields.NextUs, NextLinkEvent()));
         next = Math.Min(next, Math.Min(staff.NextUs, supply.NextUs));
-        next = Math.Min(next, NextServiceUs());
+        next = Math.Min(next, Math.Min(works.NextUs, NextServiceUs()));
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         var obstacles = Obstacles();

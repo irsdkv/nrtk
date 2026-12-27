@@ -1,0 +1,74 @@
+using static System.FormattableString;
+
+namespace Nrtk;
+
+internal sealed partial class Works
+{
+    // Only exchanged slots override the initial physical identity. Condition and
+    // charge always come from the machine itself, even while service is queued.
+    private readonly Dictionary<string, string> serials = [];
+
+    public Spare PartState(string vehicle, string part)
+    {
+        var u = unit(vehicle);
+        var health = u.Payload.Capture().Parts[part];
+        string original = Spare.OriginalSerial(vehicle, part);
+        return new(serials.GetValueOrDefault(original, original), WorkOrder.Model(u.Build, part),
+            health.Durability, u.Equipment.StoredUj(part), health.OutageUntilUs);
+    }
+
+    private static void Charger(BattleUnit u, string part, bool active)
+    {
+        if (active) u.Equipment.PausedChargers.Remove(part);
+        else u.Equipment.PausedChargers.Add(part);
+    }
+
+    private static bool CanCharge(BattleUnit u, string part)
+    {
+        if (u.Equipment.Full(part)) return true;
+        bool paused = u.Equipment.PausedChargers.Remove(part);
+        bool available = u.Allocate().Charging(part);
+        if (paused) u.Equipment.PausedChargers.Add(part);
+        return available;
+    }
+
+    private string Complete(WorkJob job)
+    {
+        var w = job.Order;
+        var u = unit(w.Vehicle);
+        var before = PartState(w.Vehicle, w.Part);
+        var part = u.Design.Get(w.Part);
+        switch (w.Kind)
+        {
+            case WorkKind.Repair:
+            case WorkKind.Replace:
+                var after = before with { Durability = part.Profile.Resistance.Durability };
+                if (w.Kind == WorkKind.Replace)
+                {
+                    after = stock.Exchange(job.Request!.Value, before);
+                    serials[Spare.OriginalSerial(w.Vehicle, w.Part)] = after.Serial;
+                    var equipment = u.Equipment.Capture();
+                    if (equipment.RemainingUj.ContainsKey(w.Part))
+                    {
+                        equipment.RemainingUj[w.Part] = after.EnergyUj;
+                        u.Equipment.Restore(equipment);
+                    }
+                }
+                else stock.Use(job.Request!.Value);
+                var damage = u.Payload.Capture();
+                damage.Parts[w.Part] = new(after.Durability, after.OutageUntilUs > now() ? after.OutageUntilUs : 0);
+                u.Payload.Restore(damage, now());
+                string serial = w.Kind == WorkKind.Replace ? $"{before.Serial} → {after.Serial} · " : "";
+                string energy = before.EnergyUj == after.EnergyUj ? "" :
+                    Invariant($" · энергия {before.EnergyUj / 1_000_000m:0.###} → {after.EnergyUj / 1_000_000m:0.###} Дж");
+                return Invariant($"{serial}прочность {before.Durability:0.##} → {after.Durability:0.##}{energy}");
+            case WorkKind.Install:
+                u.Assembly.Design = u.Design.Move(w.Part, part.Parent, part.Mount, part.Local);
+                break;
+        }
+        if (job.Request is { } request) stock.Ready(request);
+        return w.Kind == WorkKind.Charge
+            ? Invariant($"заряд {before.EnergyUj / 1_000_000m:0.###} Дж")
+            : Invariant($"прочность {before.Durability:0.##} из {part.Profile.Resistance.Durability:0.##}");
+    }
+}

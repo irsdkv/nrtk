@@ -59,6 +59,7 @@ public sealed class PowerPlan
 
     public double DriveWatts { get; private set; }
     public bool Radio { get; private set; }
+    internal bool Charging(string part) => charging.Any(c => c.Battery == part);
     public bool HasPower(string partId) => powered.Contains(partId);
     public bool Supplied(string partId) => profiles[partId].DemandWatts == 0 || HasPower(partId);
 

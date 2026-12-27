@@ -4,7 +4,10 @@ public sealed partial class Episode
 {
     private void AdvanceSupply()
     {
-        supply.Advance();
+        // A completion can free a slot or release a serviced unit at this instant.
+        supply.Advance(works.Arrive);
+        works.Advance();
+        supply.Advance(works.Arrive);
     }
 
     private string? TryEnter(string vehicle)

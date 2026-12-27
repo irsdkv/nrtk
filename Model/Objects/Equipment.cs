@@ -67,6 +67,9 @@ public sealed class Equipment
     // A generator stores its unspent fuel in equivalent µJ, including idle cost.
     // This avoids repeated rounding to/from ml across steps and checkpoints.
     private readonly Dictionary<string, decimal> remaining = [];
+    internal readonly HashSet<string> PausedChargers = [];
+    internal decimal StoredUj(string id) => remaining.GetValueOrDefault(id);
+    internal bool Full(string id) => remaining[id] == profiles[id].CapacityUj;
 
     public AssemblyProfile Profile { get; }
     public AssemblyRuntime Assembly { get; set; }
@@ -250,7 +253,7 @@ public sealed class Equipment
             if (demand > 0 && !plan.Supply(id, path, demand)) continue;
             if (tx) plan.Transmit(path, Profile.TransmitWatts);
             if (traction) plan.Drive(path, build?.Drive.MaxWatts ?? Profile.Battery.OutputWatts, build?.DriveFloorWatts ?? 0);
-            if (profile.ChargeWatts > 0) plan.Charge(id, path);
+            if (profile.ChargeWatts > 0 && !PausedChargers.Contains(id)) plan.Charge(id, path);
         }
         // A stalled control path holds the mechanism without spending its allocation.
         bool Online(string id) => Assembly.Design.Installed(id) && HasSupply(id, plan);

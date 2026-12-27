@@ -147,6 +147,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException($"Проверьте сторону, назначение и цель актора «{actor.Actor}».");
         }
         Nrtk.Stock.Validate(this, catalog);
+        Works.Validate(this, catalog);
         Supply.Validate(this);
         return Vehicles.Select(placement =>
         {

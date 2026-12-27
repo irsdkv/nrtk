@@ -32,18 +32,21 @@ public partial class Battle
         GetWindow().MinSize = new(928, 608);
         bold = new FontVariation { BaseFont = ThemeDB.FallbackFont, VariationEmbolden = 0.65f };
         relief = Relief.Render(episode.Terrain, MapSize);
-        Paint(MakeButton("Конструктор", 150, 19, 130, 38, ShowWorkshop), Teal, Colors.White);
-        play = MakeButton("Старт", 445, 17, 138, 42, Play);
+        var prepare = MakeButton("Новый бой", 123, 19, 109, 38, () => ShowWorkshop(true));
+        prepare.TooltipText = "Готовые составы, карты и сборки · F3";
+        Paint(prepare, Teal, Colors.White);
+        Paint(MakeButton("Конструктор", 240, 19, 125, 38, () => ShowWorkshop()), new("34494a"), Colors.White);
+        play = MakeButton("Старт", 507, 17, 124, 42, Play);
         play.TooltipText = "Запуск и пауза · Пробел";
         Paint(play, Mint, Ink);
         for (int i = 0; i < speeds.Length; i++)
         {
             int speed = 1 << i;
-            speeds[i] = MakeButton($"{speed}×", 595 + i * 48, 19, 43, 38, () => SetSpeed(speed));
+            speeds[i] = MakeButton($"{speed}×", 639 + i * 45, 19, 40, 38, () => SetSpeed(speed));
         }
-        Paint(MakeButton("Сначала", 800, 19, 96, 38, Restart), new("34494a"), Colors.White);
-        var save = MakeButton("Сохранить", 908, 19, 112, 38, Save);
-        var load = MakeButton("Загрузить", 1028, 19, 108, 38, LoadBattle);
+        Paint(MakeButton("Сначала", 823, 19, 90, 38, Restart), new("34494a"), Colors.White);
+        var save = MakeButton("Сохранить", 921, 19, 108, 38, Save);
+        var load = MakeButton("Загрузить", 1037, 19, 103, 38, LoadBattle);
         save.TooltipText = "Записать бой поверх предыдущего сохранения · F5";
         load.TooltipText = "Открыть сохранённый бой на паузе · F9";
         Paint(save, new("34494a"), Colors.White);
@@ -153,7 +156,7 @@ public partial class Battle
         RefreshControls();
     }
 
-    private void ShowWorkshop()
+    private void ShowWorkshop(bool prepare = false)
     {
         if (workshop == null)
         {
@@ -161,7 +164,7 @@ public partial class Battle
             AddChild(panel);
             try
             {
-                panel.Initialize(catalogJson, scenarioJson, cutReturnUs);
+                panel.Initialize(catalogJson, cutReturnUs);
             }
             catch (Exception error)
             {
@@ -176,6 +179,7 @@ public partial class Battle
         episode.Paused = true;
         if (saveRequested) SavePending();
         foreach (var control in GetChildren().OfType<Control>()) control.Visible = control == workshop;
+        if (prepare) workshop.Prepare(episode.Terrain.MapId);
     }
 
     private void ReturnToMap()
@@ -249,6 +253,7 @@ public partial class Battle
             case Key.K when role == 0: contours = !contours; RefreshControls(); break;
             case Key.Space: Play(); break;
             case Key.F2: ShowWorkshop(); break;
+            case Key.F3: ShowWorkshop(true); break;
             case Key.F5: Save(); break;
             case Key.F9: LoadBattle(); break;
             case >= Key.Key1 and <= Key.Key9:
@@ -334,12 +339,12 @@ public partial class Battle
         DrawRect(new Rect2(0, 0, 1160, 760), new Color("fbfaf6"));
         DrawRect(new Rect2(0, 0, 1160, 76), Ink);
         for (int row = 0; row < 3; row++)
-            DrawPolyline([new(24, 36 + 8 * row), new(40, 23 + 8 * row), new(56, 36 + 8 * row)], Mint, 3, true);
-        Text(70, 47, "НРТК", 24, Colors.White, true);
+            DrawPolyline([new(14, 36 + 8 * row), new(30, 23 + 8 * row), new(46, 36 + 8 * row)], Mint, 3, true);
+        Text(55, 46, "НРТК", 21, Colors.White, true);
 
         string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" : "Идёт бой";
-        Text(293, 30, status, 14, Mint, true);
-        Text(293, 57, $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с", 21, Colors.White, true);
+        Text(377, 30, status, 14, Mint, true);
+        Text(377, 57, $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с", 18, Colors.White, true);
         DrawRect(new Rect2(0, 73, 1160f * episode.NowUs / episode.Scenario.DurationUs, 3), Mint);
 
         ActorView? view = role == 0 ? null : episode.View(Selected.Actor);

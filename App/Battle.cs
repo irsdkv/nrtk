@@ -9,7 +9,7 @@ namespace Nrtk;
 public partial class Battle : Control
 {
     private Episode episode = null!;
-    private string catalogJson = "", scenarioJson = "";
+    private string catalogJson = "";
     private string? report;
     private bool auto, saveRequested;
     private long? cutReturnUs;
@@ -18,19 +18,24 @@ public partial class Battle : Control
     {
         try
         {
+            bool mixed = false;
+            string? map = null;
             string[] args = OS.GetCmdlineUserArgs();
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
                     case "--cut-return": cutReturnUs = 2_100_000; break;
+                    case "--mixed": mixed = true; break;
+                    case "--map" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): map = args[++i]; break;
                     case "--auto": auto = true; break;
                     case "--report" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): report = args[++i]; break;
                     default: throw new ArgumentException($"Проверьте аргумент {args[i]}");
                 }
 
             catalogJson = ReadResource("res://Scenario/catalog.json");
-            scenarioJson = ReadResource("res://Scenario/pass.json");
-            episode = Episode.Load(catalogJson, scenarioJson, cutReturnUs);
+            var scenario = ReadPreset(mixed);
+            if (map != null) scenario = scenario with { Map = map };
+            episode = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
             if (DisplayServer.GetName() == "headless")
             {
                 episode.RunToEnd();
@@ -48,6 +53,9 @@ public partial class Battle : Control
             Fail(error);
         }
     }
+
+    internal static Scenario ReadPreset(bool mixed) =>
+        Scenario.Read<Scenario>(ReadResource(mixed ? "res://Scenario/mixed.json" : "res://Scenario/pass.json"));
 
     private static string ReadResource(string path)
     {
@@ -124,7 +132,7 @@ public partial class Battle : Control
         {
             var run = new
             {
-                episode.NowUs, episode.Scenario.Seed, episode.CutReturnUs,
+                episode.NowUs, episode.Scenario.Map, episode.Scenario.Seed, episode.CutReturnUs,
                 episode.Results, episode.Machines, episode.Events
             };
             var options = new JsonSerializerOptions

@@ -33,7 +33,7 @@ public sealed partial class Episode
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return new(4, Cycle.Capture(), controls.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
+        return new(5, Cycle.Capture(), controls.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
@@ -43,8 +43,8 @@ public sealed partial class Episode
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
     {
-        if (saved.Format != 4 || saved.Programs == null || saved.Authority == null)
-            throw new InvalidDataException("Откройте сохранение формата 4. Для прежних форматов используйте приложение, создавшее файл.");
+        if (saved.Format != 5 || saved.Programs == null || saved.Authority == null)
+            throw new InvalidDataException("Откройте сохранение формата 5. Для прежних форматов используйте приложение, создавшее файл.");
         if (saved.ModelVersion != ModelVersion || saved.GroupWaitSeconds != GroupWaitSeconds)
             throw new InvalidDataException("Версия модели или предел ожидания группы не совпадает. Откройте бой в создавшей его версии приложения.");
         return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved, history);

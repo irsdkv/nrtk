@@ -33,7 +33,11 @@ public sealed partial record Catalog(int Format, Build[] Builds);
 public sealed partial record Placement(string Vehicle, string BuildId, int Version, Pose Start)
 {
     public string? Side { get; init; }
+    public PartCondition[] Conditions { get; init; } = [];
+    public int? Charges { get; init; }
 }
+public sealed record PartCondition(string Part, double? Durability = null, long OutageUntilUs = 0,
+    decimal? EnergyUj = null, decimal? FuelMl = null);
 public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKind Function, string[]? Vehicles = null);
 
 public sealed partial record Scenario(int Format, string Map, int Seed, long DurationUs,

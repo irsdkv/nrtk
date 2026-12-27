@@ -53,6 +53,34 @@ internal sealed partial class BattleUnit
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
         Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
+        if (start.Conditions.Length > 0 || start.Charges != null) Initialize(start);
+    }
+
+    private void Initialize(Placement placement)
+    {
+        var damage = Payload.Capture();
+        var power = Equipment.Capture();
+        var seen = new HashSet<string>();
+        foreach (var entry in placement.Conditions)
+        {
+            if (entry == null || !seen.Add(entry.Part) || !damage.Parts.TryGetValue(entry.Part, out var health))
+                throw new InvalidDataException($"Проверьте начальное состояние частей «{Vehicle}».");
+            damage.Parts[entry.Part] = new(entry.Durability ?? health.Durability, entry.OutageUntilUs);
+            var part = Design.Get(entry.Part).Profile;
+            if (entry.EnergyUj != null && part.Kind != PartKind.Battery ||
+                entry.FuelMl != null && part.Kind != PartKind.Generator)
+                throw new InvalidDataException($"Проверьте вид источника «{Vehicle} · {entry.Part}».");
+            if (entry.EnergyUj is decimal energy) power.RemainingUj[entry.Part] = energy;
+            if (entry.FuelMl is decimal fuel)
+            {
+                var source = part.Power ?? PowerProfile.Standard(part.Kind, Build.Assembly);
+                if (fuel < 0 || fuel > source.FuelMl)
+                    throw new InvalidDataException($"Проверьте остаток топлива «{Vehicle} · {entry.Part}».");
+                power.RemainingUj[entry.Part] = fuel * source.JoulesPerMl * 1_000_000m;
+            }
+        }
+        Payload.Restore(damage, 0);
+        Equipment.Restore(power with { Charges = placement.Charges ?? power.Charges });
     }
 
     public AssemblyDesign Design => Assembly.Design;

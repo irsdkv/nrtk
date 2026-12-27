@@ -165,7 +165,7 @@ public partial class Battle : Control
         }
     }
 
-    private const string SaveFile = "user://battle-v4.nrtk";
+    private const string SaveFile = "user://battle-v5.nrtk";
 
     private void Save()
     {
@@ -198,7 +198,8 @@ public partial class Battle : Control
         {
             if (!Godot.FileAccess.FileExists(SaveFile))
             {
-                bool legacy = Godot.FileAccess.FileExists("user://battle-v3.json") ||
+                bool legacy = Godot.FileAccess.FileExists("user://battle-v4.nrtk") ||
+                    Godot.FileAccess.FileExists("user://battle-v3.json") ||
                     Godot.FileAccess.FileExists("user://battle-v2.json") ||
                     Godot.FileAccess.FileExists("user://battle.json");
                 Notify(legacy ? "Старый бой сохранён отдельно. Откройте его в той версии НРТК, где он был создан."

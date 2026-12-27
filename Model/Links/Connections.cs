@@ -91,7 +91,7 @@ public sealed partial class Episode
 
     private LinkCondition Condition(TransportLink link)
     {
-        if (NowUs >= cutUs && terminals.Resolve(roster[0].Vehicle) == link.From ||
+        if (!NetworkOpen(link.Id) || NowUs >= cutUs && terminals.Resolve(roster[0].Vehicle) == link.From ||
             Scenario.Outages.Any(o => o.Link == link.Id && NowUs >= o.FromUs && NowUs < o.UntilUs))
             return default;
         if (link.Line != null) return new(terminals.WiredRate(link), link.Success);

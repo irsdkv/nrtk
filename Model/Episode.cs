@@ -66,6 +66,7 @@ public sealed partial class Episode : IDisposable
         nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(roster, scenario.Actors) : scenario.Terminals;
         terminals = new(nodes, roster, Terrain, journal, OtherBodies);
         transport = CreateTransport();
+        ValidateServices();
         foreach (var u in roster)
             if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
@@ -180,6 +181,7 @@ public sealed partial class Episode : IDisposable
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         next = Math.Min(next, Math.Min(Fields.NextUs, NextLinkEvent()));
         next = Math.Min(next, Math.Min(staff.NextUs, supply.NextUs));
+        next = Math.Min(next, NextServiceUs());
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         var obstacles = Obstacles();
@@ -248,6 +250,7 @@ public sealed partial class Episode : IDisposable
             effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
                 u.World, u.Payload)), Terrain, random, journal, Fields);
         effects.RemoveAll(e => e.DueUs == NowUs);
+        ApplyServices();
         ProcessHazards();
         // Keep the incoming velocities through all effects at this instant.
         // A disabled airframe cannot complete a simultaneous landing.

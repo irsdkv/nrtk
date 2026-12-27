@@ -21,6 +21,9 @@ public partial class Workshop
             ("Расписание поставок", () => WithWarehouse(DeliveryForm)),
             ("Мастерские", WorkshopForm),
             ("Работы", WorkForm),
+            ("Окна внешней сети", NetworkForm),
+            ("Внешнее наблюдение", () => WithWarehouse(s => ServiceForm(s, true))),
+            ("Внешние воздействия", () => WithWarehouse(s => ServiceForm(s, false))),
         ];
         Labeled("Снабжение", Navigate("ProvisionSection", pages.Select(p => p.Name), provisionTab,
             i => { provisionTab = i; provisionRow = 0; }));

@@ -93,9 +93,14 @@ static class PowerChecks
         long before = relay.EnergyUj;
         var held = relay.Plan(false, false, request);
         held.Consume(100_000, 0);
-        relay.Assembly.Design = live;
-        Check.That(!held.HasPower(joint.Id) && relay.EnergyUj == before && relay.Plan(false, false, request).HasPower(joint.Id),
+        Check.That(!held.HasPower(joint.Id) && relay.EnergyUj == before,
             "A zero-standby relay must have power before a downstream mechanism can run or consume energy.");
+        var sending = relay.Plan(false, false, request, new Dictionary<string, double> { ["controller"] = 5 });
+        sending.Consume(100_000, 0);
+        relay.Assembly.Design = live;
+        Check.That(!sending.HasPower(joint.Id) && sending.HasPower("controller") && relay.EnergyUj == before - 500_000 &&
+            relay.Plan(false, false, request).HasPower(joint.Id),
+            "Bill the independent terminal once while held. The actuator can restart after reconnection.");
 
         var battery = design.Get("battery");
         var storage = new PowerProfile(build.Assembly.ShotUj, 100, ChargeWatts: 10, EfficiencyPercent: 80);

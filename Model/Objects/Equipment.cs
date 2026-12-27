@@ -227,7 +227,8 @@ public sealed class Equipment
     public bool TrySample() => Check(FunctionKind.Camera, true);
     public bool TryFire() => Check(FunctionKind.Payload, true);
 
-    public PowerPlan Plan(bool transmitting, bool driving, IReadOnlyDictionary<string, double>? mechanicalWatts = null)
+    public PowerPlan Plan(bool transmitting, bool driving, IReadOnlyDictionary<string, double>? mechanicalWatts = null,
+        IReadOnlyDictionary<string, double>? terminalWatts = null)
     {
         var plan = new PowerPlan(remaining, profiles);
         foreach (string id in remaining.Keys)
@@ -241,6 +242,8 @@ public sealed class Equipment
             var profile = profiles[id];
             double demand = controller != null && mechanicalWatts!.TryGetValue(id, out double watts)
                 ? watts : profile.DemandWatts;
+            // A remote transmitter or deployment job draws in addition to standby.
+            demand += terminalWatts?.GetValueOrDefault(id) ?? 0;
             bool traction = id == motor?.Id, tx = id == radio?.Id;
             if (!traction && !tx && demand == 0 && profile.ChargeWatts == 0) continue;
             if (!Operational(id) || Path(id) is not { } path) continue;
@@ -253,7 +256,7 @@ public sealed class Equipment
         bool Online(string id) => Assembly.Design.Installed(id) && HasSupply(id, plan);
         if (controller != null && mechanicalWatts!.Keys.Any(id => plan.HasPower(id) &&
             !Assembly.Design.Linked(controller.Id, id, Service.Control, Online)))
-            return Plan(transmitting, driving);
+            return Plan(transmitting, driving, terminalWatts: terminalWatts);
         return plan;
     }
 

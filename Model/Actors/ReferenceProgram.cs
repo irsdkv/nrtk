@@ -82,7 +82,7 @@ public sealed partial class ReferenceProgram : IActorProgram
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });
             if (note.Scope != null)
-                actions.Add(new() { Edit = new(note.Scope, vehicle, 0, profile.Destination, note.Text, view.NowUs, 0) });
+                actions.Add(new() { Edit = new(note.Scope, view.Actor, 0, profile.Destination, note.Text, view.NowUs, 0) });
         }
         if (decision.Request is not { } request)
             return decision.Briefing == null ? decision.Reason : "Начальное донесение";

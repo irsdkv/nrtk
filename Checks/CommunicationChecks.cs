@@ -39,5 +39,28 @@ static class CommunicationChecks
         Check.That(battle.Nodes("Резерв").All(n => !n.Connected) && !battle.Connection("Связист", "Сводка") &&
             battle.View("Связист").Marks.Length == 1,
             "An exhausted kit cannot fetch new marks or erase its old copy.");
+        Briefings(Read("catalog.json"), Scenario.Read<Scenario>(Read("communications.json")));
+    }
+
+    private static void Briefings(string catalog, Scenario scenario)
+    {
+        var sender = scenario.Actors.Single(a => a.Actor == "Альфа") with
+            { CanDrive = false, CanUsePayload = false, Feeds = [] };
+        var board = scenario.Boards.Single();
+        var grant = board.Grants.Single(g => g.Actor == sender.Actor);
+        var shared = scenario with
+        {
+            Actors = [.. scenario.Actors, sender with { Actor = "Смена" }, sender with { Actor = "Пост", Vehicle = "" }],
+            Terminals = scenario.Terminals.Select(t => t.Id == sender.Actor
+                ? t with { Addresses = [sender.Actor, "Смена", "Пост"] } : t).ToArray(),
+            Boards = [board with { Grants = [.. board.Grants, grant with { Actor = "Смена" }, grant with { Actor = "Пост" }] }],
+            Mail = scenario.Mail with { MessageBytes = 128 }
+        };
+        using var battle = Episode.Load(catalog, Scenario.Write(shared));
+        battle.Advance(18);
+        var marks = battle.View("Кадр").Marks.Select(m => m.Mark).ToArray();
+        Check.That(marks.Length == 3 && marks.All(m => m.Id == m.Author && m.Version == 1) &&
+            marks.Select(m => m.Author).ToHashSet().SetEquals(["Альфа", "Смена", "Пост"]),
+            "Operators sharing a machine or working without one publish independent initial reports.");
     }
 }

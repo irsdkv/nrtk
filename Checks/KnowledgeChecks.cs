@@ -11,12 +11,17 @@ static class KnowledgeChecks
         var k = new Knowledge(profile);
         var mark = new Contact("peer", 8, new(2, 4), 3);
         var state = new Telemetry("peer", 2, 10, new(new(4, 7), 1), 80, 0, true, true, false, null);
+        var privateState = state with { Control = Assignments.Initial, LastResult = new(1, true, "ok", 10) };
         var slice = new ObservationSlice("peer", 2, 10, [new(SensorChannel.Visual, 8, false, null, mark, null, 0)]);
-        Check.That(k.Receive(new(state, mark, .5), 20) && k.ReceiveLive(slice, 20) &&
+        Check.That(k.Receive(new(privateState, mark, .5), 20) && k.ReceiveLive(slice, 20) &&
             k.Receive(new(state with { Vehicle = "second" }, null, 0), 21) &&
             k.ReceiveLive(slice with { Source = "second", Observations = [] }, 21),
             "Two sensors do not share sequence numbers or grant access to the assigned vehicle.");
         var frozen = k.View(21);
+        var storedPeer = Scenario.Read<PeerTelemetry>(Scenario.Write(new { State = privateState, ReceivedUs = 20 }));
+        Check.That(frozen.Peers[0].State is { Control: null, LastResult: null } &&
+            storedPeer.State == frozen.Peers[0].State,
+            "Direct readings and saved peer reports must hide authority and command results.");
         k.SetFeed(new("peer", false, true));
         var newer = state with { Sequence = 3, SampleUs = 30, EnergyUj = 70 };
         Check.That(!k.Receive(new(newer, null, 0), 35) &&

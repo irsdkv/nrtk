@@ -16,7 +16,7 @@ public sealed partial class Knowledge(string actor, string vehicle)
     {
         if (Access(reading.Self.Vehicle)?.Telemetry != true) return false;
         if (reading.Self.Vehicle != vehicle)
-            return ReceivePeer(reading.Self with { LastResult = null }, receivedUs);
+            return ReceivePeer(reading.Self, receivedUs);
         if (reading.Self.Sequence <= self?.Sequence)
             return false;
 

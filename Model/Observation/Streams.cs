@@ -4,7 +4,12 @@ namespace Nrtk;
 
 public sealed record Feed(string Source, bool Telemetry = true, bool Live = false);
 public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000);
-public sealed record PeerTelemetry(Telemetry State, long ReceivedUs);
+public sealed record PeerTelemetry(Telemetry State, long ReceivedUs)
+{
+    // This boundary also applies to historical decision inputs loaded from a save.
+    public Telemetry State { get; } = State.ForPeer();
+}
+
 public sealed record ObservationSlice(string Source, long Sequence, long SampleUs,
     ImmutableArray<Observation> Observations)
 {

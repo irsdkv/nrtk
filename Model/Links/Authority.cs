@@ -18,7 +18,14 @@ public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, Contr
 }
 
 public sealed partial record Command { public long Assignment { get; init; } = 1; }
-public sealed partial record Telemetry { public Assignments Control { get; init; } = Assignments.Initial; }
+public sealed partial record Telemetry
+{
+    public Assignments? Control { get; init; }
+
+    internal Telemetry ForPeer() => Control == null && LastResult == null
+        ? this : this with { Control = null, LastResult = null };
+}
+
 internal sealed partial class BattleUnit { public Assignments Control = Assignments.Initial; }
 public sealed partial record ActorProfile
 {

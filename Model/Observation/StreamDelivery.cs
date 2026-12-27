@@ -30,7 +30,7 @@ public sealed partial class Episode
             if (access.Telemetry)
             {
                 // Only the assigned operator's snapshot carries the original signal for interpretation.
-                var snapshot = receiver == u ? reading with { Self = state } : new Reading(state with { LastResult = null, Control = Assignments.Initial }, null, 0);
+                var snapshot = receiver == u ? reading with { Self = state } : new Reading(state.ForPeer(), null, 0);
                 delivery.Send(source, actor, new(Reading: snapshot), radio.ReadingBytes, radio.LifetimeUs,
                     replaceKey: source, local: local);
             }

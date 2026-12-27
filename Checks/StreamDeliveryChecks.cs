@@ -49,5 +49,39 @@ static class StreamDeliveryChecks
             last.Streams is [{ Slice.Sequence: 3, ReceivedUs: 2_750_000 }] &&
             resumed.Snapshot() == battle.Snapshot(),
             "Revocation at final issuance must survive resume while the other feed keeps updating.");
+        ControlPrivacy(setup, build);
+    }
+
+    private static void ControlPrivacy(Scenario setup, Build build)
+    {
+        var local = setup.Actors[0] with { Local = true, Feeds = [] };
+        var reader = local with { Actor = "reader", Vehicle = "remote", Local = false,
+            Feeds = [new(local.Vehicle)] };
+        var trial = setup with
+        {
+            IntervalUs = 1_000_000, DurationUs = 4_000_000,
+            Actors = [local, setup.Actors[1] with { Local = true }, reader],
+            Vehicles = [.. setup.Vehicles, new(reader.Vehicle, build.Id, 1, new(new(20, 90), 0))],
+            Goals = [setup.Goals[0] with { Vehicles = [local.Vehicle] }, setup.Goals[1]],
+            Resources = [new("radio", 512)],
+            Links = [new("own", reader.Vehicle, reader.Actor, ["radio"], 512, 0),
+                new("peer", local.Vehicle, reader.Actor, ["radio"], 512, 0)]
+        };
+        var battle = Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(trial));
+        battle.Advance(1);
+        battle.SetControl(local.Vehicle, FunctionKind.Drive, false);
+        battle.SetControl(reader.Vehicle, FunctionKind.Drive, false);
+        battle.Advance(2);
+        var view = battle.View(reader.Actor);
+        Check.That(battle.View(local.Actor).Self is { Control.Drive: { Number: 2, Active: false }, LastResult: not null } &&
+            view.Self?.Control?.Drive == new ControlGrant(2, false),
+            "Local and remote operators both receive the sampled assignment of their own machine.");
+        Check.That(view.Peers is [{ State: { SampleUs: 2_000_000, Control: null, LastResult: null } }],
+            "A shared reading cannot assert an initial assignment or reveal a private command result.");
+        battle.SetFeed(reader.Actor, new(local.Vehicle, false));
+        var resumed = Episode.Resume(battle.Snapshot());
+        resumed.RunToEnd();
+        Check.That(resumed.View(reader.Actor).Peers.Single() == view.Peers.Single(),
+            "Revocation while the next sample is in flight retains exactly the public fields across resume.");
     }
 }

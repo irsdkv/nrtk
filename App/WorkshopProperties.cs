@@ -41,6 +41,7 @@ public partial class Workshop
         section.AddItem("Каналы наблюдения", 15);
         section.AddItem("Сигналы и навигация", 16);
         section.AddItem("Связь", 13);
+        section.AddItem("Выносные узлы", 17);
         section.AddItem("Игровая нагрузка", 14);
         ShowPage(index);
     }
@@ -62,7 +63,7 @@ public partial class Workshop
             0 => General(), 1 => Placement(), 2 => Ports(), 3 => Connections(),
             4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(), 8 => Suppression(),
             10 => Drive(), 11 => Flight(), 12 => Camera(), 13 => Radio(), 14 => Payload(),
-            15 => Sensors(), 16 => Signals(),
+            15 => Sensors(), 16 => Signals(), 17 => RemoteNodes(),
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         dirty = false;
@@ -315,8 +316,9 @@ public partial class Workshop
         var to = Pick(sink.Select(Describe), Array.FindIndex(sink, t => link == null ? t.Id == selected :
             t.Id == link.To && t.p.Id == link.ToPort));
         var efficiency = Number("КПД   0,01…1", link?.Efficiency ?? 1);
-        var line = InputField("Общая линия (необязательно)", link?.Line ?? "", true);
+        var line = InputField("Имя провода (необязательно)", link?.Line ?? "", true);
         var detach = Tick("Разрывать при снятии", link?.BreakOnDetach ?? true);
+        Hint("Для общего провода укажите одно имя у питания и данных. Для выносного узла нужен провод данных до контроллера.");
         if (link != null) fields.AddChild(Button("Удалить соединение",
             () => Delete(draft with { Design = Design with { Connections = links.Where(c => c != link).ToArray() } })));
         return () =>

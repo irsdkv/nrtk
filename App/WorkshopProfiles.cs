@@ -121,6 +121,7 @@ public partial class Workshop
     private Func<Build> Radio()
     {
         var r = draft.Radio;
+        Hint("Адреса и ретрансляцию задаёт сценарий. Он может задать собственные параметры каналов и очередей.");
         var speed = Number("Скорость, байт/с > 0", r.BytesPerSecond);
         var cmd = Number("Команда, байт > 0", r.CommandBytes);
         var sample = Number("Снимок, байт > 0", r.ReadingBytes);
@@ -130,6 +131,46 @@ public partial class Workshop
         var watts = Number("Передатчик, Вт > 0", draft.Assembly.TransmitWatts);
         return () => draft with { Radio = new(speed(), cmd(), sample(), latency(), lifetime(), queue()),
             Assembly = draft.Assembly with { TransmitWatts = watts() } };
+    }
+
+    private Func<Build> RemoteNodes()
+    {
+        var kit = draft.RemoteNodes;
+        var modules = Design.Parts.Where(p => p.Profile.Kind == PartKind.Module).ToDictionary(p => p.Id);
+        if (kit == null && modules.Count == 0)
+        {
+            Hint("Добавьте модули или откройте готовый комплект. Каждому узлу нужны питание и провод данных до контроллера.");
+            Hint("Для отдельного ретранслятора с радиостанцией комплект не требуется.");
+            return () => draft;
+        }
+
+        var enabled = Tick("Использовать комплект", kit != null);
+        Hint("Отметьте модули комплекта. Для начала боя выберите размещённый узел.");
+        var ids = modules.Keys.Union(kit?.Parts ?? []).ToArray();
+        string Describe(string id)
+        {
+            if (!modules.TryGetValue(id, out var part)) return $"{id} · модуль отсутствует";
+            string status = part.Parent == null ? "размещён" : part.Cargo ? "запас" : "на борту";
+            return $"{PartName(id)} · {status}";
+        }
+        var included = ids.ToDictionary(id => id, id => Tick(Describe(id), kit?.Parts.Contains(id) == true));
+        Hint("Узел в начале боя");
+        var active = Pick(ids.Select(Describe).Prepend("Нет выбранного узла"), 1 + Array.IndexOf(ids, kit?.Selected));
+        for (int i = 0; i < ids.Length; i++)
+            active.SetItemDisabled(i + 1, !modules.TryGetValue(ids[i], out var part) || part.Parent != null);
+
+        var change = Micro("Переключение, с > 0", kit?.SwitchUs ?? 1_000_000);
+        var deploy = Micro("Размещение, с > 0", kit?.DeployUs ?? 3_000_000);
+        var watts = Number("На операцию, Вт > 0", kit?.WorkWatts ?? 5);
+        Hint("Нужны питание и провод данных до контроллера. Запасной модуль закрепите как груз. В «Соединениях» оставьте провода подключёнными при снятии.");
+        return () =>
+        {
+            if (!enabled.ButtonPressed) return draft with { RemoteNodes = null };
+            var members = ids.Where(id => included[id].ButtonPressed).ToArray();
+            if (kit != null && members.ToHashSet().SetEquals(kit.Parts)) members = kit.Parts;
+            string? initial = active.Selected > 0 ? ids[active.Selected - 1] : null;
+            return draft with { RemoteNodes = new(members, initial, change(), deploy(), watts()) };
+        };
     }
 
     private Func<Build> Payload()

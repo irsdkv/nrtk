@@ -26,9 +26,8 @@ public partial class Battle
         RemoveChild(sheet!);
         sheet!.QueueFree();
         sheet = null;
-        ReadDesk();
-        ReturnToMap();
         Refresh();
+        ReturnToMap();
     }
 
     private T Put<T>(T control, int x, int y, int width, int height) where T : Control

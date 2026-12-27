@@ -374,7 +374,8 @@ public partial class Battle
             !previous.Select(r => r.Vehicle).SequenceEqual(roster.Select(r => r.Vehicle)))
         {
             int filterIndex = states.Selected;
-            FillUnits(previous.Length > 0 ? previous[selected].Vehicle : null);
+            // The session sheet clears its projections, but the map stays paused.
+            FillUnits(previous.Length > 0 ? previous[selected].Vehicle : roster.ElementAtOrDefault(selected)?.Vehicle);
             states.Select(filterIndex);
             RefreshControls();
         }

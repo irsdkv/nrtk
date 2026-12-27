@@ -36,13 +36,18 @@ public sealed partial class Episode
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
         cutUs = cutReturnUs ?? long.MaxValue;
+        random = saved == null ? new EpisodeRandom(scenario.Seed) : new EpisodeRandom(saved.Random);
+        nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(units) : scenario.Terminals;
+        terminals = new(nodes, units, Terrain, journal, OtherBodies);
+        transport = CreateTransport();
+        delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
+            (message, _, result) => board!.Reply(message, result));
+        board = new(scenario, journal, delivery);
         if (saved != null)
         {
-            random = new EpisodeRandom(saved.Random);
             Restore(saved);
             return;
         }
-        random = new EpisodeRandom(scenario.Seed);
         journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed}");
         ProcessEvents();
     }
@@ -52,7 +57,6 @@ public sealed partial class Episode
     public FieldEffects Fields { get; }
     public IReadOnlyList<Machine> Machines => units.Select(u => u.Inspect()).ToArray();
     public IReadOnlyList<Entry> Events => journal.Entries;
-    public ActorView View(string actor) => units.Single(u => u.Actor.Actor == actor).Knowledge.View(NowUs);
     public IReadOnlyList<Entry> EventsFor(string actor) => journal.For(actor);
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
@@ -107,17 +111,17 @@ public sealed partial class Episode
     private long PlanStep()
     {
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
-        next = Math.Min(next, Fields.NextUs);
+        next = Math.Min(next, Math.Min(Fields.NextUs, NextLinkEvent()));
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         var obstacles = Obstacles();
         foreach (var u in units)
         {
-            next = Math.Min(next, Math.Min(u.Link.NextUs, u.Payload.NextUs));
+            next = Math.Min(next, u.Payload.NextUs);
             u.Power = u.Allocate();
             u.Others = u.Mechanics.Capture().Active == null ? [] : OtherBodies(u);
         }
-        long elapsed = Math.Min(next - NowUs, MaxStepUs);
+        long elapsed = terminals.LimitInterval(Math.Min(next - NowUs, MaxStepUs));
 
         // A turn, terrain change or battery cutoff on either machine shortens the
         // common step. Recalculate both actual draws for that shorter segment.
@@ -139,11 +143,11 @@ public sealed partial class Episode
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
             {
-                foreach (var u in units) u.Input = u.Knowledge.View(NowUs);
+                foreach (var u in units) u.Input = View(u.Actor.Actor);
                 foreach (var u in units) u.Decision = Operators.Decide(u.Actor, u.Input!);
             }
         }
-        ObserveRadio();
+        ObserveRadio(nodes.Where(n => transport.Emitting(n.Id)).Select(n => terminals.Endpoint(n.Id)));
         NowUs += elapsed;
         foreach (var u in units)
         {
@@ -158,6 +162,8 @@ public sealed partial class Episode
                     journal.Add(NowUs, "depleted", u.Actor.Vehicle,
                         start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
         }
+        terminals.Advance(elapsed, NowUs);
+        transport.Advance(NowUs, delivery.Completed, ReceptionChance);
         foreach (var u in units)
             if (u.Launch.Occupied) Launches.Commit(u, journal, NowUs);
     }
@@ -218,24 +224,19 @@ public sealed partial class Episode
         return new(goal.Side, achieved, reason);
     }
 
-    private void AdvanceLinks(bool startQueued)
-    {
-        foreach (var u in units)
-        {
-            var rates = u.RadioRates();
-            u.Link.Advance(NowUs, rates.Command > 0 || rates.Reading > 0, u != units[0] || NowUs < cutUs,
-                command => Admit(u, command), reading => Receive(u, reading), startQueued, rates.Command, rates.Reading);
-        }
-    }
-
     private void Receive(BattleUnit u, Reading reading)
     {
         if (!u.Knowledge.Receive(reading, NowUs, u.Actor.Interpretation, random)) return;
         var state = reading.Self;
+        if (state.Vehicle != u.Actor.Vehicle)
+        {
+            journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: u.Actor.Actor);
+            return;
+        }
         var delivered = u.Knowledge.View(NowUs);
         string contact = delivered.ContactReceivedUs == NowUs && delivered.Contact is { } c
             ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
-        string receipt = state.LastResult is { } result ? $" · №{result.CommandId} {result.Reason}" : "";
+        string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";
         if (!state.Payload)
             receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
         journal.Add(NowUs, "telemetry", u.Actor.Vehicle, $"Снимок №{state.Sequence}{contact}{receipt}",
@@ -250,27 +251,29 @@ public sealed partial class Episode
         u.Decision = null;
         var actor = u.Actor;
         Command? command = decision.Request is { } request
-            ? new Command(++u.RequestCount, actor.Actor, actor.Vehicle, request.Function,
-                request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs) { TargetZ = request.TargetZ, Flight = request.Flight }
+            ? Issue(actor, input, request)
             : null;
         string reference = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
         if (input.Contact is { } mark) reference += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
-        string action = command == null ? "" : $"№{command.Id} ";
+        string action = command == null ? "" : $"№{Message.Number(command.Id)} ";
         journal.Add(NowUs, "decision", actor.Actor, $"{action}{decision.Reason} · {reference}",
             command?.Id, actor.Actor, input, command);
-        if (command == null) return;
-        if (actor.Local) u.Link.Local(command, c => Admit(u, c));
-        else u.Link.Send(command);
+        if (command != null) SendCommand(u, command);
     }
 
     private void Admit(BattleUnit u, Command command)
     {
         string? reason = Operators.Rejection(u.Actor, command, NowUs);
+        if (reason == null && (u.Control.For(command.Function) is not { Active: true } assignment ||
+            assignment.Number != command.Assignment))
+            reason = "Назначение управления недействительно";
         var power = u.Allocate();
         if (u.Unavailable(FunctionKind.Controller, power) != null)
             reason = "Контроллер недоступен";
         if (reason != null)
             u.Result = new(command.Id, false, reason, NowUs);
+        else if (command.Remote != null)
+            u.Result = terminals.Request(command, NowUs);
         else if (command.Flight is { } order)
         {
             if (order.Launch == LaunchAction.None)
@@ -298,6 +301,6 @@ public sealed partial class Episode
             if (pending != null) effects.Add(pending);
         }
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,
-            Invariant($"№{command.Id} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})"), command.Id);
+            Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})"), command.Id);
     }
 }

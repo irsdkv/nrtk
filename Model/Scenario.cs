@@ -84,6 +84,14 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException($"Проверьте область и список машин для цели стороны {goal.Side}.");
         }
 
+        Knowledge.Validate(this);
+        Delivery.Validate(this);
+        Board.Validate(this);
+        var addresses = Actors.SelectMany(a => new[] { a.Actor, a.Vehicle })
+            .Concat(Boards.Select(b => b.Address)).Concat(Groups.Select(g => g.Name)).ToArray();
+        if (addresses.Distinct().Count() != addresses.Length)
+            throw new InvalidDataException("Адреса акторов, машин, групп и сервисов должны различаться.");
+
         var builds = new Dictionary<(string, int), Build>();
         foreach (var build in catalog.Builds)
         {

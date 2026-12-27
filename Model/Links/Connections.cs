@@ -1,0 +1,190 @@
+using System.Collections.Immutable;
+
+namespace Nrtk;
+
+public sealed record LinkOutage(string Link, long FromUs, long UntilUs);
+
+public sealed partial record Scenario
+{
+    public TransportLink[] Links { get; init; } = [];
+    public TransportResource[] Resources { get; init; } = [];
+    public LinkOutage[] Outages { get; init; } = [];
+}
+
+public sealed partial class Episode
+{
+    private readonly TerminalProfile[] nodes;
+    private readonly Terminals terminals;
+    private readonly Transport transport;
+    private readonly Delivery delivery;
+    private readonly Board board;
+
+    // An implicit point-to-point assignment expands into ordinary directed links.
+    // A kit replaces its built-in radio with separate controller cables and relays.
+    private Transport CreateTransport()
+    {
+        var links = Scenario.Links;
+        var resources = Scenario.Resources;
+        if (Scenario.Terminals.Length == 0 && links.Length == 0 && resources.Length == 0)
+        {
+            var direct = new List<TransportLink>();
+            foreach (var u in units)
+            {
+                var actor = u.Actor;
+                if (actor.Local || terminals.Resolve(actor.Vehicle) == null) continue;
+                var radio = u.Build.Radio;
+                void Connect(string from, string to, string? line = null)
+                {
+                    string id = $"канал {direct.Count + 1}";
+                    direct.Add(new(id, from, to, [id], radio.BytesPerSecond, line == null ? radio.LatencyUs : 0, Line: line));
+                }
+                if (u.Build.RemoteNodes is { } kit)
+                {
+                    foreach (string part in kit.Parts)
+                    {
+                        string remote = $"{actor.Vehicle}/{part}";
+                        foreach (var c in u.Design.Connections.Where(c => c.Service == Service.Data &&
+                            c.Line != null && (c.From == part || c.To == part)))
+                            Connect(c.From == part ? remote : actor.Vehicle, c.To == part ? remote : actor.Vehicle, c.Line);
+                        Connect(actor.Actor, remote);
+                        Connect(remote, actor.Actor);
+                    }
+                }
+                else
+                {
+                    Connect(actor.Actor, actor.Vehicle);
+                    Connect(actor.Vehicle, actor.Actor);
+                }
+            }
+            links = [.. direct];
+            resources = [.. links.Select(l => new TransportResource(l.Id, l.BytesPerSecond))];
+        }
+
+        var network = new Transport(nodes, links, resources, terminals.State, Condition, random, journal,
+            terminals.Start, terminals.Stop);
+        terminals.ValidateLinks(links);
+        foreach (var outage in Scenario.Outages)
+            if (outage == null || outage.FromUs < 0 || outage.FromUs >= outage.UntilUs ||
+                !links.Any(l => l.Id == outage.Link))
+                throw new InvalidDataException("Проверьте соединение и время перерыва связи.");
+        foreach (var node in nodes)
+            foreach (string address in node.Addresses ?? [])
+            {
+                string? side = Scenario.Actors.FirstOrDefault(a => a.Actor == address || a.Vehicle == address)?.Side ??
+                    Scenario.Boards.FirstOrDefault(b => b.Address == address)?.Side;
+                if (side != terminals.Endpoint(node.Id).Side)
+                    throw new InvalidDataException($"Проверьте сторону и адрес «{address}» на терминале «{node.Id}».");
+                if (units.FirstOrDefault(u => u.Actor.Vehicle == address) is { } owner &&
+                    (node.Vehicle != address || node.Part != owner.Design.Owner(FunctionKind.Radio)?.Id &&
+                     node.Part != owner.Design.Owner(FunctionKind.Controller)?.Id))
+                    throw new InvalidDataException($"Назначьте адрес «{address}» собственной радиостанции или контроллеру.");
+            }
+        foreach (var service in Scenario.Boards)
+            if (terminals.Resolve(service.Address) == null)
+                throw new InvalidDataException($"Назначьте терминал своей стороны для сервиса «{service.Address}».");
+        return network;
+    }
+
+    private LinkCondition Condition(TransportLink link)
+    {
+        if (NowUs >= cutUs && terminals.Resolve(units[0].Actor.Vehicle) == link.From ||
+            Scenario.Outages.Any(o => o.Link == link.Id && NowUs >= o.FromUs && NowUs < o.UntilUs))
+            return default;
+        if (link.Line != null) return new(terminals.WiredRate(link), link.Success);
+        double factor = RadioFactor(terminals.Endpoint(link.From), terminals.Endpoint(link.To));
+        if (factor <= 0) return default;
+        double receive = terminals.DataRate(link.To, false);
+        double rate = terminals.DataRate(link.From, true);
+        return new(Math.Min(rate, receive), link.Success * factor, rate);
+    }
+
+    // Delayed arrival must not reroll reception. A completed span sees the
+    // final geometry and the power granted through that span, before new events.
+    private double ReceptionChance(TransportLink link) => link.Line != null ? link.Success :
+        link.Success * RadioFactor(terminals.Endpoint(link.From), terminals.Endpoint(link.To), completing: true);
+
+    private long NextLinkEvent()
+    {
+        long next = Math.Min(transport.NextUs, Math.Min(delivery.NextUs, board.NextUs));
+        foreach (var outage in Scenario.Outages)
+        {
+            if (outage.FromUs > NowUs) next = Math.Min(next, outage.FromUs);
+            else if (outage.UntilUs > NowUs) next = Math.Min(next, outage.UntilUs);
+        }
+        return next;
+    }
+
+    private void AdvanceLinks(bool startQueued)
+    {
+        terminals.Refresh(NowUs);
+        transport.Settle(delivery.Completed, delivery.Receive);
+        if (startQueued)
+        {
+            transport.Start();
+            // Reserving a transmitter can change the availability of a shared bus.
+            transport.Settle(delivery.Completed, delivery.Receive);
+        }
+        else
+        {
+            delivery.Advance();
+            board.RunDue(NowUs);
+        }
+    }
+
+    private DeliveryResult? Deliver(Message message, string recipient)
+    {
+        var body = message.Body;
+        if (body.Command is { } command)
+        {
+            var receiver = units.Single(u => u.Actor.Vehicle == recipient);
+            Admit(receiver, command);
+            return new(receiver.Result);
+        }
+        if (body.Edit != null || body.Revision != null || body.Read != null || body.Reply != null)
+            return board.Receive(message, recipient, NowUs);
+
+        var actor = units.Single(u => u.Actor.Actor == recipient);
+        if (body.Reading is { } reading) Receive(actor, reading);
+        else if (body.Live is { } slice) actor.Knowledge.ReceiveLive(slice, NowUs);
+        else
+        {
+            actor.Knowledge.ReceiveMail(message, NowUs);
+            journal.Add(NowUs, "mail", message.Sender, body.Text ?? "Переслана отметка", audience: recipient);
+            return new();
+        }
+        return null;
+    }
+
+    public ActorView View(string actor) => board.Project(units.Single(u => u.Actor.Actor == actor)
+        .Knowledge.View(NowUs) with { Addresses = [.. delivery.Addresses(actor)] });
+
+    public bool Connection(string from, string to) => terminals.Resolve(from) is { } source &&
+        terminals.Resolve(to) is { } target && transport.CanReach(source, target);
+    public ImmutableArray<RemoteStatus> Nodes(string vehicle) => terminals.Inspect(vehicle);
+    public IEnumerable<BoardRevision> Publications(string side) => board.Publications(side);
+
+    public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
+    {
+        EnsureBoundary();
+        if (forwarded != null && !View(sender).Knows(forwarded)) return null;
+        long? id = delivery.SendMail(sender, address, text, forwarded, confirm);
+        AdvanceLinks(startQueued: true);
+        return id == null ? null : Message.Number(id.Value);
+    }
+
+    public bool EditMark(string actor, BoardEdit edit)
+    {
+        EnsureBoundary();
+        bool accepted = board.Edit(actor, edit, NowUs);
+        AdvanceLinks(startQueued: true);
+        return accepted;
+    }
+
+    public bool ReadMarks(string actor, string scope)
+    {
+        EnsureBoundary();
+        bool accepted = board.Read(actor, scope);
+        AdvanceLinks(startQueued: true);
+        return accepted;
+    }
+}

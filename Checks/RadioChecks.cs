@@ -66,5 +66,79 @@ static class RadioChecks
             Start(scanner, unpowered, mismatch).View(observer.Actor).Observations.Count == 1 &&
             Start(resistant, Jam(.7), Jam(.6) with { Id = "Второй" }).View(observer.Actor).Observations.Count == 1,
             "Scanner-only loss requires power. Overlapping effects never add past the strongest compatible one.");
+
+        // The first second has no route. The kit then spends one second on
+        // the cable, followed by one on air. The return transmission is lost.
+        var kit = build.StandaloneRelay(kit: true) with { Signature = new(RangeM: 12.5) };
+        var peer = build.StandaloneRelay() with { Navigation = new(Band: 1) };
+        var jammer = build.StandaloneSuppressor(new(1, 6, 1)) with { Assembly = block.Assembly };
+        var watch = scanner with { Sensors = [new(SensorChannel.Radio, 1e6, 1, .1)] };
+        var sender = source with { Actor = "sender", Vehicle = "hidden", Addresses = [new(operatorA.Actor)] };
+        TerminalProfile Node(string id, ActorProfile a, string part = "radio") =>
+            new(id, a.Vehicle, part, 8192, Addresses: [a.Vehicle, a.Actor]);
+        var trial = scenario with
+        {
+            IntervalUs = 500_000, DurationUs = 6_000_000, Mail = new(MessageBytes: 512),
+            Actors = [observer, sender, operatorA, operatorB],
+            Vehicles = [
+                new(observer.Vehicle, watch.Id, 1, new(new(20, 80), 0)),
+                new(sender.Vehicle, kit.Id, 1, new(new(40, 80), 0)),
+                new(operatorA.Vehicle, peer.Id, 1, new(new(32, 90), 0)),
+                new(operatorB.Vehicle, jammer.Id, 1, new(new(27, 90), 0))],
+            Goals = [scenario.Goals[0], scenario.Goals[1] with { Vehicles = [sender.Vehicle] }],
+            Terminals = [
+                Node("scan", observer), Node("bus", sender, "controller"),
+                Node("peer", operatorA), Node("jam", operatorB),
+                .. kit.RemoteNodes!.Parts.Select(id => new TerminalProfile(id, sender.Vehicle, id, 8192, true))],
+            Resources = [new("channel", 512)],
+            Links = [
+                new("wire", "bus", "node-1", ["channel"], 512, 0, Line: "node-1"),
+                new("air", "node-1", "peer", ["channel"], 512, 0),
+                new("loss", "peer", "node-1", ["channel"], 64, 0, Success: 0),
+                new("return", "node-1", "bus", ["channel"], 512, 0, Line: "node-1")]
+        };
+        var catalogText = Scenario.Write(new Catalog(2, [watch, kit, peer, jammer]));
+        // An unrelated terminal cannot stand in for a silent vehicle's controller.
+        foreach (var terminal in new TerminalProfile[]
+        {
+            new("spare", "", "", 8192, Addresses: [sender.Vehicle], Station: new(new(40, 80, 1), sender.Side, new())),
+            new("spare", operatorA.Vehicle, "controller", 8192, Addresses: [sender.Vehicle])
+        })
+        {
+            var wrong = trial with { Terminals = [.. trial.Terminals.Select(t =>
+                t.Id == "bus" ? t with { Addresses = [sender.Actor] } : t), terminal] };
+            try
+            {
+                Episode.Load(catalogText, Scenario.Write(wrong));
+                throw new Exception("A vehicle address must require its own device.");
+            }
+            catch (InvalidDataException) { }
+        }
+        var exchange = Episode.Load(catalogText, Scenario.Write(trial));
+        ActorView Scan() => exchange.View(observer.Actor);
+        Check.That(exchange.SendMail(sender.Actor, operatorA.Actor, "private", confirm: true) != null &&
+            exchange.View(operatorA.Actor).Self?.NavigationAvailable == true, "Link suppression leaves navigation available.");
+        exchange.Advance(1);
+        Check.That(Scan().Observations.Count == 0 && exchange.Machines[1].EnergyUj == kit.Assembly.Battery.CapacityUj,
+            "Waiting for the suppressed destination creates no emission or transmission cost.");
+        exchange.Advance(1);
+        Check.That(Scan().Observations.Count == 0 && exchange.Machines[1].EnergyUj < kit.Assembly.Battery.CapacityUj,
+            "The powered cable carries the message without a radio emission.");
+        exchange.Advance(.5);
+        var split = Episode.Resume(exchange.Snapshot());
+        exchange.Advance(.5);
+        string visible = Scenario.Write(Scan());
+        Check.That(Scan().Observations is [{ Area.Estimate.X: > 37.89 and < 38.11, SampleUs: 2_000_000 }] &&
+            !visible.Contains("private") && !visible.Contains("sender") && !visible.Contains("hidden") &&
+            !visible.Contains("node-1") && exchange.View(operatorA.Actor).Inbox is [{ Text: "private" }],
+            "Only the real recipient reads the content. The scanner sees the deployed antenna, not the carrier.");
+        exchange.Advance(1);
+        Check.That(Scan().Observations is [{ Area.Estimate.X: > 31 and < 32, SampleUs: 3_000_000 }],
+            "The lost acknowledgement emits from the recipient.");
+        exchange.RunToEnd();
+        split.RunToEnd();
+        Check.That(Scan().Observations is [{ Area.Estimate.X: > 37.89 and < 38.11, SampleUs: 5_000_000 }] &&
+            exchange.View(operatorA.Actor).Inbox.Count == 1 && exchange.Snapshot() == split.Snapshot(),
+            "The retry emits again, without duplicating delivery after a save mid-transmission.");
     }
 }

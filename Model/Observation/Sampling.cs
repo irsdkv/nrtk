@@ -27,27 +27,34 @@ public sealed partial class Episode
                     .. bodies.Where(p => p.Key != observer && p.Key != source).SelectMany(p => p.Value)];
             return cover;
         }
+
+        public Obstacle[] Between(BattleUnit observer, RadioEndpoint source)
+        {
+            if (source.Unit is { } u && u.Design.OnBoard(source.Part)) return Between(observer, u);
+            // A remote node can have its own carrier in the way. Its own casing
+            // is not an extra obstacle between the antenna and the scanner.
+            var emitter = source.Unit is { } owner
+                ? Obstacle.From(source.Position, owner.Design.Get(source.Part).Profile) : null;
+            return [.. shared.Where(o => o != emitter),
+                .. units.Where(v => v != observer).SelectMany(v => v.Bodies()).Where(o => o != emitter)];
+        }
     }
 
-    private void ObserveRadio()
+    private void ObserveRadio(IEnumerable<RadioEndpoint> active)
     {
         SensorPaths? paths = null;
-        foreach (var u in units)
+        foreach (var source in active)
         {
-            if (u.Build.Sensors.FirstOrDefault(s => s.Channel == SensorChannel.Radio) is not { } receiver)
-                continue;
-            foreach (var source in units)
+            foreach (var u in units)
             {
-                var signature = source.Build.Signature;
-                if (source.Actor.Side == u.Actor.Side || !source.Link.Transmitting || !source.Power.Radio ||
-                    signature.Band != receiver.Band || u.Intercepts.ContainsKey(source.Actor.Vehicle) ||
-                    u.Unavailable(FunctionKind.Camera, u.Power) != null)
+                if (source.Side == u.Actor.Side || u.Intercepts.ContainsKey(source.Id) ||
+                    u.Build.Sensors.FirstOrDefault(s => s.Channel == SensorChannel.Radio) is not { } receiver ||
+                    source.Signature.Band != receiver.Band || u.Unavailable(FunctionKind.Camera, u.Power) != null)
                     continue;
-                var antenna = source.World(source.Design.Owner(FunctionKind.Radio)!.Id);
                 paths ??= new(units, Fields.Obstacles);
-                if (CaptureSignal(u, receiver, antenna, signature.Radio, "Передача данных",
+                if (CaptureSignal(u, receiver, source.Position, source.Signature.Radio, "Передача данных",
                     paths.Between(u, source)) is { } signal)
-                    u.Intercepts.Add(source.Actor.Vehicle, signal);
+                    u.Intercepts.Add(source.Id, signal);
             }
         }
     }
@@ -115,8 +122,7 @@ public sealed partial class Episode
             string result = problem ?? (contact == null ? "отметки нет" : "отметка есть");
             journal.Add(NowUs, "sample", u.Actor.Vehicle,
                 Invariant($"Снимок №{self.Sequence} · сигнал {raw:0.###} · {result}"));
-            if (u.Actor.Local) Receive(u, reading);
-            else u.Link.Send(reading);
+            SubmitReading(u, reading);
         }
 
         foreach (var u in units) u.Intercepts.Clear();

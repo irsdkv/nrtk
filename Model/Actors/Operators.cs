@@ -21,6 +21,14 @@ public static class Operators
 
     public static Decision Decide(ActorProfile profile, ActorView view)
     {
+        var decision = Choose(profile, view);
+        return decision.Request is { } order && view.Self?.Control.For(order.Function).Active == false
+            ? new(null, "Управление приостановлено")
+            : decision;
+    }
+
+    private static Decision Choose(ActorProfile profile, ActorView view)
+    {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
 
@@ -66,10 +74,13 @@ public static class Operators
             return "Команда вне срока действия";
         if (command.Flight != null && command.Function != FunctionKind.Drive)
             return "Задание полёта требует команды приводу";
+        if (command.Remote != null && command.Function != FunctionKind.Controller)
+            return "Для выносного узла нужна команда контроллеру";
         return command.Function switch
         {
             FunctionKind.Drive when profile.CanDrive => null,
             FunctionKind.Payload when profile.CanUsePayload => null,
+            FunctionKind.Controller when profile.CanManageNodes && command.Remote != null => null,
             _ => "Нет права управлять функцией"
         };
     }

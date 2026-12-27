@@ -91,6 +91,8 @@ static class EpisodeChecks
         var cut = Episode.Load(catalog, scenario, 2_100_000);
         cut.Advance(2);
         var before = cut.View(first.Actor);
+        var firstCommand = cut.Events.Single(e => e.Source == first.Actor && e.Kind == "decision" &&
+            e.TimeUs == 2_000_000).Request!.Id;
         var alternative = Episode.Resume(cut.Snapshot());
         cut.RunToEnd();
         alternative.RunToEnd();
@@ -100,17 +102,28 @@ static class EpisodeChecks
         Check.That(before.Self != null && after == before with { NowUs = cut.NowUs } &&
             cut.Machines[0].Pose.Position == first.Destination && !cut.Machines[0].Payload &&
             cut.Events.Any(e => e.Kind == "accepted" && e.Source == first.Vehicle &&
-                e.CommandId == 1 && e.TimeUs == 2_625_000) &&
+                e.CommandId == firstCommand && e.TimeUs == 2_625_000) &&
             cut.Events.Any(e => e.Kind == "sample" && e.Source == first.Vehicle && e.Detail.Contains("отметка есть")),
             "The forward order must arrive and the sensor still detect without refreshing remote knowledge.");
         var visible = cut.EventsFor(first.Actor);
-        Check.That(visible.Where(e => e.CommandId == 1).Select(e => (e.Kind, e.TimeUs)).SequenceEqual(
+        Check.That(visible.Where(e => e.CommandId == Message.Number(firstCommand)).Select(e => (e.Kind, e.TimeUs)).SequenceEqual(
             [("decision", 2_000_000L), ("queued", 2_000_000L), ("sending", 2_000_000L), ("sent", 2_125_000L)]),
             "The operator sees when its first command finishes sending even after losing the return channel.");
         Check.That(visible.Where(e => e.TimeUs >= 2_100_000)
             .All(e => e.Source == first.Actor && (e.Kind is "decision" or "queued" or "sending" or "sent")
                 && e.Input?.Contact == null && (e.Input == null || e.Input.Self == before.Self)),
             "The actor log cannot disclose a cut, remote arrival, damage or later measurements.");
+
+        var reassigned = Episode.Load(catalog, scenario);
+        reassigned.Advance(2);
+        reassigned.SetControl(first.Vehicle, FunctionKind.Drive, false);
+        reassigned.SetControl(first.Vehicle, FunctionKind.Drive, true);
+        reassigned = Episode.Resume(reassigned.Snapshot());
+        reassigned.Advance(4);
+        Check.That(reassigned.Events.Any(e => e.Source == first.Vehicle && e.Kind == "refused" &&
+                e.TimeUs == 2_625_000 && e.Detail.Contains("Назначение")) &&
+            reassigned.Events.Any(e => e.Source == first.Vehicle && e.Kind == "accepted" && e.TimeUs == 5_625_000),
+            "Returning control to the same actor must not revalidate an earlier order in transit.");
 
         CheckPower(JsonNode.Parse(catalog)!, JsonNode.Parse(scenario)!);
         CheckRoutes(Scenario.Read<Catalog>(catalog).Builds[0], Scenario.Read<Scenario>(scenario));

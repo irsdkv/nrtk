@@ -20,10 +20,15 @@ public sealed partial class Episode
                 !unit.Mechanics.Requests.Keys.Any(power.HasPower));
     }
 
-    private BattleUnit InterventionTarget(string vehicle)
+    private void EnsureBoundary()
     {
         if (!CanSave || Finished)
             throw new InvalidOperationException("Вмешательство возможно только между циклами незавершённого боя.");
+    }
+
+    private BattleUnit InterventionTarget(string vehicle)
+    {
+        EnsureBoundary();
         return units.Single(u => u.Actor.Vehicle == vehicle);
     }
 
@@ -38,9 +43,23 @@ public sealed partial class Episode
         ResolveSupport();
     }
 
+    public void CutLine(string vehicle, string line)
+    {
+        var unit = InterventionTarget(vehicle);
+        if (string.IsNullOrWhiteSpace(line) || unit.Design.Connections.FirstOrDefault(c => c.Line == line) is not { } connection)
+            throw new ArgumentException("На машине нет такого провода.");
+        unit.Assembly.Design = unit.Design.Cut(connection);
+        journal.Add(NowUs, "intervention", vehicle, $"Исследователь разорвал провод «{line}»");
+        AdvanceLinks(startQueued: true);
+        CheckWork();
+        ResolveSupport();
+    }
+
     public string? RequestMechanical(string vehicle, MechanicalCommand command)
     {
         var unit = InterventionTarget(vehicle);
+        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true)
+            return "Размещением выносного узла управляет контроллер.";
         string? problem = unit.Mechanics.Request(command, unit.Pose, unit.Target == null &&
             !unit.Launch.Occupied && unit.Flight is not ({ Airborne: true } or { Rolling: true }) &&
             !unit.Contact.Falling && Contacts.OnGround(unit, Terrain), OtherBodies(unit));

@@ -9,10 +9,11 @@ public sealed partial class Episode
     private sealed record Header(int Format);
     private sealed record SavedBattle(int Format, string Program, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
-        Entry[] History, Outcome[] Results, FieldState Fields);
-    private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, long RequestCount,
+        Entry[] History, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
+        Transport.State Transport, Delivery.State Delivery, Board.State Board);
+    private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
-        ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
+        ActorView Knowledge, SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
         InterruptedTransition? Interrupted = null);
@@ -30,20 +31,21 @@ public sealed partial class Episode
     public string Snapshot()
     {
         if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");
-        var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.RequestCount,
-            u.SampleProblem, u.Intercepts, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
+        var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.Control,
+            u.SampleProblem, u.Intercepts, u.Knowledge.View(NowUs), u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return Scenario.Write(new SavedBattle(2, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
-            random.Capture(), states, [.. effects], [.. Events], [.. Results], Fields.Capture()));
+        return Scenario.Write(new SavedBattle(3, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
+            random.Capture(), states, [.. effects], [.. Events], [.. Results], Fields.Capture(),
+            terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture()));
     }
 
     public static Episode Resume(string json)
     {
         // Read the version without retaining a second tree of the entire journal.
-        if (System.Text.Json.JsonSerializer.Deserialize<Header>(json)?.Format != 2)
-            throw new InvalidDataException("Откройте сохранение формата 2. Для формата 1 нужна предыдущая версия приложения.");
+        if (System.Text.Json.JsonSerializer.Deserialize<Header>(json)?.Format != 3)
+            throw new InvalidDataException("Откройте сохранение формата 3. Для форматов 1 и 2 используйте приложение, создавшее файл.");
         var saved = Scenario.Read<SavedBattle>(json);
         if (saved.Program != ProgramId)
             throw new InvalidDataException("Неизвестный формат сохранения или программа оператора.");
@@ -65,7 +67,7 @@ public sealed partial class Episode
         journal.Restore(saved.History, NowUs);
         foreach (var (u, state) in units.Zip(saved.Units))
         {
-            if (state.Link.NowUs != NowUs || state.RequestCount != state.Link.Operations.Length ||
+            if (state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||
                 state.Parts.Length != u.Design.Parts.Length || !Terrain.Contains(state.Pose.Position) ||
                 state.Connections.Except(u.Design.Connections).Any())
                 throw new InvalidDataException($"Повреждено состояние машины «{u.Actor.Vehicle}».");
@@ -95,20 +97,25 @@ public sealed partial class Episode
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;
             foreach (var (source, signal) in state.Intercepts)
-                if (!units.Any(v => v.Actor.Vehicle == source && v.Actor.Side != u.Actor.Side) ||
+                if (!terminals.Contains(source) || terminals.Endpoint(source).Side == u.Actor.Side ||
                     signal is not { Channel: SensorChannel.Radio } || signal.SampleUs > NowUs ||
                     signal.SampleUs < sampleUs - Second)
                     throw new InvalidDataException("Проверьте источник, время и канал сохранённого сигнала.");
             u.Intercepts = state.Intercepts;
-            u.RequestCount = state.RequestCount;
+            u.Control = state.Control;
             u.Knowledge.Restore(state.Knowledge, NowUs);
-            u.Link.Restore(state.Link);
             u.Equipment.Restore(state.Equipment);
             u.Payload.Restore(state.Damage, NowUs);
             u.Mechanics.Restore(state.Mechanics);
         }
         Launches.Validate(units, Terrain);
         Fields.Restore(saved.Fields, NowUs);
+        if (saved.Transport.NowUs != NowUs)
+            throw new InvalidDataException("Время связи не совпадает со временем боя.");
+        terminals.Restore(saved.Terminals);
+        delivery.Restore(saved.Delivery);
+        board.Restore(saved.Board, NowUs);
+        transport.Restore(saved.Transport);
         ValidateWork();
         foreach (var effect in saved.Effects)
         {

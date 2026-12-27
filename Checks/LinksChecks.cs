@@ -2,7 +2,6 @@ namespace Nrtk;
 
 static class LinksChecks
 {
-    private static readonly RadioProfile Radio = new(512, 1024, 1024, 500_000, 10_000_000, 1024);
     private static readonly Command Drive = new(1, "a", "v", FunctionKind.Drive, new(2, 3), 0, 8_000_000);
     private static readonly Reading Sample = new(
         new("v", 1, 0, default, 4000, 3, true, true, true, null), new("v", 0, new(5, 6), 1), 2);
@@ -21,36 +20,74 @@ static class LinksChecks
         design.Validate();
         double forward = VehicleLink.DataRate(design, "radio", "controller", _ => true);
         double back = VehicleLink.DataRate(design, "controller", "radio", _ => true);
-        var slow = new VehicleLink("a", "v", Radio, new Journal());
-        slow.Send(Drive);
-        slow.Send(Sample);
-        slow.Advance(0, true, true, _ => { }, _ => { }, commandRate: forward, readingRate: back);
-        slow.Advance(2_000_000, true, true, _ => { }, _ => { });
-        slow.Advance(2_500_000, true, true, _ => { }, _ => { });
-        Check.That(forward == 256 && back == 4096 && slow.NextUs == 4_000_000 &&
-            VehicleLink.DataRate(design, "radio", "controller", id => id != "camera") == 0,
-            "Only the relayed command slows down or loses its path on relay failure.");
-
-        var reduced = new VehicleLink("a", "v", Radio, new Journal());
-        reduced.Restore(slow.Capture());
-        reduced.Advance(3_000_000, true, true, _ => { }, _ => { }, commandRate: 128);
-        Check.That(reduced.NextUs == long.MaxValue && slow.NextUs == 4_000_000,
-            "A slower route cannot complete a saved transmission at the original rate.");
 
         var journal = new Journal();
-        var link = new VehicleLink("a", "v", Radio, journal);
+        bool online = true;
+        Transport Create() => new([new("a", "", "", 1024), new("v", "", "", 1024)],
+            [new("command", "a", "v", ["out"], 512, 500_000),
+             new("reading", "v", "a", ["back"], 512, 500_000)],
+            [new("out", 512), new("back", 512)],
+            id => id == "v" && !online ? TerminalState.Offline : TerminalState.Ready,
+            e => new(e.Id == "command" ? forward : back, 1), new(1), journal);
+        var link = Create();
         List<Command> commands = [];
         List<Reading> readings = [];
-        void Step(long us, bool radio = true, bool back = true) =>
-            link.Advance(us, radio, back, commands.Add, readings.Add);
+        void Step(long us)
+        {
+            link.Advance(us, (_, _) => { });
+            link.Settle((_, _) => { }, (m, _) =>
+            {
+                if (m.Body.Command != null) commands.Add(m.Body.Command);
+                if (m.Body.Reading != null) readings.Add(m.Body.Reading);
+            });
+            link.Start();
+        }
+        void Send(long id = 1, long due = 10_000_000) =>
+            link.TrySend(new(id, "a", ["v"], link.NowUs, due, 1024, new(Drive with { Id = id })),
+                1, "a", [new("v", "v")]);
+        void Read(Reading value, int bytes = 1024) =>
+            link.TrySend(new(100 + value.Self.Sequence, "v", ["a"], link.NowUs, 10_000_000, bytes,
+                new(Reading: value), ReplaceKey: "v"), 1, "v", [new("a", "a")]);
+        void Resume()
+        {
+            var saved = Scenario.Write(link.Capture());
+            link = Create();
+            link.Restore(Scenario.Read<Transport.State>(saved));
+        }
+        void Reset()
+        {
+            commands.Clear();
+            readings.Clear();
+            journal = new();
+            link = Create();
+            online = true;
+            forward = back = 512;
+        }
 
-        link.Send(Drive);
-        link.Send(Sample);
+        Send();
+        Read(Sample);
         Step(0);
-        Check.That(link.Transmitting && link.NextUs == 2_000_000,
+        Step(2_000_000);
+        Step(2_500_000);
+        Check.That(forward == 256 && back == 4096 && link.NextUs == 4_000_000 &&
+            VehicleLink.DataRate(design, "radio", "controller", id => id != "camera") == 0,
+            "Only the relayed command slows down or loses its path on relay failure.");
+        Resume();
+        forward = 128;
+        Step(3_000_000);
+        Check.That(link.NextUs == 5_000_000 && link.SentBytes == 1024 + 768,
+            "A slower route retains the sent bytes. The remaining 256 bytes take another two seconds.");
+
+        Reset();
+        Send();
+        Read(Sample);
+        Step(0);
+        Check.That(link.Sending("v") && link.NextUs == 2_000_000,
             "Each direction must send 1,024 bytes at 512 B/s concurrently.");
-        Step(1_999_999, back: false);
-        Check.That(!link.Transmitting, "A cut must end radio draw immediately.");
+        back = 0;
+        Step(1_999_999);
+        Check.That(!link.Sending("v"), "A cut must end radio draw immediately.");
+        back = 512;
         Step(2_000_000);
         Step(2_499_999);
         Check.That(commands.Count == 0 && readings.Count == 0, "Latency starts after transmission.");
@@ -61,55 +98,39 @@ static class LinksChecks
             [("queued", 0L), ("sending", 0L), ("sent", 2_000_000L)]),
             "The sender sees local progress without learning remote delivery or a reverse cut.");
 
-        link.Local(Drive, commands.Add);
-        link.Send(Drive with { Target = default });
-        link.Local(Drive with { Id = 2, IssuedUs = 2_500_000 }, commands.Add);
-        Check.That(commands.Count == 2 && commands[1].Id == 2 && journal.Entries.Any(e => e.Kind == "conflict"),
-            "Local access is immediate, but neither path may reapply or change an operation.");
-
-        link = new VehicleLink("a", "v", Radio, new Journal());
-        link.Send(Sample);
+        Reset();
+        Read(Sample);
         Step(0);
-        Step(2_000_000, radio: false);
-        Check.That(!link.Transmitting && readings.Count == 0, "Latency consumes no transmitter energy.");
-        Step(2_500_000, radio: false);
+        online = false;
+        Step(2_000_000);
+        Check.That(!link.Sending("v") && readings.Count == 0, "Latency consumes no transmitter energy.");
+        Step(2_500_000);
         Check.That(readings.SequenceEqual([Sample]), "Power loss at completion cannot revoke a sent reading.");
 
-        journal = new Journal();
-        link = new VehicleLink("a", "v", Radio, journal);
-        commands.Clear();
-        readings.Clear();
-        link.Send(Sample);
-        link.Send(Drive);
+        Reset();
+        Read(Sample);
+        Send();
         Step(0);
         Step(1_000_000);
-        link.Send(Sample with { Self = Sample.Self with { Sequence = 2, SampleUs = 1_000_000 } });
-        link.Send(Drive with { Id = 2, IssuedUs = 1_000_000 });
+        Read(Sample with { Self = Sample.Self with { Sequence = 2, SampleUs = 1_000_000 } });
+        Send(2);
+        Resume();
         Step(1_500_000);
         var latest = Sample with { Self = Sample.Self with { Sequence = 3, SampleUs = 1_500_000 } };
-        link.Send(latest);
-        link.Send(Drive with { Id = 3, IssuedUs = 1_500_000 });
-        var queued = link.Capture();
-        link = new VehicleLink("a", "v", Radio, journal);
-        link.Restore(queued);
+        Read(latest);
+        Read(latest with { Self = latest.Self with { Sequence = 4 } }, 1025);
+        Send(3);
         Step(2_000_000);
-        var saved = System.Text.Json.JsonSerializer.Serialize(link.Capture());
-        link = new VehicleLink("a", "v", Radio, journal);
-        link.Restore(System.Text.Json.JsonSerializer.Deserialize<VehicleLink.State>(saved)!);
-        link.Send(Drive);
-        Check.That(journal.Entries.Last().Kind == "duplicate",
-            "A resumed link cannot execute an already issued operation twice.");
+        Resume();
         Step(2_500_000);
         Step(4_000_000);
         Step(4_500_000);
         Check.That(readings.SequenceEqual([Sample, latest]) && commands.Select(c => c.Id).SequenceEqual([1L, 2L])
             && journal.Entries.Any(e => e.Kind == "overflow" && e.CommandId == 3),
-            "Only waiting readings may be replaced. A full command queue preserves the older command.");
+            "Only waiting readings may be replaced. Overflow preserves the old command and last fitting snapshot.");
 
-        journal = new Journal();
-        link = new VehicleLink("a", "v", Radio with { LifetimeUs = 2_500_000 }, journal);
-        commands.Clear();
-        link.Send(Drive);
+        Reset();
+        Send(due: 2_500_000);
         Step(0);
         Step(2_000_000);
         Step(2_500_000);
@@ -117,12 +138,11 @@ static class LinksChecks
             && journal.For("a").Last().Kind == "sent",
             "A deadline at arrival blocks delivery without notifying the sender of in-flight expiry.");
 
-        journal = new Journal();
-        link = new VehicleLink("a", "v", Radio with { LifetimeUs = 1_000_000 }, journal);
-        link.Send(Drive);
-        link.Send(Sample);
+        Reset();
+        Send(due: 1_000_000);
+        Read(Sample);
         Step(0);
-        link.Send(Drive with { Id = 2 });
+        Send(2, 1_000_000);
         Step(1_000_000);
         Check.That(journal.For("a").Where(e => e.Kind == "expired").Select(e => e.CommandId)
             .SequenceEqual([1L, 2L]),
@@ -130,15 +150,15 @@ static class LinksChecks
 
         foreach (bool sent in new[] { false, true })
         {
-            journal = new Journal();
-            link = new VehicleLink("a", "v", Radio, journal);
-            link.Send(Drive);
+            Reset();
+            Send();
             Step(0);
             if (sent) Step(2_000_000);
-            Step(sent ? 2_500_000 : 1_000_000, radio: false);
-            Check.That(journal.Entries.Last().Kind == (sent ? "lost" : "interrupted")
-                && journal.For("a").Last().Kind == (sent ? "sent" : "sending"),
-                "Remote power loss must not disclose interruption or a failed receipt.");
+            online = false;
+            Step(sent ? 2_500_000 : 1_000_000);
+            Check.That(journal.Entries.Last().Kind == (sent ? "lost" : "interrupted") &&
+                journal.For("a").Last().Kind == (sent ? "sent" : "sending") && link.SentBytes == (sent ? 1024 : 512),
+                "Remote power loss must not disclose interruption, refund partial bytes or reveal a failed receipt.");
         }
     }
 }

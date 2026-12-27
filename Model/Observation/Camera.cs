@@ -92,7 +92,8 @@ public sealed partial record Build
             .Select(p => p.Id == "camera" ? p with { Profile = p.Profile with { Name = name } } : p).ToArray();
         return this with
         {
-            Id = name, Version = 1, Flight = null, Launch = null, Assembly = Assembly with { Charges = 0 },
+            Id = name, Version = 1, Flight = null, Launch = null, RemoteNodes = null,
+            Assembly = Assembly with { Charges = 0 },
             Design = design with { Parts = parts },
             Sensors = [new(channel, RangeM: 150, BearingOnly: channel is SensorChannel.Sound or SensorChannel.Radio,
                 Automatic: new(Classify: .9))]

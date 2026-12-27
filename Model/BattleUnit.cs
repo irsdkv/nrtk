@@ -9,7 +9,6 @@ internal sealed partial class BattleUnit
     public readonly Equipment Equipment;
     public readonly Mechanics Mechanics;
     public readonly Payload Payload;
-    public readonly VehicleLink Link;
     public readonly Knowledge Knowledge;
     public bool Transmitting;
     public readonly Dictionary<string, double> TerminalWatts = [];
@@ -33,7 +32,6 @@ internal sealed partial class BattleUnit
     public Point? Target;
     public ActionResult? Result;
     public string? SampleProblem;
-    public long RequestCount;
     public ActorView? Input;
     public Decision? Decision;
 
@@ -55,8 +53,7 @@ internal sealed partial class BattleUnit
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
         Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
-        Knowledge = new(actor.Actor, actor.Vehicle);
-        Link = new(actor.Actor, actor.Vehicle, build.Radio, journal);
+        Knowledge = new(actor);
     }
 
     public AssemblyDesign Design => Assembly.Design;
@@ -64,7 +61,7 @@ internal sealed partial class BattleUnit
     public bool HasBattery => Design.Parts.Any(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id));
 
     public PowerPlan Allocate(bool? transmit = null) =>
-        Equipment.Plan(transmit ?? (Transmitting || Link.Transmitting), driving: true, Mechanics.Requests, TerminalWatts);
+        Equipment.Plan(transmit ?? Transmitting, driving: true, Mechanics.Requests, TerminalWatts);
 
     private bool Online(string id, PowerPlan power) =>
         Design.Installed(id) && Equipment.HasSupply(id, power);

@@ -36,11 +36,6 @@ public partial class Battle
     public override string _GetTooltip(Vector2 atPosition)
     {
         if (legend || relief == null) return "";
-        if (role != 0 && new Rect2(708, 350, 428, 36).HasPoint(atPosition))
-        {
-            var view = episode.View(Selected.Actor);
-            return string.Join("\n", view.Observations.Select(Report));
-        }
         var local = (atPosition - Origin) / ScaleM;
         Point p = new(local.X, local.Y);
         Terrain ground = episode.Terrain;
@@ -57,6 +52,8 @@ public partial class Battle
         return info;
     }
 
+    private static readonly string[] Directions = ["В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ", "С", "СВ"];
+
     private string Report(Observation observation)
     {
         string channel = observation.Channel switch
@@ -68,10 +65,9 @@ public partial class Battle
             _ => throw new InvalidOperationException()
         };
         string source = observation.ByOperator ? "оператор" : "прибор";
-        string[] directions = ["В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ", "С", "СВ"];
         string location = observation.Area is { } c
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"
-            : observation.Sector is int sector ? $"сектор {directions[sector]}" : "место неизвестно";
+            : observation.Sector is int sector ? $"сектор {Directions[sector]}" : "место неизвестно";
         return $"№{observation.Measurement + 1} · {channel} · {source} · {Age(observation.SampleUs)} назад\n{observation.Type ?? "Тип неизвестен"} · {location}";
     }
 
@@ -126,9 +122,20 @@ public partial class Battle
         }
 
         labels.Clear();
-        if (showTask)
-        foreach (var goal in episode.Scenario.Goals.Where(g => view == null || g.Side == Selected.Side)
-                     .DistinctBy(g => (g.Center, g.RadiusM)))
+        // Reserve only visible positions before captions compete for map space.
+        foreach (var row in roster)
+            if (row.Position is { } position && ground.Contains(position))
+                labels.Add(new Rect2(Pixel(position) - Vector2.One * 16, Vector2.One * 32));
+        DrawPublications();
+        if (!showTask) return;
+        if (view != null)
+        {
+            var destination = Pixel(view.Assignment!.Destination);
+            DrawCircle(destination, 5, Teal, false, 2, true);
+            Caption(destination, $"Задание · {view.Assignment.Vehicle}", Teal);
+            return;
+        }
+        foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
         {
             var p = Pixel(goal.Center);
             float r = (float)goal.RadiusM * ScaleM;
@@ -173,8 +180,8 @@ public partial class Battle
 
     private void DrawLegend()
     {
-        DrawRect(new Rect2(74, 150, 536, role == 0 ? 366 : 309), new Color("fffdf4"));
-        DrawRect(new Rect2(74, 150, 536, role == 0 ? 366 : 309), Ink, false, 1);
+        DrawRect(new Rect2(74, 150, 536, role == 0 ? 391 : 344), new Color("fffdf4"));
+        DrawRect(new Rect2(74, 150, 536, role == 0 ? 391 : 344), Ink, false, 1);
         Text(96, 182, "Условные знаки", 21, Ink, true);
         Text(470, 181, "Esc  ·  Закрыть", 14, Muted);
         DrawLandmark(LandmarkKind.Tree, new(114, 217), 12);
@@ -197,6 +204,7 @@ public partial class Battle
         }
         Text(96, 365, "X — вправо, Y — вниз. Наведите курсор, чтобы увидеть высоту.", 15, Ink);
         Text(96, 392, "Пунктир ведёт к заданной точке. Стрелка показывает курс.", 15, Ink);
+        Text(96, role == 0 ? 515 : 470, "Ромб — публикация. Серый цвет с возрастом — старая запись.", 15, Ink);
         if (role == 0)
         {
             Text(96, 419, "Слой «Контуры» показывает габариты частей в масштабе карты.", 15, Ink);

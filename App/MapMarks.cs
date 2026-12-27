@@ -43,7 +43,6 @@ public partial class Battle
         {
             foreach (var body in episode.Loose(machine.Vehicle))
                 DrawCircle(Pixel(body.Center), (float)body.Radius * ScaleM, Ink);
-            labels.Add(new Rect2(Pixel(machine.Pose.Position) - Vector2.One * 16, Vector2.One * 32));
         }
         // Draw the selection last, including when several vehicles share a map point.
         foreach (var machine in machines.OrderBy(m => m.Vehicle == Selected.Vehicle))
@@ -69,10 +68,29 @@ public partial class Battle
     private static long? PositionTime(Telemetry self) =>
         self.NavigationUs ?? (self.NavigationAvailable ? self.SampleUs : null);
 
-    private void DrawEstimates(ActorView view)
+    private void DrawPublications()
     {
-        // A retained contact can predate the newest set of detector reports.
-        var areas = view.Observations.Select(o => o.Area).Append(view.Contact).OfType<Contact>();
+        var active = view == null ? episode.Publications(Selected.Side) : view.Marks.Select(m => m.Mark);
+        foreach (var mark in active)
+        {
+            var color = Stale(mark.ObservedUs) ? Muted : new Color("5a4485");
+            Region(mark.Position, mark.ErrorM, new Color(color, .22f));
+            if (!episode.Terrain.Contains(mark.Position)) continue;
+            var p = Pixel(mark.Position);
+            labels.Add(new Rect2(p - Vector2.One * 10, Vector2.One * 20));
+            DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),
+                p + new Vector2(0,9), p + new Vector2(-9,0)], color);
+            Caption(p, $"{mark.Id} · в. {mark.Version} · {Age(mark.ObservedUs)}", color);
+        }
+    }
+
+    private void DrawEstimates(ActorView recipient)
+    {
+        // Retained estimates may predate the latest portion of a sensor stream.
+        var observations = recipient.Observations.Concat(recipient.Streams.SelectMany(s => s.Slice.Observations));
+        var areas = observations.Select(o => o.Area).Append(recipient.Contact)
+            .Concat(recipient.Streams.Select(s => s.LastContact))
+            .Concat(recipient.Inbox.Select(m => m.Forwarded)).OfType<Contact>();
         foreach (var contact in areas.Distinct())
         {
             bool old = Stale(contact.SampleUs);
@@ -80,20 +98,32 @@ public partial class Battle
             Region(contact.Estimate, contact.ErrorM, new Color(tint, .27f));
             if (!episode.Terrain.Contains(contact.Estimate)) continue;
             var center = Pixel(contact.Estimate);
+            labels.Add(new Rect2(center - Vector2.One * 11, Vector2.One * 22));
             DrawCircle(center, 2, tint);
             Ring(center, 10, tint, old);
-            if (contact == view.Contact)
-                Caption(center, (old ? "Отметка · архив" : "Отметка") + HeightText(contact.AltitudeM), tint);
+            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type ?? "Оценка";
+            Caption(center, $"{type} · {Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}", tint);
         }
-        if (view.Self is not { } self || PositionTime(self) is not { } time) return;
-        bool stale = !self.NavigationAvailable || Stale(time);
-        Region(self.Pose.Position, self.ErrorM, new Color(stale ? Muted : Team(selected), .25f));
-        if (!episode.Terrain.Contains(self.Pose.Position)) return;
-        if (self.NavigationAvailable)
-            foreach (int sector in view.Observations.Where(o => o.SampleUs == time && o.Sector != null)
-                         .Select(o => o.Sector!.Value).Distinct())
+
+        var unanchored = new List<Observation>();
+        foreach (int index in Enumerable.Range(0, roster.Length).OrderBy(i => i == selected))
+        {
+            var row = roster[index];
+            var reports = recipient.Streams.Where(s => s.Slice.Source == row.Vehicle)
+                .SelectMany(s => s.Slice.Observations);
+            if (row.Vehicle == recipient.Assignment!.Vehicle) reports = reports.Concat(recipient.Observations);
+            var bearings = reports.Where(o => o.Sector != null);
+            // A bearing has an origin only when its source reported a position for the same instant.
+            long? time = row.Sample == null ? null : PositionTime(row.Sample);
+            bool visible = row.Position is { } p && episode.Terrain.Contains(p);
+            unanchored.AddRange(bearings.Where(o => !visible || o.SampleUs != time));
+            if (row.Sample is not { } sample || time == null) continue;
+            bool stale = !sample.NavigationAvailable || Stale(time.Value);
+            Region(sample.Pose.Position, sample.ErrorM, new Color(stale ? Muted : Team(index), .25f));
+            if (!visible) continue;
+            foreach (int sector in bearings.Where(o => o.SampleUs == time).Select(o => o.Sector!.Value).Distinct())
             {
-                var at = Pixel(self.Pose.Position);
+                var at = Pixel(sample.Pose.Position);
                 float angle = sector * Mathf.Tau / 8;
                 for (int i = -1; i <= 1; i++)
                 {
@@ -101,8 +131,17 @@ public partial class Battle
                     DrawLine(at, end, stale ? Muted : Bronze, i == 0 ? 2 : 1, true);
                 }
             }
-        MarkMachine(selected, self.Pose, self.AltitudeM, self.Flight,
-            PayloadState(self.HasPayload, self.Payload, self.Charges).Marker, stale);
+            MarkMachine(index, sample.Pose, sample.AltitudeM, sample.Flight,
+                PayloadState(sample.HasPayload, sample.Payload, sample.Charges).Marker, stale);
+        }
+        if (unanchored.Count == 0) return;
+        const string arrows = "→↘↓↙←↖↑↗";
+        var directions = unanchored.Select(o => o.Sector!.Value).Distinct().Order()
+            .Select(i => $"{arrows[i]} {Directions[i]}");
+        long first = unanchored.Min(o => o.SampleUs), last = unanchored.Max(o => o.SampleUs);
+        string age = first == last ? Age(first) : $"{Age(last)} – {Age(first)}";
+        Text(300, 90, $"Секторы без точки наблюдения   ·   {age} назад", 13, Muted);
+        Text(300, 106, string.Join("  ", directions), 15, Stale(last) ? Muted : Bronze, true);
     }
 
     // Clip disks at the map edge. A sensor estimate can lie far outside the map.
@@ -142,11 +181,14 @@ public partial class Battle
     {
         var point = Pixel(pose.Position);
         Color tint = stale ? Muted : Team(index);
-        var target = Pixel(Actors[index].Destination);
-        if (selected == index && showTask && point.DistanceTo(target) > 26)
+        if (showTask && roster[index].Destination is { } destination && (actual == null || selected == index))
         {
-            DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
-            DrawCircle(target, 5, tint, false, 2, true);
+            var target = Pixel(destination);
+            if (point.DistanceTo(target) > 26)
+            {
+                DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
+                if (actual != null) DrawCircle(target, 5, tint, false, 2, true);
+            }
         }
         if (selected == index) Ring(point, close ? 14 : 21, tint, stale);
         if (actual == null || !contours)
@@ -188,8 +230,9 @@ public partial class Battle
             }
             DrawSetTransform(Vector2.Zero);
         }
-        string suffix = stale ? " · архив" : flight == null ? status : HeightText(z);
-        Caption(point, Actors[index].Vehicle + suffix, tint);
+        string suffix = stale && roster[index].Sample is { } sample && PositionTime(sample) is { } time
+            ? $" · архив · {Age(time)}" : flight == null ? status : HeightText(z);
+        Caption(point, roster[index].Vehicle + suffix, tint);
     }
 
     private void Caption(Vector2 point, string text, Color background)

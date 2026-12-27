@@ -128,7 +128,7 @@ public sealed partial class Episode : IDisposable
             if (Cycle.Waiting)
             {
                 ReleaseGroup();
-                if (Cycle.TechnicalPause) return;
+                if (Cycle.TechnicalPause && Cycle.Status.Any(s => s.Error != null)) return;
                 if (Cycle.Waiting) Thread.Sleep(1);
                 continue;
             }

@@ -130,10 +130,9 @@ public partial class Battle : Control
     private void RequireProgress()
     {
         if (!episode.Cycle.TechnicalPause) return;
-        var statuses = episode.Cycle.Status;
-        var missing = statuses.FirstOrDefault(s => s.Error != null) ?? statuses.FirstOrDefault(s => !s.Ready);
-        if (missing == null) throw new InvalidOperationException("Время ожидания группы истекло.");
-        throw new InvalidOperationException($"Техническая пауза · {missing.Id.Actor} · {missing.Error ?? "нет ответа"}");
+        var failed = episode.Cycle.Status.FirstOrDefault(s => s.Error != null);
+        if (failed != null)
+            throw new InvalidOperationException($"Техническая пауза · {failed.Id.Actor} · {failed.Error}");
     }
 
     internal static Scenario ReadPreset(string preset) =>

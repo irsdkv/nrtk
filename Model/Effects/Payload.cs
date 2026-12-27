@@ -21,6 +21,7 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
         .Select(p => p.OutageUntilUs).DefaultIfEmpty(long.MaxValue).Min();
 
     public bool Operational(string id) => parts[id] is { Durability: > 0, OutageUntilUs: 0 };
+    internal bool Destroyed(string id) => parts[id].Durability <= 0;
 
     public PayloadState Capture() => new(BusyUntilUs, new(parts));
 

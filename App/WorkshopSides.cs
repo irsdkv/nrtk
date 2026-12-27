@@ -34,7 +34,9 @@ public partial class Workshop
         (string Name, Action Draw)[] pages =
         [
             ("Техника и режим", Versions), ("Участники", () => Participant(actor)),
-            ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!))
+            ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!)),
+            ("Связь и данные", () => Communication(actor!)), ("Управление", Assignments),
+            ("Полномочия", () => Rights(actor!))
         ];
         if (actor == null && tab > 1) tab = 1;
         for (int i = 0; i < pages.Length; i++)
@@ -105,6 +107,7 @@ public partial class Workshop
                 : terminal is { Selected: > 0 } ? stations[terminal.Selected - 1] : null;
             var edited = WithActor(next) with { Terminals = AssignTerminal(id, port) };
             Organization.Validate(edited);
+            RequireAdminKeys(edited);
             person = id;
             UpdatePlan(edited);
         };

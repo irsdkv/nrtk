@@ -36,6 +36,8 @@ public partial class Workshop
         var row = Row();
         var caption = Text(label, 15, Ink, true);
         caption.CustomMinimumSize = new(245, 32);
+        caption.ClipText = true;
+        caption.TooltipText = label;
         row.AddChild(caption);
         control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(control);

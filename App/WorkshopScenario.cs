@@ -6,7 +6,8 @@ public partial class Workshop
 {
     private static readonly string[] Maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
     private static readonly (string Id, string Name)[] Presets =
-        [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен")];
+        [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен"),
+            ("command", "Командование")];
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";
@@ -66,7 +67,7 @@ public partial class Workshop
             LoadPlan(Scenario.Read<Plan>(json));
         }), 22, 214, 242, 36);
         menu = Put(new VBoxContainer(), 22, 267, 242, 408);
-        menu.AddThemeConstantOverride("separation", 7);
+        menu.AddThemeConstantOverride("separation", 4);
         body = Put(new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true

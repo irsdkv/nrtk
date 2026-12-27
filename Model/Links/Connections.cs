@@ -175,7 +175,12 @@ public sealed partial class Episode
             return board.Receive(message, recipient, NowUs);
 
         if (body.Reading is { } reading) Receive(recipient, reading);
-        else if (body.Live is { } slice) KnowledgeOf(recipient).ReceiveLive(slice, NowUs);
+        else if (body.Live is { } slice)
+        {
+            if (KnowledgeOf(recipient).ReceiveLive(slice, NowUs))
+                journal.Add(NowUs, "live", slice.Source,
+                    $"Наблюдение №{slice.Sequence} · отметок {slice.Observations.Length}", audience: recipient, live: slice);
+        }
         else
         {
             KnowledgeOf(recipient).ReceiveMail(message, NowUs);

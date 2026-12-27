@@ -29,7 +29,8 @@ static class StreamDeliveryChecks
         expired.Advance(1);
         battle.Advance(1);
         var map = battle.View(id);
-        Check.That(expired.View(id).Streams.IsEmpty && map.SelfReceivedUs == 750_000 &&
+        Check.That(expired.View(id).Streams.IsEmpty && !expired.Events.Any(e => e.Live != null) &&
+            map.SelfReceivedUs == 750_000 &&
             map.Streams is [{ ReceivedUs: 1_000_000, Slice.Sequence: 1, LastContact: not null }] &&
             map.Streams[0].LastContact == map.Contact && !Scenario.Write(map).Contains(setup.Actors[1].Vehicle),
             "Only the live portion strictly before its deadline arrives, preserving the estimate without target ID.");
@@ -39,6 +40,11 @@ static class StreamDeliveryChecks
             "A live map change within a decision interval must not change that decision's input.");
 
         // The second snapshot and portion are now both in flight.
+        using var revoked = Episode.Resume(battle.Snapshot());
+        revoked.SetFeed(id, new(actor.Vehicle, true, false));
+        revoked.RunToEnd();
+        Check.That(revoked.EventsFor(id).Single(e => e.Live != null).Live == map.Streams[0].Slice,
+            "Withdrawing access in flight preserves the first receipt and prevents a second.");
         battle.SetFeed(id, new(actor.Vehicle, false, true));
         var resumed = Episode.Resume(battle.Snapshot());
         resumed.RunToEnd();
@@ -49,6 +55,13 @@ static class StreamDeliveryChecks
             last.Streams is [{ Slice.Sequence: 3, ReceivedUs: 2_750_000 }] &&
             resumed.Snapshot() == battle.Snapshot(),
             "Revocation at final issuance must survive resume while the other feed keeps updating.");
+        using var saved = Episode.Resume(resumed.Snapshot());
+        var received = saved.EventsFor(id).Where(e => e.Live != null).ToArray();
+        Check.That(received is [{ TimeUs: 1_000_000 }, { TimeUs: 2_000_000, Live.Sequence: 2 }, { TimeUs: 2_750_000 }] &&
+            received[0].Live == map.Streams[0].Slice && received[2].Live == last.Streams[0].Slice &&
+            saved.Events.Where(e => e.Live != null).Select(e => e.Live).SequenceEqual(received.Select(e => e.Live)) &&
+            !saved.EventsFor(setup.Actors[1].Actor).Any(e => e.Live != null),
+            "Keep both accepted portions between decisions, including the one overwritten before the save.");
         ControlPrivacy(setup, build);
     }
 

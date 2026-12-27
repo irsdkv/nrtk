@@ -20,7 +20,7 @@ public sealed record DecisionEvidence(long Cycle, int Attempt, string? Memory, P
 
 public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
     string Detail, long? CommandId, string? Audience, ActorView? Input = null, Command? Request = null,
-    DecisionEvidence? Decision = null);
+    DecisionEvidence? Decision = null, ObservationSlice? Live = null);
 
 public sealed partial class Journal : IDisposable
 {
@@ -108,11 +108,11 @@ public sealed partial class Journal : IDisposable
 
     public void Add(long timeUs, string kind, string source, string detail,
         long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null,
-        DecisionEvidence? decision = null)
+        DecisionEvidence? decision = null, ObservationSlice? live = null)
     {
         if (timeUs < 0 || tail.All.Count > 0 && tail.All[^1].TimeUs > timeUs)
             throw new ArgumentOutOfRangeException(nameof(timeUs));
-        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request, decision));
+        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request, decision, live));
     }
 
     private void Append(Entry entry)

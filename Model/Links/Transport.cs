@@ -4,7 +4,7 @@ public sealed record TransportResource(string Id, double BytesPerSecond);
 public sealed record TransportLink(string Id, string From, string To, string[] Resources,
     double BytesPerSecond, long LatencyUs, double Success = 1, bool Multicast = false, string? Line = null);
 
-internal sealed record Endpoint(string Address, string Node);
+internal sealed record Endpoint(string Address, string? Node);
 internal readonly record struct LinkCondition(double BytesPerSecond, double Success,
     double SourceBytesPerSecond = double.PositiveInfinity);
 
@@ -120,9 +120,9 @@ internal sealed partial class Transport
     private bool Ready(TransportLink link) =>
         status(link.To) == TerminalState.Ready && condition(link).BytesPerSecond > 0;
 
-    private string[] Route(string from, string to, int bytes)
+    private string[] Route(string from, string? to, int bytes)
     {
-        if (status(from) != TerminalState.Ready) return [];
+        if (to == null || status(from) != TerminalState.Ready) return [];
         var reached = new Dictionary<string, TransportLink>();
         var frontier = new Queue<string>();
         frontier.Enqueue(from);

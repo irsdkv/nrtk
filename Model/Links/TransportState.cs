@@ -18,10 +18,12 @@ internal sealed partial class Transport
 
         foreach (var c in b.Copies)
         {
-            if (!m.Recipients.Contains(c.Target.Address) || !nodes.ContainsKey(c.Target.Node)) return false;
+            if (!m.Recipients.Contains(c.Target.Address) ||
+                c.Target.Node != null && !nodes.ContainsKey(c.Target.Node)) return false;
             if (c.Path.Length == 0)
                 return b.Hop == 0 && b.Copies.Length == 1 && b.RecheckUs > NowUs && b.RecheckUs != long.MaxValue;
-            if (b.RecheckUs != long.MaxValue || b.Hop < 0 || b.Hop >= c.Path.Length) return false;
+            if (c.Target.Node == null || b.RecheckUs != long.MaxValue || b.Hop < 0 || b.Hop >= c.Path.Length)
+                return false;
             var visited = new HashSet<string>();
             string? last = null;
             foreach (var id in c.Path)

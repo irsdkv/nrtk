@@ -15,6 +15,8 @@ static class DeliveryChecks
         };
         Delivery.Validate(scenario);
         InitialCapacity(scenario);
+        Check.That(IsolatedReader(scenario, true) == IsolatedReader(scenario, false),
+            "Sender history cannot distinguish a disconnected receiver from an unbound address.");
         Check.That(VisibleTraffic(scenario, false) == VisibleTraffic(scenario, true),
             "Hidden traffic must not change a program input or actor journal, including after resume.");
         var journal = new Journal();
@@ -114,6 +116,47 @@ static class DeliveryChecks
             1024, 6_000_000);
         Until(26_000_000);
         Check.That(actions == 1 && !replies[^1].Accepted, "A newly received command expires at its exact admission boundary.");
+    }
+
+    private static string IsolatedReader(Scenario setup, bool bound)
+    {
+        var scenario = setup with
+        {
+            Actors = [setup.Actors[0] with { Addresses = [new("team"), new("b")] }, .. setup.Actors.Skip(1)]
+        };
+        Delivery.Validate(scenario);
+        var journal = new Journal();
+        var t = new Transport([new("a", "", "", 3072), new("b", "", "", 1024), new("c", "", "", 1024)],
+            [new("ac", "a", "c", ["out"], 1024, 0), new("ca", "c", "a", ["back"], 1024, 0)],
+            [new("out", 1024), new("back", 1024)], _ => TerminalState.Ready, l => new(l.BytesPerSecond, 1),
+            new Random(1), journal);
+        var d = new Delivery(scenario, t, journal, () => t.NowUs, a => a == "b" && !bound ? null : a,
+            (_, _) => new(), (_, _, _) => { });
+        Check.That(d.SendMail("a", "b", "direct") != null &&
+            d.SendMail("a", "team", "group", confirm: true) != null && d.SendMail("a", "b", "full") == null,
+            "Unroutable personal and group copies each occupy a finite source queue slot.");
+        void Advance(long stop)
+        {
+            t.Start();
+            while (t.NowUs < stop)
+            {
+                t.Advance(Math.Min(stop, Math.Min(t.NextUs, d.NextUs)), d.Completed);
+                t.Settle(d.Completed, d.Receive);
+                d.Advance();
+                t.Start();
+            }
+        }
+        Advance(2_000_000);
+        t.Restore(Scenario.Read<Transport.State>(Scenario.Write(t.Capture())));
+        d.Restore(Scenario.Read<Delivery.State>(Scenario.Write(d.Capture())));
+        Check.That(t.Capture().Waiting.Length == 2 && journal.For("a").Count(e => e.Kind == "ack") == 1 &&
+            d.Capture().Waiting.Single().RetryAt.Keys.SequenceEqual(["b"]),
+            "The reachable member's acknowledgement cannot release the missing member after restore.");
+        Advance(scenario.Mail.LifetimeUs);
+        Check.That(t.NextUs == long.MaxValue && d.NextUs == long.MaxValue && t.SentBytes == 1088 &&
+            d.Capture().Received.Single().Recipient == "c" && journal.For("a").Last().Kind == "unconfirmed",
+            "Only the reachable member and its acknowledgement transmit before the original expiry.");
+        return Scenario.Write(journal.For("a"));
     }
 
     private static void InitialCapacity(Scenario scenario)

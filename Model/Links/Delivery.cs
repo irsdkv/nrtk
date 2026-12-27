@@ -113,10 +113,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     private string[] Transmit(Message message, int attempt, IEnumerable<string> addresses)
     {
         if (node(message.Sender) is not { } origin) return [];
-        List<Endpoint> endpoints = [];
-        foreach (var address in addresses)
-            if (node(address) is { } target) endpoints.Add(new(address, target));
-        return endpoints.Count == 0 ? [] : transport.TrySend(message, attempt, origin, [.. endpoints]);
+        // A known recipient without a bound terminal waits in the same queue as any other missing route.
+        return transport.TrySend(message, attempt, origin, [.. addresses.Select(a => new Endpoint(a, node(a)))]);
     }
 
     // A queued or active first hop has no timer. Transport releases it on completion or interruption.

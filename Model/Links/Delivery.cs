@@ -218,8 +218,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             result = apply(message, address);
             if (result == null) return;
             // Streams, reads and service responses do not retain an episode's worth of snapshots.
-            if (message.RetryUs != null || message.Body.Edit != null || message.Body.Command != null || message.Body.Text != null ||
-                message.Body.Forwarded != null || message.Body.Task != null ||
+            if (message.RetryUs != null || message.Body.Stock != null || message.Body.Edit != null ||
+                message.Body.Command != null || message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null ||
                 message.Body.Handover != null || message.Body.PermissionChange != null)
             {
                 var receipt = new Receipt(message, address, now, result);

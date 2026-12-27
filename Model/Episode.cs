@@ -60,7 +60,8 @@ public sealed partial class Episode : IDisposable
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
             (message, _, result) => board!.Reply(message, result), terminals.SharedStation);
         board = new(scenario, journal, delivery, actor => controls!.KnownPermissions(actor));
-        staff = new(scenario, journal, () => NowUs);
+        staff = new(scenario, journal, () => NowUs,
+            scenario.Stock.Where(i => i.Kind == StockKind.Person).Select(i => i.Id));
         foreach (var person in scenario.Personnel())
         {
             if (person.Vehicle is not { } id) continue;
@@ -70,6 +71,7 @@ public sealed partial class Episode : IDisposable
         }
         foreach (var u in units) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
+        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
@@ -80,6 +82,7 @@ public sealed partial class Episode : IDisposable
         }
         journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed} · {RunDescription}");
         staff.Start();
+        stock.Refresh();
         ProcessEvents();
     }
 

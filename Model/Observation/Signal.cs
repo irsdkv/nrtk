@@ -30,7 +30,7 @@ public sealed partial record ActorView
         Feeds.SequenceEqual(other.Feeds) && Peers.SequenceEqual(other.Peers) && Streams.SequenceEqual(other.Streams) &&
         Assignment == other.Assignment && Addresses.SequenceEqual(other.Addresses) &&
         Inbox.SequenceEqual(other.Inbox) && BoardEquals(other) && Brief == other.Brief &&
-        Settings == other.Settings && ControlEquals(other) && Feedback.SequenceEqual(other.Feedback);
+        Stock == other.Stock && Settings == other.Settings && ControlEquals(other) && Feedback.SequenceEqual(other.Feedback);
 
     public override int GetHashCode() => HashCode.Combine(Actor, NowUs, Self, SelfReceivedUs, Contact, ContactReceivedUs);
 }

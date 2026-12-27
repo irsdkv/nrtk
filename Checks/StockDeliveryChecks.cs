@@ -1,0 +1,70 @@
+namespace Nrtk;
+
+static class StockDeliveryChecks
+{
+    private sealed class Orders(PermissionKey key) : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            var order = new StockOrder("А", key.Endpoint, "Комплект", "Атлас");
+            ActorAction[] actions = (call.Input.Actor == key.Actor, call.Input.NowUs / 1_000_000) switch
+            {
+                (true, 0) => [new() { Stock = order with { Warehouse = "Чужой" } }, new() { Stock = order }],
+                (true, 8) => [new() { Stock = order with { Id = "Б" } }],
+                (false, 9) => [new() { PermissionChange = new(key, 1, false) }],
+                _ => []
+            };
+            return new(new ProgramReply(actions, "Проверка склада", call.Memory));
+        }
+    }
+
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        const string manager = "Старший", depot = "Склад";
+        var source = Scenario.Read<Scenario>(Read("pass.json"));
+        var sender = source.Actors[0] with { Program = new("stock", "1", External: true) };
+        string actor = sender.Actor;
+        var admin = new ActorProfile(sender.Side, manager, "", default, false, false, 1, false)
+            { Role = ActorRole.Supply, Program = sender.Program };
+        var key = new PermissionKey(actor, PermissionKind.IssueStock, depot, Scope: "склад");
+        var setup = source with
+        {
+            Actors = [sender, source.Actors[1], admin],
+            Boards = [new(sender.Side, depot, [], [])],
+            Permissions = [new(key), new(key with { Actor = manager })],
+            PermissionAdmins = [new(manager, key)],
+            Stock = [new("Комплект", depot, "склад", StockKind.Consumable, 2)],
+            Terminals = [new(actor, "", "", 8192, Addresses: [actor], Station: new(new(30, 80, 1), sender.Side, new())),
+                new(depot, "", "", 8192, Addresses: [depot, manager], Station: new(new(35, 80, 1), sender.Side, new()))],
+            Resources = [new("send", 512), new("back", 512)],
+            Links = [new("in", actor, depot, ["send"], 512, 500_000),
+                new("out", depot, actor, ["back"], 512, 500_000)]
+        };
+        void Bind(Episode e)
+        {
+            e.Bind(actor, new Orders(key));
+            e.Bind(manager, new Orders(key));
+        }
+
+        using var battle = Episode.Load(Read("catalog.json"), Scenario.Write(setup));
+        Bind(battle);
+        battle.Advance(3);
+        Check.That(battle.Inventory.Requests.IsEmpty && battle.View(actor).Stock.Balances.IsEmpty &&
+            battle.View(manager).Stock.Balances.Single().Free == 2 &&
+            battle.EventsFor(actor).Any(e => e.Kind == "action-refused" && e.Detail.Contains("адрес склада")),
+            "A remote agent cannot use a hidden service or read the local warehouse in flight.");
+        battle.Advance(1);
+        Check.That(battle.View(manager).Stock.Balances.Single().Free == 1 && battle.View(actor).Stock.Balances.IsEmpty,
+            "Only the authorised local ledger has the new balance before the report arrives.");
+        using var resumed = Episode.Resume(battle.Snapshot());
+        Bind(resumed);
+        resumed.Advance(12);
+        battle.Advance(12);
+        Check.That(resumed.Inventory.Requests is [{ Order.Id: "А" }] &&
+            resumed.View(actor).Stock.Balances.Single().Free == 1 && resumed.View("Бета").Stock.Balances.IsEmpty &&
+            resumed.Events.Any(e => e.Kind == "stock-received" && e.Detail.Contains("Нет права")) &&
+            resumed.Snapshot() == battle.Snapshot(),
+            "Rechecking rights at the warehouse rejects a subsequent in-flight order without erasing an earlier report.");
+    }
+}

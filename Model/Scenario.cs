@@ -146,6 +146,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                     : actor.CanDrive || actor.CanUsePayload || actor.CanManageNodes || actor.Flight != null))
                 throw new InvalidDataException($"Проверьте сторону, назначение и цель актора «{actor.Actor}».");
         }
+        Nrtk.Stock.Validate(this, catalog);
         return Vehicles.Select(placement =>
         {
             if (!Goals.Any(g => g.Side == SideOf(placement.Vehicle)) || !terrain.Contains(placement.Start.Position) ||

@@ -167,8 +167,11 @@ public sealed partial class Episode
             if (body.ControlNotice == null)
                 journal.Add(NowUs, "control-received", recipient,
                     $"Получено распоряжение №{Message.Number(message.Id)} · {message.Sender}", message.Id);
-            return controls.Apply(message, recipient);
+            var result = controls.Apply(message, recipient);
+            if (body.PermissionChange?.Key.Kind == PermissionKind.IssueStock) stock.Refresh(body.PermissionChange.Key);
+            return result;
         }
+        if (body.Stock != null || body.StockReport != null) return ReceiveStock(message, recipient);
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
         {
@@ -196,7 +199,7 @@ public sealed partial class Episode
     }
 
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
-        .View(NowUs) with { Addresses = delivery.Addresses(actor) }));
+        .View(NowUs) with { Addresses = delivery.Addresses(actor), Stock = stock.View(actor) }));
 
     public bool Connection(string from, string to) => terminals.SameStation(from, to) ||
         terminals.Resolve(from) is { } source &&

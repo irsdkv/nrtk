@@ -33,6 +33,7 @@ public partial class Workshop
             "Соединения", "Функции и управление", "Питание", "Защита" })
             section.AddItem(name);
         if (Current.Profile.Joint != null) section.AddItem("Ход механизма");
+        if (Current.Profile.Kind == PartKind.Module) section.AddItem("Подавление", 8);
         section.AddSeparator("Профили сборки");
         section.AddItem("Движение", 10);
         section.AddItem("Полёт и запуск", 11);
@@ -59,7 +60,7 @@ public partial class Workshop
         read = section.GetItemId(index) switch
         {
             0 => General(), 1 => Placement(), 2 => Ports(), 3 => Connections(),
-            4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(),
+            4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(), 8 => Suppression(),
             10 => Drive(), 11 => Flight(), 12 => Camera(), 13 => Radio(), 14 => Payload(),
             15 => Sensors(), 16 => Signals(),
             _ => throw new ArgumentOutOfRangeException(nameof(index))
@@ -136,10 +137,10 @@ public partial class Workshop
         return () => Parse<T>(input.Text, label);
     }
 
-    private Func<double?> Optional(string label, double? value)
+    private Func<T?> Optional<T>(string label, T? value) where T : struct, System.Numerics.INumber<T>
     {
-        var input = InputField(label, value?.ToString(CultureInfo.InvariantCulture) ?? "");
-        return () => string.IsNullOrWhiteSpace(input.Text) ? null : Parse<double>(input.Text, label);
+        var input = InputField(label, value?.ToString(null, CultureInfo.InvariantCulture) ?? "");
+        return () => string.IsNullOrWhiteSpace(input.Text) ? null : Parse<T>(input.Text, label);
     }
 
     private static T Parse<T>(string text, string label) where T : struct, System.Numerics.INumber<T> =>

@@ -25,7 +25,11 @@ public partial class Workshop
         var error = Optional("Ошибка отметки, м > 0", sensor?.ErrorM);
         var bearing = Tick("Только направление • 8 секторов", sensor?.BearingOnly ?? false);
         var band = Number("Номер диапазона > 0", sensor?.Band ?? 1);
-        Hint("Радиоприёмник обнаруживает передачи и активные датчики своего диапазона.");
+        var resistance = Number("Защита сканера   0…1", sensor?.Resistance ?? 0);
+        var scanner = fields.GetChild<Godot.Control>(-1);
+        scanner.Visible = sensor?.Channel == SensorChannel.Radio;
+        type.ItemSelected += i => scanner.Visible = i == (int)SensorChannel.Radio + 1;
+        Hint("Радиоприёмник обнаруживает передачи и активные датчики своего диапазона. Защита снижает действие подавителя.");
         Hint("Автоматическая обработка сигнала. Пустые поля означают 1, 0 и 1 соответственно.");
         var detect = Optional("Обнаружение   0…1", sensor?.Automatic?.Detect);
         var classify = Optional("Тип цели   0…1", sensor?.Automatic?.Classify);
@@ -42,7 +46,7 @@ public partial class Workshop
             Processing? processing = d == null && c == null && l == null ? null : new(d ?? 1, c ?? 0, l ?? 1);
             var channel = channels[type.Selected - 1];
             var next = new SensorProfile(channel, range(), quality(), error(), band(), processing, bearing.ButtonPressed,
-                channel == SensorChannel.Radio ? sensor?.Resistance ?? 0 : 0);
+                channel == SensorChannel.Radio ? resistance() : 0);
             return draft with { Sensors = item == sensors.Length ? [.. sensors, next]
                 : sensors.Select((s, i) => i == item ? next : s).ToArray() };
         };
@@ -57,14 +61,37 @@ public partial class Workshop
         var sound = Number("Звук   0…1", s.Sound);
         var vibration = Number("Вибрация   0…1", s.Vibration);
         var radio = Number("Радиосигнал   0…1", s.Radio);
-        var band = Number("Номер диапазона > 0", s.Band);
-        Hint("Навигация. Ошибка растёт с начала боя.");
+        Hint("Радиосвязь. Оставьте дальность пустой, чтобы не ограничивать её.");
+        var band = Number("Диапазон связи > 0", s.Band);
+        var range = Optional("Дальность, м > 0", s.RangeM);
+        var resistance = Number("Защита связи   0…1", s.Resistance);
+        Hint("Навигация. Оставьте диапазон пустым, если навигация не зависит от радиопомех. Ошибка растёт с начала боя.");
+        var navigation = Optional("Диапазон навигации > 0", draft.Navigation.Band);
+        var protection = Number("Защита навигации   0…1", draft.Navigation.Resistance);
         var available = Number("Доступность   0…1", draft.Navigation.Availability);
         var drift = Number("Рост ошибки, м/с ≥ 0", draft.Navigation.DriftMPerSecond);
         return () => draft with
         {
-            Signature = new(heat(), mask(), sound(), vibration(), radio(), band(), s.Resistance, s.RangeM),
-            Navigation = draft.Navigation with { Availability = available(), DriftMPerSecond = drift() }
+            Signature = new(heat(), mask(), sound(), vibration(), radio(), band(), resistance(), range()),
+            Navigation = new(available(), drift(), navigation(), protection())
         };
+    }
+
+    private Func<Build> Suppression()
+    {
+        var part = Current.Profile;
+        var effect = part.Suppression ?? new(1, 45, .6);
+        var enabled = Tick("Подавитель на модуле", part.Suppression != null);
+        Hint($"В разделе «Питание» задайте потребление выше нуля. Указано {part.Power?.DemandWatts ?? 0} Вт.");
+        var band = Number("Игровой диапазон > 0", effect.Band);
+        var radius = Number("Радиус, м > 0", effect.RadiusM);
+        var strength = Number("Сила   0 < x ≤ 1", effect.Strength);
+        Hint("Выберите хотя бы одну функцию. Подавление действует на обе стороны в пределах радиуса при совпадении диапазона.");
+        var link = Tick("Радиосвязь", effect.Link);
+        var navigation = Tick("Навигация", effect.Navigation);
+        var scanner = Tick("Сканер активности", effect.Scanner);
+        return () => Update(part with { Suppression = enabled.ButtonPressed
+            ? new(band(), radius(), strength(), link.ButtonPressed, navigation.ButtonPressed, scanner.ButtonPressed)
+            : null });
     }
 }

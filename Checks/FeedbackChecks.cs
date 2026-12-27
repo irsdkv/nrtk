@@ -1,0 +1,61 @@
+namespace Nrtk;
+
+static class FeedbackChecks
+{
+    private sealed class Sender : IActorProgram
+    {
+        public readonly List<ActorView> Inputs = [];
+
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            Inputs.Add(call.Input);
+            return new(new ProgramReply(call.Id.Cycle == 1 ?
+            [
+                new() { Handover = new("Атлас", FunctionKind.Drive, 1) },
+                new() { Send = new("Неизвестный адрес", "Проверка") },
+                new() { Command = new(FunctionKind.Drive, new(61, 78)) }
+            ] : [], "Проверка ответа"));
+        }
+    }
+
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var source = Scenario.Read<Scenario>(Read("pass.json"));
+        var actor = source.Actors[0] with { Program = new("feedback", "1", External: true), ConfirmCommands = true };
+        var setup = source with
+        {
+            Actors = [actor, source.Actors[1]], DurationUs = 10_000_000,
+            Mail = new(MessageBytes: 64, LifetimeUs: 4_000_000)
+        };
+        foreach (bool cut in new[] { false, true })
+        {
+            var sender = new Sender();
+            using var battle = Episode.Load(Read("catalog.json"), Scenario.Write(setup), cut ? 0 : null);
+            battle.Bind(actor.Actor, sender);
+            battle.Advance(3);
+            using var resumed = Episode.Resume(battle.Snapshot());
+            resumed.Bind(actor.Actor, sender);
+            resumed.RunToEnd();
+            var feedback = sender.Inputs.SelectMany(i => i.Feedback).ToArray();
+            Check.That(sender.Inputs[0].Feedback.IsEmpty &&
+                sender.Inputs[1].Feedback.Any(f => f.Kind == "action-refused") &&
+                feedback.Count(f => f.Kind == "action-refused") == 1 &&
+                feedback.Any(f => f is { Kind: "sent", CommandId: 2 }) &&
+                feedback.All(f => f.CommandId is null or 1 or 2) &&
+                resumed.Events.Any(e => e.Kind == "control-refused"),
+                "A program sees local failure and send progress once, using only its own operation numbers.");
+            Check.That(cut
+                ? feedback.Any(f => f.Kind == "unconfirmed") && feedback.All(f => f.Kind is not ("ack" or "control-answer" or "lost"))
+                : feedback.Any(f => f is { Kind: "ack", CommandId: 2 }) &&
+                    sender.Inputs[3].Feedback.Any(f => f is { Kind: "control-answer", CommandId: 1 }) &&
+                    feedback.Count(f => f.Kind == "control-answer") == 1,
+                "A received refusal and a receipt remain distinct. A missing reply conveys no remote reason.");
+            using var loaded = Episode.Resume(resumed.Snapshot());
+            Check.That(loaded.EventsFor(actor.Actor).Where(e => e.Kind == "decision").Select(e => e.Input)
+                .SequenceEqual(sender.Inputs) &&
+                loaded.EventsFor(source.Actors[1].Actor).Any(e => e.Input?.Feedback.Any(f => f.Kind == "sent") == true),
+                "History restores the exact program inputs. Built-in agents receive their own feedback too.");
+        }
+    }
+}

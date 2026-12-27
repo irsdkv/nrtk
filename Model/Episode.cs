@@ -183,7 +183,7 @@ public sealed partial class Episode : IDisposable
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
             {
-                var inputs = Scenario.Actors.Where(Ready).Select(a => View(a.Actor)).ToArray();
+                var inputs = Scenario.Actors.Where(Ready).Select(a => DecisionInput(a.Actor)).ToArray();
                 Cycle.Open(NowUs / Scenario.IntervalUs + 1, inputs);
             }
         }

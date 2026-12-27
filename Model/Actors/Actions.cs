@@ -71,6 +71,7 @@ public sealed partial class Episode
         {
             string actor = call.Id.Actor;
             var input = call.Input;
+            if (reply != null) feedback[actor].Commit();
             var actions = reply?.Actions ?? [];
             // Reserve a command number only at dispatch. A local change in a
             // mixed reply can consume a number before the first command.

@@ -6,7 +6,7 @@ public sealed partial class Episode
     private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
-        Transport.State Transport, Delivery.State Delivery, Board.State Board,
+        Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
         string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null);
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
@@ -37,6 +37,7 @@ public sealed partial class Episode
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
+            Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
             ModelVersion, GroupWaitSeconds);
     }
 
@@ -54,10 +55,13 @@ public sealed partial class Episode
         NowUs = saved.NowUs;
         bool ended = NowUs == Scenario.DurationUs;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !ended && NowUs % Scenario.IntervalUs != 0 ||
+            saved.FeedbackOffsets?.Length != actors.Count || saved.FeedbackOffsets.Any(offset => offset < 0) ||
             saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (ended ? Scenario.Goals.Length : 0) ||
             saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side))
             throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
 
+        foreach (var (actor, offset) in Scenario.Actors.Zip(saved.FeedbackOffsets))
+            feedback.Add(actor.Actor, new(offset));
         boundaryUs = NowUs;
         sampleUs = NowUs - NowUs % Second + Second;
         Results = saved.Results;

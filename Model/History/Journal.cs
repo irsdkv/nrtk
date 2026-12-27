@@ -193,12 +193,12 @@ public sealed partial class Journal : IDisposable
     // A fresh sample must not also write the actor's whole profile, tasks and grants.
     private sealed record Measurements(Telemetry? Self, long? SelfReceivedUs, Contact? Contact,
         long? ContactReceivedUs, ImmutableList<Observation> Observations, ImmutableArray<PeerTelemetry> Peers,
-        ImmutableArray<ReceivedSlice> Streams)
+        ImmutableArray<ReceivedSlice> Streams, ImmutableArray<OperationFeedback> Feedback)
     {
         public ActorView Apply(ActorView view) => view with
         {
             Self = Self, SelfReceivedUs = SelfReceivedUs, Contact = Contact, ContactReceivedUs = ContactReceivedUs,
-            Observations = Observations, Peers = Peers, Streams = Streams
+            Observations = Observations, Peers = Peers, Streams = Streams, Feedback = Feedback
         };
     }
 
@@ -231,7 +231,7 @@ public sealed partial class Journal : IDisposable
             Measurements? reading = null;
             if (prior != null && prior != stripped)
                 reading = new(view.Self, view.SelfReceivedUs, view.Contact, view.ContactReceivedUs,
-                    view.Observations, view.Peers, view.Streams);
+                    view.Observations, view.Peers, view.Streams, view.Feedback);
             bool full = prior == null || reading != null && reading.Apply(prior) != stripped;
             return new(entry with { Input = full ? stripped : null }, view.Actor, view.NowUs, view.Inbox.Count,
                 full ? null : reading, before, after);

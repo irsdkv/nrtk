@@ -39,7 +39,8 @@ public partial class Battle
 
         CaptionAt("Склад и раздел", 24, 90, 417, 26, Teal, 17);
         var section = Choice("StockScope", 24, 122, actor == null ? 418 : 241);
-        Fill(section, scopes.Select(s => $"{s.Warehouse}  /  {s.Scope}"), "Нет доступа к складам");
+        Fill(section, scopes.Select(s => $"{s.Warehouse}  /  {s.Scope}"),
+            actor == null ? "Нет разделов склада" : "Нет доступа к складам");
         var read = SheetButton("Запросить учёт", 274, 122, 168);
         read.Visible = actor != null;
         CaptionAt("Ресурс и свободный остаток", 24, 172, 418, 26, Ink);
@@ -103,6 +104,7 @@ public partial class Battle
                 $"{receipt.Warehouse} · {receipt.Id}\nЗапрос в {At(receipt.SentUs)} · " +
                 (receipt.ReceivedUs is { } at ? $"ответ в {At(at)}\n{receipt.Answer}" : "ответ не получен");
             status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
+                : actor == null && balance == null ? "Без запасов отправка заявок недоступна."
                 : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
                 : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
                 : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
@@ -202,57 +204,62 @@ public partial class Battle
 
         if (balance == null)
         {
-            Heading(world ? "Запасы не заданы" : "Сведений о запасе нет");
+            Heading(world ? "Нет запасов для выдачи" : "Сведений о запасе нет");
             Line(world ? "Состав резерва задаётся при подготовке сценария."
                 : "Здесь видны только собственный учёт актора и доставленные ему сведения.");
-            return;
+        }
+        else
+        {
+            var item = balance.Item;
+            Heading($"{StockItem.Label(item.Kind)}   /   {item.Id}");
+            Line((world ? "Фактическое состояние" : "Последние сведения") + $"   ·   {At(balance.ObservedUs)}");
+            Line($"На складе {balance.Stored} {item.Unit}   ·   Резерв {balance.Reserved}   ·   Свободно {balance.Free}");
+            if (item.Spare is { } spare)
+            {
+                Line($"Экземпляр {spare.Serial}   ·   Прочность {spare.Durability:0.##}");
+                if (item.Kind == StockKind.Battery) Line($"Заряд {spare.EnergyUj / 3_600_000_000m:0.###} Вт·ч");
+                if (spare.OutageUntilUs > balance.ObservedUs) Line($"Отказ до {At(spare.OutageUntilUs)}");
+            }
+            if (request != null)
+            {
+                var o = request.Order;
+                Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
+                Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
+                string action = item.Kind switch
+                {
+                    StockKind.Person => "Потери",
+                    StockKind.Fuel or StockKind.Light => "Загружено",
+                    _ => "Израсходовано"
+                };
+                Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
+                if (request.Reason != null) Line(request.Reason);
+                if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
+                    Line($"Конец текущего этапа в {At(trip.DueUs)}");
+            }
         }
 
-        var item = balance.Item;
-        Heading($"{StockItem.Label(item.Kind)}   /   {item.Id}");
-        Line((world ? "Фактическое состояние" : "Последние сведения") + $"   ·   {At(balance.ObservedUs)}");
-        Line($"На складе {balance.Stored} {item.Unit}   ·   Резерв {balance.Reserved}   ·   Свободно {balance.Free}");
-        if (item.Spare is { } spare)
-        {
-            Line($"Экземпляр {spare.Serial}   ·   Прочность {spare.Durability:0.##}");
-            if (item.Kind == StockKind.Battery) Line($"Заряд {spare.EnergyUj / 3_600_000_000m:0.###} Вт·ч");
-            if (spare.OutageUntilUs > balance.ObservedUs) Line($"Отказ до {At(spare.OutageUntilUs)}");
-        }
-        if (request != null)
-        {
-            var o = request.Order;
-            Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
-            Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
-            string action = item.Kind switch
-            {
-                StockKind.Person => "Потери",
-                StockKind.Fuel or StockKind.Light => "Загружено",
-                _ => "Израсходовано"
-            };
-            Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
-            if (request.Reason != null) Line(request.Reason);
-            if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
-                Line($"Конец текущего этапа в {At(trip.DueUs)}");
-        }
         if (!world) return;
-        string side = episode.Scenario.Boards.Single(b => b.Address == item.Warehouse).Side;
-        var jobs = episode.Jobs.Where(j => episode.Scenario.SideOf(j.Order.Vehicle) == side).ToArray();
-        if (jobs.Length > 0) Heading("\nОбслуживание стороны   /   " + side);
-        foreach (var j in jobs)
+        foreach (var jobs in episode.Jobs.GroupBy(j => episode.Scenario.SideOf(j.Order.Vehicle)))
         {
-            string state = j.Stage switch
+            Heading("\nОбслуживание стороны   /   " + jobs.Key);
+            foreach (var j in jobs)
             {
-                WorkStage.Waiting => "в очереди", WorkStage.Working => "в работе",
-                WorkStage.Completed => "завершено", _ => "отменено"
-            };
-            Line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
-                (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
+                string state = j.Stage switch
+                {
+                    WorkStage.Waiting => "в очереди", WorkStage.Working => "в работе",
+                    WorkStage.Completed => "завершено", _ => "отменено"
+                };
+                Line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
+                    (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
+            }
         }
-        var people = episode.People.Where(p => p.Side == side).ToArray();
-        if (people.Length > 0) Heading("\nЛюди   /   " + side);
-        foreach (var p in people)
-            Line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
-                (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
-                $" · утомление {p.Fatigue:P0}");
+        foreach (var people in episode.People.GroupBy(p => p.Side))
+        {
+            Heading("\nЛюди   /   " + people.Key);
+            foreach (var p in people)
+                Line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
+                    (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
+                    $" · утомление {p.Fatigue:P0}");
+        }
     }
 }

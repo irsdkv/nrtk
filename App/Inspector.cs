@@ -6,8 +6,10 @@ public partial class Battle
 {
     private static readonly Color Ink = new("182c2d"), Muted = new("586a68"), Rule = new("d7ddd6");
     private static readonly Color Teal = new("006e70"), Red = new("b5482b"), Mint = new("a6e6cb");
-    private static Color Team(int index) => index == 0 ? Teal : Red;
-    private readonly Button[] roles = new Button[3], speeds = new Button[4], units = new Button[2];
+    private bool FirstSide(int index) => Actors[index].Side == Actors[0].Side;
+    private Color Team(int index) => FirstSide(index) ? Teal : Red;
+    private readonly Button[] speeds = new Button[4];
+    private OptionButton roles = null!, units = null!;
     private Button play = null!, grid = null!, filter = null!;
     private RichTextLabel feed = null!;
     private Workshop? workshop;
@@ -56,17 +58,11 @@ public partial class Battle
         hideNotice = new Godot.Timer { OneShot = true };
         hideNotice.Timeout += notice.Hide;
         AddChild(hideNotice);
-        for (int i = 0; i < roles.Length; i++)
-        {
-            int index = i;
-            roles[i] = MakeButton(i == 0 ? "Исследователь" : Actors[i - 1].Actor,
-                i == 0 ? 708 : 770 + 124 * i, 117, i == 0 ? 180 : 118, 36, () => ChangeRole(index));
-        }
-        for (int i = 0; i < units.Length; i++)
-        {
-            int index = i;
-            units[i] = MakeButton(Actors[i].Vehicle, 708 + 217 * i, 181, 210, 40, () => Select(index));
-        }
+        roles = Selector("Roles", 117, ChangeRole);
+        units = Selector("Units", 181, Select);
+        roles.TooltipText = "1 — исследователь, 2–9 — операторы";
+        units.TooltipText = "Выбор машины · ← и → или щелчок по карте";
+        PopulateRoles();
         nodes = MakeButton("Узлы", 864, 471, 106, 32, () => ShowNodes());
         Paint(nodes, Teal, Colors.White);
         nodes.TooltipText = "Оборудование выбранной машины · Пауза";
@@ -90,6 +86,35 @@ public partial class Battle
         ResetFeed();
     }
 
+    private OptionButton Selector(string name, int y, Action<int> choose)
+    {
+        var list = new OptionButton
+        {
+            Name = name, Position = new(708, y), Size = new(428, 38),
+            FitToLongestItem = false, ClipText = true
+        };
+        list.AddThemeFontOverride("font", bold);
+        list.AddThemeFontSizeOverride("font_size", 16);
+        list.ItemSelected += index => choose((int)index);
+        AddChild(list);
+        return list;
+    }
+
+    private void PopulateRoles()
+    {
+        roles.Clear();
+        roles.AddItem("Исследователь");
+        foreach (var actor in Actors) roles.AddItem($"Оператор   /   {actor.Actor}");
+        PopulateUnits();
+    }
+
+    private void PopulateUnits()
+    {
+        units.Clear();
+        if (role == 0)
+            foreach (var actor in Actors) units.AddItem($"{actor.Vehicle}   /   {actor.Side}");
+    }
+
     private Button MakeButton(string text, int x, int y, int width, int height, Action action)
     {
         var button = new Button { Text = text, Position = new(x, y), Size = new(width, height) };
@@ -103,13 +128,14 @@ public partial class Battle
     private static void Paint(Button button, Color background, Color foreground)
     {
         var box = new StyleBoxFlat { BgColor = background };
+        if (button is OptionButton) box.ContentMarginLeft = box.ContentMarginRight = 12;
         box.SetCornerRadiusAll(6);
         button.AddThemeStyleboxOverride("normal", box);
         var hover = (StyleBoxFlat)box.Duplicate();
         hover.BgColor = background.Lerp(foreground, 0.12f);
         button.AddThemeStyleboxOverride("hover", hover);
         button.AddThemeStyleboxOverride("pressed", hover);
-        foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color" })
+        foreach (string name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
             button.AddThemeColorOverride(name, foreground);
     }
 
@@ -176,7 +202,12 @@ public partial class Battle
     {
         saveRequested = false;
         notice.Hide();
+        string actor = Selected.Actor;
         episode = next;
+        selected = Array.FindIndex(Actors, a => a.Actor == actor);
+        if (selected < 0) selected = role = 0;
+        if (role != 0) role = selected + 1;
+        PopulateRoles();
         episode.Paused = true;
         ResetFeed();
     }
@@ -185,6 +216,7 @@ public partial class Battle
     {
         role = index;
         if (role > 0) selected = role - 1;
+        PopulateUnits();
         ResetFeed();
     }
 
@@ -220,9 +252,12 @@ public partial class Battle
             case Key.F2: ShowWorkshop(); break;
             case Key.F5: Save(); break;
             case Key.F9: LoadBattle(); break;
-            case Key.Key1: case Key.Key2: case Key.Key3: ChangeRole((int)(key.Keycode - Key.Key1)); break;
-            case Key.Left: Select(0); break;
-            case Key.Right: Select(1); break;
+            case >= Key.Key1 and <= Key.Key9:
+                int index = (int)(key.Keycode - Key.Key1);
+                if (index <= Actors.Length) ChangeRole(index);
+                break;
+            case Key.Left: Select((selected + Actors.Length - 1) % Actors.Length); break;
+            case Key.Right: Select((selected + 1) % Actors.Length); break;
             case Key.Up: SetSpeed(Math.Min(8, 2 * (int)episode.Speed)); break;
             case Key.Down: SetSpeed(Math.Max(1, (int)episode.Speed / 2)); break;
             default: return;
@@ -234,9 +269,9 @@ public partial class Battle
     {
         if (role != 0 || input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
             return;
-        foreach (var machine in episode.Machines)
-            if (click.Position.DistanceTo(Pixel(machine.Pose.Position)) < 30)
-                Select(Array.FindIndex(Actors, a => a.Vehicle == machine.Vehicle));
+        var nearest = episode.Machines.MinBy(m => click.Position.DistanceSquaredTo(Pixel(m.Pose.Position)));
+        if (nearest != null && click.Position.DistanceTo(Pixel(nearest.Pose.Position)) < 30)
+            Select(Array.FindIndex(Actors, a => a.Vehicle == nearest.Vehicle));
     }
 
     private void RefreshControls()
@@ -245,14 +280,13 @@ public partial class Battle
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
         for (int i = 0; i < speeds.Length; i++)
             Paint(speeds[i], episode.Speed == (1 << i) ? Mint : new("34494a"), episode.Speed == (1 << i) ? Ink : Colors.White);
-        for (int i = 0; i < roles.Length; i++)
-            Paint(roles[i], i == role ? Ink : new("e9ede9"), i == role ? Colors.White : Ink);
-        for (int i = 0; i < units.Length; i++)
+        roles.Select(role);
+        Paint(roles, Ink, Colors.White);
+        units.Visible = role == 0;
+        if (role == 0)
         {
-            units[i].Visible = role == 0 || i == selected;
-            units[i].Position = new(708 + (role == 0 ? i * 217 : 0), 181);
-            units[i].Text = $"{Actors[i].Vehicle}   /   {Actors[i].Side}";
-            Paint(units[i], i == selected ? Team(i) : new Color(Team(i), 0.12f), i == selected ? Colors.White : Team(i));
+            units.Select(selected);
+            Paint(units, Team(selected), Colors.White);
         }
         Paint(grid, showGrid ? Ink : Rule, showGrid ? Colors.White : Ink);
         nodes.Visible = role == 0;
@@ -325,7 +359,7 @@ public partial class Battle
         }
         else
         {
-            Text(944, 206, $"Оператор {view.Actor}", 15, Muted);
+            Text(708, 206, $"{Selected.Vehicle}   /   {Selected.Side}", 18, Team(selected), true);
             if (view.Self is { } self)
             {
                 string state = Stale(self.SampleUs) ? "Устарело" : "Данные";

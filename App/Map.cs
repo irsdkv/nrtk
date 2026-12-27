@@ -148,7 +148,7 @@ public partial class Battle
         }
         DrawSetTransform(point, (float)pose.Heading);
         DrawCircle(Vector2.Zero, 21, Colors.White, true, -1, true);
-        if (index == 0)
+        if (FirstSide(index))
             DrawCircle(Vector2.Zero, 19, tint, true, -1, true);
         else
             DrawColoredPolygon([new(-19,0), new(-12,-17), new(12,-17), new(19,0), new(12,17), new(-12,17)], tint);

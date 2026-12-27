@@ -112,9 +112,7 @@ public partial class Workshop
         var parts = (from b in ReadyBuilds
                      where scenario.Vehicles.Any(v => v.Side == Side && v.BuildId == b.Id && v.Version == b.Version)
                      from p in b.Design.Parts
-                     where (p.Profile.Kind == PartKind.Battery) == battery && p.Parent != null &&
-                         b.Design.OnBoard(p.Id) && !b.Design.Included.Contains(p.Id) &&
-                         b.Design.PortOf(p.Parent, p.Mount!).Releasable
+                     where (p.Profile.Kind == PartKind.Battery) == battery && WorkOrder.MountAllows(b, p, WorkKind.Replace)
                      select (Build: b, Part: p, Model: WorkOrder.Model(b, p.Id))).ToArray();
         if (parts.Length == 0)
         {

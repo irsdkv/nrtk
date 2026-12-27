@@ -10,22 +10,31 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
     // Replacing like for like preserves the assembly's mass, profile and interfaces.
     public static string Model(Build build, string part) => $"{build.Id.Length}:{build.Id}:{build.Version}:{part}";
 
-    public static bool Accepts(Build build, Part part, WorkKind kind, StockItem? item, string vehicle)
+    public static bool MountAllows(Build build, Part part, WorkKind kind)
     {
         // The kit controller deploys its spares. They never become installed parts.
         if (!build.Design.OnBoard(part.Id) || build.RemoteNodes?.Parts.Contains(part.Id) == true) return false;
+        return kind switch
+        {
+            WorkKind.Install => part.Cargo && build.Design.Installed(part.Parent!),
+            WorkKind.Replace => part.Parent != null && !build.Design.Included.Contains(part.Id) &&
+                build.Design.PortOf(part.Parent, part.Mount!).Releasable,
+            _ => true
+        };
+    }
+
+    public static bool Accepts(Build build, Part part, WorkKind kind, StockItem? item, string vehicle)
+    {
+        if (!MountAllows(build, part, kind)) return false;
         bool equipment = item == null || item.Kind == StockKind.Equipment && item.Id == vehicle;
         var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
         return kind switch
         {
-            WorkKind.Install => equipment && part.Cargo && build.Design.Installed(part.Parent!),
-            WorkKind.Inspect => equipment,
+            WorkKind.Install or WorkKind.Inspect => equipment,
             WorkKind.Charge => equipment && part.Profile.Kind == PartKind.Battery && power.ChargeWatts > 0 &&
                 build.Design.Connections.Any(c => c.To == part.Id && c.Service == Service.Power),
             WorkKind.Repair => item?.Kind == StockKind.Consumable,
-            WorkKind.Replace => part.Parent != null && !build.Design.Included.Contains(part.Id) &&
-                build.Design.PortOf(part.Parent, part.Mount!).Releasable &&
-                item?.Kind == (part.Profile.Kind == PartKind.Battery ? StockKind.Battery : StockKind.Module) &&
+            WorkKind.Replace => item?.Kind == (part.Profile.Kind == PartKind.Battery ? StockKind.Battery : StockKind.Module) &&
                 item.Spare is { } spare && spare.Model == Model(build, part.Id) &&
                 spare.Durability <= part.Profile.Resistance.Durability && spare.EnergyUj <= power.InitialUj,
             _ => false

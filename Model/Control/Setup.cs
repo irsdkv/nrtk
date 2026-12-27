@@ -16,8 +16,6 @@ public sealed partial record Scenario
 
 internal sealed partial class Controls
 {
-    public static void Validate(Scenario scenario) => Resolve(scenario);
-
     // Compact scenarios describe initial candidates by operator flags. Turn these
     // into the same records as explicit assignments before the first decision.
     internal static (Dictionary<PermissionKey, Permission> Rights, FunctionProfile[] Functions) Resolve(Scenario s)

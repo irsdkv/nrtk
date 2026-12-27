@@ -121,6 +121,7 @@ static class ControlChecks
         var s = profile with
         {
             Actors = [.. profile.Actors.Select(a => a.Actor == B ? a with { Human = true } : a)],
+            People = [new(B, profile.Actors[0].Side, true, true, .3, .1, Vehicle)],
             HandoverUs = 2_500_000
         };
         string admin = withdraw == Candidate ? Chief : A;
@@ -137,6 +138,11 @@ static class ControlChecks
                 _ => []
             };
         });
+        using var ineligible = Start(s with { People = [s.People[0] with { Operator = false }] }, orders);
+        ineligible.Advance(1);
+        Check.That(ineligible.Preparations.Count == 0 && ineligible.Events.Any(x =>
+            x.Kind == "control-refused" && x.Detail.Contains("квалификац")),
+            "Candidate permission alone does not qualify a technician for operator duty.");
         using var original = Start(s, orders);
         original.Advance(1);
         using var e = Start(s, orders, original.Snapshot());
@@ -147,6 +153,9 @@ static class ControlChecks
             "Regrant cannot revive cancelled preparations or let a delayed grant overwrite a withdrawal.");
         using var resumed = Start(s, orders, e.Snapshot());
         resumed.RunToEnd();
+        Check.That(resumed.People.Single() is { OnMapWorkUs: 5_000_000, WaitUs: 7_000_000,
+            Duty: Duty.Waiting, Fatigue: > .3, SleepDebt: > .1 },
+            "Cancelled preparation, completed preparation and the held post all cost time without resetting fatigue.");
         Check.That(resumed.Events.Where(x => x.Kind == "assignment").Select(x => x.TimeUs)
             .SequenceEqual([7_500_000L, 9_000_000L]) && resumed.AssignmentsFor(Vehicle).Drive is { Actor: null, Number: 3 } &&
             resumed.Permissions.Single(p => p.Key == Candidate).Allowed,

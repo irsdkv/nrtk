@@ -3,6 +3,7 @@ namespace Nrtk;
 internal sealed partial class Controls
 {
     private readonly Scenario scenario;
+    private readonly Staff staff;
     private readonly Dictionary<string, ActorProfile> actors;
     private readonly Func<string, BattleUnit> unit;
     private readonly Func<string, string, bool> local;
@@ -16,9 +17,10 @@ internal sealed partial class Controls
     private readonly List<Preparation> work = [];
 
     public Controls(Scenario scenario, Func<string, BattleUnit> unit, Func<string, string, bool> local,
-        Delivery delivery, Journal journal, Func<long> now, Action<Permission> applyData, Func<PermissionKey, bool> readData)
+        Delivery delivery, Journal journal, Func<long> now, Action<Permission> applyData, Func<PermissionKey, bool> readData, Staff staff)
     {
         this.scenario = scenario;
+        this.staff = staff;
         this.unit = unit;
         this.local = local;
         this.delivery = delivery;
@@ -32,6 +34,7 @@ internal sealed partial class Controls
         {
             var u = unit(f.Vehicle);
             u.Control = u.Control.With(f.Function, new(1, f.Actor != null, f.Actor));
+            staff.Assigned(f.Actor, 1, initial: true);
         }
         foreach (var actor in actors.Keys) known.Add(actor, InitialKnowledge(actor));
     }
@@ -165,8 +168,8 @@ internal sealed partial class Controls
     private string? Begin(string sender, Handover h, long number)
     {
         if (Check(sender, h) is { } error) return error;
-        if (Human(h.Candidate) && work.Any(p => p.Request.Candidate == h.Candidate))
-            return "Кандидат занят подготовкой другой смены";
+        if (Human(h.Candidate) && staff.Prepare(h.Candidate!, scenario.HandoverUs) is { } problem)
+            return problem;
         if (Human(h.Candidate) || Human(unit(h.Vehicle).Control.For(h.Function).Actor))
         {
             var p = new Preparation(sender, h, now(), checked(now() + scenario.HandoverUs), number);
@@ -188,6 +191,8 @@ internal sealed partial class Controls
             work.RemoveAt(0);
             if (Check(p.Manager, p.Request) is { } error)
                 Cancelled(p, error);
+            else if (Human(p.Request.Candidate) && !staff.Prepared(p.Request.Candidate!))
+                Cancelled(p, "Кандидат недоступен");
             else Assign(p.Request.Vehicle, p.Request.Function, p.Request.Candidate);
         }
     }
@@ -201,6 +206,7 @@ internal sealed partial class Controls
 
     private void Cancelled(Preparation p, string cause)
     {
+        if (Human(p.Request.Candidate)) staff.Release(p.Request.Candidate!);
         journal.Add(now(), "handover-refused", p.Request.Vehicle, $"{Describe(p)} · {cause}");
         Refuse(p.Request.Vehicle, p.Manager, p.RequestNumber, cause);
     }
@@ -211,6 +217,8 @@ internal sealed partial class Controls
         if (unit(vehicle).Control.For(kind).Active == active) return;
         if (active && (original.Actor == null || !Allowed(new(original.Actor, PermissionKind.Candidate, vehicle, kind))))
             throw new InvalidOperationException("Нет допуска исходного управляющего.");
+        if (active && Human(original.Actor) && !staff.CanAct(original.Actor!))
+            throw new InvalidOperationException("Исходный управляющий недоступен.");
         Assign(vehicle, kind, active ? original.Actor : null, intervention: true);
     }
 
@@ -221,6 +229,9 @@ internal sealed partial class Controls
         var u = unit(vehicle);
         var old = u.Control.For(kind);
         u.Control = u.Control.With(kind, new(checked(old.Number + 1), actor != null, actor));
+        staff.Assigned(old.Actor, -1);
+        staff.Assigned(actor, 1);
+        if (Human(actor)) staff.Release(actor!);
         var assignment = Assignment(vehicle, kind);
         journal.Add(now(), intervention ? "intervention" : "assignment", vehicle, Describe(assignment));
         Cancel(p => p.Request.Vehicle == vehicle && p.Request.Function == kind, "Номер назначения изменился");

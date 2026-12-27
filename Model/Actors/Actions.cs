@@ -42,6 +42,7 @@ public sealed partial class Episode
 
     private bool Ready(ActorProfile actor)
     {
+        if (actor.Human && !staff.CanAct(actor.Actor)) return false;
         if (!actor.Local) return true;
         var unit = Unit(actor.Vehicle);
         return unit.Unavailable(FunctionKind.Controller, unit.Allocate()) == null;
@@ -126,7 +127,8 @@ public sealed partial class Episode
     {
         string actor = input.Actor;
         string? problem = "Проверьте вид, адресата и параметры запроса";
-        if (action.Single() && Ready(Actor(actor)))
+        if (!Ready(Actor(actor))) problem = "Исполнитель занят, отдыхает или недоступен";
+        else if (action.Single())
         {
             if (command != null)
             {

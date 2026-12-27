@@ -15,6 +15,7 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
             part.Profile.Resistance.Validate();
     }
 
+    internal Action? RootDestroyed { get; set; }
     public double Durability => design.Owner(FunctionKind.Payload) is { } owner ? parts[owner.Id].Durability : 0;
     public long BusyUntilUs { get; private set; }
     public long NextUs => parts.Values.Where(p => p.OutageUntilUs > 0)
@@ -96,7 +97,10 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
 
         string detail = FormattableString.Invariant($"{part.Id} · прочность {before.Durability:0.##} → {durability:0.##}");
         if (before.Durability > 0 && durability == 0)
+        {
             detail += " · узел выведен из строя";
+            if (part.Id == design.Root.Id) RootDestroyed?.Invoke();
+        }
         else if (until > nowUs)
             detail += FormattableString.Invariant($" · отказ до {until / 1e6:0.######} с");
         return detail;

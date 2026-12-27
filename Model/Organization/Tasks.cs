@@ -78,6 +78,8 @@ public sealed partial class Episode
         var reason = order.Operation != TaskOperation.Complete && !Can(PermissionKind.AssignTask)
             ? "Нет права ставить задачи"
             : KnowledgeOf(order.Recipient).ApplyTask(sender, order, NowUs, Can(PermissionKind.AmendOthers));
+        if (reason == null && order.Operation != TaskOperation.Amend)
+            staff.Assigned(order.Recipient, order.Operation == TaskOperation.Assign ? 1 : -1);
         string operation = order.Operation switch
         {
             TaskOperation.Assign => "Постановка",

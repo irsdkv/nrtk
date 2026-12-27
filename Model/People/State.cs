@@ -1,0 +1,41 @@
+namespace Nrtk;
+
+internal sealed partial class Staff
+{
+    internal sealed record Accrual(PersonState Data, long SinceUs);
+    internal sealed record State(Accrual[] People);
+
+    public State Capture() => new([.. people.Values.Select(p => new Accrual(p.Data, p.SinceUs))]);
+
+    public void Restore(State state, Preparation[] shifts, ActorView[] knowledge, Func<string, BattleUnit> unit)
+    {
+        static InvalidDataException Invalid() => new("Повреждены состояние людей или учёт рабочего времени.");
+        if (state.People.Length != people.Count) throw Invalid();
+        Schedule(initial: false, restoring: true);
+        foreach (var (p, saved) in people.Values.Zip(state.People))
+        {
+            if (saved?.Data is not { } s || s.Id != p.Profile.Id || s.Side != p.Profile.Side ||
+                s.Vehicle != p.Profile.Vehicle ||
+                saved.SinceUs < 0 || saved.SinceUs > now() || s.Fatigue is not (>= 0 and <= 1) ||
+                s.SleepDebt is not (>= 0 and <= 1) || s.OnMapWorkUs < 0 || s.OffMapWorkUs < 0 ||
+                s.WaitUs < 0 || s.BreakUs < 0 || s.SleepUs < 0 ||
+                (decimal)s.OnMapWorkUs + s.OffMapWorkUs + s.WaitUs + s.BreakUs + s.SleepUs != saved.SinceUs ||
+                s.LostUs != null && (s.Vehicle == null || s.LostUs != saved.SinceUs)) throw Invalid();
+            if (s.Vehicle is { } vehicle && s.LostUs == null &&
+                unit(vehicle).Payload.Destroyed(unit(vehicle).Design.Root.Id)) throw Invalid();
+            p.Data = s;
+            p.SinceUs = saved.SinceUs;
+            p.Duties = knowledge.FirstOrDefault(a => a.Actor == s.Id)?.Brief.Tasks.Count(t => t.State == TaskState.Active) ?? 0;
+            foreach (var v in scenario.Vehicles)
+            foreach (var kind in FunctionProfile.Kinds)
+                if (unit(v.Vehicle).Control.For(kind).Actor == s.Id)
+                {
+                    if (!p.Profile.Operator) throw Invalid();
+                    p.Duties++;
+                }
+            bool preparing = shifts.Any(q => q.Request.Candidate == s.Id) && s.LostUs == null;
+            if (s.Job != (preparing ? Shift : null) || preparing && !p.Profile.Operator ||
+                p.Current(now()) != s.Duty) throw Invalid();
+        }
+    }
+}

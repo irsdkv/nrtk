@@ -3,7 +3,7 @@ namespace Nrtk;
 public sealed partial class Episode
 {
     // The only legal checkpoint is after a complete group, before any next call.
-    private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority, Scenario Scenario, Catalog Catalog,
+    private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority, Staff.State People, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
@@ -33,7 +33,7 @@ public sealed partial class Episode
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return new(5, Cycle.Capture(), controls.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
+        return new(5, Cycle.Capture(), controls.Capture(), staff.Capture(), Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
@@ -117,6 +117,7 @@ public sealed partial class Episode
         delivery.Restore(saved.Delivery);
         board.Restore(saved.Board, NowUs);
         controls.Restore(saved.Authority);
+        staff.Restore(saved.People, saved.Authority.Preparations, saved.Knowledge, Unit);
         transport.Restore(saved.Transport);
         ValidateWork();
         if (EndedEarly && (!Results.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||

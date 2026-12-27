@@ -60,7 +60,16 @@ public sealed partial class Episode : IDisposable
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
             (message, _, result) => board!.Reply(message, result), terminals.SharedStation);
         board = new(scenario, journal, delivery, actor => controls!.KnownPermissions(actor));
-        controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission);
+        staff = new(scenario, journal, () => NowUs);
+        foreach (var person in scenario.Personnel())
+        {
+            if (person.Vehicle is not { } id) continue;
+            var unit = Unit(id);
+            if (unit.Payload.Destroyed(unit.Design.Root.Id))
+                throw new InvalidDataException($"Нельзя разместить «{person.Id}» на разрушенной машине.");
+        }
+        foreach (var u in units) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
+        controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
@@ -70,6 +79,7 @@ public sealed partial class Episode : IDisposable
             return;
         }
         journal.Add(0, "start", Terrain.MapId, $"Начало боя · генератор {scenario.Seed} · {RunDescription}");
+        staff.Start();
         ProcessEvents();
     }
 
@@ -153,6 +163,7 @@ public sealed partial class Episode : IDisposable
     {
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         next = Math.Min(next, Math.Min(Fields.NextUs, NextLinkEvent()));
+        next = Math.Min(next, staff.NextUs);
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         var obstacles = Obstacles();
@@ -184,7 +195,8 @@ public sealed partial class Episode : IDisposable
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
             {
-                var inputs = Scenario.Actors.Where(Ready).Select(a => DecisionInput(a.Actor)).ToArray();
+                var inputs = Scenario.Actors.Where(a => Ready(a) && (!a.Human || staff.CanDecide(a.Actor)))
+                    .Select(a => DecisionInput(a.Actor)).ToArray();
                 Cycle.Open(NowUs / Scenario.IntervalUs + 1, inputs);
             }
         }
@@ -223,6 +235,7 @@ public sealed partial class Episode : IDisposable
         // Keep the incoming velocities through all effects at this instant.
         // A disabled airframe cannot complete a simultaneous landing.
         if (NowUs > 0) ResolveMotion();
+        staff.Advance();
         CheckWork();
         ResolveSupport();
 

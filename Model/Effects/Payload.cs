@@ -11,7 +11,7 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
     public static void Validate(Build build)
     {
         build.Effect.Validate();
-        foreach (var part in (build.Design ?? AssemblyDesign.Standard()).Parts)
+        foreach (var part in build.Design.Parts)
             part.Profile.Resistance.Validate();
     }
 

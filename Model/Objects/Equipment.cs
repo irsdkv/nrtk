@@ -96,7 +96,7 @@ public sealed class Equipment
 
     public static void Validate(Build build)
     {
-        var design = build.Design ?? AssemblyDesign.Standard();
+        var design = build.Design;
         decimal total = 0;
         foreach (var part in design.Parts)
         {

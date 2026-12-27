@@ -45,8 +45,7 @@ public sealed record AssemblyRuntime(string Vehicle, AssemblyDesign Design)
     public AssemblyDesign Design { get; set; } = Design;
 
     public static AssemblyRuntime Create(string vehicle, Build build) =>
-        new(vehicle, build.Design is null ? AssemblyDesign.Standard()
-            : Scenario.Read<AssemblyDesign>(Scenario.Write(build.Design)));
+        new(vehicle, Scenario.Read<AssemblyDesign>(Scenario.Write(build.Design)));
 }
 
 public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connections, string[] Included,

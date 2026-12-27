@@ -4,17 +4,18 @@ using System.Text.Json.Serialization;
 namespace Nrtk;
 
 public sealed partial record Build(string Id, int Version, AssemblyProfile Assembly, DriveProfile Drive,
-    CameraProfile Camera, EffectProfile Effect, RadioProfile Radio, AssemblyDesign? Design = null)
+    CameraProfile Camera, EffectProfile Effect, RadioProfile Radio, AssemblyDesign Design)
 {
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Id) || Version <= 0)
             throw new InvalidDataException("Укажите название и положительный номер версии сборки.");
-        Assembly.Validate(fixedBattery: Design == null);
+        if (Design == null) throw new InvalidDataException("Не задан состав сборки.");
+        Assembly.Validate(fixedBattery: false);
         Drive.Validate();
         Camera.Validate();
         Radio.Validate();
-        Design?.Validate();
+        Design.Validate();
         Equipment.Validate(this);
         Payload.Validate(this);
     }

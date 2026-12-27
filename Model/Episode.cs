@@ -84,7 +84,7 @@ public sealed partial class Episode : IDisposable
         foreach (var u in roster) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
         stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation,
-            order => Supply.Check(scenario, order), item => Supply.Recipients(scenario, item));
+            order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
         works = new(scenario, Unit, staff, stock, journal, () => NowUs);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);

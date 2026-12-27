@@ -1,0 +1,77 @@
+namespace Nrtk;
+
+static class RestockChecks
+{
+    public static void Run()
+    {
+        string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
+        string catalog = Read("catalog.json");
+        var setup = Scenario.Read<Scenario>(Read("service.json"));
+        const string actor = "Снабженец С", light = "Заря С", generator = "Зарядная С";
+        var fuel = new StockOrder("Бак", "Склад С", "Топливо С", generator, 30);
+        var lamp = new StockOrder("Свет", "Склад С", "Освещение С", light, 3);
+        var deliveries = setup with { Deliveries = [new(0, actor, fuel), new(0, actor, lamp)] };
+        Episode Start(Scenario s) => Episode.Load(catalog, Scenario.Write(s));
+        decimal Fuel(Episode e) => e.Inspect(generator).Sources.Single(s => s.Id == "generator").FuelMl;
+        int Charges(Episode e) => e.Machines.Single(m => m.Vehicle == light).Charges;
+        bool Lights(Episode e) => e.Fields.Zones.Any(z => z.Vehicle == light);
+        using var control = Start(setup);
+        using var loaded = Start(deliveries);
+        loaded.Advance(11);
+        using var resumed = Episode.Resume(loaded.Snapshot());
+        loaded.Advance(1);
+        control.Advance(12);
+        Check.That(Fuel(loaded) == Fuel(control) + 8 && Fuel(loaded) is > 19 and <= 20 &&
+            Charges(loaded) == 2 && Charges(control) == 1 &&
+            loaded.Inventory.Requests is [{ Remaining: 22 }, { Remaining: 2 }],
+            "Physical deposits use only remaining capacity, preserving sub-ml fuel and the rest of each shipment.");
+
+        SideResult Totals(Episode e) => e.ResearchResults().Sides.Single(s => s.Side == "Север");
+        var supplied = Totals(loaded);
+        var unsupplied = Totals(control);
+        Check.That(supplied.ChargesUsed == unsupplied.ChargesUsed && supplied.FuelUsedMl == unsupplied.FuelUsedMl,
+            "Transferring fuel and illuminators to devices does not itself count as consumption.");
+
+        using var handed = Episode.Resume(loaded.Snapshot());
+        control.Advance(23);
+        resumed.Advance(24);
+        loaded.Advance(23);
+        handed.Advance(23);
+        Check.That(Fuel(control) == 0 && Fuel(loaded) > 0 && Lights(loaded) && !Lights(control) &&
+            loaded.Snapshot() == resumed.Snapshot() && loaded.Snapshot() == handed.Snapshot(),
+            "Only replenished devices can keep operating. Saving before or after handover cannot credit them twice.");
+        loaded.RequestStock(actor, fuel with { Cancel = true });
+        loaded.Advance(9);
+        Check.That(!Lights(loaded) && loaded.Inventory.Balances.Single(b => b.Item.Id == fuel.Item).Free == 22,
+            "The additional zone expires normally, and the return only credits untransferred fuel.");
+
+        const string reserve = "Резерв С";
+        using var absent = Start(setup with
+        {
+            Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == reserve ? v with
+            {
+                BuildId = "Гранит", Version = 2, Conditions = [new("generator", FuelMl: 0)]
+            } : v)],
+            Deliveries = [new(0, actor, fuel with { Recipient = reserve })]
+        });
+        absent.Advance(13);
+        Check.That(absent.Inventory.Requests is [{ Stage: StockStage.Arrived, Remaining: 30 }] &&
+            absent.ResearchResults().Equipment.Single(e => e.Vehicle == reserve)
+                .Sources.Single(s => s.Id == "generator").FuelMl == 0,
+            "A compatible reserve unit still outside the field cannot accept a shipment.");
+
+        using var failed = Start(deliveries with
+        {
+            Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == light ? v with
+            {
+                Charges = 0, Conditions = [.. v.Conditions, new("payload", Durability: 0)]
+            } : v)]
+        });
+        failed.SetExternalPower(generator, false);
+        failed.Advance(13);
+        Check.That(failed.Inventory.Requests.All(r => r.Stage == StockStage.Arrived &&
+                r.Reason != null && r.Remaining == r.Order.Quantity) && Charges(failed) == 0 &&
+            failed.View(actor).Stock.Destinations.All(d => d.Item != lamp.Item || d.Recipient == light),
+            "A disabled generator or broken lamp must wait. An ordinary payload cannot receive lighting stock.");
+    }
+}

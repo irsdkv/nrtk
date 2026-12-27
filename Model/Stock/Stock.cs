@@ -7,6 +7,7 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
     private readonly Dictionary<string, StockItem> items = scenario.Stock.ToDictionary(i => i.Id);
     private readonly Dictionary<StockRef, StockRequest> requests = [];
 
+    public string? RouteProblem(StockOrder order) => routeProblem?.Invoke(order);
     public StockItem Item(string id) => items[id];
     public IEnumerable<StockRequest> Requests => requests.Values;
     public StockRequest? Find(StockRef key) => requests.GetValueOrDefault(key);
@@ -57,7 +58,7 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
             return order.Cancel ? Cancel(prior, item) : null;
         }
         if (order.Cancel) return "Заявка не найдена";
-        if (routeProblem?.Invoke(order) is { } problem) return problem;
+        if (RouteProblem(order) is { } problem) return problem;
         if (Balance(item).Free < order.Quantity) return "Недостаточно свободного запаса";
         if (item.Kind == StockKind.Person)
         {
@@ -92,7 +93,7 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
         var o = r.Order;
         requests[o.Key] = r;
         journal.Add(r.ChangedUs, "stock", o.Warehouse,
-            $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {StockRequest.Label(r.Stage)} · " +
+            $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {StockRequest.Label(r.Stage, Item(o.Item).Kind)} · " +
             $"{r.Remaining}/{o.Quantity} {Item(o.Item).Unit}" + (r.Reason == null ? "" : $" · {r.Reason}"));
         Publish(Item(o.Item));
     }
@@ -144,7 +145,15 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
         if (r.Stage is not (StockStage.Arrived or StockStage.Ready) || quantity <= 0 || quantity > r.Remaining ||
             Item(r.Order.Item).Kind is not (StockKind.Light or StockKind.Fuel or StockKind.Consumable))
             throw new InvalidOperationException("Недоступный материал или количество.");
-        Move(r with { Remaining = r.Remaining - quantity }, r.Remaining == quantity ? StockStage.Used : StockStage.Ready);
+        int left = r.Remaining - quantity;
+        var item = Item(r.Order.Item);
+        Set(r with
+        {
+            Remaining = left,
+            Stage = left == 0 ? StockStage.Used : StockStage.Ready,
+            Reason = left > 0 && item.Kind is StockKind.Fuel or StockKind.Light
+                ? $"Остаток у получателя для возврата · {left} {item.Unit}" : null
+        });
     }
 
     public Spare Exchange(StockRef key, Spare removed)

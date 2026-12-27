@@ -121,7 +121,7 @@ public partial class Battle
             count.Text = "1";
             id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
             requests = [.. ledger.Requests.Where(r => r.Order.Item == item?.Id).Reverse()];
-            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {StockRequest.Label(r.Stage)}"),
+            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {StockRequest.Label(r.Stage, item?.Kind)}"),
                 "Заявок нет", Array.FindIndex(requests, r => r.Order.Id == orderId));
             Render();
         }
@@ -221,9 +221,10 @@ public partial class Battle
         if (request != null)
         {
             var o = request.Order;
-            Heading($"\n{StockRequest.Label(request.Stage)}   ·   {At(request.ChangedUs)}");
+            Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
             Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
-            Line($"По заявке {o.Quantity} {item.Unit}   ·   Израсходовано {o.Quantity - request.Remaining} {item.Unit}");
+            string action = item.Kind is StockKind.Fuel or StockKind.Light ? "Загружено" : "Израсходовано";
+            Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
             if (request.Reason != null) Line(request.Reason);
             if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
                 Line($"Конец текущего этапа в {At(trip.DueUs)}");

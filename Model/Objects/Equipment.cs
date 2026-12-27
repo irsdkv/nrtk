@@ -159,6 +159,39 @@ public sealed class Equipment
             : new SourceState(id, 0, pair.Value / (profile.JoulesPerMl * 1_000_000m), Running(id));
     }).ToArray();
 
+    // The delivery is counted in whole items or ml. Part order breaks ties
+    // between compatible generators. Never round away existing fractional fuel.
+    internal int Refill(StockKind kind, int available, out string blocked)
+    {
+        if (kind == StockKind.Light)
+        {
+            blocked = "Осветительное устройство недоступно";
+            if (Owner(FunctionKind.Payload) == null) return 0;
+            int accepted = Math.Min(available, Profile.Charges - Charges);
+            Charges += accepted;
+            blocked = "Нет места для осветительных средств";
+            return accepted;
+        }
+
+        blocked = "Генератор выключен или недоступен";
+        if (!ExternalPower || !Operational(Assembly.Design.Root.Id)) return 0;
+        int loaded = 0;
+        foreach (var part in Assembly.Design.Parts)
+        {
+            string id = part.Id;
+            if (part.Profile.Kind != PartKind.Generator || part.Cargo || !Operational(id)) continue;
+            blocked = "В баке нет места для целого миллилитра";
+            var profile = profiles[id];
+            decimal perMl = profile.JoulesPerMl * 1_000_000m;
+            int room = (int)((profile.InitialUj - remaining[id]) / perMl);
+            int amount = Math.Min(available - loaded, room);
+            remaining[id] += amount * perMl;
+            loaded += amount;
+            if (loaded == available) break;
+        }
+        return loaded;
+    }
+
     public void SetExternalPower(bool enabled) => ExternalPower = enabled;
     public bool Disable(FunctionKind function) => disabled.Add(function);
 

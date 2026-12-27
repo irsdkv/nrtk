@@ -62,14 +62,11 @@ public partial class Workshop
                 UpdatePlan(scenario with { Deliveries = scenario.Deliveries.Where(d => !ReferenceEquals(d, current)).ToArray() });
             }));
 
-        var items = scenario.Stock.Where(i => i.Warehouse == warehouse);
-        var targets = (from item in items
-                       from route in scenario.SupplyRoutes
-                       where route.Warehouse == warehouse &&
-                           (item.Kind != StockKind.Person || Fleet.Contains(route.Recipient)) &&
-                           (item.Kind == StockKind.Equipment || !scenario.WorkOrders.Any(w =>
-                               w.Item == item.Id && w.Vehicle != route.Recipient))
-                       select (Item: item, route.Recipient)).ToArray();
+        var catalog = new Catalog(supplied.Format, ReadyBuilds);
+        var targets = (from item in scenario.Stock
+                       where item.Warehouse == warehouse
+                       from recipient in scenario.Recipients(item, catalog)
+                       select (Item: item, Recipient: recipient)).ToArray();
         if (targets.Length == 0) { Note("Укажите запас и маршрут к подходящему получателю."); return; }
 
         Func<StockOrder> readOrder;
@@ -89,7 +86,7 @@ public partial class Workshop
                 $"{t.Item.Id} · {t.Item.Quantity} {t.Item.Unit} → {t.Recipient}"),
                 order == null ? 0 : Array.FindIndex(targets, t => t.Item.Id == order.Item && t.Recipient == order.Recipient));
             var quantity = Entry("Количество к выдаче", (order?.Quantity ?? 1).ToString());
-            if (target.Selected < 0) Note("Маршрут больше не подходит. Выберите получателя с учётом работ.");
+            if (target.Selected < 0) Note("Маршрут больше не подходит. Проверьте работы и сборку получателя.");
             readOrder = () =>
             {
                 if (target.Selected < 0) throw new InvalidDataException("Выберите позицию и получателя.");

@@ -10,6 +10,29 @@ public sealed partial record Scenario
 {
     public SupplyRoute[] SupplyRoutes { get; init; } = [];
     public ScheduledDelivery[] Deliveries { get; init; } = [];
+
+    // The editor and the warehouse use the same pinned equipment profiles.
+    // Damage and free capacity are checked later, at physical handover.
+    public IEnumerable<string> Recipients(StockItem item, Catalog catalog)
+    {
+        foreach (var route in SupplyRoutes)
+        {
+            string to = route.Recipient;
+            if (route.Warehouse != item.Warehouse || item.Kind != StockKind.Equipment &&
+                WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != to)) continue;
+            if (item.Kind is StockKind.Person or StockKind.Fuel or StockKind.Light)
+            {
+                if (Vehicles.FirstOrDefault(v => v.Vehicle == to) is not { } v) continue;
+                if (catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version) is not { } build)
+                    continue;
+                if (item.Kind == StockKind.Light && (build.Effect.Impact.Zone is not { Light: > 0 } ||
+                    build.Assembly.Charges == 0 || build.Design.Owner(FunctionKind.Payload) == null)) continue;
+                if (item.Kind == StockKind.Fuel && !build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Generator &&
+                    (p.Profile.Power ?? PowerProfile.Standard(PartKind.Generator, build.Assembly)).FuelMl >= 1)) continue;
+            }
+            yield return to;
+        }
+    }
 }
 
 public sealed partial class Episode
@@ -20,22 +43,15 @@ public sealed partial class Episode
 
 internal sealed partial class Supply
 {
-    public static IEnumerable<string> Recipients(Scenario scenario, StockItem item) =>
-        scenario.SupplyRoutes.Where(r => r.Warehouse == item.Warehouse &&
-            (item.Kind == StockKind.Equipment ||
-             !scenario.WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != r.Recipient)) &&
-            (item.Kind != StockKind.Person || scenario.Vehicles.Any(v => v.Vehicle == r.Recipient)))
-            .Select(r => r.Recipient);
-
-    public static string? Check(Scenario scenario, StockOrder order)
+    public static string? Check(Scenario scenario, StockOrder order, Catalog catalog)
     {
         var item = scenario.Stock.FirstOrDefault(i => i.Id == order.Item && i.Warehouse == order.Warehouse);
-        if (item == null || !Recipients(scenario, item).Contains(order.Recipient))
+        if (item == null || !scenario.Recipients(item, catalog).Contains(order.Recipient))
             return "Нет маршрута для этого ресурса и получателя";
         return null;
     }
 
-    public static void Validate(Scenario scenario)
+    public static void Validate(Scenario scenario, Catalog catalog)
     {
         var routes = new HashSet<(string, string)>();
         long limit = long.MaxValue - scenario.DurationUs;
@@ -53,7 +69,7 @@ internal sealed partial class Supply
         foreach (var d in scenario.Deliveries)
         {
             if (d?.Order is not { } order || string.IsNullOrWhiteSpace(order.Id) ||
-                d.AtUs < 0 || order.Quantity <= 0 || Check(scenario, order) != null ||
+                d.AtUs < 0 || order.Quantity <= 0 || Check(scenario, order, catalog) != null ||
                 !scenario.Actors.Any(a => a.Actor == d.Author &&
                     scenario.Boards.Any(b => b.Address == order.Warehouse && b.Side == a.Side)))
                 throw new InvalidDataException("Проверьте время, автора, ресурс и маршрут поставки по расписанию.");

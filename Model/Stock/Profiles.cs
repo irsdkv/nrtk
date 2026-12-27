@@ -48,8 +48,11 @@ public enum StockStage { Reserved, Preparing, Transit, Arrived, Ready, Returning
 public sealed record StockRequest(StockOrder Order, string Author, StockStage Stage, int Remaining, long ChangedUs,
     string? Reason = null)
 {
-    public static string Label(StockStage stage) => stage switch
+    public static string Label(StockStage stage, StockKind? kind = null) => stage switch
     {
+        StockStage.Arrived when kind is StockKind.Light or StockKind.Fuel => "Ожидает загрузки",
+        StockStage.Used when kind is StockKind.Light or StockKind.Fuel => "Загружено в устройство",
+        StockStage.Ready when kind is StockKind.Light or StockKind.Fuel => "Загружено частично",
         StockStage.Reserved => "Зарезервировано",
         StockStage.Preparing => "Подготовка",
         StockStage.Transit => "Выдано, в пути",

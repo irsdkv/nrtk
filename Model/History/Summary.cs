@@ -86,11 +86,15 @@ public sealed partial class Episode
                 .Where(i => warehouses.Contains(i.Warehouse)).Sum(i => i.Spare?.EnergyUj ?? 0);
             decimal remaining = sources.Sum(s => s.EnergyUj) + inventory.Balances
                 .Where(b => warehouses.Contains(b.Item.Warehouse)).Sum(b => b.Item.Spare?.EnergyUj ?? 0);
+            // Warehouse withdrawals first replenish the receiver. Only the
+            // difference from the final device balance was actually spent.
+            int Loaded(StockKind kind) => Scenario.Stock.Where(i => warehouses.Contains(i.Warehouse) && i.Kind == kind)
+                .Sum(i => consumed.GetValueOrDefault(i.Id));
             decimal fuel = sources.Sum(s => s.FuelMl);
             return new(side, staff.Count(p => p.LostUs != null), staff.Sum(p => p.OnMapWorkUs),
                 staff.Sum(p => p.OffMapWorkUs), machines.Count(m => m.Destroyed),
-                machines.Sum(m => m.InitialCharges - m.Charges), initial, remaining,
-                machines.Sum(m => m.InitialFuelMl) - fuel, fuel,
+                machines.Sum(m => m.InitialCharges - m.Charges) + Loaded(StockKind.Light), initial, remaining,
+                machines.Sum(m => m.InitialFuelMl) + Loaded(StockKind.Fuel) - fuel, fuel,
                 local.Sum(n => n.Station!.EnergyUj - stations[n.Id]), local.Sum(n => stations[n.Id]),
                 inventory.Requests.Count(r => warehouses.Contains(r.Order.Warehouse) && r.Stage is
                     StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Arrived or StockStage.Returning),

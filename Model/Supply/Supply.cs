@@ -76,6 +76,18 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                     stock.Ready(o.Key);
                 else stock.Wait(o.Key, "Получатель отсутствует или уничтожен");
             }
+            if (item.Kind is StockKind.Light or StockKind.Fuel && request.Stage == StockStage.Arrived)
+            {
+                var target = unit(o.Recipient);
+                if (!target.Present || !target.Ready)
+                    stock.Wait(o.Key, "Получатель отсутствует или ещё не готов");
+                else
+                {
+                    int loaded = target.Equipment.Refill(item.Kind, request.Remaining, out string blocked);
+                    if (loaded == 0) stock.Wait(o.Key, blocked);
+                    else stock.Use(o.Key, loaded);
+                }
+            }
             if (item.Kind == StockKind.Equipment && request.Stage == StockStage.Ready && !unit(o.Item).Ready)
                 setReady(o.Item, true);
             if (request.Stage is StockStage.Ready or StockStage.Arrived) continue;
@@ -155,7 +167,8 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         }
         trips.Remove(o.Key);
         stock.Arrive(o.Key);
-        if (item.Kind != StockKind.Person && arrive?.Invoke(o.Key) != true) stock.Ready(o.Key);
+        if (item.Kind is not (StockKind.Person or StockKind.Fuel or StockKind.Light) && arrive?.Invoke(o.Key) != true)
+            stock.Ready(o.Key);
     }
 
     internal sealed record State(Trip[] Trips);
@@ -178,7 +191,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                 throw new InvalidDataException("Проверьте этап и время сохранённой поставки.");
         }
         foreach (var r in stock.Requests)
-            if (Check(scenario, r.Order) != null ||
+            if (stock.RouteProblem(r.Order) != null ||
                 r.Stage is StockStage.Preparing or StockStage.Transit && !trips.ContainsKey(r.Order.Key))
                 throw new InvalidDataException("У сохранённой заявки нет подходящего маршрута или рейса.");
         foreach (var group in trips.Keys.GroupBy(key => Route(stock.Find(key)!.Order)))

@@ -170,6 +170,18 @@ internal static class PartSkin
                 Drum(paint, new(0, .41f, 0), .76f, .14f);
                 Drum(rubber, new(0, .48f, 0), .44f, .04f);
                 break;
+            case PartKind.Camera when profile.Functions.Contains(FunctionKind.Camera)
+                && build.Sensors is [{ Channel: SensorChannel.Radio }]:
+                Drum(dark, new(0, -.42f, 0), .83f, .16f);
+                Box(trim, 0, -.13f, 0, .21f, .43f, .14f);
+                body.AddChild(new MeshInstance3D
+                {
+                    Mesh = new TorusMesh { InnerRadius = .31f, OuterRadius = .43f, Rings = 32, RingSegments = 8, Material = paint },
+                    Position = new(0, .07f, 0), RotationDegrees = new(0, 0, 90)
+                });
+                Box(dark, 0, .07f, 0, .09f, .07f, .72f);
+                Drum(amber, new(.08f, .07f, 0), .21f, .27f, Vector3.Right);
+                break;
             case PartKind.Camera:
                 Drum(dark, new(0, -.42f, 0), .83f, .16f);
                 Box(trim, 0, -.25f, 0, .44f, .28f, .53f);
@@ -177,6 +189,18 @@ internal static class PartSkin
                 Drum(dark, new(.35f, .13f, 0), .68f, .17f, Vector3.Right);
                 Drum(trim, new(.44f, .13f, 0), .54f, .06f, Vector3.Right);
                 Drum(glass, new(.48f, .13f, 0), .41f, .04f, Vector3.Right);
+                break;
+            // A dedicated radio station has a mast. Relay permission belongs to the scenario.
+            case PartKind.Radio when profile.Functions.Contains(FunctionKind.Radio)
+                && build.Design.Parts.All(p => p.Profile.Kind is PartKind.Platform or PartKind.Controller or PartKind.Battery or PartKind.Radio):
+                Box(paint, 0, -.34f, 0, .98f, .32f, .98f);
+                Drum(dark, new(0, -.13f, 0), .59f, .14f);
+                Drum(trim, new(0, .21f, 0), .15f, .58f);
+                foreach (int side in sides)
+                {
+                    Box(dark, side * .19f, .22f, 0, .38f, .07f, .08f);
+                    Box(paint, side * .4f, .22f, 0, .14f, .49f, .27f);
+                }
                 break;
             case PartKind.Radio:
                 Box(paint, 0, -.32f, 0, .98f, .36f, .98f);
@@ -219,6 +243,34 @@ internal static class PartSkin
                 Box(amber, .47f, .1f, 0, .06f, .42f, .46f);
                 Box(rubber, .5f, .1f, 0, .01f, .24f, .31f);
                 break;
+            case PartKind.Module when profile.Suppression != null:
+                Box(dark, 0, -.44f, 0, .88f, .12f, .88f);
+                Box(paint, 0, -.25f, 0, 1, .26f, 1);
+                foreach (int side in sides)
+                    foreach (int end in sides)
+                    {
+                        float x = side * .31f, z = end * .31f;
+                        Drum(trim, new(x, -.05f, z), .24f, .14f);
+                        Drum(dark, new(x, .23f, z), .12f, .42f);
+                        Drum(amber, new(x, .47f, z), .12f, .06f);
+                    }
+                break;
+            case PartKind.Module when build.RemoteNodes?.Parts.Contains(part.Id) == true:
+                Box(dark, 0, -.42f, 0, .92f, .16f, .92f);
+                Box(paint, 0, -.19f, 0, 1, .3f, 1);
+                if (part.Cargo)
+                {
+                    Box(dark, 0, .19f, 0, .9f, .46f, .9f);
+                    foreach (int side in sides)
+                        Box(amber, side * .26f, .22f, 0, .09f, .56f, .93f);
+                }
+                else
+                {
+                    Drum(dark, new(0, .12f, 0), .2f, .32f);
+                    Drum(trim, new(0, .31f, 0), .77f, .1f);
+                    Drum(paint, new(0, .43f, 0), .66f, .14f);
+                }
+                break;
             case PartKind.Joint:
             case PartKind.Winch:
                 Drum(dark, new(0, -.4f, 0), 1, .2f);
@@ -252,10 +304,11 @@ internal static class PartSkin
     }
 
     // A support belongs to the incoming physical mount. Nested supports follow their load during a drag.
-    public static void Attach(Node3D parent, PartKind parentKind, Node3D child, PartKind kind)
+    public static void Attach(Build build, Part part, Node3D parent, Node3D child)
     {
-        bool suspended = parentKind == PartKind.Winch;
-        if (!suspended && kind is not (PartKind.Joint or PartKind.Winch)) return;
+        bool suspended = build.Design.Get(part.Parent!).Profile.Kind == PartKind.Winch;
+        bool bracket = part.Profile.Suppression != null || build.RemoteNodes?.Parts.Contains(part.Id) == true;
+        if (!suspended && !bracket && part.Profile.Kind is not (PartKind.Joint or PartKind.Winch)) return;
 
         var support = new Node3D { Name = "Support", Transform = child.Transform.AffineInverse() };
         child.AddChild(support);

@@ -163,7 +163,7 @@ public partial class AssemblyView : VBoxContainer
         }
         foreach (var part in design.Parts)
             if (part.Parent is string parent)
-                PartSkin.Attach(bodies[parent], design.Get(parent).Profile.Kind, bodies[part.Id], part.Profile.Kind);
+                PartSkin.Attach(draft, part, bodies[parent], bodies[part.Id]);
     }
 
     private void Resize()

@@ -31,11 +31,7 @@ public sealed partial class Episode
         Fields = new(scenario.Sites, Terrain, scenario.DurationUs);
         units = scenario.Actors.Select((actor, i) => new BattleUnit(actor,
             scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
-        var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
-        if (loose.Any(body => !Terrain.CanStand(body, Fields.Obstacles)) ||
-            units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design,
-                [.. loose, .. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies())])))
-            throw new InvalidDataException("Проверьте размещение машин и свободных частей на старте.");
+        PlaceUnits();
 
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
@@ -129,18 +125,7 @@ public sealed partial class Episode
         do
         {
             proposed = elapsed;
-            foreach (var u in units)
-            {
-                var target = u.Mechanics.RequiresStop || u.Unavailable(FunctionKind.Drive, u.Power) != null
-                    ? null : u.Target;
-                u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
-                    u.Power.DriveWatts, elapsed, u.Design, obstacles);
-                u.Path = GroundMotion.Path(u.Position, u.Motion, Terrain);
-                u.Watts = u.Motion.Watts;
-                elapsed = u.Power.LimitInterval(u.Path.IntervalUs, u.Watts);
-                elapsed = u.Mechanics.LimitInterval(elapsed, u.Pose, u.Power.HasPower, u.Others);
-            }
-            if (elapsed == proposed) elapsed = LimitHazards(elapsed);
+            elapsed = ProposeMotion(proposed, obstacles);
         } while (elapsed < proposed);
         return elapsed;
     }
@@ -172,12 +157,9 @@ public sealed partial class Episode
                 if (start.Running && !end.Running && end.FuelMl == 0 && end.EnergyUj == 0)
                     journal.Add(NowUs, "depleted", u.Actor.Vehicle,
                         start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
-            if (u.Motion.Reached || u.Motion.Blocked)
-            {
-                u.Target = null;
-                journal.Add(NowUs, "stop", u.Actor.Vehicle, u.Motion.Reached ? "Цель достигнута" : "Препятствие");
-            }
         }
+        foreach (var u in units)
+            if (u.Launch.Occupied) Launches.Commit(u, journal, NowUs);
     }
 
     private void ProcessEvents()
@@ -190,7 +172,12 @@ public sealed partial class Episode
             effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Design,
                 u.World, u.Payload)), Terrain, random, journal, Fields);
         effects.RemoveAll(e => e.DueUs == NowUs);
-        ProcessFields();
+        ProcessHazards();
+        // Keep the incoming velocities through all effects at this instant.
+        // A disabled airframe cannot complete a simultaneous landing.
+        if (NowUs > 0) ResolveMotion();
+        CheckWork();
+        ResolveSupport();
 
         // Finish transfers first. An admission or a sample can consume the last
         // energy, so defer starting another transfer until all charges settle.
@@ -204,6 +191,7 @@ public sealed partial class Episode
             foreach (var u in units) Apply(u);
         AdvanceLinks(startQueued: true);
         CheckWork();
+        ResolveSupport();
 
         if (Finished)
             Results = Scenario.Goals.Select(Evaluate).ToArray();
@@ -263,7 +251,7 @@ public sealed partial class Episode
         var actor = u.Actor;
         Command? command = decision.Request is { } request
             ? new Command(++u.RequestCount, actor.Actor, actor.Vehicle, request.Function,
-                request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs) { TargetZ = request.TargetZ }
+                request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs) { TargetZ = request.TargetZ, Flight = request.Flight }
             : null;
         string reference = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
         if (input.Contact is { } mark) reference += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
@@ -283,6 +271,17 @@ public sealed partial class Episode
             reason = "Контроллер недоступен";
         if (reason != null)
             u.Result = new(command.Id, false, reason, NowUs);
+        else if (command.Flight is { } order)
+        {
+            if (order.Launch == LaunchAction.None)
+                u.Result = Flight.Admit(u, command, NowUs);
+            else
+            {
+                string? refusal = Launches.Request(u, order, command.Target, Terrain);
+                string accepted = order.Launch == LaunchAction.Cancel ? "Старт отменён" : "Запрос старта принят";
+                u.Result = new(command.Id, refusal == null, refusal ?? accepted, NowUs);
+            }
+        }
         else if (command.Function == FunctionKind.Drive)
         {
             bool allowed = u.Unavailable(FunctionKind.Drive, power) == null;

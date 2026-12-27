@@ -26,7 +26,7 @@ public sealed partial class Episode
         return elapsed;
     }
 
-    private void ProcessFields()
+    private void ProcessHazards()
     {
         for (int i = Fields.ActiveSites.Count - 1; i >= 0; i--)
         {
@@ -41,8 +41,6 @@ public sealed partial class Episode
                 break;
             }
         }
-
-        CheckWork();
     }
 
     private void CheckWork()

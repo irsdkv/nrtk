@@ -29,4 +29,5 @@ internal sealed partial class BattleUnit
     public LaunchState Launch = new();
     // Proposal only. Controller events and resource cutoffs can shorten a span.
     public (double Distance, double Speed) LaunchStep;
+    public long LiftUs;
 }

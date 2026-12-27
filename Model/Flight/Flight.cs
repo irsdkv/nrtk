@@ -11,7 +11,7 @@ internal static partial class Flight
     }
 
     // A limit on an established flight must never manufacture missing launch velocity.
-    public static bool CanEnter(BattleUnit u, AirMode mode, Transform3 velocity, double watts, bool poweredClimb)
+    public static bool CanEnter(BattleUnit u, AirMode mode, Transform3 velocity)
     {
         if (u.Build.Flight is not { } profile || !profile.Supports(mode) || !velocity.Finite() ||
             !u.Payload.Operational(u.Design.Root.Id) || u.Z > profile.CeilingM)
@@ -27,12 +27,12 @@ internal static partial class Flight
             if (velocity.X * cos + velocity.Y * sin <= 0 || Math.Abs(velocity.X * sin - velocity.Y * cos) > 1e-8)
                 return false;
         }
-        return !poweredClimb || u.Z < profile.CeilingM && u.Controlled(FunctionKind.Drive, u.Allocate()) &&
-            Ascend(u, mode, speed, band.UpMps, watts).Climb > 0;
+        return true;
     }
 
     public static void Enter(BattleUnit u, AirMode mode, Transform3 velocity, Point target, double climb, bool passive = false)
     {
+        u.Interrupted = null;
         u.Flight = new(mode, target, new(mode, Speed(velocity), climb), passive);
     }
 
@@ -150,10 +150,18 @@ internal static partial class Flight
         u.Flight = u.Flight with { Rolling = roll, Landed = !roll };
     }
 
+    public static void Interrupt(BattleUnit u, double? progress = null)
+    {
+        if (u.Flight is { Progress: double completed } flight)
+            u.Interrupted = new(flight.Mode, flight.Order.Mode, progress ?? completed);
+        u.Flight = null;
+    }
+
     public static bool Impact(BattleUnit u, bool supported)
     {
         var flight = u.Flight;
-        u.Flight = null;
+        // Contact replaces Advance for this span. Preserve the work paid through the impact.
+        Interrupt(u, u.NextProgress);
         if (supported || flight is not { Airborne: true, Mode: AirMode.Hover, Progress: null }) return false;
         var power = u.Allocate();
         if (!u.Controlled(FunctionKind.Drive, power) || power.DriveWatts < u.Build.Flight!.Hover!.Reference.Watts.At(u.Load))

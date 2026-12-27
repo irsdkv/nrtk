@@ -14,7 +14,8 @@ public sealed partial class Episode
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
         ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
-        double Z, Transform3 Velocity);
+        double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
+        InterruptedTransition? Interrupted = null);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -32,7 +33,8 @@ public sealed partial class Episode
         var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.RequestCount,
             u.SampleProblem, u.Intercepts, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
-            u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(), u.Z, u.Velocity)).ToArray();
+            u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
+            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
         return Scenario.Write(new SavedBattle(2, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects], [.. Events], [.. Results], Fields.Capture()));
     }
@@ -81,6 +83,14 @@ public sealed partial class Episode
             u.Pose = state.Pose;
             u.Z = state.Z;
             u.Velocity = state.Velocity;
+            if (state.Launch.Mount != null && state.Launch.Mount != u.Launch.Mount)
+                throw new InvalidDataException("Изменено крепление сохранённого аппарата.");
+            u.Launch = state.Launch;
+            u.Contact = state.Contact;
+            u.Flight = state.Flight;
+            u.Interrupted = state.Interrupted;
+            Contacts.Validate(u);
+            Flight.Validate(u);
             u.Target = state.Target;
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;
@@ -97,6 +107,7 @@ public sealed partial class Episode
             u.Payload.Restore(state.Damage, NowUs);
             u.Mechanics.Restore(state.Mechanics);
         }
+        Launches.Validate(units, Terrain);
         Fields.Restore(saved.Fields, NowUs);
         ValidateWork();
         foreach (var effect in saved.Effects)

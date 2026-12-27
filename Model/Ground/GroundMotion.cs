@@ -30,7 +30,7 @@ public static class GroundMotion
     // its own support, independently of the pulling platform's height.
     private static Transform3 Frame(Pose pose) => new(pose.Position.X, pose.Position.Y, 0, pose.Heading);
 
-    private static Part Support(AssemblyDesign design, string id)
+    internal static Part Support(AssemblyDesign design, string id)
     {
         if (!design.Towed(id)) return design.Root;
         var part = design.Get(id);

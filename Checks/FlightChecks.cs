@@ -8,6 +8,7 @@ static class FlightChecks
         var scenario = Scenario.Read<Scenario>(Read("pass.json"));
         var source = Scenario.Read<Catalog>(Read("catalog.json")).Builds.First(b => b.Id == scenario.Vehicles[0].BuildId);
         var terrain = new Terrain();
+        AirbornePayload(scenario, source);
         var profile = FlightProfile.Heavy;
         BattleUnit Aircraft(int watts, long stock, FlightProfile? type = null)
         {
@@ -70,8 +71,15 @@ static class FlightChecks
         Fly(false);
         Check.That(hybrid.Flight.Progress == 2 * progress && !Flight.CanLand(hybrid, default, 0, true),
             "Progress resumes from the paid fraction and cannot count as landing.");
+        var impact = Flight.Propose(hybrid, terrain, 500_000);
+        hybrid.Power.Consume(impact.Path.IntervalUs, impact.Watts);
         Flight.Impact(hybrid, false);
-        Check.That(hybrid.Flight == null, "A collision destroys the transition without promoting the target mode.");
+        Check.That(hybrid.Flight == null && hybrid.Interrupted == new InterruptedTransition(AirMode.Hover, AirMode.Wing, 50d / 360)
+            && !Flight.Admit(hybrid, order, 0).Accepted,
+            "An impact records the final paid fraction, without leaving an active mode to resume.");
+        Flight.Enter(hybrid, AirMode.Hover, default, target, 1);
+        Check.That(hybrid.Interrupted == null && hybrid.Flight?.Progress == null,
+            "A new departure cannot resume an old conversion.");
 
         var touch = new Transform3(3.5, 0, -1);
         Check.That(Flight.CanLand(wing, touch, 0, true) && !Flight.CanLand(wing, touch with { Z = -2 }, 0, true),
@@ -88,5 +96,43 @@ static class FlightChecks
         Flight.Advance(wing, terrain);
         Check.That(wing.Flight.Landed && !wing.Flight.Airborne && !wing.Flight.Rolling,
             "Only a stop on support completes the landing.");
+    }
+
+    private static void AirbornePayload(Scenario scenario, Build ground)
+    {
+        var craft = ground with
+        {
+            Id = "Лётная проверка", Flight = FlightProfile.Light, Launch = new(Vertical: true),
+            Assembly = ground.Assembly with { Charges = 1 }
+        };
+        var pilot = scenario.Actors[0] with
+        {
+            Local = true, Destination = new(60, 80), Flight = new(AirMode.Hover, 4, 1, LaunchAction.Vertical),
+            CruiseAltitudeM = 8, FieldTarget = new(50, 80, 2)
+        };
+        var input = scenario with
+        {
+            Actors = [pilot, scenario.Actors[1] with { CanDrive = false, CanUsePayload = false }],
+            Vehicles = [scenario.Vehicles[0] with { BuildId = craft.Id, Start = new(new(20, 80), 0) }, scenario.Vehicles[1]]
+        };
+        var battle = Episode.Load(Scenario.Write(new Catalog(2, [ground, craft])), Scenario.Write(input));
+        battle.RunToEnd();
+        var use = battle.Events.First(e => e.Request?.Function == FunctionKind.Payload);
+        var view = use.Input!;
+        var self = view.Self!;
+        Check.That(self.Flight is { Mode: AirMode.Hover, Speed: > 0 } && self.AltitudeM > 0 &&
+            battle.Events.Any(e => e.CommandId == use.CommandId && e.Source == pilot.Vehicle && e.Kind == "accepted") &&
+            battle.Machines[0] is { Charges: 0, Flight.Landed: true } &&
+            battle.Machines[0].Pose.Position.DistanceTo(pilot.Destination) < 1e-6,
+            "One authorized aircraft action must spend its charge without replacing the active flight or landing.");
+        var ordinary = pilot with { FieldTarget = null };
+        var observed = view with { Contact = new(pilot.Vehicle, self.SampleUs, new(50, 80), 1),
+            ContactReceivedUs = self.SampleUs };
+        Check.That(Operators.Decide(ordinary, observed).Request?.Function == FunctionKind.Payload &&
+            Operators.Decide(ordinary with { CanUsePayload = false }, observed).Request?.Function == FunctionKind.Drive &&
+            Operators.Decide(ordinary, observed with { Contact = observed.Contact! with { SampleUs = view.NowUs - pilot.MaxAgeUs } })
+                .Request?.Function == FunctionKind.Drive &&
+            Operators.Decide(ordinary, observed with { Self = self with { AltitudeM = 15 } }).Request?.Flight?.Climb < 0,
+            "Only a fresh authorized observation can use a spare decision. Flight corrections take priority.");
     }
 }

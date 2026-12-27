@@ -47,6 +47,7 @@ internal sealed partial class BattleUnit
         Actor = actor;
         Build = build;
         Pose = start.Start;
+        Launch.Mount = start.Mount;
         Z = terrain.HeightAt(Pose.Position);
         Assembly = AssemblyRuntime.Create(actor.Vehicle, build);
         Payload = new(build.Effect, Design);

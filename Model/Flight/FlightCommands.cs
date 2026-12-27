@@ -2,8 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
+public sealed record InterruptedTransition(AirMode From, AirMode To, double Progress);
 public sealed record FlightStatus(AirMode? Mode, double Speed, double Climb, double? Progress,
-    bool Rolling, bool Landed, LaunchAction Active, string? Carrier, string? Outcome);
+    bool Rolling, bool Landed, LaunchAction Active, string? Carrier, string? Outcome,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InterruptedTransition? Interrupted = null);
 
 public sealed partial record ActorProfile
 {
@@ -19,6 +21,7 @@ public sealed partial record Machine { public FlightStatus? Flight { get; init; 
 internal sealed partial class BattleUnit
 {
     public FlightState? Flight;
+    public InterruptedTransition? Interrupted;
     // A proposal may be shortened by another vehicle, a contact or a shared supply boundary.
     public double NextProgress;
 }
@@ -36,7 +39,7 @@ internal static partial class Flight
     public static FlightStatus? Inspect(BattleUnit u) => u.Build.Flight == null ? null :
         new(u.Flight?.Airborne == true ? u.Flight.Mode : null, Speed(u.Velocity), u.Velocity.Z,
             u.Flight?.Progress, u.Flight?.Rolling == true, u.Flight?.Landed == true,
-            u.Launch.Action, u.Launch.Mount?.Carrier, u.Launch.Outcome);
+            u.Launch.Action, u.Launch.Mount?.Carrier, u.Launch.Outcome, u.Interrupted);
 
     private static FlightOrder Start(FlightOrder plan) =>
         plan.Launch == LaunchAction.Vertical ? plan with { Mode = AirMode.Hover, Speed = 0 } : plan;
@@ -57,6 +60,10 @@ internal static partial class Flight
 
     public static void Validate(BattleUnit u)
     {
+        if (u.Interrupted is { } stop && (u.Flight != null || stop.From == stop.To ||
+            stop.Progress is not (>= 0 and <= 1) || u.Build.Flight is not { } aircraft ||
+            !aircraft.Supports(stop.From) || !aircraft.Supports(stop.To) || aircraft.ChangeTo(stop.To) == null))
+            throw new InvalidDataException("Недопустимое состояние прерванного перехода.");
         if (u.Flight is not { } state) return;
         if (u.Build.Flight is not { } profile || !profile.Supports(state.Mode) || !Valid(profile, state.Order) ||
             state.Order.Launch != LaunchAction.None || !double.IsFinite(state.Target.X) || !double.IsFinite(state.Target.Y) ||
@@ -68,13 +75,15 @@ internal static partial class Flight
     }
 
     // Called only after identity and freshness checks. The fixed operator has no terrain or world reference.
-    public static Decision? Decide(ActorProfile actor, ActorView view)
+    public static Decision? Decide(ActorProfile actor, ActorView view, Decision? payload)
     {
         var self = view.Self!;
         if (self.Flight is not { } status) return null;
         if (!actor.CanDrive || actor.Flight is not { } plan || status.Landed) return null;
         Decision Send(FlightOrder order, string reason) =>
             new(new Request(FunctionKind.Drive, actor.Destination) { Flight = order }, reason);
+        if (plan.Launch == LaunchAction.Cancel)
+            return status.Active != LaunchAction.None ? Send(plan, "Отмена старта") : new(null, "Нет активного старта");
         if (status.Active != LaunchAction.None || status.Rolling || status.Progress != null)
             return new(null, "Ожидание завершения манёвра");
         if (status.Mode == null)
@@ -93,6 +102,11 @@ internal static partial class Flight
         bool approach = mode == AirMode.Hover ? remaining <= 1 :
             !vertical && remaining <= plan.Speed * (Math.Max(0, altitude) + 2);
         double speed = mode == AirMode.Hover ? Math.Min(plan.Speed, remaining) : plan.Speed;
+        // The accepted route keeps running while another function uses this decision.
+        // The altitude controller requests one second of correction from the measured height.
+        if (payload?.Request != null && !approach && mode == status.Mode &&
+            Math.Abs(speed - status.Speed) < 1e-9 && Math.Abs(climb - status.Climb) <= self.ErrorM)
+            return payload;
         return Send(new(mode, approach && mode == AirMode.Hover ? 0 : speed, approach ? -1 : climb),
             mode != status.Mode ? "Запрос смены режима полёта" : approach ? "Снижение к месту посадки" : "Полёт к цели");
     }
@@ -114,7 +128,7 @@ internal static partial class Flight
                 return Reject("Переход не предусмотрен");
             if (power.DriveWatts <= change.SupportWatts.At(u.Load))
                 return Reject("Недостаточно мощности для начала перехода");
-            if (!CanEnter(u, flight.Mode, u.Velocity, power.DriveWatts, false))
+            if (!CanEnter(u, flight.Mode, u.Velocity))
                 return Reject("Скорость вне диапазона перехода");
         }
         u.Flight = new(flight.Mode, command.Target, order, Progress: changing ? 0 : null, StartSpeed: changing ? speed : 0);

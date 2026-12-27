@@ -1,0 +1,203 @@
+namespace Nrtk;
+
+static class ContactChecks
+{
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var scenario = Scenario.Read<Scenario>(Read("pass.json"));
+        var build = Scenario.Read<Catalog>(Read("catalog.json")).Builds.First(b => b.Id == scenario.Vehicles[0].BuildId);
+        var terrain = new Terrain();
+        var journal = new Journal();
+        BattleUnit Unit(string name, double x, double z = 0) =>
+            new(scenario.Actors[0] with { Vehicle = name }, scenario.Vehicles[0] with { Vehicle = name },
+                build, terrain, journal) { Position = new(x, 80, z) };
+        long now = 0;
+        long Step(BattleUnit[] units, long us, Obstacle[] obstacles, Func<BattleUnit, double>? speed = null)
+        {
+            while (true)
+            {
+                foreach (var u in units)
+                {
+                    if (u.Target != null)
+                    {
+                        u.Motion = GroundMotion.Propose(u.Pose, u.Target, terrain, build.Drive, 500, us,
+                            u.Design, obstacles);
+                        u.Path = GroundMotion.Path(u.Position, u.Motion, terrain);
+                        us = u.Motion.IntervalUs;
+                        continue;
+                    }
+                    double dx = speed?.Invoke(u) ?? 0;
+                    var v = new Transform3(dx, 0, 0);
+                    u.Path = u.Contact.Falling ? Contacts.Fall(u, us) :
+                        new(u.Position, u.Position with { X = u.Position.X + dx * us / 1e6 }, v, v, us);
+                    us = Math.Min(us, u.Path.IntervalUs);
+                }
+                long cut = Contacts.Limit(units, terrain, us, obstacles);
+                if (cut == us) break;
+                us = cut;
+            }
+            foreach (var u in units) (u.Position, u.Velocity) = (u.Path.End, u.Path.After);
+            now += us;
+            Contacts.Resolve(units, terrain, now, journal, obstacles);
+            Contacts.Refresh(units, terrain, obstacles);
+            return us;
+        }
+
+        // Both moving units could pass all the way through the stationary
+        // one in this span. The two hits must see the same initial velocity.
+        var left = Unit("left", 26);
+        var center = Unit("center", 30);
+        var right = Unit("right", 34);
+        double Approach(BattleUnit u) => u == left ? 2 : u == right ? -2 : 0;
+        double Health(BattleUnit u) => u.Payload.Capture().Parts[u.Design.Root.Id].Durability;
+        double before = Health(center);
+        double damage = build.Design.Root.Profile.Resistance.Contact.Damage(2 * center.Mass);
+        Check.That(Step([left, center, right], 5_000_000, [], Approach) == 1_000_000 &&
+            left.Position.X == 28 && right.Position.X == 32 && left.Velocity == default &&
+            Math.Abs(Health(center) - (before - 2 * damage)) < 1e-9 &&
+            Math.Abs(Health(left) - (before - damage)) < 1e-9 && Health(left) == Health(right) &&
+            journal.Entries.Count == 3, "Stop at the simultaneous swept contact and apply each receiver's total once.");
+        center.Contact = Scenario.Read<ContactState>(Scenario.Write(center.Contact));
+        Check.That(Step([right, center, left], 500_000, [], Approach) == 500_000 &&
+            left.Position.X == 28 && journal.Entries.Count == 3, "Pressure against an existing contact cannot repeat damage.");
+        foreach (long us in new long[] { 250, 1250 }) // 0.5 mm and 2.5 mm at 2 m/s
+        {
+            Step([left, center, right], us, [], u => -Approach(u));
+            Check.That(Step([right, center, left], us, [], Approach) == us && journal.Entries.Count == 3 &&
+                Math.Abs(left.Position.X - 28) < 1e-10 && Math.Abs(right.Position.X - 32) < 1e-10,
+                "Sub-3 mm chatter keeps the contact open, without moving the physical stop.");
+        }
+        Step([left, center, right], 2000, [], u => -Approach(u)); // 4 mm
+        Step([right, center, left], 2000, [], Approach);
+        Check.That(journal.Entries.Count == 6 && Math.Abs(Health(center) - (before - 4 * damage)) < 1e-9,
+            "After separation a new encounter must register, independent of traversal order.");
+
+        var rider = Unit("rider", 22);
+        rider.Target = new(40, 80);
+        Obstacle barrier = new(new(26, 80), 1, 2);
+        Step([rider], 2_000_000, [barrier]);
+        int held = journal.Entries.Count;
+        Step([rider], 500_000, [barrier]);
+        Check.That(rider.Position.X == 24 && held == 7 && rider.Motion.Watts == build.Drive.IdleWatts && journal.Entries.Count == held && rider.Target != null,
+            "A blocked request waits without passing through the barrier or striking again.");
+        Step([rider], 500_000, []);
+        Check.That(rider.Position.X > 24 && rider.Contact.Touches == null, "Removal releases the same request.");
+
+        var falling = Unit("drop", 22, 2);
+        Obstacle wall = new(new(24, 80), 1, 6), support = new(new(22, 80), 1, 2);
+        Contacts.Refresh([falling], terrain, [wall, support]);
+        Check.That(!falling.Contact.Falling, "A solid top can support a stopped assembly.");
+        Contacts.Refresh([falling], terrain, [wall]);
+        var whole = Contacts.Fall(falling, 500_000);
+        Step([falling], 200_000, [wall]);
+        falling.Contact = Scenario.Read<ContactState>(Scenario.Write(falling.Contact));
+        Step([falling], 300_000, [wall]);
+        Check.That(falling.Contact.Falling && Math.Abs(falling.Z - whole.End.Z) < 1e-9 &&
+            Math.Abs(falling.Velocity.Z - whole.After.Z) < 1e-9 && journal.Entries.Count == held,
+            "Removing the last support starts an uninterrupted fall even when touching a wall.");
+        long last = Step([falling], 500_000, [wall]);
+        Check.That(last is >= 138550 and <= 138552 && Math.Abs(falling.Z) < 1e-7 &&
+            Math.Abs(falling.Path.After.Z + Math.Sqrt(2 * 9.81 * 2)) < 1e-5 &&
+            !falling.Contact.Falling && falling.Contact.Blocked && journal.Entries.Count == held + 1,
+            "A two-metre fall must use actual time and pre-impact speed. Only the drive touches the floor.");
+
+        foreach (bool reverse in new[] { false, true })
+        {
+            var rear = Unit("rear", 26);
+            var front = Unit("front", 30);
+            BattleUnit[] pair = reverse ? [front, rear] : [rear, front];
+            Step(pair, 1_000_000, [], u => u == rear ? 2 : 0);
+            int contacts = journal.Entries.Count;
+            rear.Watts = front.Watts = 200;
+            Check.That(Step(pair, 500_000, [], u => u == rear ? 2 : 1) == 500_000 &&
+                rear.Position.X == 28 && rear.Watts == build.Drive.IdleWatts &&
+                front.Position.X == 30.5 && front.Watts == 200 && journal.Entries.Count == contacts,
+                "Hold and idle only the pressing drive. The departing one must move independently in either order.");
+        }
+
+        var wing = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0],
+            build with { Flight = FlightProfile.Heavy }, terrain, journal)
+        {
+            Position = new(22, 80, 5), Velocity = new(4, 0, -1)
+        };
+        Flight.Enter(wing, AirMode.Wing, wing.Velocity, new(60, 80), 0, passive: true);
+        Contacts.Refresh([wing], terrain, []);
+        Check.That(wing.Flight?.Airborne == true && !wing.Contact.Falling, "Passive glide is a valid airborne mode.");
+        wing.Payload.Receive(wing.Design.Root, 0, 100, now);
+        Contacts.Refresh([wing], terrain, []);
+        wing.Payload.Recover(now + 100, wing.Actor.Vehicle, journal);
+        now += 100;
+        Contacts.Refresh([wing], terrain, []);
+        Check.That(wing.Payload.Operational(wing.Design.Root.Id) && wing.Flight == null && wing.Contact.Falling &&
+            Contacts.Fall(wing, 100_000).Before == new Transform3(4, 0, -1),
+            "An unavailable airframe loses glide, inherits actual velocity and cannot resume on repair alone.");
+
+        foreach (bool blocked in new[] { false, true })
+        {
+            var plane = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0], wing.Build, terrain, journal)
+                { Position = new(22, 80, 1) };
+            var v = new Transform3(4, 0, -1);
+            Flight.Enter(plane, AirMode.Wing, v, new(60, 80), -1);
+            Obstacle[] end = blocked ? [new(new(28, 80), 1, 2)] : [];
+            plane.Path = new(plane.Position, new(26, 80, 0), v, v, 1_000_000);
+            now += Contacts.Limit([plane], terrain, 1_000_000, end);
+            (plane.Position, plane.Velocity) = (plane.Path.End, plane.Path.After);
+            Contacts.Resolve([plane], terrain, now, journal, end);
+            Check.That(plane.Contact.Blocked == blocked && plane.Contact.Landed != blocked &&
+                (blocked ? plane.Flight == null : plane.Flight!.Rolling && Health(plane) == before),
+                "A simultaneous obstacle must override an otherwise valid, damage-free landing.");
+        }
+
+        // Reversing across two different faces, only the trailer contacts the
+        // post. Its support has 10% grade and the tractor's has 5%.
+        foreach (double kg in new[] { 3, 18 })
+        {
+            var profile = PartTemplates.Create(PartKind.Cargo) with { MassKg = kg };
+            Part trailer = new("trailer", profile, "hull", "tow", default, true);
+            var design = build.Design with { Parts = [.. build.Design.Parts, trailer] };
+            var tow = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0],
+                build with { Design = design }, terrain, journal)
+                { Position = new(21.5, 40, terrain.HeightAt(new(21.5, 40))) };
+            double radius = double.Hypot(profile.LengthM, profile.WidthM) / 2;
+            Obstacle post = new(new(19.25 - radius - .1, 40), .1, 2);
+            var step = GroundMotion.Propose(tow.Pose, new(20, 40), terrain, build.Drive, 240, 1_000_000,
+                design, [post], reverse: true);
+            tow.Path = GroundMotion.Path(tow.Position, step, terrain);
+            now += Contacts.Limit([tow], terrain, step.IntervalUs, [post]);
+            (tow.Position, tow.Velocity) = (tow.Path.End, tow.Path.After);
+            Contacts.Resolve([tow], terrain, now, journal, [post]);
+            double vx = tow.Path.After.X;
+            double expected = profile.Resistance.Contact.Damage((tow.Mass + kg) * vx * vx * 1.01);
+            double loss = profile.Resistance.Durability - tow.Payload.Capture().Parts[trailer.Id].Durability;
+            Check.That(tow.Contact.Blocked && tow.Load == center.Load && Health(tow) == before &&
+                Math.Abs(tow.World(trailer.Id).X - 19.25) < 1e-8 && Math.Abs(loss - expected) < 1e-8,
+                "A rigid hitch includes tow mass once in impact, but speed on the trailer's own slope determines its hit.");
+        }
+
+        // A second body is exactly at the end of the rail. A simultaneous
+        // release changes effective mass and which bodies the stop affects.
+        foreach (bool release in new[] { true, false })
+        {
+            var carrier = Unit("base", 20);
+            var craft = Unit("rail", 20, 2);
+            var other = Unit("blocker", 26, 2);
+            craft.Launch.Mount = new("base", new(0, 0, 2), 35, 3, new(100, 2, 1, 10), release ? 4 : 5);
+            carrier.Path = new(carrier.Position, carrier.Position, default, default, 2_000_000);
+            other.Path = new(other.Position, other.Position, default, default, 2_000_000);
+            craft.Path = new(craft.Position, new(24, 80, 2), new(2, 0, 0), new(2, 0, 0), 2_000_000);
+            craft.LaunchStep = (4, 2);
+            BattleUnit[] group = [carrier, craft, other];
+            long elapsed = Contacts.Limit(group, terrain, 2_000_000, []);
+            now += elapsed;
+            (craft.Position, craft.Velocity) = (craft.Path.End, craft.Path.After);
+            Launches.Commit(craft, journal, now);
+            Contacts.Resolve(group, terrain, now, journal, []);
+            double effective = craft.Mass * (release ? .5 : 2d / 3);
+            double loss = build.Design.Root.Profile.Resistance.Contact.Damage(4 * effective);
+            Check.That(elapsed == 2_000_000 && carrier.Contact.Blocked != release && craft.Contact.Blocked &&
+                other.Contact.Blocked && Math.Abs(Health(other) - (before - loss)) < 1e-9,
+                "Use post-release assembly mass and stop only bodies still attached at the instant of impact.");
+        }
+    }
+}

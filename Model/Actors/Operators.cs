@@ -1,6 +1,6 @@
 namespace Nrtk;
 
-// One fixed operator per side. The camera samples automatically.
+// One fixed operator per vehicle. The camera samples automatically.
 public sealed partial record ActorProfile(string Side, string Actor, string Vehicle, Point Destination,
     bool CanDrive, bool CanUsePayload, long MaxAgeUs, bool Local);
 
@@ -30,16 +30,18 @@ public static class Operators
             return new(null, "Нужна свежая телеметрия");
 
         if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
-        if (FieldEffects.Decide(profile, view) is { } field) return field;
+        Decision? payload = FieldEffects.Decide(profile, view);
 
         // Near the waypoint, an accepted drive continues while the operator uses the payload.
         double remaining = self.Pose.Position.DistanceTo(profile.Destination);
-        bool drive = profile.CanDrive && self.Drive && remaining > 1;
-        if ((!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
+        bool drive = self.Flight == null && profile.CanDrive && self.Drive && remaining > 1;
+        if (payload == null && (!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
             view.Contact is { } contact && contact.Source == profile.Vehicle &&
             Fresh(contact.SampleUs, view.ContactReceivedUs))
-            return new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
+            payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
+        if (Flight.Decide(profile, view, payload) is { } flight) return flight;
+        if (payload != null) return payload;
         if (drive)
             return new(new(FunctionKind.Drive, profile.Destination), "Движение к цели");
         if (!profile.CanUsePayload)
@@ -62,6 +64,8 @@ public static class Operators
             return "Команда для другой машины";
         if (nowUs < command.IssuedUs || nowUs >= command.ExpiresUs)
             return "Команда вне срока действия";
+        if (command.Flight != null && command.Function != FunctionKind.Drive)
+            return "Задание полёта требует команды приводу";
         return command.Function switch
         {
             FunctionKind.Drive when profile.CanDrive => null,

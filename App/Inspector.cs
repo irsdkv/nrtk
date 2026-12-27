@@ -437,6 +437,7 @@ public partial class Battle
         string state = flight switch
         {
             { Progress: { } progress } => $"Переход {progress:0%}",
+            { Interrupted: { } stop } => $"Переход прерван · {stop.Progress:0%}",
             { Rolling: true } => "Пробег",
             { Landed: true } => "Посадка",
             { Mode: AirMode.Hover } => "Висение",

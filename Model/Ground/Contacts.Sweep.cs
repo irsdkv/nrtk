@@ -4,7 +4,7 @@ internal static partial class Contacts
 {
     // Swept cylinders, in relative coordinates. A blocking interval has
     // interior in both XY and Z. A sensor/field trigger includes mere touch.
-    private const double In = 1e-7, Out = 1e-5;
+    internal const double Precision = 1e-7;
 
     private static double? Cylinder(Transform3 from, Transform3 to, double radius,
         double below, double above, bool trigger)
@@ -15,7 +15,7 @@ internal static partial class Contacts
         if (length2 == 0)
         {
             double gap = double.Hypot(from.X, from.Y) - radius;
-            if (trigger ? gap > In : gap >= -In) return null;
+            if (trigger ? gap > Precision : gap >= -Precision) return null;
         }
         else
         {
@@ -30,7 +30,7 @@ internal static partial class Contacts
         if (dz == 0)
         {
             double gap = Math.Max(from.Z - above, -below - from.Z);
-            if (trigger ? gap > In : gap >= -In) return null;
+            if (trigger ? gap > Precision : gap >= -Precision) return null;
         }
         else
         {
@@ -77,7 +77,7 @@ internal static partial class Contacts
 
         double? Visit(double start, double end, Transform3 a, Transform3 b, double margin)
         {
-            if (margin <= In / 4)
+            if (margin <= Precision / 4)
             {
                 var t = Cylinder(a, b, radius, below, above, trigger);
                 return t == null ? null : start + (end - start) * t;

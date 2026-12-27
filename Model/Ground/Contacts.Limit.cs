@@ -1,0 +1,238 @@
+namespace Nrtk;
+
+internal static partial class Contacts
+{
+    // Local transforms include all mounted parts, including overhangs. A
+    // trailer retains its own terrain support while following the same yaw.
+    private readonly record struct Body(BattleUnit Unit, Part Part, Transform3 Local, bool Tow,
+        double Radius, double Height, double Error, Terrain Terrain)
+    {
+        public Transform3 At(double t)
+        {
+            var pose = Unit.Path.At(t);
+            if (!Tow) return pose.Then(Local);
+            var world = GroundMotion.World(new(new(pose.X, pose.Y), pose.Yaw), Terrain, Unit.Design, Part.Id);
+            return world with { Z = world.Z - Height / 2 };
+        }
+    }
+
+    private static List<Body> Bodies(BattleUnit[] units, Terrain terrain)
+    {
+        var bodies = new List<Body>();
+        foreach (var u in units)
+        {
+            foreach (var part in u.Design.Parts)
+            {
+                bool tow = u.Design.Towed(part.Id);
+                if (!tow && !u.Design.OnBoard(part.Id)) continue;
+                var at = u.Design.PoseOf(part.Id);
+                var p = part.Profile;
+                var local = at with { Z = at.Z - p.HeightM / 2 };
+                bodies.Add(new(u, part, local, tow, double.Hypot(p.LengthM, p.WidthM) / 2, p.HeightM,
+                    Curvature(u.Path, double.Hypot(at.X, at.Y)), terrain));
+            }
+        }
+        return bodies;
+    }
+
+    private static bool Moving(BattleUnit u) =>
+        u.Path.Start != u.Path.End || u.Path.Before != default || u.Path.After != default;
+
+    private static void Find(BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
+    {
+        foreach (var unit in units) unit.Hits.Clear();
+        if (!units.Any(Moving)) return;
+        var bodies = Bodies(units, terrain);
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            var a = bodies[i];
+            var u = a.Unit;
+            bool moving = Moving(u);
+            var start = a.At(0);
+            var end = a.At(1);
+            var p = new Point(start.X, start.Y);
+            double reach = a.Radius + a.Error + p.DistanceTo(new(end.X, end.Y)) + Precision;
+            if (moving)
+            {
+                // A surface run has already been cut at the next terrain
+                // face. Its drive follows the plane, not an impact trajectory.
+                bool run = a.Part.Profile.Kind == PartKind.Drive && (u.Launch.Runway || u.Flight?.Rolling == true);
+                if (!a.Tow && !run && Surface(a.At, terrain, a.Radius, a.Error, out var face) is double ground)
+                {
+                    var point = a.At(ground);
+                    u.Hits.Add(new(a.Part, new(a.Part.Id, face, null, null, null), null, new(point.X, point.Y), ground));
+                }
+                foreach (var solid in terrain.Obstacles) Test(solid);
+                foreach (var solid in obstacles) Test(solid);
+            }
+
+            for (int j = i + 1; j < bodies.Count; j++)
+            {
+                var b = bodies[j];
+                var other = b.Unit;
+                if (u == other || !moving && !Moving(other)) continue;
+                var from = b.At(0);
+                var to = b.At(1);
+                double range = reach + b.Radius + b.Error + double.Hypot(to.X - from.X, to.Y - from.Y);
+                if (Math.Abs(from.X - start.X) > range || Math.Abs(from.Y - start.Y) > range) continue;
+                if (Sweep(t => Minus(a.At(t), b.At(t)), a.Radius + b.Radius, a.Height, b.Height,
+                    a.Error + b.Error) is not double time) continue;
+                var point = ContactPoint(a, time, b.At(time), b.Radius);
+                // For ongoing pressure compare each independent proposal with
+                // its neighbour's resting shape. A faster follower cannot
+                // cancel an otherwise valid departure or tangential move.
+                bool pressingA = true, pressingB = true;
+                if (time <= 1e-9 && moving && Moving(other))
+                {
+                    pressingA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius,
+                        a.Height, b.Height, a.Error) is <= 1e-9;
+                    pressingB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius,
+                        b.Height, a.Height, b.Error) is <= 1e-9;
+                }
+                u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Actor.Vehicle, b.Part.Id, null),
+                    other, point, time, pressingA));
+                other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Actor.Vehicle, a.Part.Id, null),
+                    u, point, time, pressingB));
+            }
+
+            void Test(Obstacle solid)
+            {
+                if (Math.Abs(solid.Center.X - p.X) > reach + solid.Radius ||
+                    Math.Abs(solid.Center.Y - p.Y) > reach + solid.Radius) return;
+                var origin = new Transform3(solid.Center.X, solid.Center.Y, solid.Bottom(terrain));
+                if (Sweep(t => Minus(a.At(t), origin), a.Radius + solid.Radius, a.Height, solid.Height,
+                    a.Error) is double time)
+                    u.Hits.Add(new(a.Part, new(a.Part.Id, "body", null, null, solid), null,
+                        ContactPoint(a, time, origin, solid.Radius), time));
+            }
+        }
+    }
+
+    private static Point ContactPoint(Body body, double time, Transform3 other, double radius)
+    {
+        var p = body.At(time);
+        double t = body.Radius / (body.Radius + radius);
+        return new(p.X + t * (other.X - p.X), p.Y + t * (other.Y - p.Y));
+    }
+
+    public static long Limit(BattleUnit[] units, Terrain terrain, long us, IReadOnlyList<Obstacle> obstacles)
+    {
+        // A proposal into an existing obstruction must not generate a stream
+        // of 1 µs steps. Hold only the obstructed request, then check the
+        // remaining trajectories again against the now stationary bodies.
+        while (true)
+        {
+            Find(units, terrain, obstacles);
+            bool held = false;
+            foreach (var u in units)
+            {
+                if (!Moving(u) || !units.Any(c => Attached(c, u) &&
+                    c.Hits.Any(h => h.Pressing && h.Time <= 1e-9 && c.Contact.Touches?.Contains(h.Key) == true))) continue;
+                u.Path = new(u.Position, u.Position, default, default, us);
+                u.LaunchStep = (u.Launch.Distance, 0);
+                if (u.Flight == null && !u.Launch.Occupied)
+                {
+                    u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
+                    u.Motion = new(u.Pose, u.Watts, true, false, us);
+                }
+                held = true;
+            }
+            if (!held) break;
+        }
+        double first = 1;
+        foreach (var u in units)
+            foreach (var hit in u.Hits) first = Math.Min(first, hit.Time);
+        long cut = Math.Max(1, (long)Math.Ceiling(first * us - 1e-7));
+        if (cut < us) return cut;
+
+        // The clock is integral µs. Interpolate the final fraction of the
+        // last microsecond to keep the actual pose on the contact surface.
+        foreach (var u in units) u.Hits.RemoveAll(h => (h.Time - first) * us > 1e-3);
+        if (first == 1) return us;
+        foreach (var u in units)
+        {
+            if (!units.Any(c => Attached(u, c) && c.Hits.Count > 0)) continue;
+            var path = u.Path;
+            var at = path.At(first);
+            if (u.Launch.Mount != null)
+            {
+                double distance = u.Launch.Distance + first * (u.LaunchStep.Distance - u.Launch.Distance);
+                u.LaunchStep = (distance, 0);
+            }
+            u.Path = path with { End = at, After = path.Velocity(first) };
+        }
+        return us;
+    }
+
+    // A terrain face is planar. Use the face at the midpoint to extrapolate
+    // both edges so a vertical discontinuity never becomes a steep ramp.
+    private static double? Surface(Func<double, Transform3> point, Terrain terrain, double radius, double error,
+        out string face)
+    {
+        string surface = "ground";
+        var first = Visit(0, 1, point(0), point(1), error);
+        face = surface;
+        return first;
+
+        double? Visit(double start, double end, Transform3 a, Transform3 b, double margin)
+        {
+            Point from = new(a.X, a.Y), to = new(b.X, b.Y);
+            double Edge(Point p) => Math.Min(Math.Min(p.X, terrain.Width - p.X),
+                Math.Min(p.Y, terrain.Height - p.Y)) - radius;
+            bool boundary = Math.Min(Edge(from), Edge(to)) <= margin + Precision;
+            if (!boundary && Math.Min(a.Z, b.Z) > terrain.DeckHeightAt(from) + from.DistanceTo(to) + 2 * margin + Precision)
+                return null; // all prepared slopes have magnitude below 1
+            var path = new Path2(from, new(to.X - from.X, to.Y - from.Y), default, 0);
+            var cuts = terrain.SurfaceCuts(path);
+            if (boundary)
+            {
+                path.Crossings(cuts, 1, 0, radius);
+                path.Crossings(cuts, 1, 0, terrain.Width - radius);
+                path.Crossings(cuts, 0, 1, radius);
+                path.Crossings(cuts, 0, 1, terrain.Height - radius);
+            }
+            cuts.Add(1);
+            cuts.Sort();
+            double left = 0;
+            foreach (double right in cuts)
+            {
+                if (right <= left) continue;
+                var p = path.At((left + right) / 2);
+                bool edge = Edge(p) < -Precision || Edge(to) <= Precision && Edge(from) > Precision && right == 1;
+                double low = 0, high = 0;
+                if (!edge && terrain.Contains(p))
+                {
+                    var slope = terrain.SlopeAt(p);
+                    double origin = terrain.HeightAt(p);
+                    double Clearance(double t)
+                    {
+                        var at = path.At(t);
+                        return a.Z + t * (b.Z - a.Z) - origin - slope.X * (at.X - p.X) - slope.Y * (at.Y - p.Y);
+                    }
+                    low = Clearance(left);
+                    high = Clearance(right);
+                    if (Math.Min(low, high) > 2 * margin + Precision && !boundary)
+                    {
+                        left = right;
+                        continue;
+                    }
+                }
+                if (margin > Precision / 4)
+                {
+                    double mid = (start + end) / 2;
+                    var m = point(mid);
+                    return Visit(start, mid, a, m, margin / 4) ?? Visit(mid, end, m, b, margin / 4);
+                }
+                if (edge || low < -Precision || high <= Precision && low > high + 1e-12)
+                {
+                    surface = edge ? "edge" : low < -Precision ? "rim" : "ground";
+                    double t = edge && Edge(p) >= -Precision ? right : edge || low <= 0 ? left :
+                        left + (right - left) * Math.Min(1, low / (low - high));
+                    return start + (end - start) * t;
+                }
+                left = right;
+            }
+            return null;
+        }
+    }
+}

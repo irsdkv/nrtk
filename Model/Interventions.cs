@@ -35,12 +35,15 @@ public sealed partial class Episode
             ? "Исследователь включил внешнее питание" : "Исследователь отключил внешнее питание");
         AdvanceLinks(startQueued: true);
         CheckWork();
+        ResolveSupport();
     }
 
     public string? RequestMechanical(string vehicle, MechanicalCommand command)
     {
         var unit = InterventionTarget(vehicle);
-        string? problem = unit.Mechanics.Request(command, unit.Pose, unit.Target == null, OtherBodies(unit));
+        string? problem = unit.Mechanics.Request(command, unit.Pose, unit.Target == null &&
+            !unit.Launch.Occupied && unit.Flight is not ({ Airborne: true } or { Rolling: true }) &&
+            !unit.Contact.Falling && Contacts.OnGround(unit, Terrain), OtherBodies(unit));
         string action = command.Action switch
         {
             MechanicalAction.Move => FormattableString.Invariant($"переместить до {command.Target}"),
@@ -55,6 +58,7 @@ public sealed partial class Episode
         {
             AdvanceLinks(startQueued: true);
             CheckWork();
+            ResolveSupport();
         }
         return problem;
     }

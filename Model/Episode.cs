@@ -11,7 +11,7 @@ public sealed class Episode
     private const long Second = 1_000_000;
     private const long MaxStepUs = Second / 10;
     private readonly Journal journal = new();
-    private readonly Random random;
+    private readonly EpisodeRandom random;
     private readonly Unit[] units;
     private readonly List<PendingEffect> effects = [];
     private readonly long cutUs;
@@ -60,7 +60,7 @@ public sealed class Episode
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
         cutUs = cutReturnUs ?? long.MaxValue;
-        random = new Random(scenario.Seed);
+        random = new EpisodeRandom(scenario.Seed);
         journal.Add(0, "start", Terrain.Id, $"Начало боя · генератор {scenario.Seed}");
         ProcessEvents();
     }

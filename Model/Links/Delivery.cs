@@ -97,18 +97,17 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             Receive(message, recipients.Single());
             return id;
         }
-        if (confirm)
+        if (confirm && waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
         {
-            if (waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
-            {
-                journal.Add(now, "overflow", sender, "Достигнут предел ожиданий подтверждения", body.Command?.Id, sender);
-                return null;
-            }
-            waiting.Add(id, new(message, 0, recipients.ToDictionary(a => a, _ => now)));
-            Attempt(waiting[id], now);
-            return id;
+            journal.Add(now, "overflow", sender, "Достигнут предел ожиданий подтверждения", body.Command?.Id, sender);
+            return null;
         }
-        return Transmit(message, 1, recipients).Length == 0 ? null : id;
+        // A source waiting for a route owns queue space. An overflow owns neither space nor a retry.
+        var accepted = Transmit(message, 1, recipients);
+        if (accepted.Length == 0) return null;
+        if (confirm)
+            waiting.Add(id, new(message, 1, accepted.ToDictionary(a => a, _ => long.MaxValue)));
+        return id;
     }
 
     private string[] Transmit(Message message, int attempt, IEnumerable<string> addresses)
@@ -121,7 +120,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     }
 
     // A queued or active first hop has no timer. Transport releases it on completion or interruption.
-    private void Attempt(Pending pending, long now)
+    private void Retry(Pending pending, long now)
     {
         var message = pending.Message;
         var due = pending.RetryAt.Where(p => p.Value <= now).Select(p => p.Key).ToArray();
@@ -160,7 +159,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         foreach (var pending in waiting.Values.ToArray())
         {
             var message = pending.Message;
-            if (now < message.DeadlineUs) Attempt(pending, now);
+            if (now < message.DeadlineUs) Retry(pending, now);
             else
             {
                 waiting.Remove(message.Id);

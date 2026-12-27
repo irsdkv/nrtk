@@ -14,6 +14,7 @@ static class DeliveryChecks
             Groups = [new("team", ["b", "c"])]
         };
         Delivery.Validate(scenario);
+        InitialCapacity(scenario);
         Check.That(VisibleTraffic(scenario, false) == VisibleTraffic(scenario, true),
             "Hidden traffic must not change a program input or actor journal, including after resume.");
         var journal = new Journal();
@@ -113,6 +114,27 @@ static class DeliveryChecks
             1024, 6_000_000);
         Until(26_000_000);
         Check.That(actions == 1 && !replies[^1].Accepted, "A newly received command expires at its exact admission boundary.");
+    }
+
+    private static void InitialCapacity(Scenario scenario)
+    {
+        var journal = new Journal();
+        var t = new Transport([new("a", "", "", 1024), new("b", "", "", 1024), new("c", "", "", 1024)],
+            [new("ab", "a", "b", ["out"], 1024, 0), new("ac", "a", "c", ["out"], 1024, 0)],
+            [new("out", 1024)], _ => TerminalState.Ready, l => new(l.BytesPerSecond, 1), new Random(1), journal);
+        var d = new Delivery(scenario, t, journal, () => t.NowUs, name => name, (_, _) => new(), (_, _, _) => { });
+        d.Send("a", "b", new(Text: "occupy"), 1024, 7_000_000);
+        long? rejected = d.SendMail("a", "team", "full", confirm: true);
+        t.Start();
+        t.Advance(1_000_000, d.Completed);
+        t.Settle(d.Completed, d.Receive);
+        t.Advance(2_000_000, d.Completed);
+        d.Advance();
+        Check.That(rejected == null && d.NextUs == long.MaxValue && t.NextUs == long.MaxValue,
+            "Freeing a full queue before the retry interval must not revive a rejected request.");
+        Check.That(d.SendMail("a", "team", "partial", confirm: true) != null &&
+            d.Capture().Waiting.Single().RetryAt.Keys.SequenceEqual(["b"]),
+            "Only the initially admitted group copy may wait for acknowledgement or retry.");
     }
 
     private static string VisibleTraffic(Scenario scenario, bool extra)

@@ -1,0 +1,306 @@
+{
+  "Format": 1,
+  "Map": "valley-1",
+  "Seed": 42,
+  "DurationUs": 60000000,
+  "IntervalUs": 1000000,
+  "CommandLifetimeUs": 5000000,
+  "Vehicles": [
+    {"Vehicle": "Атлас", "BuildId": "Гранит", "Version": 1, "Start": {"Position": {"X": 21, "Y": 85}, "Heading": -0.7}, "Side": "Север"},
+    {"Vehicle": "Вега", "BuildId": "Гранит", "Version": 1, "Start": {"Position": {"X": 139, "Y": 75}, "Heading": 2.5}, "Side": "Юг"},
+    {"Vehicle": "Глаз", "BuildId": "Автономная камера", "Version": 1, "Start": {"Position": {"X": 53, "Y": 72}, "Heading": 0}, "Side": "Север"}
+  ],
+  "Actors": [
+    {
+      "Side": "Север",
+      "Actor": "Штаб",
+      "Role": "Commander",
+      "Division": "Группа «Река»",
+      "Vehicle": "",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Addresses": [{"Address": "Старший"}],
+      "InitialTasks": [{"Id": "Выход", "Text": "Занять точку", "Destination": {"X": 61, "Y": 78}}],
+      "InitialInfo": "Точка сбора к северу от дороги."
+    },
+    {
+      "Side": "Север",
+      "Actor": "Старший",
+      "Role": "Leader",
+      "Division": "Группа «Река»",
+      "Vehicle": "",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Штаб",
+      "Charter": "Жди задачи; Поручи Альфа; Запроси Склад",
+      "Addresses": [{"Address": "Альфа"}, {"Address": "Смена"}, {"Address": "Склад"}, {"Address": "Дозор"}, {"Address": "Штаб"}]
+    },
+    {
+      "Side": "Север",
+      "Actor": "Альфа",
+      "Role": "Operator",
+      "Division": "Группа «Река»",
+      "Vehicle": "Атлас",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": false,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Старший",
+      "Charter": "Жди задачи; Поручи Борт",
+      "Addresses": [{"Address": "Борт"}, {"Address": "Старший"}]
+    },
+    {
+      "Side": "Север",
+      "Actor": "Борт",
+      "Role": "Onboard",
+      "Division": "Группа «Река»",
+      "Vehicle": "Атлас",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": true,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": true,
+      "Human": false,
+      "Superior": "Альфа",
+      "Charter": "Жди задачи",
+      "Addresses": [{"Address": "Альфа"}]
+    },
+    {
+      "Side": "Север",
+      "Actor": "Смена",
+      "Role": "Operator",
+      "Division": "Группа «Река»",
+      "Vehicle": "Атлас",
+      "Destination": {"X": 46, "Y": 86},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Старший",
+      "Charter": "К точке 46 86",
+      "Addresses": [{"Address": "Старший"}]
+    },
+    {
+      "Side": "Север",
+      "Actor": "Дозор",
+      "Role": "Observer",
+      "Division": "Группа «Река»",
+      "Vehicle": "",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Старший",
+      "Addresses": [{"Address": "Старший"}],
+      "Feeds": [{"Source": "Глаз", "Telemetry": false, "Live": true}]
+    },
+    {
+      "Side": "Север",
+      "Actor": "Склад",
+      "Role": "Supply",
+      "Division": "Группа «Река»",
+      "Vehicle": "",
+      "Destination": {"X": 61, "Y": 78},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Штаб",
+      "Addresses": [{"Address": "Старший"}]
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Рубеж",
+      "Role": "Commander",
+      "Division": "Группа «Холм»",
+      "Vehicle": "",
+      "Destination": {"X": 99, "Y": 82},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Addresses": [{"Address": "Бета"}],
+      "InitialTasks": [{"Id": "Переезд", "Text": "Занять точку", "Destination": {"X": 99, "Y": 82}}]
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Бета",
+      "Role": "Operator",
+      "Division": "Группа «Холм»",
+      "Vehicle": "Вега",
+      "Destination": {"X": 99, "Y": 82},
+      "CanDrive": true,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "Superior": "Рубеж",
+      "Charter": "Жди задачи",
+      "Addresses": [{"Address": "Рубеж"}]
+    }
+  ],
+  "Goals": [
+    {"Side": "Север", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Атлас"]},
+    {"Side": "Юг", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Вега"]}
+  ],
+  "Mail": {"MessageBytes": 128, "LifetimeUs": 15000000, "RetryUs": 2000000},
+  "Boards": [
+    {
+      "Side": "Север",
+      "Address": "Сводка",
+      "Grants": [
+        {"Actor": "Штаб", "Scope": "Выход", "Read": true, "Publish": false, "Edit": false},
+        {"Actor": "Старший", "Scope": "Выход", "Read": true, "Publish": true, "Edit": true}
+      ],
+      "Subscriptions": []
+    }
+  ],
+  "Permissions": [
+    {"Key": {"Actor": "Склад", "Kind": "IssueStock", "Endpoint": "Сводка", "Scope": "Батареи"}},
+    {"Key": {"Actor": "Старший", "Kind": "ManageFunction", "Endpoint": "Атлас", "Function": "Drive"}},
+    {"Key": {"Actor": "Смена", "Kind": "Candidate", "Endpoint": "Атлас", "Function": "Drive"}}
+  ],
+  "PermissionAdmins": [
+    {"Actor": "Штаб", "Key": {"Actor": "Склад", "Kind": "IssueStock", "Endpoint": "Сводка", "Scope": "Батареи"}},
+    {"Actor": "Штаб", "Key": {"Actor": "Старший", "Kind": "ManageFunction", "Endpoint": "Атлас", "Function": "Drive"}},
+    {"Actor": "Штаб", "Key": {"Actor": "Смена", "Kind": "Candidate", "Endpoint": "Атлас", "Function": "Drive"}}
+  ],
+  "Terminals": [
+    {
+      "Id": "Штаб",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Штаб"],
+      "Station": {"Position": {"X": 12, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Старший",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Старший"],
+      "Station": {"Position": {"X": 15, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Альфа",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Альфа"],
+      "Station": {"Position": {"X": 17, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Смена",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Смена"],
+      "Station": {"Position": {"X": 19, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Дозор",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Дозор"],
+      "Station": {"Position": {"X": 50, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Склад",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Склад"],
+      "Station": {"Position": {"X": 11, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Сводка",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Сводка"],
+      "Station": {"Position": {"X": 14, "Y": 80, "Z": 1}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Рубеж",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Рубеж"],
+      "Station": {"Position": {"X": 148, "Y": 80, "Z": 1}, "Side": "Юг", "Signature": {}}
+    },
+    {
+      "Id": "Бета",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Бета"],
+      "Station": {"Position": {"X": 143, "Y": 80, "Z": 1}, "Side": "Юг", "Signature": {}}
+    },
+    {"Id": "Глаз", "Vehicle": "Глаз", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Глаз"]},
+    {"Id": "Атлас", "Vehicle": "Атлас", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Атлас", "Борт"]},
+    {"Id": "Вега", "Vehicle": "Вега", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Вега"]}
+  ],
+  "Resources": [
+    {"Id": "Штаб", "BytesPerSecond": 2048},
+    {"Id": "Старший", "BytesPerSecond": 2048},
+    {"Id": "Альфа", "BytesPerSecond": 2048},
+    {"Id": "Смена", "BytesPerSecond": 2048},
+    {"Id": "Дозор", "BytesPerSecond": 2048},
+    {"Id": "Склад", "BytesPerSecond": 2048},
+    {"Id": "Сводка", "BytesPerSecond": 2048},
+    {"Id": "Рубеж", "BytesPerSecond": 2048},
+    {"Id": "Бета", "BytesPerSecond": 2048},
+    {"Id": "Глаз", "BytesPerSecond": 2048},
+    {"Id": "Атлас", "BytesPerSecond": 2048},
+    {"Id": "Вега", "BytesPerSecond": 2048}
+  ],
+  "Links": [
+    {"Id": "Штаб → Старший", "From": "Штаб", "To": "Старший", "Resources": ["Штаб"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Штаб", "From": "Старший", "To": "Штаб", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Альфа", "From": "Старший", "To": "Альфа", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Альфа → Старший", "From": "Альфа", "To": "Старший", "Resources": ["Альфа"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Смена", "From": "Старший", "To": "Смена", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Смена → Старший", "From": "Смена", "To": "Старший", "Resources": ["Смена"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Склад", "From": "Старший", "To": "Склад", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Склад → Старший", "From": "Склад", "To": "Старший", "Resources": ["Склад"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Атлас", "From": "Старший", "To": "Атлас", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Атлас → Старший", "From": "Атлас", "To": "Старший", "Resources": ["Атлас"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Атлас → Альфа", "From": "Атлас", "To": "Альфа", "Resources": ["Атлас"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Альфа → Атлас", "From": "Альфа", "To": "Атлас", "Resources": ["Альфа"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Атлас → Смена", "From": "Атлас", "To": "Смена", "Resources": ["Атлас"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Смена → Атлас", "From": "Смена", "To": "Атлас", "Resources": ["Смена"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Глаз → Дозор", "From": "Глаз", "To": "Дозор", "Resources": ["Глаз"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Дозор → Глаз", "From": "Дозор", "To": "Глаз", "Resources": ["Дозор"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Дозор → Старший", "From": "Дозор", "To": "Старший", "Resources": ["Дозор"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Дозор", "From": "Старший", "To": "Дозор", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Рубеж → Бета", "From": "Рубеж", "To": "Бета", "Resources": ["Рубеж"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Бета → Рубеж", "From": "Бета", "To": "Рубеж", "Resources": ["Бета"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Бета → Вега", "From": "Бета", "To": "Вега", "Resources": ["Бета"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Вега → Бета", "From": "Вега", "To": "Бета", "Resources": ["Вега"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Штаб → Сводка", "From": "Штаб", "To": "Сводка", "Resources": ["Штаб"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Сводка → Штаб", "From": "Сводка", "To": "Штаб", "Resources": ["Сводка"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Старший → Сводка", "From": "Старший", "To": "Сводка", "Resources": ["Старший"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Сводка → Старший", "From": "Сводка", "To": "Старший", "Resources": ["Сводка"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Склад → Сводка", "From": "Склад", "To": "Сводка", "Resources": ["Склад"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Сводка → Склад", "From": "Сводка", "To": "Склад", "Resources": ["Сводка"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Штаб → Атлас", "From": "Штаб", "To": "Атлас", "Resources": ["Штаб"], "BytesPerSecond": 1024, "LatencyUs": 250000},
+    {"Id": "Атлас → Штаб", "From": "Атлас", "To": "Штаб", "Resources": ["Атлас"], "BytesPerSecond": 1024, "LatencyUs": 250000}
+  ]
+}

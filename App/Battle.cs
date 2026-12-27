@@ -19,12 +19,16 @@ public partial class Battle : Control
         try
         {
             string preset = "pass";
-            string? map = null;
+            string? map = null, player = null;
+            bool comparison = false;
             string[] args = OS.GetCmdlineUserArgs();
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
                     case "--cut-return": cutReturnUs = 2_100_000; break;
+                    case "--command": preset = "command"; break;
+                    case "--comparison": comparison = true; break;
+                    case "--player" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): player = args[++i]; break;
                     case "--mixed": preset = "mixed"; break;
                     case "--communications": preset = "communications"; break;
                     case "--map" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): map = args[++i]; break;
@@ -36,6 +40,8 @@ public partial class Battle : Control
             catalogJson = ReadResource("res://Scenario/catalog.json");
             var scenario = ReadPreset(preset);
             if (map != null) scenario = scenario with { Map = map };
+            if (player != null) scenario = scenario with { PlayerSide = player };
+            if (comparison) scenario = scenario with { Mode = DecisionMode.Comparison };
             episode = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
             if (DisplayServer.GetName() == "headless")
             {
@@ -131,7 +137,7 @@ public partial class Battle : Control
 
     private void Finish()
     {
-        foreach (var result in episode.Results)
+        foreach (var result in episode.Results.Where(r => episode.PlayerSide == null || r.Side == episode.PlayerSide))
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (report != null)
         {

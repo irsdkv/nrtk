@@ -127,7 +127,8 @@ public partial class Workshop
         if (!initial) undo.Push((new(planName.Text, scenario), currentName, null));
         trusted.Clear();
         scenario = data;
-        tab = 0;
+        tab = worldTab = 0;
+        weatherAt = null;
         side = 0;
         person = null;
         planName.Text = plan.Name;
@@ -207,9 +208,8 @@ public partial class Workshop
         ShowSection();
     }
 
-    private void Versions()
+    private void VersionList()
     {
-        form.AddChild(Text("Техника и режим", 22, Ink, true));
         var row = Row();
         var map = Choice(Maps.Select(id => new Terrain(id).Name));
         map.Name = "MapChoice";

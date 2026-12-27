@@ -124,7 +124,7 @@ public sealed partial class Episode
         board.Restore(saved.Board, NowUs);
         controls.Restore(saved.Authority);
         staff.Restore(saved.People, saved.Authority.Preparations, saved.Knowledge, Unit);
-        stock.Restore(saved.Inventory);
+        stock.Restore(saved.Inventory, saved.Supply.Trips);
         supply.Restore(saved.Supply);
         ValidatePresence();
         works.Restore(saved.Works);

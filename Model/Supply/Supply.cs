@@ -69,6 +69,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             if (request.Stage is not (StockStage.Reserved or StockStage.Returning or StockStage.Arrived or StockStage.Ready) ||
                 trips.ContainsKey(o.Key)) continue;
             var item = stock.Item(o.Item);
+            if (item.Kind == StockKind.Person && stock.RecordLoss(request)) continue;
             if (item.Kind == StockKind.Person && request.Stage == StockStage.Arrived)
             {
                 var recipient = unit(o.Recipient);
@@ -110,6 +111,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                     stock.Wait(o.Key, reason);
                     continue;
                 }
+                if (item.Kind == StockKind.Person) stock.Depart(o.Key);
                 stock.Wait(o.Key, null);
                 Start(o, TripStage.Returning);
             }

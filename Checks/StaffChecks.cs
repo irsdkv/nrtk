@@ -34,6 +34,9 @@ static class StaffChecks
         staff.Advance();
         Check.That(staff.CanReturn(tech.Id), "Waking permits withdrawal.");
         staff.Reserve(tech.Id, "1");
+        Check.That(Worker(a.Vehicle) == null && staff.View().Single().Vehicle == a.Vehicle,
+            "A recalled technician waits on site without taking another job.");
+        staff.Depart(tech.Id);
         staff.Lose(a.Vehicle);
         staff.Return(tech.Id);
         Check.That(staff.Available(tech.Id) && staff.View().Single() is { OnMapWorkUs: 13_750_000,

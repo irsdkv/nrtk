@@ -223,7 +223,12 @@ public partial class Battle
             var o = request.Order;
             Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
             Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
-            string action = item.Kind is StockKind.Fuel or StockKind.Light ? "Загружено" : "Израсходовано";
+            string action = item.Kind switch
+            {
+                StockKind.Person => "Потери",
+                StockKind.Fuel or StockKind.Light => "Загружено",
+                _ => "Израсходовано"
+            };
             Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
             if (request.Reason != null) Line(request.Reason);
             if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)

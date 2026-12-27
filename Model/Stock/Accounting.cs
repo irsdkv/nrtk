@@ -90,7 +90,7 @@ internal sealed partial class Stock
     public State Save() => new([.. Requests], items.Values.Where(i => i.Spare != null).ToDictionary(i => i.Id, i => i.Spare!),
         new(knowledge));
 
-    public void Restore(State state)
+    public void Restore(State state, Trip[] trips)
     {
         static InvalidDataException Damage() => new("Повреждены сведения о запасах или поставках.");
         foreach (var r in state.Requests)
@@ -119,10 +119,13 @@ internal sealed partial class Stock
         {
             var order = Requests.SingleOrDefault(r => r.Order.Item == person.Id &&
                 r.Stage is not (StockStage.Returned or StockStage.Cancelled));
-            bool active = order?.Stage == StockStage.Ready;
-            if (person.Reservation != (active ? null : order?.Order.Id) ||
-                (order?.Stage != StockStage.Returning && person.InStock == active) ||
-                (active && person.Vehicle != order!.Order.Recipient))
+            bool delivered = order?.Stage is StockStage.Ready or StockStage.Used;
+            bool waiting = order?.Stage == StockStage.Returning && !person.InStock &&
+                !trips.Any(t => t?.Key == order.Order.Key);
+            if (person.Reservation != (delivered ? null : order?.Order.Id) ||
+                (order?.Stage != StockStage.Returning && person.InStock == delivered) ||
+                (person.LostUs != null) != (order?.Stage == StockStage.Used) ||
+                person.Vehicle != (delivered || waiting ? order!.Order.Recipient : null))
                 throw Damage();
         }
         foreach (var (actor, view) in state.Knowledge)

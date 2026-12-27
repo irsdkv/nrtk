@@ -72,7 +72,8 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
     private string? Cancel(StockRequest r, StockItem item)
     {
         if (r.Stage is StockStage.Cancelled or StockStage.Returning or StockStage.Returned) return null;
-        if (r.Stage == StockStage.Used) return "Ресурс уже израсходован";
+        if (r.Stage == StockStage.Used)
+            return item.Kind == StockKind.Person ? "Возврат невозможен · игровая потеря" : "Ресурс уже израсходован";
         bool before = r.Stage is StockStage.Reserved or StockStage.Preparing;
         if (item.Kind == StockKind.Person)
         {
@@ -131,6 +132,17 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
             staff.Activate(r.Order.Item, r.Order.Id, r.Order.Recipient);
         Move(r, StockStage.Ready);
     }
+
+    public bool RecordLoss(StockRequest request)
+    {
+        var o = request.Order;
+        if (!staff.Lost(o.Item)) return false;
+        staff.Cancel(o.Item, o.Id);
+        Move(request with { Remaining = 0 }, StockStage.Used);
+        return true;
+    }
+
+    public void Depart(StockRef key) => staff.Depart(At(key, StockStage.Returning).Order.Item);
 
     public void Return(StockRef key)
     {

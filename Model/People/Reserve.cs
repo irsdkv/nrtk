@@ -8,14 +8,21 @@ internal sealed partial class Staff
     public bool CanReturn(string id) => people[id].Data is
         { Duty: Duty.Waiting, InStock: false, Reservation: null };
 
-    // Departing for the warehouse removes the on-map attachment immediately.
-    // The same person stays unavailable until the return physically arrives.
+    public bool Lost(string id) => people[id].Data.LostUs != null;
+
+    // A recall blocks new work, but the person stays aboard until a trip starts.
     public void Reserve(string id, string order)
     {
         var p = people[id];
-        bool leaving = p.Data.Vehicle != null;
-        p.Data = p.Data with { Reservation = order, Vehicle = null };
-        if (leaving) Refresh(p, force: true);
+        p.Data = p.Data with { Reservation = order };
+    }
+
+    public void Depart(string id)
+    {
+        var p = people[id];
+        if (p.Data.Vehicle == null) return; // Recalled before handover.
+        p.Data = p.Data with { Vehicle = null };
+        Refresh(p, force: true);
     }
 
     public void Cancel(string id, string order)

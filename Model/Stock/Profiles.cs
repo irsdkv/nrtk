@@ -61,6 +61,7 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
         StockStage.Returning => "Возврат",
         StockStage.Returned => "Возвращено",
         StockStage.Cancelled => "Отменено до выдачи",
+        StockStage.Used when kind == StockKind.Person => "Игровая потеря",
         StockStage.Used => "Израсходовано",
         _ => throw new ArgumentOutOfRangeException(nameof(stage))
     };

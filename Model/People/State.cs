@@ -16,7 +16,7 @@ internal sealed partial class Staff
         {
             if (saved?.Data is not { } s || s.Id != p.Profile.Id || s.Side != p.Profile.Side ||
                 (!p.Data.InStock && (s.Vehicle != p.Profile.Vehicle || s.InStock || s.Reservation != null)) ||
-                (s.InStock || s.Reservation != null) && (s.Vehicle != null || s.Job != null) ||
+                s.InStock && s.Vehicle != null || (s.InStock || s.Reservation != null) && s.Job != null ||
                 s.Vehicle != null && !scenario.Vehicles.Any(v => v.Vehicle == s.Vehicle && scenario.SideOf(v.Vehicle) == s.Side) ||
                 saved.SinceUs < 0 || saved.SinceUs > now() || s.Fatigue is not (>= 0 and <= 1) ||
                 s.SleepDebt is not (>= 0 and <= 1) || s.OnMapWorkUs < 0 || s.OffMapWorkUs < 0 ||

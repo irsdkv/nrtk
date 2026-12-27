@@ -39,6 +39,27 @@ static class SupplyChecks
             { Stage: StockStage.Ready, ChangedUs: 7_500_000 }] && battle.Inventory.Balances.Single().Free == 1 &&
             battle.Events.SequenceEqual(resumed.Events) && battle.Inventory == resumed.Inventory,
             "The second load must wait for the return slot. Resume must preserve both timed legs and ledger.");
+        var tech = first with { Item = "Техник" };
+        var recall = scenario with
+        {
+            People = [new(tech.Item, "Север", false, true, 0, 0)],
+            Stock = [new(tech.Item, tech.Warehouse, "тыл", StockKind.Person), .. scenario.Stock],
+            Deliveries = [new(0, "Альфа", tech), new(3_000_000, "Альфа", second),
+                new(4_000_000, "Альфа", tech with { Cancel = true })],
+            Impacts = [new(tech.Warehouse, 4_500_000, baseline.Vehicles[0].Start.Position, 4, 1000, 1)]
+        };
+        using var queued = Episode.Load(Read("catalog.json"), Scenario.Write(recall));
+        queued.Advance(4);
+        Check.That(queued.People.Single() is { Vehicle: "Атлас", Reservation: "1" } &&
+            queued.Trips.Single().Key == second.Key, "A recall cannot detach a technician while the route is full.");
+        using var waiting = Episode.Resume(queued.Snapshot());
+        queued.RunToEnd();
+        waiting.RunToEnd();
+        Check.That(queued.People.Single() is { LostUs: 4_500_000, InStock: false, Reservation: null } &&
+            queued.Inventory.Requests[0] is { Stage: StockStage.Used, Remaining: 0 } &&
+            queued.Inventory.Balances[0].Free == 0 && queued.Snapshot() == waiting.Snapshot(),
+            "Losing the host before departure closes the recall without returning a person to stock.");
+
         var vehicle = first with { Item = "Резерв" };
         var backup = baseline.Vehicles[0] with { Vehicle = vehicle.Item, Side = "Север", Start = new(new(25, 85), 0) };
         var equipment = scenario with

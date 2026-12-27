@@ -43,7 +43,7 @@ static class StockChecks
         stock.Use(order.Key, 2);
         stock.Apply(issuer, order with { Cancel = true });
         var resumed = Ledger();
-        resumed.Restore(Scenario.Read<Stock.State>(Scenario.Write(stock.Save())));
+        resumed.Restore(Scenario.Read<Stock.State>(Scenario.Write(stock.Save())), []);
         Check.That(resumed.Inventory == stock.Inventory && resumed.View(issuer) == stock.View(issuer) &&
             resumed.Inventory.Balances[1].Stored == 2 && resumed.Find(order.Key)?.Stage == StockStage.Returning,
             "Cancellation in transit does not move anything back onto the shelf.");
@@ -80,6 +80,7 @@ static class StockChecks
         resumed.Apply(issuer, person with { Cancel = true });
         Check.That(!staff.CanReturn(person.Item) && !staff.Available(person.Item),
             "An inbound person is neither available on site nor in warehouse stock.");
+        resumed.Depart(person.Key);
         resumed.Return(person.Key);
         Check.That(staff.Available(person.Item) && staff.View().Single(p => p.Id == person.Item).Fatigue == .5,
             "A return to reserve does not reset the same person's fatigue.");

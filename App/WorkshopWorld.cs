@@ -15,6 +15,9 @@ public partial class Workshop
             ("Карта, режим и версии", VersionList),
             ("Время и среда", ClockForm),
             ("Погода", WeatherForm),
+            ("Состав и размещение", PlacementForm),
+            ("Состояние техники", ConditionForm),
+            ("Цели и завершение", GoalForm),
             ("Препятствия и опасности", SitesForm),
             ("Люди и смены", StaffForm),
         ];

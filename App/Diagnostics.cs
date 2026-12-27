@@ -24,7 +24,7 @@ public partial class Battle
 
     private void ShowNodes(string? id = null, string message = "")
     {
-        if (role != 0) return;
+        if (view != null || episode.PlayerSide != null) return;
         episode.Paused = true;
         foreach (var control in GetChildren().OfType<Control>()) control.Hide();
         RemoveNodes();

@@ -28,7 +28,7 @@ public partial class Battle
             Paint(button, active ? Ink : new("dedfce"), active ? Colors.White : Ink);
         Toggle(grid, showGrid);
         Toggle(tasks, showTask);
-        shapes.Visible = role == 0;
+        shapes.Visible = view == null;
         Toggle(shapes, contours);
         Toggle(legendButton, legend);
     }
@@ -130,9 +130,18 @@ public partial class Battle
         if (!showTask) return;
         if (view != null)
         {
-            var destination = Pixel(view.Assignment!.Destination);
-            DrawCircle(destination, 5, Teal, false, 2, true);
-            Caption(destination, $"Задание · {view.Assignment.Vehicle}", Teal);
+            foreach (var task in view.Brief.Tasks)
+                if (task is { State: TaskState.Active, Destination: { } target } && ground.Contains(target))
+                    DrawTarget(target, $"Задача · {task.Id}");
+            if (view.Assignment is { Vehicle.Length: > 0 } assignment)
+                DrawTarget(assignment.Destination, $"Исходная точка · {assignment.Vehicle}");
+
+            void DrawTarget(Point target, string label)
+            {
+                var destination = Pixel(target);
+                DrawCircle(destination, 5, Teal, false, 2, true);
+                Caption(destination, label, Teal);
+            }
             return;
         }
         foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
@@ -180,8 +189,8 @@ public partial class Battle
 
     private void DrawLegend()
     {
-        DrawRect(new Rect2(74, 150, 536, role == 0 ? 391 : 344), new Color("fffdf4"));
-        DrawRect(new Rect2(74, 150, 536, role == 0 ? 391 : 344), Ink, false, 1);
+        DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), new Color("fffdf4"));
+        DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), Ink, false, 1);
         Text(96, 182, "Условные знаки", 21, Ink, true);
         Text(470, 181, "Esc  ·  Закрыть", 14, Muted);
         DrawLandmark(LandmarkKind.Tree, new(114, 217), 12);
@@ -204,8 +213,8 @@ public partial class Battle
         }
         Text(96, 365, "X — вправо, Y — вниз. Наведите курсор, чтобы увидеть высоту.", 15, Ink);
         Text(96, 392, "Пунктир ведёт к заданной точке. Стрелка показывает курс.", 15, Ink);
-        Text(96, role == 0 ? 515 : 470, "Ромб — публикация. Серый цвет с возрастом — старая запись.", 15, Ink);
-        if (role == 0)
+        Text(96, view == null ? 515 : 470, "Ромб — публикация. Серый цвет с возрастом — старая запись.", 15, Ink);
+        if (view == null)
         {
             Text(96, 419, "Слой «Контуры» показывает габариты частей в масштабе карты.", 15, Ink);
             Text(96, 443, "Крест — объект работ или опасность. Ореол — зона эффекта.", 15, Ink);

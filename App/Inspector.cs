@@ -6,7 +6,7 @@ public partial class Battle
 {
     private static readonly Color Ink = new("182c2d"), Muted = new("586a68"), Rule = new("d7ddd6");
     private static readonly Color Teal = new("006e70"), Red = new("b5482b"), Mint = new("a6e6cb");
-    private bool FirstSide(int index) => view != null || Actors[index].Side == Actors[0].Side;
+    private bool FirstSide(int index) => view != null || roster[index].Side == roster[0].Side;
     private Color Team(int index) => FirstSide(index) ? Teal : Red;
     private readonly Button[] speeds = new Button[4];
     private OptionButton roles = null!, units = null!;
@@ -16,16 +16,20 @@ public partial class Battle
     private Label notice = null!;
     private Godot.Timer hideNotice = null!;
     private Font bold = null!;
-    private int role, selected, printed;
+    private int role, selected;
+    private ActorProfile?[] perspectives = [];
+    private Button older = null!, newer = null!, latest = null!;
+    private int printed, start, stop;
+    private const int PageSize = 48;
     private bool detailed;
-    private ActorProfile[] Actors => episode.Scenario.Actors;
-    private ActorProfile Selected => Actors[role == 0 ? selected : role - 1];
+    private VehicleRow Selected => roster[selected];
     private static (string Title, string Marker) PayloadState(bool present, bool available, int charges, double? durability = null) =>
         !present ? ("Нет на борту", " · без нагрузки") : available ? ("Доступна", "") :
         durability == 0 ? ("Повреждена", " · урон") :
         charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · отказ");
 
-    private bool Stale(long sample) => episode.NowUs - sample >= (view == null ? Selected.MaxAgeUs : view.Assignment!.MaxAgeUs);
+    private bool Stale(long sample) => episode.NowUs - sample >= (view?.Assignment?.MaxAgeUs ??
+        episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == Selected.Vehicle)?.MaxAgeUs ?? long.MaxValue);
 
     private void SetupWindow()
     {
@@ -63,21 +67,29 @@ public partial class Battle
         AddChild(hideNotice);
         roles = Selector("Roles", 708, ChangeRole);
         units = Selector("Units", 928, Select);
-        roles.TooltipText = "1 — исследователь, 2–9 — первые восемь акторов, PgUp и PgDn — все роли";
+        roles.TooltipText = "1–9 — выбор из списка, PgUp и PgDn — все доступные представления";
         units.TooltipText = "Выбор машины · ← и → или щелчок по карте";
         SetupDesk();
         PopulateRoles();
-        nodes = MakeButton("Узлы", 864, 496, 106, 32, () => ShowNodes());
+        nodes = MakeButton("Узлы", 936, 496, 90, 32, () => ShowNodes());
         Paint(nodes, Teal, Colors.White);
         nodes.TooltipText = "Оборудование выбранной машины · Пауза";
         MapControls();
-        filter = MakeButton("Все события", 982, 496, 154, 32, () =>
+        filter = MakeButton("Все", 1033, 496, 103, 32, () =>
         {
             detailed = !detailed;
-            ResetFeed();
+            Browse(stop);
+            RefreshControls();
         });
-        filter.TooltipText = "Показать или скрыть передачу данных и повседневные измерения";
+        filter.TooltipText = "Показать или скрыть передачу данных, измерения и вводные решений";
         Paint(filter, new("e0ebe5"), Ink);
+        older = MakeButton("‹", 786, 496, 33, 32, () => Browse(start));
+        newer = MakeButton("›", 824, 496, 33, 32, () => Browse(stop + PageSize));
+        latest = MakeButton("В конец", 862, 496, 68, 32, ResetFeed);
+        latest.AddThemeFontSizeOverride("font_size", 13);
+        older.TooltipText = "Предыдущие события";
+        newer.TooltipText = "Следующие события";
+        foreach (var button in new[] { older, newer, latest }) Paint(button, new("e0ebe5"), Ink);
         feed = new RichTextLabel
         {
             Name = "Journal", Position = new(708, 540), Size = new(434, 178),
@@ -104,20 +116,26 @@ public partial class Battle
         return list;
     }
 
-    private void PopulateRoles()
+    private void PopulateRoles(string? actor = null)
     {
+        perspectives = episode.PlayerSide is { } side
+            ? [.. episode.Scenario.Actors.Where(a => a.Side == side)]
+            : [null, .. episode.Scenario.Actors];
+        role = Math.Max(0, Array.FindIndex(perspectives, a => a?.Actor == actor));
         roles.Clear();
-        roles.AddItem("Исследователь");
-        foreach (var actor in Actors) roles.AddItem($"Актор  /  {actor.Actor}");
-        PopulateUnits();
+        foreach (var profile in perspectives)
+            roles.AddItem(profile == null ? "Исследователь" : $"{profile.Actor}  /  {profile.Side}");
+        PopulateUnits(null);
     }
 
-    private void PopulateUnits()
+    private void PopulateUnits(string? vehicle)
     {
         ReadDesk();
         units.Clear();
         foreach (var row in roster) units.AddItem($"{row.Vehicle}   /   {row.Side}");
-        if (view != null) selected = Array.FindIndex(roster, row => row.Vehicle == view.Assignment!.Vehicle);
+        units.Disabled = roster.Length == 0;
+        if (units.Disabled) units.AddItem("Нет источников");
+        selected = Math.Max(0, Array.FindIndex(roster, r => r.Vehicle == (vehicle ?? view?.Assignment?.Vehicle)));
         BuildList();
     }
 
@@ -138,6 +156,10 @@ public partial class Battle
             box.ContentMarginLeft = box.ContentMarginRight = 12;
         box.SetCornerRadiusAll(6);
         button.AddThemeStyleboxOverride("normal", box);
+        var disabled = new StyleBoxFlat { BgColor = new("e5e8e4") };
+        disabled.SetCornerRadiusAll(6);
+        button.AddThemeStyleboxOverride("disabled", disabled);
+        button.AddThemeColorOverride("font_disabled_color", Muted);
         var hover = (StyleBoxFlat)box.Duplicate();
         hover.BgColor = background.Lerp(foreground, 0.12f);
         button.AddThemeStyleboxOverride("hover", hover);
@@ -210,30 +232,29 @@ public partial class Battle
     {
         saveRequested = false;
         notice.Hide();
-        string actor = Selected.Actor;
+        string? actor = view?.Actor;
         if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
         legend = false;
         episode = next;
         stationSigns.Clear();
-        selected = Array.FindIndex(Actors, a => a.Actor == actor);
-        if (selected < 0) selected = role = 0;
-        if (role != 0) role = selected + 1;
         page = Page.Card;
-        PopulateRoles();
+        PopulateRoles(actor);
         episode.Paused = true;
         ResetFeed();
     }
 
     private void ChangeRole(int index)
     {
-        if (role != 0 && index == 0) selected = role - 1;
+        if ((uint)index >= (uint)perspectives.Length) return;
+        string? vehicle = perspectives[index] == null && roster.Length > 0 ? Selected.Vehicle : null;
         role = index;
-        PopulateUnits();
+        PopulateUnits(vehicle);
         ResetFeed();
     }
 
     private void Select(int index)
     {
+        if ((uint)index >= (uint)roster.Length) return;
         selected = index;
         ShowPage(Page.Card);
     }
@@ -254,7 +275,7 @@ public partial class Battle
         switch (key.Keycode)
         {
             case Key.Escape when legend: legend = false; RefreshControls(); break;
-            case Key.K when role == 0: contours = !contours; RefreshControls(); break;
+            case Key.K when view == null: contours = !contours; RefreshControls(); break;
             case Key.Space: Play(); break;
             case Key.F2: ShowWorkshop(); break;
             case Key.F3: ShowWorkshop(true); break;
@@ -262,12 +283,12 @@ public partial class Battle
             case Key.F9: LoadBattle(); break;
             case >= Key.Key1 and <= Key.Key9:
                 int index = (int)(key.Keycode - Key.Key1);
-                if (index <= Actors.Length) ChangeRole(index);
+                ChangeRole(index);
                 break;
-            case Key.Pageup: ChangeRole((role + Actors.Length) % (Actors.Length + 1)); break;
-            case Key.Pagedown: ChangeRole((role + 1) % (Actors.Length + 1)); break;
-            case Key.Left: Select((selected + roster.Length - 1) % roster.Length); break;
-            case Key.Right: Select((selected + 1) % roster.Length); break;
+            case Key.Pageup: ChangeRole((role + perspectives.Length - 1) % perspectives.Length); break;
+            case Key.Pagedown: ChangeRole((role + 1) % perspectives.Length); break;
+            case Key.Left when roster.Length > 0: Select((selected + roster.Length - 1) % roster.Length); break;
+            case Key.Right when roster.Length > 0: Select((selected + 1) % roster.Length); break;
             case Key.Up: SetSpeed(Math.Min(8, 2 * (int)episode.Speed)); break;
             case Key.Down: SetSpeed(Math.Max(1, (int)episode.Speed / 2)); break;
             default: return;
@@ -301,26 +322,52 @@ public partial class Battle
         units.Select(selected);
         Paint(units, Team(selected), Colors.White);
         RefreshLayers();
-        nodes.Visible = role == 0;
+        nodes.Visible = view == null;
         DeskControls();
-        filter.Text = detailed ? "Все события" : "Главное";
+        filter.Text = detailed ? "Все" : "Главное";
         QueueRedraw();
     }
 
     private void ResetFeed()
     {
-        printed = 0;
+        start = stop = printed = 0;
         feed.Clear();
         RefreshControls();
         Refresh();
+    }
+
+    private IReadOnlyList<Entry> Entries => view == null ? episode.Events : episode.EventsFor(view.Actor);
+
+    // A nonzero end pins a historical page while new events keep arriving.
+    private void Browse(int end)
+    {
+        stop = end >= Entries.Count ? 0 : end;
+        printed = 0;
+        UpdateFeed();
+        QueueRedraw();
     }
 
     private void Refresh()
     {
         ReadDesk();
         UpdatePage();
-        var entries = view == null ? episode.Events : episode.EventsFor(view.Actor);
-        while (printed < entries.Count)
+        UpdateFeed();
+        if (episode.Finished) RefreshControls();
+        QueueRedraw();
+    }
+
+    private void UpdateFeed()
+    {
+        var entries = Entries;
+        int end = stop == 0 ? entries.Count : stop;
+        if (printed == 0 || end - start > 2 * PageSize)
+        {
+            start = printed = Math.Max(0, end - PageSize);
+            feed.Clear();
+        }
+        older.Disabled = start == 0;
+        newer.Disabled = latest.Disabled = stop == 0;
+        while (printed < end)
         {
             Entry item = entries[printed++];
             if (!detailed && (item.Kind is "queued" or "sending" or "sent" or "received" or "telemetry"
@@ -329,7 +376,7 @@ public partial class Battle
             feed.PushColor(Muted);
             feed.AddText($"{item.TimeUs / 1e6:00.000}   ");
             feed.Pop();
-            int source = view != null ? -1 : Array.FindIndex(Actors, a => a.Actor == item.Source || a.Vehicle == item.Source);
+            int source = view != null ? -1 : Array.FindIndex(roster, row => row.Vehicle == item.Source);
             feed.PushColor(source < 0 ? Ink : Team(source));
             feed.AddText((item.Kind == "start" ? episode.Terrain.Name : item.Source) + "   ");
             feed.Pop();
@@ -339,9 +386,18 @@ public partial class Battle
             string detail = item.Detail;
             if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
             feed.AddText(detail + "\n");
+            if (detailed && item.Input is { } input && item.Decision is { } decision)
+            {
+                var brief = input.Brief;
+                feed.PushColor(Teal);
+                feed.AddText($"Цикл {decision.Cycle} · попытка {decision.Attempt} · вводные на {At(input.NowUs)}\n" +
+                    $"Устав №{brief.Charter.Revision} · {brief.Charter.Text}\n" +
+                    $"Указание №{brief.DirectiveRevision} · {brief.Directive?.Text ?? "нет"}" +
+                    (brief.Directive?.TaskId is { } id ? $" · задача {id}" : "") + "\n");
+                foreach (var task in brief.Tasks) feed.AddText(TaskDescription(task) + "\n");
+                feed.Pop();
+            }
         }
-        if (episode.Finished) RefreshControls();
-        QueueRedraw();
     }
 
     private void Text(float x, float y, string value, int size, Color color, bool strong = false) =>
@@ -365,12 +421,12 @@ public partial class Battle
         if (view == null) DrawWorld(machines);
         else DrawEstimates(view);
         if (legend) DrawLegend();
-        Text(708, 105, "ПРЕДСТАВЛЕНИЕ", 13, Muted, true);
+        Text(708, 105, episode.PlayerSide == null ? "ИССЛЕДОВАНИЕ" : "ИГРА   /   АКТОР", 13, Muted, true);
         Text(928, 105, "МАШИНА   /   СТОРОНА", 13, Muted, true);
-        Text(708, 519, "Журнал боя", 21, Ink, true);
+        Text(708, 518, "Журнал", 17, Ink, true);
         RuleAt(532);
         if (feed.GetTotalCharacterCount() == 0)
-            Text(708, 565, "Событий пока нет", 15, Muted);
+            Text(708, 565, printed == 0 ? "Событий пока нет" : "На странице нет главных событий", 15, Muted);
         RuleAt(725);
         DrawCircle(new(713, 743), 4, Teal);
         Text(726, 748, "Сеанс   ·   Интерфейс подключён к локальной модели", 14, Muted);

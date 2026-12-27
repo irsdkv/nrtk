@@ -47,7 +47,7 @@ public partial class Battle
         // Draw the selection last, including when several vehicles share a map point.
         foreach (var machine in machines.OrderBy(m => m.Vehicle == Selected.Vehicle))
         {
-            int index = Array.FindIndex(Actors, a => a.Vehicle == machine.Vehicle);
+            int index = Array.FindIndex(roster, row => row.Vehicle == machine.Vehicle);
             if (contours)
             {
                 foreach (var body in episode.Footprint(machine.Vehicle))

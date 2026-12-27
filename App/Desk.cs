@@ -31,19 +31,27 @@ public partial class Battle
             true => $"{(World?.EnergyUj ?? Sample!.EnergyUj) / 3.6e9:0.00} Вт·ч",
             false => "Без батареи", _ => "Заряд неизвестен"
         };
-        public string Control => Operator == null ? "Управление неизвестно" :
-            (Local ? "На борту" : "Оператор") + $" · {Operator}";
-        public string Task => Destination is { } p ? $"Задание · {PositionText(p)}" : "Задание неизвестно";
+        public string Control => World == null
+            ? Operator == null ? "Управление движением неизвестно" : $"Движение · {Operator}"
+            : Operator == null ? "Нет связанного актора" : (Local ? "На борту" : "Связь") + $" · {Operator}";
+        public string Task => Destination is { } p ? $"Исходная точка · {PositionText(p)}" : "Точка не задана или неизвестна";
     }
 
     private void ReadDesk()
     {
-        view = role == 0 ? null : episode.View(Actors[role - 1].Actor);
+        view = perspectives[role] is { } actor ? episode.View(actor.Actor) : null;
         if (view == null)
         {
             machines = episode.Machines;
-            roster = Actors.Zip(machines, (a, m) =>
-                new VehicleRow(m.Vehicle, m.Side, a.Actor, a.Local, a.Destination, m)).ToArray();
+            roster = machines.Select(machine =>
+            {
+                var actual = episode.AssignmentsFor(machine.Vehicle);
+                var contact = actual.Drive.Actor ?? actual.Payload.Actor ?? actual.Nodes.Actor ??
+                    episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == machine.Vehicle)?.Actor;
+                var profile = episode.Scenario.Actors.FirstOrDefault(a => a.Actor == contact && a.Vehicle == machine.Vehicle);
+                return new VehicleRow(machine.Vehicle, machine.Side, contact, profile?.Local == true,
+                    actual.Drive.Actor == null ? null : profile?.Destination, machine);
+            }).ToArray();
             return;
         }
 
@@ -53,7 +61,8 @@ public partial class Battle
         {
             bool own = source.Source == assignment.Vehicle;
             var peer = view.Peers.FirstOrDefault(p => p.State.Vehicle == source.Source);
-            return new VehicleRow(source.Source, assignment.Side, own ? view.Actor : null,
+            string? driver = view.Controls.FirstOrDefault(c => c.Vehicle == source.Source && c.Function == FunctionKind.Drive)?.Actor;
+            return new VehicleRow(source.Source, assignment.Side, driver,
                 own && assignment.Local, own ? assignment.Destination : null,
                 Sample: own ? view.Self : peer?.State, ReceivedUs: own ? view.SelfReceivedUs : peer?.ReceivedUs,
                 Access: source.Telemetry);
@@ -156,8 +165,19 @@ public partial class Battle
         }
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
-        if (page == Page.Card) Card(roster[selected]);
-        else if (page == Page.Messages) Messages(view ?? episode.View(Selected.Actor));
+        if (page == Page.Card && roster.Length == 0)
+        {
+            Line($"{Organization.RoleName(view!.Brief.Role)}   /   {view.Actor}", Teal, true);
+            Line("Нет источников телеметрии. Сообщения и задачи доступны отдельно.", Muted);
+            foreach (var task in view.Brief.Tasks) Line(TaskDescription(task));
+        }
+        else if (page == Page.Card) Card(Selected);
+        else if (page == Page.Messages)
+        {
+            if (view != null) Messages(view);
+            else if (Selected.Operator is { } driver) Messages(episode.View(driver));
+            else Line("Нет связанного актора. Выберите актора в списке представлений.", Muted);
+        }
         else Marks();
         panel.GetVScrollBar().Value = offset;
     }
@@ -166,9 +186,10 @@ public partial class Battle
     {
         if (row.World != null)
         {
+            if (row.Operator == null) return ("Нет связанного актора", false);
             if (row.Local) return ("Бортовая связь", false);
-            bool outbound = episode.Connection(row.Operator!, row.Vehicle);
-            bool inbound = episode.Connection(row.Vehicle, row.Operator!);
+            bool outbound = episode.Connection(row.Operator, row.Vehicle);
+            bool inbound = episode.Connection(row.Vehicle, row.Operator);
             return ((outbound, inbound) switch
             {
                 (true, true) => "Путь связи в обе стороны",
@@ -245,6 +266,7 @@ public partial class Battle
             if (!sample.NavigationAvailable) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
         else Line("Положение неизвестно", Muted);
+        if (row.Sample?.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", Teal);
         if ((row.World?.Flight ?? row.Sample?.Flight) is { } flight) Line(FlightLine(flight), Muted);
         if (row.Known)
         {
@@ -256,25 +278,42 @@ public partial class Battle
             if (row.World is { HasPayload: true } actual) Line($"Прочность нагрузки   {actual.Durability:0.0}", Muted);
             if (row.Sample?.LastResult is { } result)
                 Line($"Команда {(result.Accepted ? "принята" : "отклонена")}   ·   {At(result.AtUs)}   ·   {result.Reason}");
-            if (row.Sample?.Control is { } control)
-            {
-                if (!control.Drive.Active) Line("Управление движением приостановлено", Red);
-                if (!control.Payload.Active) Line("Управление нагрузкой приостановлено", Red);
-                if (!control.Nodes.Active) Line("Управление выносными узлами приостановлено", Red);
-            }
             IEnumerable<RemoteStatus> remotes = row.World != null ? episode.Nodes(row.Vehicle) : row.Sample!.Nodes;
             foreach (var node in remotes) Line(NodeStatus(node));
         }
         else Line("Состояние оборудования неизвестно", Muted);
-        if (view == null) Goal(row.Side);
+        if (view == null)
+        {
+            var assignments = episode.AssignmentsFor(row.Vehicle);
+            foreach (var kind in FunctionProfile.Kinds)
+            {
+                var grant = assignments.For(kind);
+                Line(AssignmentText(kind, grant.Number, grant.Actor));
+            }
+            foreach (var change in episode.Preparations.Where(p => p.Request.Vehicle == row.Vehicle))
+                Line($"Смена · {FunctionProfile.Label(change.Request.Function)} → {change.Request.Candidate} · до {At(change.DueUs)}", Teal);
+            Goal(row.Side);
+        }
         else
         {
+            foreach (var known in view.Controls.Where(c => c.Vehicle == row.Vehicle))
+                Line(AssignmentText(known.Function, known.Number, known.Actor));
             if (view.Contact is { } c && c.Source == row.Vehicle) Estimate(c, view.ContactReceivedUs!.Value);
             var stream = view.Streams.FirstOrDefault(s => s.Slice.Source == row.Vehicle);
             if (stream?.LastContact is { } mark && mark != view.Contact) Estimate(mark, stream.ContactReceivedUs!.Value);
             if (row.Vehicle == view.Assignment!.Vehicle)
                 Line($"Наблюдения   {view.Observations.Count}   ·   Входящие   {view.Inbox.Count}   ·   Отметки   {view.Marks.Length}", Teal);
         }
+    }
+
+    private static string AssignmentText(FunctionKind kind, long number, string? actor) =>
+        $"{FunctionProfile.Label(kind)} · №{number} · {actor ?? "не назначен"}";
+
+    private static string TaskDescription(KnownTask task)
+    {
+        string state = task.State switch { TaskState.Active => "действует", TaskState.Cancelled => "отменена", _ => "завершена" };
+        return $"Задача {task.Id} · {task.Author ?? "сценарий"} · {state} · {task.Text}" +
+            (task.Destination is { } target ? $" · {PositionText(target)}" : "");
     }
 
     private static string NodeStatus(RemoteStatus node)
@@ -331,7 +370,8 @@ public partial class Battle
             if (!string.IsNullOrEmpty(m.Text)) Line(m.Text);
             if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs);
         }
-        Line($"Наблюдения   /   {recipient.Assignment!.Vehicle}   ·   {recipient.Observations.Count}", Teal, true);
+        if (recipient.Assignment is { Vehicle.Length: > 0 } assignment)
+            Line($"Наблюдения   /   {assignment.Vehicle}   ·   {recipient.Observations.Count}", Teal, true);
         if (recipient.SelfReceivedUs is { } received) Line($"Снимок получен {At(received)}", Muted);
         foreach (var observation in recipient.Observations) Line(Report(observation));
         foreach (var stream in recipient.Streams)

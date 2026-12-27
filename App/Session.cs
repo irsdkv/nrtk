@@ -65,13 +65,13 @@ public partial class Battle
     {
         var cycle = episode.Cycle;
         string? selectedActor = perspectives[role]?.Actor;
-        bool VisibleToUser(ActorProfile profile) => selectedActor == null || selectedActor == profile.Actor;
+        bool VisibleToUser(ActorProfile profile) => episode.PlayerSide == null || episode.PlayerSide == profile.Side;
         bool Missing(ActorProfile profile) => !episode.Finished && profile.Program.External && !programs.ContainsKey(profile.Actor);
         var statuses = cycle.Status;
         bool Pending(ActorProfile profile) => cycle.TechnicalPause &&
             statuses.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
-        // Recovery is a local session operation. Unavailable processes outside
-        // this viewpoint get anonymous slots, never another actor's data.
+        // Recovery identifies programs by the user's session access. A player
+        // may restore an opponent's process through an anonymous slot only.
         var actors = episode.Scenario.Actors.Where(a => VisibleToUser(a) || Missing(a) || Pending(a)).ToArray();
         ShowSheet("Сеанс   /   Программы и восстановление");
         view = null;

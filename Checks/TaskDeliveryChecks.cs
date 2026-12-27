@@ -2,11 +2,16 @@ namespace Nrtk;
 
 static class TaskDeliveryChecks
 {
-    private sealed class Orders(PermissionKey key) : IActorProgram
+    private sealed class Orders(PermissionKey key, bool amendments = false) : IActorProgram
     {
         public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
         {
             string to = key.Endpoint;
+            if (amendments && call.Input.Actor == key.Actor && call.Id.Cycle == 1)
+                return new(new ProgramReply([
+                    new() { Task = new(to, "A", "Осмотреть склон", TaskOperation.Amend, new(30, 70)) },
+                    new() { Task = new(to, "A", "Осмотреть мост", TaskOperation.Amend, new(40, 80)) }
+                ], "Уточнение маршрута"));
             ActorAction? action = (call.Input.Actor == key.Actor, call.Input.NowUs / 1_000_000) switch
             {
                 (true, 0) => new() { Task = new(to, "A", Operation: TaskOperation.Cancel) },
@@ -88,5 +93,33 @@ static class TaskDeliveryChecks
             final.Permissions.Any(p => p.Key == key && !p.Allowed) &&
             battle.View(sender).Permissions.Any(p => p.Key == key && p.Allowed),
             "Completion clears the bound instruction. Foreign cancellation and an order revoked in transit fail locally.");
+
+        using var fast = Episode.Load(Read("catalog.json"), Scenario.Write(setup with { Mail = new(MessageBytes: 64) }));
+        fast.Bind(name, orders);
+        fast.Bind(sender, new Orders(key, amendments: true));
+        fast.Advance(1);
+        using var inflight = Episode.Resume(fast.Snapshot());
+        Bind(inflight);
+        inflight.Advance(1);
+        using var saved = Episode.Resume(inflight.Snapshot());
+        var deliveries = saved.EventsFor(name).Where(e => e.Task != null).ToArray();
+        var requests = saved.Events.Where(e => e.Kind == "task-request").ToArray();
+        var decision = saved.Events.Single(e => e.Source == sender && e.Decision?.Cycle == 1);
+        Check.That(requests.Length == 2 && decision.Order < requests[0].Order &&
+            deliveries is [{ TimeUs: 1_625_000 }, { TimeUs: 1_750_000 }] &&
+            deliveries.Select(e => e.Task).SequenceEqual(decision.Decision!.Reply!.Actions.Select(a => a.Task)) &&
+            saved.View(name).Brief.Tasks[0] is { Revision: 3, Text: "Осмотреть мост", Destination: { X: 40, Y: 80 } } &&
+            !saved.EventsFor(sender).Any(e => e.Task != null || e.Kind == "task") &&
+            !saved.EventsFor(source.Actors[1].Actor).Any(e => e.Task != null),
+            "The recipient keeps both amendments, including the destination superseded before the next decision.");
+        for (int i = 0; i < requests.Length; i++)
+        {
+            long id = requests[i].CommandId!.Value;
+            var arrival = saved.Events.Single(e => e.CommandId == id && e.Kind == "task-received");
+            Check.That(requests[i].Order < arrival.Order && arrival.Task == deliveries[i].Task &&
+                arrival.Order < saved.Events.Single(e => e.CommandId == id && e.Kind == "task").Order &&
+                id > uint.MaxValue && deliveries[i].CommandId == Message.Number(id),
+                "Each receipt precedes admission and exposes only the sender-local number to the recipient.");
+        }
     }
 }

@@ -104,6 +104,12 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         var remote = local ? ImmutableArray<string>.Empty : recipients.RemoveAll(a => OnSameVehicle(sender, a));
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
             body, confirm && !remote.IsEmpty ? profile.RetryUs : null, replaceKey);
+        if (body.Task is { } task)
+            journal.Add(now, "task-request", sender,
+                $"Запрос №{Message.Number(id)} · задача «{task.Id}» → {task.Recipient}", id, sender);
+        else if (body.Handover != null || body.PermissionChange != null)
+            journal.Add(now, "control-request", sender,
+                $"Распоряжение №{Message.Number(id)} → {recipients.Single()}", id, sender);
         bool hasLocal = remote.Length < recipients.Length;
         if (hasLocal)
         {

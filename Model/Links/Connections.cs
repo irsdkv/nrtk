@@ -163,7 +163,12 @@ public sealed partial class Episode
     {
         var body = message.Body;
         if (body.Handover != null || body.PermissionChange != null || body.ControlNotice != null)
+        {
+            if (body.ControlNotice == null)
+                journal.Add(NowUs, "control-received", recipient,
+                    $"Получено распоряжение №{Message.Number(message.Id)} · {message.Sender}", message.Id);
             return controls.Apply(message, recipient);
+        }
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
         {

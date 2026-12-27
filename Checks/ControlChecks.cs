@@ -64,12 +64,33 @@ static class ControlChecks
             local.Events.Count(e => e.Kind == "accepted") == 1 && local.Machines[0].Pose.Position != position,
             "Same-boundary orders use the new assignment, without cancelling the old accepted route.");
 
+        MixedReply(s);
         FutureVersions(s);
         HumanShift(s, Candidate);
         HumanShift(s, Manager);
         InFlight(s);
         LostReply(s);
         RevokeFeed(s);
+    }
+
+    private static void MixedReply(Scenario profile)
+    {
+        var manager = new Permission(Manager with { Actor = A });
+        using var started = Start(profile with { Permissions = [.. profile.Permissions, manager] },
+            new((actor, cycle) => actor == A && cycle == 1 ? [Move(), Transfer(1, null)] : []));
+        started.Advance(1);
+        using var saved = Episode.Resume(started.Snapshot());
+        var events = saved.Events;
+        var decision = events.Single(e => e.Source == A && e.Kind == "decision");
+        var request = events.Single(e => e.Kind == "control-request");
+        var receipt = events.Single(e => e.Kind == "control-received");
+        var release = events.Single(e => e.Kind == "assignment");
+        var command = events.Single(e => e.Request != null);
+        Check.That(decision.Order < request.Order && request.Order < receipt.Order && request.CommandId == receipt.CommandId &&
+            receipt.Order < release.Order && release.Order < command.Order && command.Request!.Assignment == 1 &&
+            command.Order < events.Single(e => e.Kind == "refused" && e.CommandId == command.CommandId).Order &&
+            !events.Any(e => e.Kind == "accepted") && saved.AssignmentsFor(Vehicle).Drive is { Actor: null, Number: 2 },
+            "A local release follows its decision and takes effect before the same reply's sole command.");
     }
 
     private static void FutureVersions(Scenario profile)

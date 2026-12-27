@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
@@ -20,7 +21,9 @@ public sealed record DecisionEvidence(long Cycle, int Attempt, string? Memory, P
 
 public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
     string Detail, long? CommandId, string? Audience, ActorView? Input = null, Command? Request = null,
-    DecisionEvidence? Decision = null, ObservationSlice? Live = null);
+    DecisionEvidence? Decision = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ObservationSlice? Live = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TaskOrder? Task = null);
 
 public sealed partial class Journal : IDisposable
 {
@@ -108,11 +111,12 @@ public sealed partial class Journal : IDisposable
 
     public void Add(long timeUs, string kind, string source, string detail,
         long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null,
-        DecisionEvidence? decision = null, ObservationSlice? live = null)
+        DecisionEvidence? decision = null, ObservationSlice? live = null, TaskOrder? task = null)
     {
         if (timeUs < 0 || tail.All.Count > 0 && tail.All[^1].TimeUs > timeUs)
             throw new ArgumentOutOfRangeException(nameof(timeUs));
-        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request, decision, live));
+        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request,
+            decision, live, task));
     }
 
     private void Append(Entry entry)

@@ -64,11 +64,14 @@ public sealed partial class Episode
         var order = message.Body.Task!;
         if (order.Recipient != recipient || order.Operation == TaskOperation.Complete)
             throw new InvalidDataException("Проверьте получателя и тип переданного поручения.");
-        ApplyTask(message.Sender, order);
+        journal.Add(NowUs, "task-received", message.Sender,
+            $"Получен запрос №{Message.Number(message.Id)} · задача «{order.Id}» → {recipient}",
+            message.Id, recipient, task: order);
+        ApplyTask(message.Sender, order, message.Id);
         return new();
     }
 
-    private string? ApplyTask(string sender, TaskOrder order)
+    private string? ApplyTask(string sender, TaskOrder order, long? messageId = null)
     {
         // Delivery and acceptance are separate. A receipt never grants access to a machine.
         bool Can(PermissionKind kind) => Allowed(new(sender, kind, order.Recipient));
@@ -83,7 +86,7 @@ public sealed partial class Episode
             _ => "Завершение"
         };
         journal.Add(NowUs, "task", sender,
-            $"{operation} задачи «{order.Id}» · {order.Recipient} · {reason ?? "принято"}", audience: order.Recipient);
+            $"{operation} задачи «{order.Id}» · {order.Recipient} · {reason ?? "принято"}", messageId, order.Recipient);
         return reason;
     }
 }

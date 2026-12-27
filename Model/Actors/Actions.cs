@@ -55,29 +55,33 @@ public sealed partial class Episode
     {
         // Only changes applied on board can affect the admission of this
         // group's commands. Remote orders keep their original queue order.
-        foreach (var result in group)
-            if (result.Reply != null)
-                foreach (var action in result.Reply.Actions)
-                    if (LocalChange(result.Call.Id.Actor, action))
-                        Dispatch(result.Call.Input, action, null);
+        HashSet<string>? recorded = null;
+        foreach (var (call, reply) in group)
+        {
+            if (reply == null) continue;
+            foreach (var action in reply.Actions)
+            {
+                if (!LocalChange(call.Id.Actor, action)) continue;
+                if ((recorded ??= []).Add(call.Id.Actor)) RecordDecision(call, reply, null);
+                Dispatch(call.Input, action, null);
+            }
+        }
 
         foreach (var (call, reply) in group)
         {
             string actor = call.Id.Actor;
             var input = call.Input;
             var actions = reply?.Actions ?? [];
-            var command = actions.Length > 0 ? Prepare(input, actions[0]) : null;
-            string source = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
-            if (input.Contact is { } mark) source += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
-            string number = command == null ? "" : $"№{Message.Number(command.Id)} ";
-            string reason = reply == null ? "Не успел" : actions.Length == 0 ? $"Нет действия · {reply.Reason}" : reply.Reason;
-            journal.Add(NowUs, "decision", actor, $"{number}{reason} · {source}",
-                command?.Id, actor, input, command, new(call.Id.Cycle, call.Id.Attempt, call.Memory, reply));
+            // Reserve a command number only at dispatch. A local change in a
+            // mixed reply can consume a number before the first command.
+            bool early = recorded?.Contains(actor) == true;
+            var command = !early && actions.Length > 0 ? Prepare(input, actions[0]) : null;
+            if (!early) RecordDecision(call, reply, command);
             for (int i = 0; i < actions.Length; i++)
             {
                 var action = actions[i];
                 if (LocalChange(actor, action)) continue;
-                if (i > 0)
+                if (early || i > 0)
                 {
                     command = Prepare(input, action);
                     if (command != null)
@@ -87,6 +91,18 @@ public sealed partial class Episode
                 Dispatch(input, action, command);
             }
         }
+    }
+
+    private void RecordDecision(ProgramCall call, ProgramReply? reply, Command? command)
+    {
+        var input = call.Input;
+        string actor = call.Id.Actor;
+        string source = input.Self == null ? "без собственного снимка" : $"снимок №{input.Self.Sequence}";
+        if (input.Contact is { } mark) source += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
+        string number = command == null ? "" : $"№{Message.Number(command.Id)} ";
+        string reason = reply == null ? "Не успел" : reply.Actions.Length == 0 ? $"Нет действия · {reply.Reason}" : reply.Reason;
+        journal.Add(NowUs, "decision", actor, $"{number}{reason} · {source}",
+            command?.Id, actor, input, command, new(call.Id.Cycle, call.Id.Attempt, call.Memory, reply));
     }
 
     private bool LocalChange(string actor, ActorAction action) =>

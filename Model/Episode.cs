@@ -404,6 +404,8 @@ public sealed partial class Episode : IDisposable
             if (pending != null) effects.Add(pending);
         }
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,
-            Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})"), command.Id);
+            command.Remote == null
+                ? Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})")
+                : Invariant($"№{Message.Number(command.Id)} {u.Result.Reason}"), command.Id);
     }
 }

@@ -1,0 +1,105 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Godot;
+using File = System.IO.File;
+
+namespace Nrtk;
+
+public partial class Battle : Control
+{
+    private Episode episode = null!;
+    private string catalogJson = "", scenarioJson = "";
+    private string? report;
+    private bool auto;
+    private long? cutReturnUs;
+
+    public override void _Ready()
+    {
+        try
+        {
+            string[] args = OS.GetCmdlineUserArgs();
+            for (int i = 0; i < args.Length; i++)
+                switch (args[i])
+                {
+                    case "--cut-return": cutReturnUs = 2_100_000; break;
+                    case "--auto": auto = true; break;
+                    case "--report" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): report = args[++i]; break;
+                    default: throw new ArgumentException($"Проверьте аргумент {args[i]}");
+                }
+
+            catalogJson = ReadResource("res://Scenario/catalog.json");
+            scenarioJson = ReadResource("res://Scenario/pass.json");
+            episode = Episode.Load(catalogJson, scenarioJson, cutReturnUs);
+            if (DisplayServer.GetName() == "headless")
+            {
+                episode.RunToEnd();
+                Finish();
+                GetTree().Quit();
+                return;
+            }
+
+            episode.Paused = !auto;
+            if (auto) episode.Speed = 8;
+            SetupWindow();
+        }
+        catch (Exception error)
+        {
+            Fail(error);
+        }
+    }
+
+    private static string ReadResource(string path)
+    {
+        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
+        if (file == null) throw new IOException($"Не удалось открыть {path} ({Godot.FileAccess.GetOpenError()})");
+        return file.GetAsText();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (episode.Paused || episode.Finished) return;
+        try
+        {
+            long previous = episode.NowUs;
+            episode.Advance(delta);
+            if (previous != episode.NowUs) Refresh();
+            if (episode.Finished) Finish();
+        }
+        catch (Exception error)
+        {
+            Fail(error);
+        }
+    }
+
+    private void Finish()
+    {
+        foreach (var result in episode.Results)
+            GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
+        if (report != null)
+        {
+            var run = new
+            {
+                episode.NowUs, episode.Scenario.Seed, CutReturnUs = cutReturnUs,
+                episode.Results, episode.Machines, episode.Events
+            };
+            var options = new JsonSerializerOptions
+            {
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                Converters = { new JsonStringEnumConverter<FunctionKind>() }
+            };
+            File.WriteAllText(report, JsonSerializer.Serialize(run, options));
+        }
+        if (auto) GetTree().Quit();
+    }
+
+    private void Fail(Exception error)
+    {
+        SetProcess(false);
+        string message = $"Ошибка прогона НРТК. {error.Message}";
+        GD.PrintErr(message);
+        if (!auto && DisplayServer.GetName() != "headless")
+            OS.Alert(message, "НРТК");
+        GetTree().Quit(1);
+    }
+}

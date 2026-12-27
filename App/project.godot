@@ -1,0 +1,21 @@
+config_version=5
+
+[application]
+config/name="НРТК · Долина"
+run/main_scene="res://Battle.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+run/max_fps=60
+
+[display]
+window/size/viewport_width=1160
+window/size/viewport_height=760
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[dotnet]
+project/assembly_name="Nrtk"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.09, 0.15, 0.16, 1)
+textures/vram_compression/import_etc2_astc=true

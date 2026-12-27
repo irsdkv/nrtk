@@ -10,7 +10,13 @@ public partial class Battle
     private string GroupState()
     {
         var cycle = episode.Cycle;
-        if (episode.Finished) return "Бой завершён";
+        if (episode.Finished)
+        {
+            if (episode.PlayerSide is not { } side) return "Бой завершён";
+            var result = episode.Results.Single(r => r.Side == side);
+            return (result.Achieved ? "Цель вашей стороны достигнута" : "Цель вашей стороны не достигнута") +
+                $"\n{result.Reason}";
+        }
         if (NeedsProgram) return "Подключите программы";
         if (cycle.TechnicalPause) return "Техническая пауза";
         if (cycle.Waiting)
@@ -45,10 +51,13 @@ public partial class Battle
         if (sessionState == null || sheet != null || diagnostics != null || workshop?.Visible == true) return;
         bool alert = !episode.Finished && (NeedsProgram || episode.Cycle.TechnicalPause);
         var mode = episode.Cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
-        string text = $"{mode}   ·   {GroupState()}";
+        bool playerResult = episode.Finished && episode.PlayerSide != null;
+        string text = playerResult ? GroupState() : $"{mode}   ·   {GroupState()}";
         if (sessionState.Text == text) return;
-        sessionState.Text = text;
-        sessionState.AddThemeColorOverride("font_color", alert ? Red : Muted);
+        sessionState.Text = sessionState.TooltipText = text;
+        sessionState.AddThemeFontSizeOverride("font_size", playerResult ? 13 : 14);
+        sessionState.AddThemeConstantOverride("line_spacing", 0);
+        sessionState.AddThemeColorOverride("font_color", playerResult ? Ink : alert ? Red : Muted);
         QueueRedraw();
     }
 
@@ -193,7 +202,7 @@ public partial class Battle
 
         updatePrograms = () =>
         {
-            state.Text = $"Пользовательская пауза\n{GroupState()}";
+            state.Text = episode.Finished ? GroupState() : $"Пользовательская пауза\n{GroupState()}";
             var actor = actors[choice.Selected];
             var call = cycle.Status.FirstOrDefault(s => s.Id.Actor == actor.Actor);
             bool pending = cycle.TechnicalPause && call is { Ready: false };

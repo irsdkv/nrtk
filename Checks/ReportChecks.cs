@@ -39,6 +39,17 @@ static class ReportChecks
                 "Each decision must reference only the prefix available to this actor at that time.");
         }
 
+        var side = scenario.Actors[0].Side;
+        using var player = Episode.Load(Read("catalog.json"), Scenario.Write(scenario with { PlayerSide = side }));
+        player.RunToEnd();
+        output.SetLength(0);
+        player.WriteReport(output);
+        using var summary = JsonDocument.Parse(output.ToArray());
+        Check.That(summary.RootElement.EnumerateObject().All(property =>
+                property.Name is "NowUs" or "ModelVersion" or "Mode" or "GroupWaitSeconds" or "PlayerSide" or "Results") &&
+            summary.RootElement.GetProperty("Results").EnumerateArray().Single().GetProperty("Side").GetString() == side,
+            "A player report contains only public settings and the outcome for the chosen side.");
+
         state["GroupWaitSeconds"] = 99;
         try
         {

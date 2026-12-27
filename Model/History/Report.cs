@@ -15,6 +15,15 @@ public sealed partial class Episode
 
     public void WriteReport(Stream stream)
     {
+        if (PlayerSide != null)
+        {
+            JsonSerializer.Serialize(stream, new
+            {
+                NowUs, ModelVersion, Cycle.Mode, GroupWaitSeconds, PlayerSide,
+                Results = Results.Where(result => result.Side == PlayerSide)
+            }, ReportOptions);
+            return;
+        }
         var run = new
         {
             NowUs, Scenario.Map, Scenario.Seed, CutReturnUs, ModelVersion, Cycle.Mode, GroupWaitSeconds,

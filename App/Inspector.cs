@@ -10,6 +10,8 @@ public partial class Battle
     private readonly Button[] roles = new Button[3], speeds = new Button[4], units = new Button[2];
     private Button play = null!, grid = null!, filter = null!;
     private RichTextLabel feed = null!;
+    private Label notice = null!;
+    private Godot.Timer hideNotice = null!;
     private Font bold = null!;
     private int role, selected, printed;
     private bool detailed;
@@ -26,15 +28,31 @@ public partial class Battle
         GetWindow().MinSize = new(928, 608);
         bold = new FontVariation { BaseFont = ThemeDB.FallbackFont, VariationEmbolden = 0.65f };
         relief = Relief.Render(episode.Terrain, MapSize);
-        play = MakeButton("Старт", 491, 17, 155, 42, Play);
+        play = MakeButton("Старт", 445, 17, 138, 42, Play);
         play.TooltipText = "Запуск и пауза · Пробел";
         Paint(play, Mint, Ink);
         for (int i = 0; i < speeds.Length; i++)
         {
             int speed = 1 << i;
-            speeds[i] = MakeButton($"{speed}×", 699 + i * 60, 19, 55, 38, () => SetSpeed(speed));
+            speeds[i] = MakeButton($"{speed}×", 595 + i * 48, 19, 43, 38, () => SetSpeed(speed));
         }
-        Paint(MakeButton("Сначала", 982, 19, 154, 38, Restart), new("34494a"), Colors.White);
+        Paint(MakeButton("Сначала", 800, 19, 96, 38, Restart), new("34494a"), Colors.White);
+        var save = MakeButton("Сохранить", 908, 19, 112, 38, Save);
+        var load = MakeButton("Загрузить", 1028, 19, 108, 38, LoadBattle);
+        save.TooltipText = "Записать бой поверх предыдущего сохранения · F5";
+        load.TooltipText = "Открыть сохранённый бой на паузе · F9";
+        Paint(save, new("34494a"), Colors.White);
+        Paint(load, new("34494a"), Colors.White);
+        notice = new Label
+        {
+            Position = new(50, 600), Size = new(580, 64), Visible = false, ClipText = true,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
+        };
+        AddChild(notice);
+        hideNotice = new Godot.Timer { OneShot = true };
+        hideNotice.Timeout += notice.Hide;
+        AddChild(hideNotice);
         for (int i = 0; i < roles.Length; i++)
         {
             int index = i;
@@ -93,6 +111,7 @@ public partial class Battle
     {
         if (episode.Finished) Restart();
         episode.Paused = !episode.Paused;
+        if (saveRequested) SavePending();
         RefreshControls();
     }
 
@@ -102,9 +121,24 @@ public partial class Battle
         RefreshControls();
     }
 
-    private void Restart()
+    private void Notify(string text, bool error = false)
     {
-        episode = Episode.Load(catalogJson, scenarioJson, cutReturnUs);
+        hideNotice.Stop();
+        var background = new StyleBoxFlat { BgColor = error ? Red : Ink };
+        background.SetCornerRadiusAll(6);
+        notice.AddThemeStyleboxOverride("normal", background);
+        notice.Text = text;
+        notice.Show();
+        if (!saveRequested) hideNotice.Start(error ? 8 : 4);
+    }
+
+    private void Restart() => Open(episode.Restart());
+
+    private void Open(Episode next)
+    {
+        saveRequested = false;
+        notice.Hide();
+        episode = next;
         episode.Paused = true;
         ResetFeed();
     }
@@ -135,6 +169,8 @@ public partial class Battle
         switch (key.Keycode)
         {
             case Key.Space: Play(); break;
+            case Key.F5: Save(); break;
+            case Key.F9: LoadBattle(); break;
             case Key.Key1: case Key.Key2: case Key.Key3: ChangeRole((int)(key.Keycode - Key.Key1)); break;
             case Key.Left: Select(0); break;
             case Key.Right: Select(1); break;
@@ -226,7 +262,7 @@ public partial class Battle
         ActorView? view = role == 0 ? null : episode.View(Selected.Actor);
         DrawMap(view);
         Text(708, 105, "ПРЕДСТАВЛЕНИЕ", 13, Muted, true);
-        if (role == 0 && cutReturnUs != null)
+        if (role == 0 && episode.CutReturnUs != null)
             Text(919, 105, "С разрывом обратного канала", 13, Red, true);
         RuleAt(166);
         if (view == null)

@@ -11,7 +11,7 @@ public partial class Battle : Control
     private Episode episode = null!;
     private string catalogJson = "", scenarioJson = "";
     private string? report;
-    private bool auto;
+    private bool auto, saveRequested;
     private long? cutReturnUs;
 
     public override void _Ready()
@@ -62,13 +62,56 @@ public partial class Battle : Control
         try
         {
             long previous = episode.NowUs;
-            episode.Advance(delta);
+            episode.Advance(delta, saveRequested);
+            if (saveRequested && episode.CanSave) Save();
             if (previous != episode.NowUs) Refresh();
             if (episode.Finished) Finish();
         }
         catch (Exception error)
         {
             Fail(error);
+        }
+    }
+
+    private void Save()
+    {
+        saveRequested = !episode.CanSave;
+        if (saveRequested)
+        {
+            SavePending();
+            return;
+        }
+        try
+        {
+            LocalFile.Write("battle", episode.Snapshot(), json => Episode.Resume(json));
+            Notify($"Бой сохранён   ·   {episode.NowUs / 1e6:0.######} с");
+        }
+        catch (Exception error)
+        {
+            Notify($"Не удалось сохранить бой. {LocalFile.Explain(error)}", true);
+        }
+    }
+
+    private void SavePending() => Notify(episode.Paused
+        ? "Сохранение ждёт продолжения боя. Нажмите «Продолжить»."
+        : "Бой ещё не сохранён. Ждём завершения текущего цикла.");
+
+    private void LoadBattle()
+    {
+        try
+        {
+            var json = LocalFile.Read("battle");
+            if (json == null)
+            {
+                Notify("Сохранённого боя пока нет.", true);
+                return;
+            }
+            Open(Episode.Resume(json));
+            Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
+        }
+        catch (Exception error)
+        {
+            Notify($"Не удалось загрузить бой. {LocalFile.Explain(error)}", true);
         }
     }
 
@@ -80,7 +123,7 @@ public partial class Battle : Control
         {
             var run = new
             {
-                episode.NowUs, episode.Scenario.Seed, CutReturnUs = cutReturnUs,
+                episode.NowUs, episode.Scenario.Seed, episode.CutReturnUs,
                 episode.Results, episode.Machines, episode.Events
             };
             var options = new JsonSerializerOptions

@@ -392,13 +392,26 @@ public partial class Battle
             feed.PushColor(source < 0 ? Ink : Team(source));
             feed.AddText((item.Kind == "start" ? episode.Terrain.Name : item.Source) + "   ");
             feed.Pop();
-            if (view == null && item.Kind is ("mail" or "board-received") &&
+            if (view == null && item.Kind is ("mail" or "board-received" or "live") &&
                 item.Audience is { } recipient && recipient != item.Source)
                 feed.AddText($"→ {recipient}   ");
             string detail = item.Detail;
             if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
             feed.AddText(detail + "\n");
-            if (detailed && item.Input is { } input && item.Decision is { } decision)
+            if (!detailed) continue;
+            if (item.Live is { } slice)
+                foreach (var observation in slice.Observations) feed.AddText(Report(observation, logged: true) + "\n");
+            if (item.Task is { } order)
+            {
+                string action = order.Operation switch
+                {
+                    TaskOperation.Assign => "Поставить", TaskOperation.Amend => "Изменить",
+                    TaskOperation.Cancel => "Отменить", _ => "Завершить"
+                };
+                feed.AddText(action + (order.Text.Length == 0 ? "" : $" · {order.Text}") +
+                    (order.Destination is { } point ? $" · {PositionText(point)}" : "") + "\n");
+            }
+            if (item.Input is { } input && item.Decision is { } decision)
             {
                 var brief = input.Brief;
                 feed.PushColor(Teal);

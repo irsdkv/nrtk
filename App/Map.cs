@@ -54,7 +54,7 @@ public partial class Battle
 
     private static readonly string[] Directions = ["В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ", "С", "СВ"];
 
-    private string Report(Observation observation)
+    private string Report(Observation observation, bool logged = false)
     {
         string channel = observation.Channel switch
         {
@@ -68,7 +68,8 @@ public partial class Battle
         string location = observation.Area is { } c
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"
             : observation.Sector is int sector ? $"сектор {Directions[sector]}" : "место неизвестно";
-        return $"№{observation.Measurement + 1} · {channel} · {source} · {Age(observation.SampleUs)} назад\n{observation.Type ?? "Тип неизвестен"} · {location}";
+        string when = logged ? $"замер {At(observation.SampleUs)}" : $"{Age(observation.SampleUs)} назад";
+        return $"№{observation.Measurement + 1} · {channel} · {source} · {when}\n{observation.Type ?? "Тип неизвестен"} · {location}";
     }
 
     private void DrawMap(ActorView? view)

@@ -1,16 +1,23 @@
 namespace Nrtk;
 
-// One fixed assembly, capable of pivoting on the spot.
+// Pivot-capable drive. Speed and rolling cost interpolate from the unloaded
+// reference assembly to its full additional capacity. Both directions use
+// the same limits. Grades are rise/run; a zero rough speed forbids entry.
 public sealed record DriveProfile(
     double SpeedMps, double TurnRadPerSec, double IdleWatts, double MaxWatts,
-    double JoulesPerMeter, double JoulesPerRadian, double MassKg, double UphillEfficiency, double RadiusM)
+    double JoulesPerMeter, double JoulesPerRadian, double MassKg, double UphillEfficiency, double RadiusM,
+    double? FullSpeedMps = null, double? FullJoulesPerMeter = null,
+    double RoughSpeedFactor = 0.5, double RoughCostFactor = 2, double MaxGrade = 1, double MaxCrossGrade = 1)
 {
     public void Validate()
     {
         double[] values = [SpeedMps, TurnRadPerSec, IdleWatts, MaxWatts,
-            JoulesPerMeter, JoulesPerRadian, MassKg, UphillEfficiency, RadiusM];
-        if (values.Any(v => !double.IsFinite(v) || v <= 0) || MaxWatts < IdleWatts || UphillEfficiency > 1)
-            throw new ArgumentException("Invalid drive limits, dimensions or energy profile.");
+            JoulesPerMeter, JoulesPerRadian, MassKg, UphillEfficiency, RadiusM, RoughCostFactor,
+            FullSpeedMps ?? SpeedMps, FullJoulesPerMeter ?? JoulesPerMeter];
+        double[] limits = [RoughSpeedFactor, MaxGrade, MaxCrossGrade];
+        if (values.Any(v => !double.IsFinite(v) || v <= 0) || MaxWatts < IdleWatts || UphillEfficiency > 1 ||
+            limits.Any(v => !double.IsFinite(v) || v < 0) || FullSpeedMps > SpeedMps || FullJoulesPerMeter < JoulesPerMeter)
+            throw new ArgumentException("Проверьте скорость, расход, мощность и ограничения движителя.");
     }
 }
 
@@ -18,55 +25,212 @@ public readonly record struct GroundStep(Pose Pose, double Watts, bool Blocked, 
 
 public static class GroundMotion
 {
-    // Predict only to the next change of motion, terrain or contact. The caller
-    // shortens the interval for shared battery exhaustion before committing it.
+    // A rigid hitch fixes horizontal distance and yaw. Trailer height follows
+    // its own support, independently of the pulling platform's height.
+    private static Transform3 Frame(Pose pose) => new(pose.Position.X, pose.Position.Y, 0, pose.Heading);
+
+    private static Part Support(AssemblyDesign design, string id)
+    {
+        if (!design.Towed(id)) return design.Root;
+        var part = design.Get(id);
+        while (part.Parent != design.Root.Id) part = design.Get(part.Parent!);
+        return part;
+    }
+
+    public static Transform3 World(Pose pose, Terrain terrain, AssemblyDesign design, string id)
+    {
+        var at = Frame(pose).Then(design.PoseOf(id));
+        var root = Support(design, id);
+        if (root == design.Root) return at with { Z = at.Z + terrain.HeightAt(pose.Position) };
+        var trailer = Frame(pose).Then(design.PoseOf(root.Id));
+        double ground = terrain.HeightAt(new(trailer.X, trailer.Y));
+        return at with { Z = ground + root.Profile.HeightM / 2 + at.Z - trailer.Z };
+    }
+
+    private static IEnumerable<Part> Mounted(AssemblyDesign design) =>
+        design.Parts.Where(p => design.OnBoard(p.Id) || design.Towed(p.Id));
+
+    // The platform, its drive and each trailer already have a support.
+    // Overhanging equipment must clear the ground under its own centre.
+    private static bool NeedsClearance(Part part, Part support) =>
+        part != support && (part.Cargo || part.Profile.Kind != PartKind.Drive);
+
+    public static Obstacle[] Bodies(Pose pose, Terrain terrain, AssemblyDesign design) =>
+        Mounted(design).Select(p => Obstacle.From(World(pose, terrain, design, p.Id), p.Profile)).ToArray();
+
+    public static bool CanStand(Pose pose, Terrain terrain, AssemblyDesign design,
+        IReadOnlyList<Obstacle>? obstacles = null)
+    {
+        if (!terrain.Contains(pose.Position)) return false;
+        foreach (var part in Mounted(design))
+        {
+            var at = Frame(pose).Then(design.PoseOf(part.Id));
+            if (!terrain.Contains(new(at.X, at.Y))) return false;
+        }
+        foreach (var part in Mounted(design))
+        {
+            var body = Obstacle.From(World(pose, terrain, design, part.Id), part.Profile);
+            if (!terrain.CanStand(body, obstacles) || NeedsClearance(part, Support(design, part.Id)) &&
+                body.Bottom(terrain) < terrain.HeightAt(body.Center) - 1e-9) return false;
+        }
+        return true;
+    }
+
+    // One track per support. Each ends at the first change of slope or cover.
+    private sealed record Track(Path2 Path, Point Slope, double Mass, double Rolling, double Heading,
+        (Obstacle Body, bool CheckGround)[] Bodies)
+    {
+        public double Rise(double t)
+        {
+            var at = Path.At(t);
+            return Slope.X * (at.X - Path.From.X) + Slope.Y * (at.Y - Path.From.Y);
+        }
+
+        public double Distance(double t, double rise)
+        {
+            double horizontal = Path.Turn == 0 ? double.Hypot(Path.Delta.X, Path.Delta.Y)
+                : Path.From.DistanceTo(Path.Pivot) * Math.Abs(Path.Turn);
+            return double.Hypot(horizontal * t, rise);
+        }
+
+        // Split a pivot at grade limits and height extrema. Ascending and
+        // descending halves of a trailer arc must never cancel each other.
+        public double GradeLimit(double limit, DriveProfile drive)
+        {
+            if (Path.Turn == 0 || Slope == default) return limit;
+            var cuts = new List<double>();
+            var forward = new Path2(new(Math.Cos(Heading), Math.Sin(Heading)), default, default, Path.Turn);
+            foreach (int side in new[] { -1, 1 })
+            {
+                forward.Crossings(cuts, Slope.X, Slope.Y, side * drive.MaxGrade);
+                forward.Crossings(cuts, Slope.Y, -Slope.X, side * drive.MaxCrossGrade);
+            }
+            if (Path.From != Path.Pivot)
+                Path.Crossings(cuts, Slope.Y, -Slope.X, Slope.Y * Path.Pivot.X - Slope.X * Path.Pivot.Y);
+            return cuts.Where(t => t > 1e-10 && t < limit).DefaultIfEmpty(limit).Min();
+        }
+
+        public bool Passable(double t, DriveProfile drive)
+        {
+            var (sin, cos) = Math.SinCos(Heading + t * Path.Turn);
+            return Math.Abs(Slope.X * cos + Slope.Y * sin) <= drive.MaxGrade + 1e-10 &&
+                Math.Abs(Slope.Y * cos - Slope.X * sin) <= drive.MaxCrossGrade + 1e-10;
+        }
+    }
+
+    // Propose only to the next event. The shared clock may shorten the
+    // interval for another consumer or source before committing this work.
     public static GroundStep Propose(Pose pose, Point? target, Terrain terrain, DriveProfile drive,
-        double maxWatts, long deltaUs)
+        double maxWatts, long deltaUs, AssemblyDesign? design = null,
+        IReadOnlyList<Obstacle>? obstacles = null, bool reverse = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deltaUs);
         double cap = Math.Min(maxWatts, drive.MaxWatts);
-        if (cap < drive.IdleWatts)
-            return new(pose, 0, false, false, deltaUs);
+        if (cap < drive.IdleWatts) return new(pose, 0, false, false, deltaUs);
         if (target is not Point goal || goal == pose.Position || cap == drive.IdleWatts)
             return new(pose, drive.IdleWatts, false, target == pose.Position, deltaUs);
 
         Point from = pose.Position;
         double heading = Math.Atan2(goal.Y - from.Y, goal.X - from.X);
+        if (reverse) heading = Math.IEEERemainder(heading + Math.PI, Math.Tau);
         double turn = Math.IEEERemainder(heading - pose.Heading, Math.Tau);
-        if (Math.Abs(turn) > 1e-9)
+        if (Math.Abs(turn) < 1e-9) turn = 0;
+        Point delta = turn == 0 ? new(goal.X - from.X, goal.Y - from.Y) : default;
+        double load = design?.LoadKg ?? 0;
+        double mass = design == null ? drive.MassKg : design.ReferenceKg + load;
+        if (design != null && (load < 0 || load > design.CapacityKg * (1 + 1e-12)))
+            throw new ArgumentException("Нагрузка выходит за пределы опорной комплектации.");
+        double q = design is { CapacityKg: > 0 } ? load / design.CapacityKg : 0;
+        double speed = drive.SpeedMps + q * ((drive.FullSpeedMps ?? drive.SpeedMps) - drive.SpeedMps);
+        double rolling = drive.JoulesPerMeter + q * ((drive.FullJoulesPerMeter ?? drive.JoulesPerMeter) - drive.JoulesPerMeter);
+
+        double limit = 1, speedFactor = double.PositiveInfinity;
+        var tracks = new List<Track>();
+        if (design == null)
+            AddTrack(from, pose.Heading, mass, rolling, [(new(from, drive.RadiusM, 1), false)]);
+        else
+            foreach (var group in Mounted(design).GroupBy(p => Support(design, p.Id)))
+            {
+                var bodies = group.Select(p => (Obstacle.From(World(pose, terrain, design, p.Id), p.Profile),
+                    NeedsClearance(p, group.Key))).ToArray();
+                if (group.Key == design.Root)
+                    AddTrack(from, pose.Heading, mass, rolling, bodies);
+                else
+                {
+                    var trailer = World(pose, terrain, design, group.Key.Id);
+                    AddTrack(new(trailer.X, trailer.Y), trailer.Yaw, design.MassKg(group.Key.Id),
+                        group.Key.Profile.TowJoulesPerMeter, bodies);
+                }
+            }
+
+        GroundStep Hold() => new(pose, drive.IdleWatts, true, false, deltaUs);
+        if (speedFactor == 0 || tracks.Any(track => !track.Passable(limit / 2, drive))) return Hold();
+
+        double stop = limit;
+        foreach (var track in tracks)
+            foreach (var (body, checkGround) in track.Bodies)
+                stop = terrain.Sweep(body, track.Path with { From = body.Center }, track.Path, track.Slope, obstacles, stop, checkGround);
+        if (stop <= 1e-12) return Hold();
+
+        // Linear work on a straight leg or a pivot without trailers. A trailer's
+        // altitude varies along its orbit, so solve the power limit on that arc.
+        double work = Work(stop);
+        var carrier = tracks.First(t => t.Path.From == from);
+        double seconds = turn == 0 ? carrier.Distance(stop, carrier.Rise(stop)) / (speed * speedFactor)
+            : Math.Abs(turn) * stop / drive.TurnRadPerSec;
+        double requiredUs = Math.Max(seconds, work / (cap - drive.IdleWatts)) * 1_000_000;
+        double eventUs = Math.Max(1, Math.Ceiling(requiredUs - 0.0001));
+        bool done = eventUs <= deltaUs;
+        long us = done ? (long)eventUs : deltaUs;
+        double t = done ? stop : stop * us / requiredUs;
+        if (!done && turn != 0 && tracks.Count > 1)
         {
-            var step = Limit(Math.Abs(turn), drive.TurnRadPerSec, drive.JoulesPerRadian);
-            double angle = step.Done ? heading : pose.Heading + turn * step.Fraction;
-            return new(new(from, angle), step.Watts, false, false, step.TimeUs);
+            double energy = (cap - drive.IdleWatts) * us / 1_000_000;
+            t = Math.Min(stop, stop * us / (seconds * 1_000_000));
+            if (Work(t) > energy)
+            {
+                double lo = 0, hi = t;
+                for (int i = 0; i < 48; i++)
+                {
+                    double mid = (lo + hi) / 2;
+                    if (Work(mid) > energy) hi = mid;
+                    else lo = mid;
+                }
+                t = lo;
+            }
+        }
+        double watts = drive.IdleWatts + Work(t) * 1_000_000 / us;
+        bool blocked = done && stop < limit;
+        bool finished = done && !blocked && (limit == 1 ||
+            (turn == 0 && carrier.Path.At(limit).DistanceTo(goal) < 1e-9));
+        Point end = turn == 0 && finished ? goal : carrier.Path.At(t);
+        double angle = turn == 0 || finished ? heading : pose.Heading + turn * t;
+        return new(new(end, angle), Math.Min(cap, watts), blocked, turn == 0 && finished, us);
+
+        void AddTrack(Point center, double yaw, double kg, double cost, (Obstacle, bool)[] bodies)
+        {
+            var path = new Path2(center, delta, from, turn);
+            limit = Math.Min(limit, terrain.SurfaceLimit(path));
+            var sample = path.At(limit / 2);
+            var slope = terrain.SlopeAt(sample);
+            bool rough = terrain.IsRough(sample);
+            speedFactor = Math.Min(speedFactor, rough ? drive.RoughSpeedFactor : 1);
+            if (rough) cost *= drive.RoughCostFactor;
+            var track = new Track(path, slope, kg, cost, yaw, bodies);
+            limit = track.GradeLimit(limit, drive);
+            tracks.Add(track);
         }
 
-        var (end, blocked) = terrain.FirstLeg(from, goal, drive.RadiusM);
-        if (blocked && from.DistanceTo(end) < 1e-9)
-            return new(pose, drive.IdleWatts, true, false, deltaUs);
-
-        bool rough = terrain.IsRough(new((from.X + end.X) / 2, (from.Y + end.Y) / 2));
-        double rise = terrain.HeightAt(end) - terrain.HeightAt(from);
-        double path = double.Hypot(from.DistanceTo(end), rise);
-        double cost = drive.JoulesPerMeter * (rough ? 2 : 1)
-            + drive.MassKg * 9.81 * Math.Max(0, rise) / (drive.UphillEfficiency * path);
-        var move = Limit(path, drive.SpeedMps * (rough ? 0.5 : 1), cost);
-        var position = move.Done ? end :
-            new Point(from.X + (end.X - from.X) * move.Fraction, from.Y + (end.Y - from.Y) * move.Fraction);
-        return new(new(position, heading), move.Watts, move.Done && blocked, position == goal, move.TimeUs);
-
-        // A metre of travel and a radian of rotation both have linear cost.
-        // Round only the event time up, paying variable energy for actual work.
-        (long TimeUs, double Fraction, double Watts, bool Done) Limit(double work, double rate, double unitCost)
+        double Work(double fraction)
         {
-            double speed = Math.Min(rate, (cap - drive.IdleWatts) / unitCost);
-            double requiredUs = work / speed * 1_000_000;
-            // Ignore sub-nanosecond coordinate drift at exact time boundaries.
-            double eventUs = Math.Max(1, Math.Ceiling(requiredUs - 0.0001));
-            bool done = eventUs <= deltaUs;
-            long us = done ? (long)eventUs : deltaUs;
-            double fraction = done ? 1 : us / requiredUs;
-            double watts = drive.IdleWatts + unitCost * work * fraction * 1_000_000 / us;
-            return (us, fraction, Math.Min(cap, watts), done);
+            double joules = drive.JoulesPerRadian * Math.Abs(turn) * fraction;
+            foreach (var track in tracks)
+            {
+                double rise = track.Rise(fraction);
+                joules += track.Rolling * track.Distance(fraction, rise)
+                    + track.Mass * 9.81 * Math.Max(0, rise) / drive.UphillEfficiency;
+            }
+            return joules;
         }
     }
 }

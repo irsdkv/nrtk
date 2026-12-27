@@ -1,8 +1,6 @@
 namespace Nrtk;
 
-public sealed record Obstacle(Point Center, double Radius, double Height);
-
-public sealed class Terrain
+public sealed partial class Terrain
 {
     public const string Id = "valley-1";
 
@@ -75,28 +73,33 @@ public sealed class Terrain
         return true;
     }
 
-    // The circular footprint also covers in-place turns. Sweep its centre against
-    // the map inset and expanded cylinders. Never slide or choose a detour.
-    internal (Point End, bool Blocked) FirstLeg(Point from, Point to, double radius)
+    internal Point SlopeAt(Point p)
     {
-        double stop = 1;
-        if (to.X < radius || to.X > Width - radius)
-            stop = (Math.Clamp(to.X, radius, Width - radius) - from.X) / (to.X - from.X);
-        if (to.Y < radius || to.Y > Height - radius)
-            stop = Math.Min(stop, (Math.Clamp(to.Y, radius, Height - radius) - from.Y) / (to.Y - from.Y));
-        foreach (var o in Obstacles)
-            if (Intersect(from, to, o.Center, o.Radius + radius, out double enter, out _))
-                stop = Math.Min(stop, enter);
+        int x = Math.Min((int)(p.X / Grid), Heights.GetLength(1) - 2);
+        int y = Math.Min((int)(p.Y / Grid), Heights.GetLength(0) - 2);
+        int shift = p.X / Grid - x + p.Y / Grid - y <= 1 ? 0 : 1;
+        return new((Heights[y + shift, x + 1] - Heights[y + shift, x]) / (double)Grid,
+            (Heights[y + 1, x + shift] - Heights[y, x + shift]) / (double)Grid);
+    }
 
-        double leg = stop;
-        foreach (double t in Crossings(from, to))
-            leg = Math.Min(leg, t);
-        Point end = Along(from, to, leg);
-        // A grid crossing at the destination can round just short of it.
-        // Snap only an unobstructed leg, never a physical contact.
-        if (stop == 1 && leg < 1 && end.DistanceTo(to) < 1e-9)
-            end = to;
-        return (end, stop < 1 && leg == stop);
+    internal double SurfaceLimit(Path2 path)
+    {
+        return SurfaceCuts(path).Where(t => t > 1e-10).DefaultIfEmpty(1).Min();
+    }
+
+    private List<double> SurfaceCuts(Path2 path)
+    {
+        if (path.Turn == 0) return [.. Crossings(path.From, path.At(1))];
+        if (path.From == path.Pivot) return [];
+        var cuts = new List<double>();
+        for (int line = 0; line <= Width + Height; line += Grid)
+        {
+            path.Crossings(cuts, 1, 0, line);
+            path.Crossings(cuts, 0, 1, line);
+            path.Crossings(cuts, 1, 1, line);
+        }
+        foreach (int edge in RoughEdges) path.Crossings(cuts, 1, 0, edge);
+        return cuts;
     }
 
     private static Point Along(Point a, Point b, double t) =>
@@ -106,7 +109,7 @@ public sealed class Terrain
     // crossing at the origin, including roundoff after the preceding leg.
     private IEnumerable<double> Crossings(Point a, Point b)
     {
-        for (int line = Grid; line < Width + Height; line += Grid)
+        for (int line = 0; line <= Width + Height; line += Grid)
         {
             double tx = (line - a.X) / (b.X - a.X);
             double ty = (line - a.Y) / (b.Y - a.Y);

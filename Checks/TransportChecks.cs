@@ -80,6 +80,7 @@ static class TransportChecks
         SharedRate(channels);
         CompletionLoss(channels[0]);
         Relay();
+        SharedPower();
     }
 
     private static void SharedRate(TransportLink[] links)
@@ -126,6 +127,62 @@ static class TransportChecks
             Check.That(net.Capture().Sent.Length == 2 * final && net.SentBytes == 2048,
                 "Sample both completion probabilities before releasing either transmitter, independent of steps.");
         }
+    }
+
+    private static void SharedPower()
+    {
+        // The only data route to the radio needs a powered camera. The radio
+        // itself still has direct control and higher priority on the 20 W source.
+        string file = Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json");
+        var build = Scenario.Read<Catalog>(File.ReadAllText(file)).Builds[0];
+        var d = AssemblyDesign.Standard();
+        d = d with
+        {
+            Parts = [.. d.Parts.Select(p => p.Id == "camera"
+                ? p with { Profile = p.Profile with { Power = new(Priority: 5, DemandWatts: 1) } } : p)],
+            Connections = [.. d.Connections.Where(c => c.To != "radio" || c.Service != Service.Data),
+                new("camera", "bus", "radio", "bus", Service.Data)]
+        };
+        var supply = build.Assembly.Battery with { OutputWatts = 20 };
+        build = build with { Design = d, Assembly = build.Assembly with { Battery = supply, TransmitWatts = 20 } };
+        build.Validate();
+        var terrain = new Terrain();
+        var journal = new Journal();
+        var unit = new BattleUnit(new("side", "operator", "a", default, false, false, Second, true),
+            new("a", build.Id, 1, new(new(15, 15), 0)), build, terrain, journal);
+        var nodes = new TerminalProfile[] { new("a", "a", "radio", 1024),
+            new("b", "", "", 1024, Station: new(unit.Position, "side", new())),
+            new("c", "", "", 1024, Station: new(unit.Position, "side", new())) };
+        var rack = new Terminals(nodes, [unit], terrain, journal, _ => []);
+        var net = new Transport(nodes, [new("ac", "a", "c", ["a"], 512, 0), new("bc", "b", "c", ["a"], 512, 0)],
+            Channels, rack.State, e => new(rack.DataRate(e.From, true), 1), new(1), journal, rack.Start, rack.Stop);
+        var delivered = new List<long>();
+        void Step(long now)
+        {
+            long elapsed = now - net.NowUs;
+            unit.Allocate().Consume(elapsed, 0);
+            rack.Advance(elapsed, now);
+            net.Advance(now, (_, _) => { });
+            net.Settle((_, _) => { }, (m, _) => delivered.Add(m.Id));
+            net.Start();
+        }
+        long initial = unit.Equipment.EnergyUj;
+        net.TrySend(Pair(), 1, "a", [new("c", "c")]);
+        net.TrySend(Pair(2) with { Sender = "b" }, 1, "b", [new("c", "c")]);
+        Step(0);
+        Check.That(!unit.Transmitting && !net.Emitting("a") && net.Emitting("b") && net.SentBytes == 0 &&
+            journal.For("a").Single().Kind == "queued", "An unfunded path must stay queued and release the channel.");
+        Step(2 * Second);
+        Check.That(unit.Equipment.EnergyUj == initial - 2 * Second && !unit.Transmitting,
+            "Only the camera draws standby power while the radio is blocked.");
+        unit.Assembly.Design = d with { Connections = [.. d.Connections.Select(c =>
+            c.To == "camera" && c.Service == Service.Power ? c with { From = "generator" } : c)] };
+        Step(2 * Second);
+        Step(4 * Second);
+        Check.That(delivered.SequenceEqual([2L, 1L]) && net.SentBytes == 2048 &&
+            unit.Equipment.EnergyUj == initial - 42 * Second &&
+            journal.For("a").Select(e => e.Kind).SequenceEqual(["queued", "sending", "sent"]),
+            "Restoring camera supply permits exactly one paid send before the original deadline.");
     }
 
     private static void Relay()

@@ -65,10 +65,16 @@ internal sealed partial class Transport
             var b = waiting[i];
             if (b.RecheckUs != long.MaxValue || b.Message.DeadlineUs <= NowUs) continue;
             var resources = Edge(b).Resources;
-            if (occupied.Overlaps(resources)) continue;
+            if (occupied.Overlaps(resources) || startSender?.Invoke(b.Node) == false) continue;
+            // Reserving TX power can starve a relay on the sender's own data bus.
+            // Commit the queue removal only if a recipient remains reachable.
             var chances = new double[b.Copies.Length];
             double rate = Refresh(b, chances);
-            if (rate <= 0 || startSender?.Invoke(b.Node) == false) continue;
+            if (rate <= 0)
+            {
+                if (startSender != null) stopSender?.Invoke(b.Node);
+                continue;
+            }
             occupied.UnionWith(resources);
             waiting.RemoveAt(i--);
             active.Add(new(b, chances, rate, NowUs, 0));

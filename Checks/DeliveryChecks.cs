@@ -15,6 +15,8 @@ static class DeliveryChecks
         };
         Delivery.Validate(scenario);
         InitialCapacity(scenario);
+        MixedGroup(scenario, false);
+        MixedGroup(scenario, true);
         Check.That(IsolatedReader(scenario, true) == IsolatedReader(scenario, false),
             "Sender history cannot distinguish a disconnected receiver from an unbound address.");
         Check.That(VisibleTraffic(scenario, false) == VisibleTraffic(scenario, true),
@@ -116,6 +118,44 @@ static class DeliveryChecks
             1024, 6_000_000);
         Until(26_000_000);
         Check.That(actions == 1 && !replies[^1].Accepted, "A newly received command expires at its exact admission boundary.");
+    }
+
+    private static void MixedGroup(Scenario setup, bool blocked)
+    {
+        var sender = setup.Actors[0] with { Local = true, Addresses = [new("team")] };
+        var scenario = setup with
+        {
+            Actors = [sender, sender with { Actor = "b" }, sender with { Actor = "remote", Local = false }],
+            Groups = [new("team", ["b", "remote"])]
+        };
+        using var journal = new Journal();
+        var t = new Transport([new("v", "", "", 1024), new("remote", "", "", 1024)],
+            [new("out", "v", "remote", ["radio"], 1024, 0), new("back", "remote", "v", ["radio"], 1024, 0)],
+            [new("radio", 1024)], _ => TerminalState.Ready, l => new(l.BytesPerSecond, 1), new Random(1), journal);
+        List<string> inbox = [];
+        var d = new Delivery(scenario, t, journal, () => t.NowUs, a => a == "remote" ? "remote" : "v",
+            (_, recipient) => { inbox.Add(recipient); return new(); }, (_, _, _) => { });
+        d.SetReceiveMail("b", !blocked);
+        long? id = d.SendMail("a", "team", "report", confirm: true);
+        Check.That(id != null && inbox.SequenceEqual(blocked ? [] : ["b"]) &&
+            d.Capture().Waiting.Single().RetryAt.Keys.SequenceEqual(["remote"]),
+            "Only the remote group member needs a queue slot and acknowledgement.");
+        scenario.Groups[0].Members[1] = "a";
+        t.Start();
+        t.Advance(500_000, d.Completed);
+        t.Restore(Scenario.Read<Transport.State>(Scenario.Write(t.Capture())));
+        d.Restore(Scenario.Read<Delivery.State>(Scenario.Write(d.Capture())));
+        d.SetReceiveMail("b", true);
+        t.Advance(1_000_000, d.Completed);
+        t.Settle(d.Completed, d.Receive);
+        t.Start();
+        t.Advance(1_062_500, d.Completed);
+        t.Settle(d.Completed, d.Receive);
+        Check.That(inbox.SequenceEqual(blocked ? ["remote"] : ["b", "remote"]) && t.SentBytes == 1088 &&
+            d.NextUs == long.MaxValue && d.Capture().Received.All(r =>
+                r.Message.Id == id && r.Message.Recipients.SequenceEqual(["b", "remote"])) &&
+            !journal.For("a").Single(e => e.Kind == "ack").Detail.Contains("remote"),
+            "Resume preserves one frozen group, without replaying onboard mail or disclosing the remote name.");
     }
 
     private static string IsolatedReader(Scenario setup, bool bound)

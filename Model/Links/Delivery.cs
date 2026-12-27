@@ -79,6 +79,13 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         bool confirm = false, string? replaceKey = null, bool local = false) =>
         Submit(sender, [recipient], body, bytes, lifetimeUs, confirm, replaceKey, local);
 
+    private bool OnSameVehicle(string sender, string recipient) =>
+        actors.TryGetValue(sender, out var a) && a.Local &&
+        actors.TryGetValue(recipient, out var b) && b.Local && a.Vehicle == b.Vehicle;
+
+    private bool NeedsAck(Message message, string recipient) =>
+        message.RetryUs != null && !OnSameVehicle(message.Sender, recipient);
+
     private long? Submit(string sender, ImmutableArray<string> recipients, MessageContent body,
         int bytes, long lifetimeUs, bool confirm, string? replaceKey, bool local)
     {
@@ -93,26 +100,27 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         }
         long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
-        if (!local && recipients.Length == 1 && actors.TryGetValue(sender, out var a) && a.Local &&
-            actors.TryGetValue(recipients[0], out var b) && b.Local && a.Vehicle == b.Vehicle)
-            local = true;
+        // Freeze the whole group in one operation. Only off-board copies compete for the sender's queue.
+        var remote = local ? ImmutableArray<string>.Empty : recipients.RemoveAll(a => OnSameVehicle(sender, a));
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
-            body, confirm && !local ? profile.RetryUs : null, replaceKey);
-        if (local)
+            body, confirm && !remote.IsEmpty ? profile.RetryUs : null, replaceKey);
+        bool hasLocal = remote.Length < recipients.Length;
+        if (hasLocal)
         {
             if (body.Command != null)
                 journal.Add(now, "local", sender, $"Команда №{Message.Number(id)} передана на борту {recipients.Single()}", id);
-            Receive(message, recipients.Single());
-            return id;
+            foreach (string address in recipients)
+                if (local || OnSameVehicle(sender, address)) Receive(message, address);
+            if (remote.IsEmpty) return id;
         }
         if (confirm && waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
         {
             journal.Add(now, "overflow", sender, "Достигнут предел ожиданий подтверждения", body.Command?.Id, sender);
-            return null;
+            return hasLocal ? id : null;
         }
         // A source waiting for a route owns queue space. An overflow owns neither space nor a retry.
-        var accepted = Transmit(message, 1, recipients);
-        if (accepted.Length == 0) return null;
+        var accepted = Transmit(message, 1, remote);
+        if (accepted.Length == 0) return hasLocal ? id : null;
         if (confirm)
             waiting.Add(id, new(message, 1, accepted.ToDictionary(a => a, _ => long.MaxValue)));
         return id;
@@ -205,7 +213,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
                 received[message.Id] = receipts == null ? [receipt] : [.. receipts, receipt];
             }
         }
-        if (message.RetryUs != null)
+        if (NeedsAck(message, address))
             Send(address, message.Sender, new(Ack: message.Id), profile.AckBytes, profile.AckLifetimeUs);
         respond(message, address, result);
     }
@@ -227,8 +235,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         // A late receipt can still be reported. It never restarts a wait or admits an expired command.
         if (!received.TryGetValue(id, out var receipts)) return;
         int index = Array.FindIndex(receipts, r => r.Recipient == sender);
-        if (index < 0 || receipts[index] is not { ConfirmedUs: null, Message.RetryUs: not null } receipt ||
-            receipt.Message.Sender != recipient) return;
+        if (index < 0 || receipts[index] is not { ConfirmedUs: null } receipt ||
+            receipt.Message.Sender != recipient || !NeedsAck(receipt.Message, sender)) return;
         receipts[index] = receipt with { ConfirmedUs = now };
         if (waiting.TryGetValue(id, out var pending))
         {
@@ -265,9 +273,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
                 m.Recipients.Length == 1 && m.Recipients[0] == c.Vehicle);
         foreach (var p in state.Waiting)
         {
-            if (!Valid(p.Message) || p.Message.RetryUs == null || p.Message.DeadlineUs <= now ||
+            if (!Valid(p.Message) || p.Message.DeadlineUs <= now ||
                 p.Attempt < 1 || p.RetryAt.Count == 0 ||
-                p.RetryAt.Any(a => a.Value <= now || !p.Message.Recipients.Contains(a.Key)) ||
+                p.RetryAt.Any(a => a.Value <= now || !p.Message.Recipients.Contains(a.Key) || !NeedsAck(p.Message, a.Key)) ||
                 !waiting.TryAdd(p.Message.Id, p with { RetryAt = new(p.RetryAt) }))
                 throw new InvalidDataException("Повреждены ожидания подтверждений.");
         }
@@ -276,15 +284,16 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         foreach (var receipt in state.Received)
         {
             var m = receipt.Message;
+            bool needsAck = NeedsAck(m, receipt.Recipient);
             if (!Valid(m) || !m.Recipients.Contains(receipt.Recipient) || receipt.ReceivedUs < m.CreatedUs ||
                 receipt.ReceivedUs > now || receipt.ReceivedUs >= m.DeadlineUs ||
-                m.RetryUs == null && receipt.ConfirmedUs != null ||
+                !needsAck && receipt.ConfirmedUs != null ||
                 receipt.ConfirmedUs < receipt.ReceivedUs || receipt.ConfirmedUs > now ||
                 receipt.Result.Action is { } action && action.CommandId != m.Id ||
                 receipt.Result.Reply is { } reply && reply.OperationId != m.Id ||
                 receipt.ReplyDelivered && receipt.Result.Reply == null ||
                 waiting.TryGetValue(m.Id, out var p) && (p.Message != m ||
-                    p.RetryAt.ContainsKey(receipt.Recipient) != (receipt.ConfirmedUs == null)) ||
+                    p.RetryAt.ContainsKey(receipt.Recipient) != (needsAck && receipt.ConfirmedUs == null)) ||
                 received.TryGetValue(m.Id, out var previous) &&
                     (previous[0].Message != m || previous.Any(r => r.Recipient == receipt.Recipient)))
                 throw new InvalidDataException("Повреждён результат получения сообщения.");

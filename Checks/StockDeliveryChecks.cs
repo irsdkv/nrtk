@@ -124,6 +124,29 @@ static class StockDeliveryChecks
         }
         Check.That(disconnected.Snapshot() == backup.Snapshot(), "Pending requests resume once.");
 
+        // Each 1.25 s leg fits the 1.5 s lifetime. The request leaves at 3 s,
+        // a whole decision interval after the supplier saw the letter.
+        var fast = remote with
+        {
+            Outages = [],
+            Mail = new(LifetimeUs: 1_500_000),
+            Resources = [new("send", 1024), new("back", 1024)],
+            Links = [new("in", actor, depot, ["send"], 1024, 250_000),
+                new("out", depot, actor, ["back"], 1024, 250_000)]
+        };
+        using var timely = Episode.Load(Read("catalog.json"), Scenario.Write(fast));
+        Check.That(timely.SendMail(manager, actor, letter) != null, "Send a request through the short-lived channel.");
+        timely.Advance(5);
+        using var inFlight = Episode.Resume(timely.Snapshot());
+        foreach (var run in new[] { timely, inFlight })
+        {
+            run.Advance(8);
+            Check.That(run.Inventory.Requests is [{ Author: "Альфа", Stage: StockStage.Ready }] &&
+                run.EventsFor(actor).Count(e => e.Kind == "stock-request") == 2,
+                "The supplier must allow both messages their lifetime from dispatch, including after resume.");
+        }
+        Check.That(timely.Snapshot() == inFlight.Snapshot(), "Both deliveries match across a save in the return leg.");
+
         var narrow = remote with
         {
             Outages = [],

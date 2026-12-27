@@ -10,6 +10,7 @@ public sealed partial record ActorView
 {
     public StockView Stock { get; init; } = StockView.Empty;
     public long MailLifetimeUs { get; init; }
+    public long DecisionIntervalUs { get; init; }
 }
 
 public sealed record StockReport(long OperationId, long SentUs, string Id, string Result, StockView? Ledger);

@@ -115,7 +115,8 @@ public sealed partial class ReferenceProgram
                 {
                     foreach (var grant in grants)
                         actions.Add(new() { StockQuery = new(grant.Key.Endpoint, grant.Key.Scope!) });
-                    memory = memory with { Read = i, QueryUs = view.NowUs };
+                    // Actions leave at the end of the decision interval.
+                    memory = memory with { Read = i, QueryUs = checked(view.NowUs + view.DecisionIntervalUs) };
                     return "Запрос остатков на складе";
                 }
                 if ((view.NowUs - asked.Value) / 2 < view.MailLifetimeUs)

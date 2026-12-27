@@ -202,7 +202,8 @@ public sealed partial class Episode
 
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
         .View(NowUs) with { Addresses = delivery.Addresses(actor),
-            Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs }));
+            Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs,
+            DecisionIntervalUs = Scenario.IntervalUs }));
 
     // A shared device remains local while offline. Only a ready path can
     // deliver, but losing power must not turn earlier receipts into remote ones.

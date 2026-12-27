@@ -13,10 +13,10 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         Assembly.Validate(fixedBattery: Design == null);
         Drive.Validate();
         Camera.Validate();
-        Effect.Validate();
         Radio.Validate();
         Design?.Validate();
         Equipment.Validate(this);
+        Payload.Validate(this);
     }
 }
 
@@ -36,15 +36,23 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
         Converters = { new JsonStringEnumConverter(allowIntegerValues: false) }
     };
 
-    public static T Read<T>(string json) where T : class =>
-        JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Пустой документ.");
+    public static T Read<T>(string json) where T : class
+    {
+        if (typeof(T) == typeof(Catalog))
+        {
+            using var file = JsonDocument.Parse(json);
+            if (!file.RootElement.TryGetProperty("Format", out var version) || version.GetInt32() != 2)
+                throw new InvalidDataException("Нужен каталог формата 2 с профилями доставки, нагрузки и воздействия.");
+        }
+        return JsonSerializer.Deserialize<T>(json, Options) ?? throw new JsonException("Пустой документ.");
+    }
 
     public static string Write<T>(T value) where T : class => JsonSerializer.Serialize(value, Options);
 
     // Resolve exactly one version for each fixed assignment, in scenario actor order.
     internal Build[] Resolve(Catalog catalog, Terrain terrain)
     {
-        if (Format != 1 || catalog.Format != 1 || Map != Terrain.Id)
+        if (Format != 1 || catalog.Format != 2 || Map != Terrain.Id)
             throw new InvalidDataException("Неизвестная версия файла или карта.");
         if (DurationUs <= 0 || IntervalUs <= 0 || CommandLifetimeUs <= 0)
             throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");
@@ -63,7 +71,8 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
             build.Validate();
             var r = build.Radio;
             long txUs = (Math.Max(r.CommandBytes, r.ReadingBytes) * 1_000_000L + r.BytesPerSecond - 1) / r.BytesPerSecond;
-            long[] times = [1_000_000, CommandLifetimeUs, build.Effect.DelayUs, build.Effect.BusyUs,
+            long[] times = [1_000_000, CommandLifetimeUs, build.Effect.Delivery.DelayUs,
+                build.Effect.Delivery.BusyUs, build.Effect.Impact.OutageUs,
                 txUs, r.LatencyUs, r.LifetimeUs];
             if (times.Max() > long.MaxValue - DurationUs)
                 throw new InvalidDataException("Время события выходит за пределы модельных часов.");
@@ -76,8 +85,7 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
             var goal = Goals.SingleOrDefault(g => g.Side == actor.Side);
             if (placement is null || !builds.TryGetValue((placement.BuildId, placement.Version), out var build))
                 throw new InvalidDataException($"Не найдена машина или версия сборки для {actor.Actor}.");
-            if (!terrain.CanStand(placement.Start.Position, build.Drive.RadiusM)
-                || !terrain.CanStand(actor.Destination, build.Drive.RadiusM))
+            if (!terrain.Contains(placement.Start.Position) || !terrain.Contains(actor.Destination))
                 throw new InvalidDataException($"Недопустимая точка старта или назначения для {actor.Vehicle}.");
             if (goal is null || goal.RadiusM <= 0 || !terrain.Contains(goal.Center))
                 throw new InvalidDataException($"Проверьте область цели стороны {actor.Side}.");

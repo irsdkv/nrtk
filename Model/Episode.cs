@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public sealed record Outcome(string Side, bool Achieved, string Reason);
 public sealed record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
-    bool Drive, bool Camera, bool Payload, double Durability);
+    bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true);
 
 public sealed class Episode
 {
@@ -12,37 +12,12 @@ public sealed class Episode
     private const long MaxStepUs = Second / 10;
     private readonly Journal journal = new();
     private readonly EpisodeRandom random;
-    private readonly Unit[] units;
+    private readonly BattleUnit[] units;
     private readonly List<PendingEffect> effects = [];
     private readonly long cutUs;
     private long boundaryUs;
     private long sampleUs;
     private double budgetUs;
-
-    private sealed class Unit(ActorProfile actor, Placement start, Build build, Journal journal)
-    {
-        public readonly ActorProfile Actor = actor;
-        public readonly Build Build = build;
-        public readonly Equipment Equipment = new(build.Assembly);
-        public readonly Payload Payload = new(build.Effect);
-        public readonly VehicleLink Link = new(actor.Actor, actor.Vehicle, build.Radio, journal);
-        public readonly Knowledge Knowledge = new(actor.Actor, actor.Vehicle);
-        public Pose Pose = start.Start;
-        public Point? Target;
-        public ActionResult? Result;
-        public GroundStep Motion;
-        public long RequestCount;
-        public ActorView? Input;
-        public Decision? Decision;
-
-        public int RadioWatts => Equipment.RadioWatts(Link.Transmitting);
-        public double DriveWatts => Math.Min(Build.Drive.MaxWatts, Equipment.DriveLimitWatts(RadioWatts));
-        public bool CanMove => DriveWatts > Build.Drive.IdleWatts;
-
-        public Machine Inspect() => new(Actor.Vehicle, Actor.Side, Pose, Equipment.EnergyUj, Equipment.Charges,
-            CanMove, Equipment.Available(FunctionKind.Camera),
-            Equipment.Available(FunctionKind.Payload), Payload.Durability);
-    }
 
     public static Episode Load(string catalogJson, string scenarioJson, long? cutReturnUs = null) =>
         new(Scenario.Read<Catalog>(catalogJson), Scenario.Read<Scenario>(scenarioJson), cutReturnUs);
@@ -51,11 +26,13 @@ public sealed class Episode
     {
         Scenario = scenario;
         var builds = scenario.Resolve(catalog, Terrain);
-        units = scenario.Actors.Select((actor, i) => new Unit(actor,
-            scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], journal)).ToArray();
-        if (units[0].Pose.Position.DistanceTo(units[1].Pose.Position) <
-            builds[0].Drive.RadiusM + builds[1].Drive.RadiusM)
-            throw new InvalidDataException("Машины пересекаются на старте.");
+        units = scenario.Actors.Select((actor, i) => new BattleUnit(actor,
+            scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
+        var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
+        if (loose.Any(body => !Terrain.CanStand(body)) ||
+            units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design, loose)) ||
+            !GroundMotion.CanStand(units[0].Pose, Terrain, units[0].Design, Bodies(units[1])))
+            throw new InvalidDataException("Проверьте размещение машин и свободных частей на старте.");
 
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
@@ -113,12 +90,23 @@ public sealed class Episode
     private long NextBoundaryUs => NowUs != boundaryUs ? boundaryUs :
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
+    private Obstacle[] Bodies(BattleUnit u) => GroundMotion.Bodies(u.Pose, Terrain, u.Design);
+    private BattleUnit Other(BattleUnit u) => u == units[0] ? units[1] : units[0];
+    private Obstacle[] OtherBodies(BattleUnit u) =>
+        [.. Bodies(Other(u)), .. Other(u).Mechanics.LooseBodies];
+
     private long PlanStep()
     {
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
-        foreach (var u in units) next = Math.Min(next, u.Link.NextUs);
+        var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
+        foreach (var u in units)
+        {
+            next = Math.Min(next, Math.Min(u.Link.NextUs, u.Payload.NextUs));
+            u.Power = u.Allocate();
+            u.Others = u.Mechanics.Capture().Active == null ? [] : OtherBodies(u);
+        }
         long elapsed = Math.Min(next - NowUs, MaxStepUs);
 
         // A turn, terrain change or battery cutoff on either machine shortens the
@@ -129,9 +117,12 @@ public sealed class Episode
             proposed = elapsed;
             foreach (var u in units)
             {
-                u.Motion = GroundMotion.Propose(u.Pose, u.Target, Terrain, u.Build.Drive,
-                    u.DriveWatts, elapsed);
-                elapsed = u.Equipment.LimitInterval(u.Motion.IntervalUs, u.RadioWatts + u.Motion.Watts);
+                var target = u.Mechanics.RequiresStop || u.Unavailable(FunctionKind.Drive, u.Power) != null
+                    ? null : u.Target;
+                u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
+                    u.Power.DriveWatts, elapsed, u.Design, loose);
+                elapsed = u.Power.LimitInterval(u.Motion.IntervalUs, u.Motion.Watts);
+                elapsed = u.Mechanics.LimitInterval(elapsed, u.Pose, u.Power.HasPower, u.Others);
             }
         } while (elapsed < proposed);
         return elapsed;
@@ -153,11 +144,15 @@ public sealed class Episode
         NowUs += elapsed;
         foreach (var u in units)
         {
-            bool powered = u.Equipment.Available(FunctionKind.Controller);
-            u.Equipment.Consume(elapsed, u.RadioWatts + u.Motion.Watts);
+            var before = u.Equipment.Sources;
+            u.Power.Consume(elapsed, u.Motion.Watts);
+            if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others) is { } detail)
+                journal.Add(NowUs, "mechanics", u.Actor.Vehicle, detail);
             u.Pose = u.Motion.Pose;
-            if (powered && !u.Equipment.Available(FunctionKind.Controller))
-                journal.Add(NowUs, "depleted", u.Actor.Vehicle, "Батарея разряжена");
+            foreach (var (start, end) in before.Zip(u.Equipment.Sources))
+                if (start.Running && !end.Running && end.FuelMl == 0 && end.EnergyUj == 0)
+                    journal.Add(NowUs, "depleted", u.Actor.Vehicle,
+                        start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
             if (u.Motion.Reached || u.Motion.Blocked)
             {
                 u.Target = null;
@@ -170,9 +165,10 @@ public sealed class Episode
     {
         if (NowUs == cutUs)
             journal.Add(NowUs, "cut", units[0].Actor.Vehicle, "Обратный канал отключён");
+        foreach (var u in units) u.Payload.Recover(NowUs, u.Actor.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
-            effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Pose.Position,
-                u.Build.Drive.RadiusM, u.Payload, u.Equipment)), Terrain, random, journal);
+            effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Design,
+                id => u.Mechanics.World(u.Pose, id), u.Payload)), Terrain, random, journal);
         effects.RemoveAll(e => e.DueUs == NowUs);
 
         // Finish transfers first. An admission or a sample can consume the last
@@ -182,14 +178,30 @@ public sealed class Episode
         {
             foreach (var u in units)
             {
-                if (!u.Equipment.Available(FunctionKind.Controller)) continue;
-                var other = u == units[0] ? units[1] : units[0];
+                var power = u.Allocate();
+                var problem = u.Unavailable(FunctionKind.Controller, power);
+                if (problem != u.SampleProblem)
+                {
+                    u.SampleProblem = problem;
+                    if (problem != null)
+                        journal.Add(NowUs, "sample.missed", u.Actor.Vehicle, $"Нет снимка · контроллер · {problem}");
+                }
+                if (problem != null) continue;
+                string? unavailable = u.Unavailable(FunctionKind.Camera, power);
+                Transform3? aperture = unavailable == null
+                    ? u.Mechanics.World(u.Pose, u.Design.Owner(FunctionKind.Camera)!.Id) : null;
                 var reading = Camera.Sample(u.Actor.Vehicle, NowUs / Second + 1, NowUs, u.Pose,
-                    other.Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random);
-                if (reading.Self.Drive != u.CanMove)
-                    reading = reading with { Self = reading.Self with { Drive = u.CanMove } };
+                    Other(u).Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random,
+                    aperture, unavailable == null);
+                var state = u.Inspect();
+                reading = reading with { Self = reading.Self with
+                {
+                    Drive = state.Drive, Camera = state.Camera, Payload = state.Payload,
+                    HasBattery = state.HasBattery, HasPayload = state.HasPayload, Charges = state.HasPayload ? state.Charges : 0
+                } };
+                string result = unavailable ?? (reading.Contact == null ? "отметки нет" : "отметка есть");
                 journal.Add(NowUs, "sample", u.Actor.Vehicle,
-                    Invariant($"Снимок №{reading.Self.Sequence} · сигнал {reading.Raw:0.###} · отметка {(reading.Contact == null ? "нет" : "есть")}"));
+                    Invariant($"Снимок №{reading.Self.Sequence} · сигнал {reading.Raw:0.###} · {result}"));
                 if (u.Actor.Local) Receive(u, reading);
                 else u.Link.Send(reading);
             }
@@ -205,14 +217,12 @@ public sealed class Episode
             {
                 var goal = Scenario.Goals.Single(g => g.Side == u.Actor.Side);
                 bool inside = u.Pose.Position.DistanceTo(goal.Center) <= goal.RadiusM;
-                bool achieved = inside && (goal.Function == FunctionKind.Drive
-                    ? u.CanMove : u.Equipment.Available(goal.Function));
+                string? problem = u.Unavailable(goal.Function, u.Allocate());
+                bool achieved = inside && problem == null;
                 string reason = !inside ? "Машина вне области" :
                     achieved ? "Машина в области, функция доступна" :
-                    goal.Function == FunctionKind.Payload && u.Payload.Durability == 0 ? "Нагрузка повреждена" :
-                    goal.Function == FunctionKind.Payload && u.Equipment.Charges == 0 ? "Заряды закончились" :
-                    goal.Function == FunctionKind.Drive && u.Equipment.EnergyUj > 0 ? "Не хватает мощности" :
-                    "Недостаточно энергии";
+                    goal.Function == FunctionKind.Payload && u.HasPayload && u.Payload.Durability == 0
+                        ? "Нагрузка повреждена" : problem!;
                 journal.Add(NowUs, "goal", goal.Side, reason);
                 return new Outcome(goal.Side, achieved, reason);
             }).ToArray();
@@ -222,11 +232,14 @@ public sealed class Episode
     private void AdvanceLinks(bool startQueued)
     {
         foreach (var u in units)
-            u.Link.Advance(NowUs, u.Equipment.Available(FunctionKind.Radio), u != units[0] || NowUs < cutUs,
-                command => Admit(u, command), reading => Receive(u, reading), startQueued);
+        {
+            var rates = u.RadioRates();
+            u.Link.Advance(NowUs, rates.Command > 0 || rates.Reading > 0, u != units[0] || NowUs < cutUs,
+                command => Admit(u, command), reading => Receive(u, reading), startQueued, rates.Command, rates.Reading);
+        }
     }
 
-    private void Receive(Unit u, Reading reading)
+    private void Receive(BattleUnit u, Reading reading)
     {
         if (!u.Knowledge.Receive(reading, NowUs)) return;
         var state = reading.Self;
@@ -234,12 +247,12 @@ public sealed class Episode
             ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
         string receipt = state.LastResult is { } result ? $" · №{result.CommandId} {result.Reason}" : "";
         if (!state.Payload)
-            receipt += state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
+            receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
         journal.Add(NowUs, "telemetry", u.Actor.Vehicle, $"Снимок №{state.Sequence}{contact}{receipt}",
             state.LastResult?.CommandId, u.Actor.Actor);
     }
 
-    private void Apply(Unit u)
+    private void Apply(BattleUnit u)
     {
         var decision = u.Decision!;
         var input = u.Input!;
@@ -260,22 +273,25 @@ public sealed class Episode
         else u.Link.Send(command);
     }
 
-    private void Admit(Unit u, Command command)
+    private void Admit(BattleUnit u, Command command)
     {
         string? reason = Operators.Rejection(u.Actor, command, NowUs);
-        if (!u.Equipment.Available(FunctionKind.Controller))
+        var power = u.Allocate();
+        if (u.Unavailable(FunctionKind.Controller, power) != null)
             reason = "Контроллер недоступен";
         if (reason != null)
             u.Result = new(command.Id, false, reason, NowUs);
         else if (command.Function == FunctionKind.Drive)
         {
-            bool allowed = u.CanMove;
+            bool allowed = u.Unavailable(FunctionKind.Drive, power) == null;
             if (allowed) u.Target = command.Target == u.Pose.Position ? null : command.Target;
             u.Result = new(command.Id, allowed, allowed ? "Движение принято" : "Привод недоступен", NowUs);
         }
+        else if (u.Unavailable(FunctionKind.Payload, power) is { } problem)
+            u.Result = new(command.Id, false, $"Нагрузка недоступна · {problem}", NowUs);
         else
         {
-            u.Result = u.Payload.TryApply(command, NowUs, u.Pose.Position, Terrain, u.Equipment, out var pending);
+            u.Result = u.Payload.TryApply(command, NowUs, u.Origin(FunctionKind.Payload), Terrain, u.Equipment, out var pending);
             if (pending != null) effects.Add(pending);
         }
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,

@@ -41,6 +41,8 @@ public static class Operators
             return new(new(FunctionKind.Drive, profile.Destination), "Движение к цели");
         if (!profile.CanUsePayload)
             return new(null, "Нет права на воздействие");
+        if (!self.HasPayload)
+            return new(null, "Нагрузка не установлена");
         if (self.Charges <= 0)
             return new(null, "Заряды закончились");
         if (!self.Payload)

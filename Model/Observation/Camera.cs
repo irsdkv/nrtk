@@ -16,12 +16,15 @@ public static class Camera
 {
     // One call per model second. Only a processed contact is exposed to the operator.
     public static Reading Sample(string vehicle, long sequence, long nowUs, Pose pose, Point target,
-        CameraProfile profile, Equipment equipment, ActionResult? lastResult, Terrain ground, Random random)
+        CameraProfile profile, Equipment equipment, ActionResult? lastResult, Terrain ground, Random random,
+        Transform3? aperture = null, bool enabled = true)
     {
-        // Equal-size vehicles in daylight. Only distance and opaque obstacles attenuate this profile.
+        // Navigation estimates the carrier. The sensor measures from its actual mount.
+        Point origin = aperture is { } at ? new(at.X, at.Y) : pose.Position;
+        double height = aperture is { } sensor ? sensor.Z - ground.HeightAt(origin) : 1;
         double raw = 0;
-        if (equipment.TrySample() && ground.HasLineOfSight(pose.Position, target))
-            raw = profile.Quality * Math.Max(0, 1 - pose.Position.DistanceTo(target) / profile.RangeMeters);
+        if (enabled && equipment.TrySample() && ground.HasLineOfSight(origin, target, height))
+            raw = profile.Quality * Math.Max(0, 1 - origin.DistanceTo(target) / profile.RangeMeters);
 
         Contact? contact = null;
         if (raw > 0 && random.NextDouble() < raw)

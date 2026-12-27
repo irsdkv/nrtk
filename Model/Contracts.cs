@@ -21,7 +21,7 @@ public sealed record ActionResult(long CommandId, bool Accepted, string Reason, 
 
 public sealed record Telemetry(string Vehicle, long Sequence, long SampleUs, Pose Pose,
     long EnergyUj, int Charges, bool Drive, bool Camera, bool Payload,
-    ActionResult? LastResult, double ErrorM = 0);
+    ActionResult? LastResult, double ErrorM = 0, bool HasBattery = true, bool HasPayload = true);
 
 // Source identifies the observer. A contact is an estimate without a world object ID.
 public sealed record Contact(string Source, long SampleUs, Point Estimate, double ErrorM);

@@ -1,5 +1,5 @@
 {
-  "Format": 1,
+  "Format": 2,
   "Builds": [
     {
       "Id": "Гранит",
@@ -12,11 +12,13 @@
         "Charges": 4
       },
       "Drive": {
-        "SpeedMps": 3,
+        "SpeedMps": 3.75,
+        "FullSpeedMps": 2.25,
         "TurnRadPerSec": 1.6,
         "IdleWatts": 40,
         "MaxWatts": 460,
-        "JoulesPerMeter": 108,
+        "JoulesPerMeter": 72,
+        "FullJoulesPerMeter": 144,
         "JoulesPerRadian": 32,
         "MassKg": 30,
         "UphillEfficiency": 0.8,
@@ -29,14 +31,9 @@
         "NavigationErrorMeters": 0.1
       },
       "Effect": {
-        "DelayUs": 500000,
-        "BusyUs": 3000000,
-        "HitChance": 0.95,
-        "Energy": 10,
-        "TransmissionPerM": 0.999,
-        "DamagePerEnergy": 1,
-        "Durability": 12,
-        "Armor": 0.1
+        "Delivery": { "Method": "Точечная", "DelayUs": 500000, "BusyUs": 3000000, "HitChance": 0.95 },
+        "Load": { "Name": "Учебный заряд", "Energy": 10, "TransmissionPerM": 0.999 },
+        "Impact": { "DamagePerEnergy": 1, "OutageUs": 0 }
       },
       "Radio": {
         "BytesPerSecond": 512,

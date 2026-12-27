@@ -1,0 +1,106 @@
+namespace Nrtk;
+
+// One installed assembly with its operator, communication endpoint and local state.
+internal sealed class BattleUnit
+{
+    public readonly ActorProfile Actor;
+    public readonly Build Build;
+    public readonly AssemblyRuntime Assembly;
+    public readonly Equipment Equipment;
+    public readonly Mechanics Mechanics;
+    public readonly Payload Payload;
+    public readonly VehicleLink Link;
+    public readonly Knowledge Knowledge;
+    public Pose Pose;
+    public Point? Target;
+    public ActionResult? Result;
+    public string? SampleProblem;
+    public long RequestCount;
+    public ActorView? Input;
+    public Decision? Decision;
+
+    // Proposals are recalculated before every step and never persisted.
+    public GroundStep Motion;
+    public PowerPlan Power = null!;
+    public Obstacle[] Others = [];
+
+    public BattleUnit(ActorProfile actor, Placement start, Build build, Terrain terrain, Journal journal)
+    {
+        Actor = actor;
+        Build = build;
+        Pose = start.Start;
+        Assembly = AssemblyRuntime.Create(actor.Vehicle, build);
+        Payload = new(build.Effect, Design);
+        Equipment = new(build, Assembly) { Operational = Payload.Operational };
+        Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
+        Knowledge = new(actor.Actor, actor.Vehicle);
+        Link = new(actor.Actor, actor.Vehicle, build.Radio, journal);
+    }
+
+    public AssemblyDesign Design => Assembly.Design;
+    public bool HasPayload => Design.Owner(FunctionKind.Payload) is { } part && Design.Installed(part.Id);
+    public bool HasBattery => Design.Parts.Any(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id));
+
+    public PowerPlan Allocate(bool? transmit = null) =>
+        Equipment.Plan(transmit ?? Link.Transmitting, driving: true, Mechanics.Requests);
+
+    private bool Online(string id, PowerPlan power) =>
+        Design.Installed(id) && Equipment.HasSupply(id, power);
+
+    public string? Unavailable(FunctionKind function, PowerPlan power) =>
+        function == FunctionKind.Radio ? RadioRates().Problem : DeviceProblem(function, power);
+
+    private string? DeviceProblem(FunctionKind function, PowerPlan power)
+    {
+        if (Design.Owner(function) is not { } part || !Design.Installed(part.Id))
+            return "Устройство не установлено";
+        if (!Payload.Operational(Design.Root.Id) || !Payload.Operational(part.Id))
+            return "Устройство выведено из строя";
+        if (function == FunctionKind.Payload && Equipment.Charges == 0)
+            return "Заряды закончились";
+        if (!Equipment.Available(function) || !power.Supplied(part.Id))
+            return "Нет питания";
+        if (function == FunctionKind.Controller) return null;
+        if (Design.Owner(FunctionKind.Controller) is not { } controller ||
+            !Equipment.Available(FunctionKind.Controller) || !power.Supplied(controller.Id))
+            return "Контроллер недоступен";
+        if (!Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power)))
+            return "Нет канала управления";
+        if (function == FunctionKind.Camera &&
+            !Design.Linked(part.Id, controller.Id, Service.Data, id => Online(id, power)))
+            return "Нет канала данных камеры";
+        if (function == FunctionKind.Drive && power.DriveWatts <= Build.Drive.IdleWatts)
+            return "Не хватает мощности";
+        return null;
+    }
+
+    public (double Command, double Reading, string? Problem) RadioRates()
+    {
+        var power = Allocate(transmit: true);
+        if (DeviceProblem(FunctionKind.Radio, power) is { } problem) return (0, 0, problem);
+        if (!power.Radio) return (0, 0, "Не хватает мощности передатчику");
+        string radio = Design.Owner(FunctionKind.Radio)!.Id;
+        string controller = Design.Owner(FunctionKind.Controller)!.Id;
+        bool Active(string id) => Online(id, power);
+        double command = VehicleLink.DataRate(Design, radio, controller, Active);
+        double reading = VehicleLink.DataRate(Design, controller, radio, Active);
+        // A one-way link still carries its surviving traffic. The two-way
+        // radio function is only fully usable when both paths are live.
+        return (command, reading, command == 0 ? "Нет канала данных для команд" :
+            reading == 0 ? "Нет канала данных для телеметрии" : null);
+    }
+
+    public Point Origin(FunctionKind function)
+    {
+        var at = Mechanics.World(Pose, Design.Owner(function)!.Id);
+        return new(at.X, at.Y);
+    }
+
+    public Machine Inspect()
+    {
+        var power = Allocate();
+        return new(Actor.Vehicle, Actor.Side, Pose, Equipment.EnergyUj, Equipment.Charges,
+            Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
+            Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload);
+    }
+}

@@ -91,8 +91,11 @@ static class EpisodeChecks
             "The actor log cannot disclose a cut, remote arrival, damage or later measurements.");
 
         CheckPower(JsonNode.Parse(catalog)!, JsonNode.Parse(scenario)!);
+        CheckRoutes(Scenario.Read<Catalog>(catalog).Builds[0], Scenario.Read<Scenario>(scenario));
+        CheckStandby(Scenario.Read<Catalog>(catalog).Builds[0], Scenario.Read<Scenario>(scenario));
         var input = JsonNode.Parse(scenario)!;
         input["DurationUs"] = 25_500_000;
+        input["Goals"]![1]!["Function"] = "Drive";
         var partial = Episode.Load(catalog, input.ToJsonString());
         partial.RunToEnd();
         Check.That(partial.CanSave && partial.NowUs == 25_500_000 && partial.Events.Count(e => e.Kind == "decision") == 50 &&
@@ -113,6 +116,66 @@ static class EpisodeChecks
             throw new InvalidOperationException("A missing heading cannot silently default to zero.");
         }
         catch (JsonException) { }
+    }
+
+    private static void CheckStandby(Build build, Scenario scenario)
+    {
+        // Two individually usable devices share a source. Sample admission and
+        // delivered status must agree with the controller's actual allocation.
+        var design = AssemblyDesign.Standard();
+        foreach (string id in new[] { "controller", "camera" })
+        {
+            var part = design.Get(id);
+            var power = new PowerProfile(DemandWatts: 30, Priority: id == "controller" ? -2 : -1);
+            design.Parts[Array.IndexOf(design.Parts, part)] = part with { Profile = part.Profile with { Power = power } };
+        }
+        scenario.Actors[0] = scenario.Actors[0] with { Local = true };
+        Episode Start(int watts)
+        {
+            var supply = build.Assembly with { Battery = build.Assembly.Battery with { OutputWatts = watts } };
+            var version = build with { Assembly = supply, Design = design };
+            return Episode.Load(Scenario.Write(new Catalog(2, [version])), Scenario.Write(scenario));
+        }
+
+        var denied = Start(40);
+        var restored = Start(60);
+        var actor = scenario.Actors[0].Actor;
+        Check.That(denied.View(actor).Self is { Camera: false } &&
+            denied.Machines[0].EnergyUj == build.Assembly.Battery.CapacityUj &&
+            restored.View(actor).Self is { Camera: true } &&
+            restored.Machines[0].EnergyUj == build.Assembly.Battery.CapacityUj - build.Assembly.SampleUj,
+            "Denied standby cannot spend sample energy; restoring the shared budget admits exactly one draw.");
+    }
+
+    private static void CheckRoutes(Build build, Scenario scenario)
+    {
+        var actor = scenario.Actors[0];
+        scenario.Goals[0] = scenario.Goals[0] with { RadiusM = 100, Function = FunctionKind.Radio };
+        var installed = AssemblyDesign.Standard();
+        var relay = installed with
+        {
+            Connections = [.. installed.Connections.Where(c => c.From != "radio" || c.Service != Service.Data),
+                new("radio", "bus", "camera", "bus", Service.Data)]
+        };
+        Episode Run(AssemblyDesign design)
+        {
+            var battle = Episode.Load(Scenario.Write(new Catalog(2, [build with { Design = design }])),
+                Scenario.Write(scenario with { DurationUs = 4_000_000 }));
+            battle.RunToEnd();
+            return battle;
+        }
+
+        var healthy = Run(relay);
+        var failed = Run(relay.Cut(relay.Connections.Single(c => c.Service == Service.Power && c.To == "camera")));
+        Check.That(healthy.Results[0].Achieved && healthy.Events.Any(e => e.Kind == "accepted") &&
+            !failed.Results[0].Achieved && !failed.Events.Any(e => e.Kind == "accepted") &&
+            failed.View(actor.Actor).Self is { Camera: false },
+            "An unpowered command relay cannot carry orders or satisfy a two-way goal. Return telemetry still works.");
+
+        var off = Run(relay.Cut(relay.Connections.Single(c => c.Service == Service.Power && c.To == "controller")));
+        Check.That(off.Events.Count(e => e.Kind == "sample.missed" && e.Source == actor.Vehicle) == 1 &&
+            off.EventsFor(actor.Actor).All(e => e.Kind != "sample.missed") && off.View(actor.Actor).Self == null,
+            "Log a controller outage once at startup without telling the operator why readings stopped.");
     }
 
     private static void CheckPower(JsonNode catalog, JsonNode scenario)

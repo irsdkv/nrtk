@@ -7,45 +7,81 @@ static class EffectsChecks
         var terrain = new Terrain();
         var random = new CountingRandom();
         var journal = new Journal();
-        var supply = new AssemblyProfile(new BatteryProfile(1000, 10), 1, 1, 50, 3);
-        var profile = new EffectProfile(5, 10, 1, 12, 0.5, 2, 5, 0.5);
-        var source = new Payload(profile);
-        var equipment = new Equipment(supply);
+        var profile = new EffectProfile(new("Сброс", 5, 10, 1), new("Условный заряд", 12, 0.5), new(2, 0));
+        var design = AssemblyDesign.Standard();
+        for (int i = 0; i < design.Parts.Length; i++)
+        {
+            var part = design.Parts[i];
+            var protection = part.Profile.Kind switch
+            {
+                PartKind.Payload => new ResistanceProfile(5, 0.5, 0),
+                PartKind.Battery => new ResistanceProfile(8, 1, 0.5),
+                _ => part.Profile.Resistance
+            };
+            design.Parts[i] = part with { Profile = part.Profile with { Resistance = protection } };
+        }
+        string catalog = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json"));
+        var build = Scenario.Read<Catalog>(catalog).Builds[0] with { Design = design, Effect = profile };
+        var source = new Payload(profile, design);
+        var equipment = new Equipment(build, new("A", design)) { Operational = source.Operational };
+        var receiver = new Payload(profile, design);
+        var supply = new Equipment(build, new("B", design)) { Operational = receiver.Operational };
         var origin = new Point(40, 80);
         var command = new Command(1, "a", "A", FunctionKind.Payload, new Point(42, 80), 0, 100);
-        var target = new ImpactTarget("B", new Point(42.25, 80), 0.5, new Payload(profile), new Equipment(supply));
+        var frame = new Transform3(42.25, 80, 0);
+        var target = new ImpactTarget("B", design, id => frame.Then(design.PoseOf(id)), receiver);
 
         var accepted = source.TryApply(command, 0, origin, terrain, equipment, out var first);
-        Check.That(accepted.Accepted && first?.DueUs == 5 && target.Payload.Durability == 5,
+        Check.That(accepted.Accepted && first?.DueUs == 5 && receiver.Durability == 5,
             "Admission schedules an effect without immediate damage.");
-        first!.Resolve([target with { Position = new Point(43, 80) }], terrain, random, journal);
-        Check.That(target.Payload.Durability == 5 && journal.Entries.Single() is
+        frame = frame with { X = 44 };
+        first!.Resolve([target], terrain, random, journal);
+        Check.That(receiver.Durability == 5 && journal.Entries.Single() is
             { Kind: "effect.miss", TimeUs: 5, CommandId: 1, Audience: null },
             "A stale estimate cannot follow a moving recipient or disclose the outcome to the sender.");
 
         var busy = source.TryApply(command with { Id = 2 }, 9, origin, terrain, equipment, out var denied);
-        Check.That(!busy.Accepted && denied is null && equipment.Charges == 2 && equipment.EnergyUj == 950,
+        Check.That(!busy.Accepted && denied is null && equipment.Charges == build.Assembly.Charges - 1
+            && equipment.EnergyUj == build.Assembly.Battery.CapacityUj - build.Assembly.ShotUj,
             "A busy payload cannot spend or schedule a second effect.");
 
+        frame = frame with { X = 42.25 };
         source.TryApply(command with { Id = 3 }, 10, origin, terrain, equipment, out var second);
         second!.Resolve([target], terrain, random, journal);
-        Check.That(target.Payload.Durability == 2 && target.Equipment.Available(FunctionKind.Payload),
-            "Apply transmission over two metres, convert and absorb half the damage exactly once.");
+        Check.That(receiver.Durability == 2 && supply.Available(FunctionKind.Payload)
+            && receiver.Capture().Parts[design.Root.Id].Durability == design.Root.Profile.Resistance.Durability,
+            "Apply distance loss, conversion and armor once to the exposed part, leaving the hull intact.");
 
         source.TryApply(command with { Id = 4 }, 20, origin, terrain, equipment, out var third);
         third!.Resolve([target], terrain, random, journal);
         var reply = command with { Id = 5, Actor = "b", Vehicle = "B", Target = origin };
-        Check.That(target.Payload.Durability == 0 && target.Equipment.Available(FunctionKind.Drive)
-            && !target.Payload.TryApply(reply, 25, target.Position, terrain, target.Equipment, out _).Accepted
-            && target.Equipment.Charges == 3 && equipment.Charges == 0,
-            "Loss of the payload blocks the next use but preserves its unused stock and mobility.");
+        Check.That(receiver.Durability == 0 && supply.Available(FunctionKind.Drive)
+            && !receiver.TryApply(reply, 25, command.Target, terrain, supply, out _).Accepted
+            && supply.Charges == build.Assembly.Charges && equipment.Charges == build.Assembly.Charges - 3,
+            "Loss of the payload blocks the next use but preserves unused stock and mobility.");
 
-        var noHit = new Payload(profile with { HitChance = 0 });
-        noHit.TryApply(command with { Id = 6 }, 30, origin, terrain, new Equipment(supply), out var fourth);
-        var intact = target with { Payload = new Payload(profile), Equipment = new Equipment(supply) };
-        fourth!.Resolve([intact], terrain, random, journal);
-        Check.That(intact.Payload.Durability == 5 && journal.Entries.Last().Kind == "effect.miss"
+        var miss = profile with { Delivery = profile.Delivery with { HitChance = 0 } };
+        new Payload(miss, design).TryApply(command with { Id = 6 }, 30, origin, terrain, equipment, out var fourth);
+        fourth!.Resolve([target with { Payload = source }], terrain, random, journal);
+        Check.That(source.Durability == 5 && journal.Entries.Last().Kind == "effect.miss"
             && random.Rolls == 4, "Roll once per use, never on refusal, and honor zero hit chance.");
+
+        // A temporary outage of a shared supply crosses a save boundary after permanent module loss.
+        var battery = design.Parts.Single(p => p.Profile.Kind == PartKind.Battery);
+        var at = target.World(battery.Id);
+        var outage = new PendingEffect(command with { Id = 7, Target = new(at.X, at.Y) }, origin, 40,
+            profile with { Impact = new(0, 11) });
+        Scenario.Read<PendingEffect>(Scenario.Write(outage)).Resolve([target], terrain, random, journal);
+        var resumed = new Payload(profile, design);
+        resumed.Restore(Scenario.Read<PayloadState>(Scenario.Write(receiver.Capture())), 41);
+        supply.Operational = resumed.Operational;
+        Check.That(resumed.NextUs == 46 && !supply.Available(FunctionKind.Drive)
+            && resumed.Capture().Parts[battery.Id].Durability == battery.Profile.Resistance.Durability,
+            "A temporary battery outage stops dependent functions without damaging the source.");
+        resumed.Recover(46, "B", journal);
+        Check.That(supply.Available(FunctionKind.Drive) && !supply.Available(FunctionKind.Payload)
+            && resumed.Durability == 0 && resumed.NextUs == long.MaxValue && journal.For("a").Count == 0,
+            "Recovery restores power without repairing permanent damage or disclosing hidden outcomes.");
     }
 
     private sealed class CountingRandom() : Random(1)

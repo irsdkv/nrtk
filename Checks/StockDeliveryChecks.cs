@@ -67,5 +67,35 @@ static class StockDeliveryChecks
             resumed.Events.Any(e => e.Kind == "stock-received" && e.Detail.Contains("Нет права")) &&
             resumed.Snapshot() == battle.Snapshot(),
             "Rechecking rights at the warehouse rejects a subsequent in-flight order without erasing an earlier report.");
+
+        using var desk = Episode.Load(Read("catalog.json"), Scenario.Write(setup with
+        {
+            PlayerSide = sender.Side, Actors = [sender with { Program = ProgramSpec.Reference }, source.Actors[1], admin]
+        }));
+        desk.Bind(manager, new Orders(key));
+        desk.Advance(.4);
+        desk.Paused = true;
+        var manual = new StockOrder("Р", depot, "Комплект", "Атлас");
+        Check.That(desk.RequestStock("Бета", manual) != null && desk.ReadStock(actor, depot, "склад") == null &&
+            desk.View(actor).Stock.Balances.IsEmpty, "Manual requests respect the selected side and report delay.");
+        desk.Paused = false;
+        desk.Advance(6);
+        desk.Paused = true;
+        Check.That(desk.View(actor).Stock.Balances.Single().Free == 2 && desk.RequestStock(manager, manual) == null &&
+            desk.RequestStock(manager, manual) == null && desk.Inventory.Requests.Length == 1,
+            "Requesting the ledger reveals stock on delivery. Repeated manual input holds it once.");
+        desk.Paused = false;
+        desk.Advance(1);
+        Check.That(desk.EventsFor(manager).Last(e => e.Input != null).Input!.Stock.Balances.Single().Free == 2 &&
+            desk.View(manager).Stock.Balances.Single().Free == 1 && desk.ReadStock(actor, depot, "склад") == null,
+            "A paused intervention does not rewrite the decision already in flight.");
+        desk.Advance(.6);
+        using var pending = Episode.Resume(desk.Snapshot());
+        pending.Bind(manager, new Orders(key));
+        pending.Advance(6);
+        Check.That(pending.Inventory.Requests.Length == 1 && pending.View(actor).Stock is
+            { Last.Answer: null, Balances: [{ Free: 2 }] } && !pending.Allowed(key) &&
+            pending.Events.Any(e => e.Kind == "stock-withheld"),
+            "A saved in-flight report cannot disclose the changed count after revocation.");
     }
 }

@@ -32,6 +32,7 @@ internal sealed partial class Stock
         knowledge[actor] = new(previous == null ? current.Balances.Add(fresh) : current.Balances.Replace(previous, fresh),
             [.. current.Requests.Where(r => r.Order.Item != id), .. report.Requests])
         {
+            Last = current.Last,
             Destinations = [.. current.Destinations.Where(d => d.Item != id), .. report.Destinations]
         };
     }

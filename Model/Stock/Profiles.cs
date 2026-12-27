@@ -70,12 +70,15 @@ public sealed record StockBalance(StockItem Item, int Stored, int Reserved, long
 
 public sealed record StockDestination(string Item, string Recipient);
 
+public sealed record StockReceipt(string Warehouse, string Id, long SentUs, string? Answer = null, long? ReceivedUs = null);
+
 public sealed record StockView(ImmutableArray<StockBalance> Balances, ImmutableArray<StockRequest> Requests)
 {
     public ImmutableArray<StockDestination> Destinations { get; init; } = [];
+    public StockReceipt? Last { get; init; }
     internal static readonly StockView Empty = new([], []);
 
-    public bool Equals(StockView? other) => other != null &&
+    public bool Equals(StockView? other) => other != null && Last == other.Last &&
         Balances.SequenceEqual(other.Balances) && Requests.SequenceEqual(other.Requests) &&
         Destinations.SequenceEqual(other.Destinations);
     public override int GetHashCode() => HashCode.Combine(Balances.Length, Requests.Length);

@@ -173,7 +173,7 @@ public sealed partial class Episode
             if (body.PermissionChange?.Key.Kind == PermissionKind.IssueStock) stock.Refresh(body.PermissionChange.Key);
             return result;
         }
-        if (body.Stock != null || body.StockReport != null) return ReceiveStock(message, recipient);
+        if (body.Stock != null || body.StockQuery != null || body.StockReport != null) return ReceiveStock(message, recipient);
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
         {

@@ -3,15 +3,29 @@ namespace Nrtk;
 public sealed partial record ActorAction { public StockOrder? Stock { get; init; } }
 public sealed partial record ActorView { public StockView Stock { get; init; } = StockView.Empty; }
 
-public sealed record StockReport(long OperationId, string Id, string Result, StockView? Ledger);
+public sealed record StockReport(long OperationId, long SentUs, string Id, string Result, StockView? Ledger);
 public sealed partial record MessageContent
 {
     public StockOrder? Stock { get; init; }
+    public string? StockQuery { get; init; }
     public StockReport? StockReport { get; init; }
 }
 
 internal sealed partial class Stock
 {
+    public void Sent(string actor, string warehouse, string id) =>
+        knowledge[actor] = View(actor) with { Last = new(warehouse, id, now()) };
+
+    public void Answer(string actor, string warehouse, string id, long sentUs, string result)
+    {
+        var view = View(actor);
+        if (view.Last is { } last && last.Warehouse == warehouse && last.Id == id && last.SentUs == sentUs)
+            knowledge[actor] = view with { Last = last with { Answer = result, ReceivedUs = now() } };
+    }
+
+    public IEnumerable<StockView> Reports(string actor, string warehouse, string scope) =>
+        items.Values.Where(i => i.Warehouse == warehouse && i.Scope == scope && MayIssue(actor, i)).Select(Report);
+
     public StockView? ReportFor(string actor, StockOrder order) =>
         items.TryGetValue(order.Item, out var item) && order.Warehouse == item.Warehouse && MayIssue(actor, item)
             ? Report(item) : null;
@@ -30,6 +44,27 @@ public sealed partial class Episode
     private readonly Stock stock;
     public StockView Inventory => stock.Inventory;
 
+    // A manual intervention leaves the open cycle's frozen actor input unchanged.
+    public string? RequestStock(string actor, StockOrder order) =>
+        ReserveIntervention(actor, order.Warehouse, order.Id, new() { Stock = order });
+
+    public string? ReadStock(string actor, string warehouse, string scope) =>
+        ReserveIntervention(actor, warehouse, scope, new() { StockQuery = scope });
+
+    private string? ReserveIntervention(string actor, string warehouse, string id, MessageContent body)
+    {
+        if (Finished || !actors.TryGetValue(actor, out var profile) ||
+            PlayerSide != null && PlayerSide != profile.Side || !Ready(profile))
+            return "Актор недоступен для работы со складом";
+        if (!controls.KnownPermissions(actor).Any(p => p.Allowed && p.Key.Kind == PermissionKind.IssueStock &&
+            p.Key.Actor == actor && p.Key.Endpoint == warehouse && (body.StockQuery == null || body.StockQuery == p.Key.Scope)))
+            return "Нет известного разрешения на работу со складом";
+        LogEdit(actor, PlayerSide == null ? TextAuthor.Researcher : TextAuthor.Player, $"Склад · {warehouse} · {id}");
+        var problem = SubmitStock(actor, warehouse, id, body);
+        if (problem == null) AdvanceLinks(true);
+        return problem;
+    }
+
     private string? SendStock(string actor, StockOrder order)
     {
         // The actor can address a known warehouse, but its current rights and
@@ -37,30 +72,62 @@ public sealed partial class Episode
         if (!controls.KnownPermissions(actor).Any(p => p.Key.Kind == PermissionKind.IssueStock &&
             p.Key.Actor == actor && p.Key.Endpoint == order.Warehouse))
             return "Неизвестный адрес склада";
+        return SubmitStock(actor, order.Warehouse, order.Id, new() { Stock = order });
+    }
+
+    private string? SubmitStock(string actor, string warehouse, string id, MessageContent body)
+    {
+        string detail = body.Stock is { } o
+            ? $"{(o.Cancel ? "Отмена" : "Заявка")} · {warehouse} · {id} · {o.Item} × {o.Quantity} → {o.Recipient}"
+            : $"Запрос учёта · {warehouse} · {id}";
+        journal.Add(NowUs, "stock-request", actor, detail, audience: actor);
+        stock.Sent(actor, warehouse, id);
         var mail = Scenario.Mail;
-        journal.Add(NowUs, "stock-request", actor,
-            $"{(order.Cancel ? "Отмена" : "Заявка")} · {order.Warehouse} · {order.Id} · {order.Item} × {order.Quantity} → {order.Recipient}",
-            audience: actor);
-        return delivery.Send(actor, order.Warehouse, new() { Stock = order }, mail.MessageBytes,
-            mail.LifetimeUs, confirm: true) == null ? "Заявка не отправлена" : null;
+        if (delivery.Send(actor, warehouse, body, mail.MessageBytes, mail.LifetimeUs, confirm: true) != null) return null;
+        stock.Answer(actor, warehouse, id, NowUs, "Запрос не отправлен");
+        return "Запрос не отправлен";
     }
 
     private DeliveryResult? ReceiveStock(Message message, string recipient)
     {
         if (message.Body.StockReport is { } report)
         {
-            if (report.Ledger != null && !stock.AcceptReport(recipient, message.Sender, report.Ledger)) return null;
+            if (report.Ledger != null && !stock.AcceptReport(recipient, message.Sender, report.Ledger))
+            {
+                journal.Add(NowUs, "stock-withheld", message.Sender,
+                    $"{recipient} · {report.Id} · нет права получить сведения о запасе", report.OperationId);
+                return null;
+            }
+            stock.Answer(recipient, message.Sender, report.Id, report.SentUs, report.Result);
             journal.Add(NowUs, "stock-reply", message.Sender, $"{report.Id} · {report.Result}", report.OperationId, recipient);
             return null;
         }
+
+        void Reply(string id, string result, StockView? ledger)
+        {
+            var reply = new StockReport(message.Id, message.CreatedUs, id, result, ledger);
+            var mail = Scenario.Mail;
+            delivery.Send(recipient, message.Sender, new() { StockReport = reply }, mail.MessageBytes, mail.LifetimeUs);
+        }
+
+        if (message.Body.StockQuery is { } scope)
+        {
+            bool any = false;
+            foreach (var reportItem in stock.Reports(message.Sender, recipient, scope))
+            {
+                Reply(scope, $"Получены сведения · {reportItem.Balances[0].Item.Id}", reportItem);
+                any = true;
+            }
+            if (!any) Reply(scope, "Нет доступных сведений", null);
+            return new();
+        }
+
         var order = message.Body.Stock!;
         if (order.Warehouse != recipient) return null;
         string? reason = stock.Apply(message.Sender, order);
         string response = reason ?? (order.Cancel ? "Отмена принята" : "Заявка принята");
         journal.Add(NowUs, "stock-received", recipient, $"{message.Sender} · {order.Id} · {response}", message.Id);
-        var reply = new StockReport(message.Id, order.Id, response, stock.ReportFor(message.Sender, order));
-        var mail = Scenario.Mail;
-        delivery.Send(recipient, message.Sender, new() { StockReport = reply }, mail.MessageBytes, mail.LifetimeUs);
+        Reply(order.Id, response, stock.ReportFor(message.Sender, order));
         return new(new(message.Id, reason == null, response, NowUs));
     }
 }

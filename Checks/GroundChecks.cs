@@ -4,6 +4,10 @@ static class GroundChecks
 {
     public static void Run()
     {
+        var braking = new Trajectory(new(0, 0, 8), new(4, 0, 6), new(4, 0, 0), new(0, 0, -2), 2_000_000);
+        Check.That(braking.At(.5) == new Transform3(3, 0, 7.5) && braking.Velocity(.5) == new Transform3(2, 0, -1),
+            "Check actual position and speed between events during braking and accelerated descent.");
+
         var terrain = new Terrain();
         var drive = new DriveProfile(1.6, 1, 40, 500, 108, 32, 30, 0.8, 1);
         var start = new Pose(new(20, 40), 0);

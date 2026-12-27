@@ -204,7 +204,26 @@ public sealed partial class Episode
         .View(NowUs) with { Addresses = delivery.Addresses(actor),
             Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs }));
 
-    public bool Connection(string from, string to) => terminals.SameStation(from, to) ||
+    // A shared device remains local while offline. Only a ready path can
+    // deliver, but losing power must not turn earlier receipts into remote ones.
+    private TerminalState? SharedStation(string from, string to)
+    {
+        if (terminals.Resolve(from) is not { } id || terminals.Resolve(to) != id) return null;
+        var node = terminals[id];
+        if (node.Station != null) return terminals.State(id);
+
+        bool outgoing = actors.ContainsKey(from);
+        string service = outgoing ? to : from;
+        if (!actors.TryGetValue(outgoing ? from : to, out var actor) || !actor.Local ||
+            actor.Vehicle != node.Vehicle || !Scenario.Boards.Any(b => b.Address == service)) return null;
+        var state = terminals.State(id);
+        return state == TerminalState.Ready && terminals.ControllerRate(node, outgoing) <= 0
+            ? TerminalState.Offline : state;
+    }
+
+    private bool SameStation(string from, string to) => SharedStation(from, to) == TerminalState.Ready;
+
+    public bool Connection(string from, string to) => SameStation(from, to) ||
         terminals.Resolve(from) is { } source &&
         terminals.Resolve(to) is { } target && transport.CanReach(source, target);
     public ImmutableArray<RemoteStatus> Nodes(string vehicle) => terminals.Inspect(vehicle);

@@ -36,7 +36,13 @@ static class WorkChecks
             SupplyRoutes = [new(board, v, true, 1, second, second), new(board, other, true, 1, second, second)],
             Deliveries = [new(0, actor, new("1", board, kit, v)), new(0, actor, request)]
         };
-        using var battle = Episode.Load(catalog, Scenario.Write(s));
+        var manual = s with { Deliveries = [s.Deliveries[0]] };
+        using var battle = Episode.Load(catalog, Scenario.Write(manual));
+        Check.That(battle.View(actor).Stock.Balances.Length == 2 && battle.ReadStock(actor, board, "запас") == null &&
+            battle.View(actor).Stock.Last?.ReceivedUs == 0 && battle.RequestStock(actor, request) == null &&
+            battle.View(actor).Stock.Last is { Id: "2", ReceivedUs: 0 } && battle.Inventory.Requests.Length == 2 &&
+            !battle.Events.Any(e => e.Kind == "queued"),
+            "A powered onboard warehouse must accept and answer a local request without radio loopback.");
         var old = battle.PartState(other, battery);
         var serial = battle.PartState(v, "camera").Serial;
         battle.Advance(3);
@@ -70,5 +76,24 @@ static class WorkChecks
             cancelled.PartState(other, battery) == old && cancelled.People.Single(p => p.Id == "Мастер").Job == null &&
             cancelled.Inventory.Balances.Single(b => b.Item.Id == replacement) is { Free: 1 } returned &&
             returned.Item.Spare == spare, "Returning a spare while work is active releases the worker and prevents exchange.");
+
+        var oneWay = build with
+        {
+            Design = build.Design with
+            {
+                Connections = [.. build.Design.Connections.Where(c => c.Service != Service.Data || c.From != "radio")]
+            }
+        };
+        using var silent = Episode.Load(Scenario.Write(new Catalog(2, [oneWay])), Scenario.Write(manual));
+        Check.That(silent.Connection(actor, board) && !silent.Connection(board, actor) &&
+            silent.RequestStock(actor, request) == null && silent.Inventory.Requests.Length == 2 &&
+            silent.View(actor).Stock is { Last.Answer: null, Balances.IsEmpty: true },
+            "The warehouse may receive the request without a return path for either the ledger or a reply.");
+        using var offline = Episode.Load(catalog, Scenario.Write(manual with
+        {
+            Vehicles = [s.Vehicles[0] with { Conditions = [new("radio", 0)] }, .. s.Vehicles.Skip(1)]
+        }));
+        Check.That(offline.View(actor).Stock.Balances.IsEmpty && offline.RequestStock(actor, request) != null &&
+            offline.Inventory.Requests.Length == 1, "A disabled warehouse terminal cannot receive or publish.");
     }
 }

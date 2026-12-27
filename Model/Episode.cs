@@ -70,7 +70,7 @@ public sealed partial class Episode : IDisposable
         foreach (var u in roster)
             if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
-            (message, _, result) => board!.Reply(message, result), terminals.SharedStation);
+            (message, _, result) => board!.Reply(message, result), SharedStation);
         board = new(scenario, journal, delivery, actor => controls!.KnownPermissions(actor));
         staff = new(scenario, journal, () => NowUs,
             scenario.Stock.Where(i => i.Kind == StockKind.Person).Select(i => i.Id));
@@ -83,7 +83,8 @@ public sealed partial class Episode : IDisposable
         }
         foreach (var u in roster) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
-        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation,
+        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs,
+            (actor, warehouse) => SameStation(warehouse, actor),
             order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
         works = new(scenario, Unit, staff, stock, journal, () => NowUs);

@@ -84,13 +84,6 @@ internal sealed partial class Terminals
     public bool Contains(string id) => profiles.ContainsKey(id);
     public string? Resolve(string address) => addresses.GetValueOrDefault(address);
 
-    // A shared workstation is a local path even after its battery runs out.
-    // Readiness gates new operations, not the receipt history of earlier ones.
-    public TerminalState? SharedStation(string from, string to) =>
-        Resolve(from) is { } id && Resolve(to) == id && profiles[id].Station != null ? State(id) : null;
-
-    public bool SameStation(string from, string to) => SharedStation(from, to) == TerminalState.Ready;
-
     public RadioEndpoint Endpoint(string id)
     {
         var node = profiles[id];
@@ -131,9 +124,13 @@ internal sealed partial class Terminals
     public double DataRate(string id, bool outgoing)
     {
         var n = profiles[id];
-        if (n.Station != null) return double.PositiveInfinity;
+        return n.Station != null || carriers[n.Vehicle].Design.Owner(FunctionKind.Radio)?.Id != n.Part
+            ? double.PositiveInfinity : ControllerRate(n, outgoing);
+    }
+
+    public double ControllerRate(TerminalProfile n, bool outgoing)
+    {
         var u = carriers[n.Vehicle];
-        if (u.Design.Owner(FunctionKind.Radio)?.Id != n.Part) return double.PositiveInfinity;
         if (u.Design.Owner(FunctionKind.Controller) is not { } controller) return 0;
         var power = u.Allocate();
         bool Online(string part) => u.Design.Installed(part) && u.Equipment.HasSupply(part, power);

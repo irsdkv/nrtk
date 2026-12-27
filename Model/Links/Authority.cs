@@ -89,7 +89,7 @@ public sealed partial class Episode
     {
         EnsureBoundary();
         var profile = Actor(actor);
-        if (profile.Human && !staff.CanAct(actor)) return null;
+        if (!Ready(profile)) return null;
         var view = View(actor);
         if (!view.Controls.Any(f => f.Vehicle == profile.Vehicle && f.Function == FunctionKind.Controller &&
             f.Actor == actor)) return null;

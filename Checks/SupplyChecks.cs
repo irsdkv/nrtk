@@ -62,8 +62,11 @@ static class SupplyChecks
 
         var vehicle = first with { Item = "Резерв" };
         var backup = baseline.Vehicles[0] with { Vehicle = vehicle.Item, Side = "Север", Start = new(new(25, 85), 0) };
+        var onboard = new ActorProfile("Север", "Борт", vehicle.Item, default, false, false, 1, true)
+            { Addresses = [new("Связист")] };
         var equipment = scenario with
         {
+            Actors = [.. scenario.Actors, onboard, onboard with { Actor = "Связист", Addresses = [] }],
             Vehicles = [.. baseline.Vehicles, backup],
             Goals = [baseline.Goals[0] with { Vehicles = ["Атлас"] }, baseline.Goals[1]],
             Stock = [new(vehicle.Item, "Склад", "тыл", StockKind.Equipment)],
@@ -72,11 +75,17 @@ static class SupplyChecks
         };
         using var machines = Episode.Load(Read("catalog.json"), Scenario.Write(equipment));
         Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item), "A stored unit must not be deployed.");
+        Check.That(machines.SendMail(onboard.Actor, "Связист", "До ввода") == null &&
+            machines.View("Связист").Inbox.IsEmpty, "Stored controllers cannot exchange local mail.");
         machines.Advance(3);
+        Check.That(machines.SendMail(onboard.Actor, "Связист", "На месте") != null &&
+            machines.View("Связист").Inbox is [{ Text: "На месте" }], "The same actors can communicate on entry.");
         long charge = machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj;
         machines.Advance(1);
         Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) &&
             machines.Inventory.Balances.Single().Free == 0, "Departure precedes the return credit.");
+        Check.That(machines.SendMail(onboard.Actor, "Связист", "В пути") == null &&
+            machines.View("Связист").Inbox.Count == 1, "Withdrawal stops new dispatches but keeps earlier reports.");
         machines.Advance(5);
         Check.That(machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
             "Reissue must keep the same machine and the energy it actually spent.");

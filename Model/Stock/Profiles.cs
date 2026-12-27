@@ -1,0 +1,82 @@
+using System.Collections.Immutable;
+using System.Text.Json.Serialization;
+
+namespace Nrtk;
+
+public sealed partial record Scenario
+{
+    public StockItem[] Stock { get; init; } = [];
+}
+
+public enum StockKind { Equipment, Module, Battery, Light, Consumable, Fuel, Person }
+
+// A slot survives a swap. The serial travels with the actual removed or installed part.
+public sealed record Spare(string Serial, string Model, double Durability, decimal EnergyUj = 0, long OutageUntilUs = 0)
+{
+    // The first literal slash separates the vehicle from the original part id.
+    public static string OriginalSerial(string vehicle, string partId) =>
+        vehicle.Replace("%", "%25").Replace("/", "%2F") + "/" + partId;
+}
+
+public sealed record StockItem(string Id, string Warehouse, string Scope, StockKind Kind, int Quantity = 1, Spare? Spare = null)
+{
+    [JsonIgnore] public string Unit => Kind == StockKind.Fuel ? "мл" : Kind == StockKind.Person ? "чел." : "шт.";
+
+    public static string Label(StockKind kind) => kind switch
+    {
+        StockKind.Equipment => "Техника",
+        StockKind.Module => "Модуль",
+        StockKind.Battery => "Батарея",
+        StockKind.Light => "Освещение",
+        StockKind.Consumable => "Материалы",
+        StockKind.Fuel => "Топливо",
+        StockKind.Person => "Персонал",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+}
+
+[method: JsonConstructor]
+public readonly record struct StockRef(string Warehouse, string Id);
+
+public sealed record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
+{
+    [JsonIgnore] public StockRef Key => new(Warehouse, Id);
+}
+
+public enum StockStage { Reserved, Preparing, Transit, Arrived, Ready, Returning, Returned, Cancelled, Used }
+
+public sealed record StockRequest(StockOrder Order, string Author, StockStage Stage, int Remaining, long ChangedUs,
+    string? Reason = null)
+{
+    public static string Label(StockStage stage) => stage switch
+    {
+        StockStage.Reserved => "Зарезервировано",
+        StockStage.Preparing => "Подготовка",
+        StockStage.Transit => "Выдано, в пути",
+        StockStage.Arrived => "Прибыло, ожидает обслуживания",
+        StockStage.Ready => "Передано получателю",
+        StockStage.Returning => "Возврат",
+        StockStage.Returned => "Возвращено",
+        StockStage.Cancelled => "Отменено до выдачи",
+        StockStage.Used => "Израсходовано",
+        _ => throw new ArgumentOutOfRangeException(nameof(stage))
+    };
+}
+
+public sealed record StockBalance(StockItem Item, int Stored, int Reserved, long ObservedUs = 0)
+{
+    [JsonIgnore] public int Free => Stored - Reserved;
+}
+
+public sealed record StockDestination(string Item, string Recipient);
+
+public sealed record StockView(ImmutableArray<StockBalance> Balances, ImmutableArray<StockRequest> Requests)
+{
+    public ImmutableArray<StockDestination> Destinations { get; init; } = [];
+    internal static readonly StockView Empty = new([], []);
+
+    public bool Equals(StockView? other) => other != null &&
+        Balances.SequenceEqual(other.Balances) && Requests.SequenceEqual(other.Requests) &&
+        Destinations.SequenceEqual(other.Destinations);
+    public override int GetHashCode() => HashCode.Combine(Balances.Length, Requests.Length);
+}

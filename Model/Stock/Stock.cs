@@ -1,0 +1,161 @@
+namespace Nrtk;
+
+internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool> allowed, Staff staff, Journal journal,
+    Func<long> now, Func<string, string, bool> local, Func<StockOrder, string?>? routeProblem = null,
+    Func<StockItem, IEnumerable<string>>? recipients = null)
+{
+    private readonly Dictionary<string, StockItem> items = scenario.Stock.ToDictionary(i => i.Id);
+    private readonly Dictionary<StockRef, StockRequest> requests = [];
+
+    public StockItem Item(string id) => items[id];
+    public IEnumerable<StockRequest> Requests => requests.Values;
+    public StockRequest? Find(StockRef key) => requests.GetValueOrDefault(key);
+    public StockView Inventory => new([.. items.Values.Select(Balance)], [.. requests.Values])
+    {
+        Destinations = [.. items.Values.SelectMany(Destinations)]
+    };
+
+    // Only requests move quantities. A reservation still stands on the shelf,
+    // and the unspent remainder counts there again only after physical return.
+    private StockBalance Balance(StockItem item)
+    {
+        long stored = item.Quantity, reserved = 0;
+        foreach (var r in requests.Values)
+        {
+            if (r.Order.Item != item.Id || r.Stage == StockStage.Cancelled) continue;
+            if (r.Stage is StockStage.Reserved or StockStage.Preparing)
+                reserved += r.Order.Quantity;
+            else
+                stored -= r.Order.Quantity - (r.Stage == StockStage.Returned ? r.Remaining : 0);
+        }
+        if (stored < reserved) throw new InvalidDataException("Выдано или зарезервировано больше доступного остатка.");
+        return new(item, (int)stored, (int)reserved, now());
+    }
+
+    private bool MayIssue(string actor, StockItem item) =>
+        allowed(new(actor, PermissionKind.IssueStock, item.Warehouse, Scope: item.Scope));
+
+    private bool Recipient(StockOrder order, StockItem item)
+    {
+        string? side = scenario.Boards.FirstOrDefault(b => b.Address == order.Warehouse)?.Side;
+        if (side == null) return false;
+        if (scenario.Vehicles.Any(v => v.Vehicle == order.Recipient && scenario.SideOf(v.Vehicle) == side)) return true;
+        return item.Kind != StockKind.Person && (order.Recipient == order.Warehouse ||
+            scenario.Actors.Any(a => a.Actor == order.Recipient && a.Side == side));
+    }
+
+    // Called only at the warehouse, by a delivered operation or a scheduled request.
+    public string? Apply(string author, StockOrder order)
+    {
+        if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse || !MayIssue(author, item))
+            return "Нет права на выдачу запаса";
+        if (string.IsNullOrWhiteSpace(order.Id) || order.Quantity <= 0 || !Recipient(order, item))
+            return "Проверьте номер заявки, количество и получателя";
+        if (Find(order.Key) is { } prior)
+        {
+            if (prior.Order != order with { Cancel = false }) return "Этот номер занят другой заявкой";
+            return order.Cancel ? Cancel(prior, item) : null;
+        }
+        if (order.Cancel) return "Заявка не найдена";
+        if (routeProblem?.Invoke(order) is { } problem) return problem;
+        if (Balance(item).Free < order.Quantity) return "Недостаточно свободного запаса";
+        if (item.Kind == StockKind.Person)
+        {
+            if (!staff.Available(item.Id)) return "Человек занят или недоступен";
+            staff.Reserve(item.Id, order.Id);
+        }
+        Set(new(order, author, StockStage.Reserved, order.Quantity, now()));
+        return null;
+    }
+
+    private string? Cancel(StockRequest r, StockItem item)
+    {
+        if (r.Stage is StockStage.Cancelled or StockStage.Returning or StockStage.Returned) return null;
+        if (r.Stage == StockStage.Used) return "Ресурс уже израсходован";
+        bool before = r.Stage is StockStage.Reserved or StockStage.Preparing;
+        if (item.Kind == StockKind.Person)
+        {
+            if (before) staff.Cancel(item.Id, r.Order.Id);
+            else if (r.Stage == StockStage.Ready)
+            {
+                if (!staff.CanReturn(item.Id)) return "Человек занят или недоступен для возврата";
+                staff.Reserve(item.Id, r.Order.Id);
+            }
+        }
+        Move(r, before ? StockStage.Cancelled : StockStage.Returning);
+        return null;
+    }
+
+    private void Set(StockRequest request)
+    {
+        var r = request with { ChangedUs = now() };
+        var o = r.Order;
+        requests[o.Key] = r;
+        journal.Add(r.ChangedUs, "stock", o.Warehouse,
+            $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {StockRequest.Label(r.Stage)} · " +
+            $"{r.Remaining}/{o.Quantity} {Item(o.Item).Unit}" + (r.Reason == null ? "" : $" · {r.Reason}"));
+        Publish(Item(o.Item));
+    }
+
+    private void Move(StockRequest r, StockStage stage) => Set(r with { Stage = stage, Reason = null });
+
+    private StockRequest At(StockRef key, StockStage expected)
+    {
+        var r = requests[key];
+        return r.Stage == expected ? r : throw new InvalidOperationException("Неверный этап поставки.");
+    }
+
+    public void Wait(StockRef key, string? reason)
+    {
+        var r = requests[key];
+        if (r.Reason != reason) Set(r with { Reason = reason });
+    }
+
+    public void Prepare(StockRef key) => Move(At(key, StockStage.Reserved), StockStage.Preparing);
+
+    public bool Issue(StockRef key)
+    {
+        var r = At(key, StockStage.Preparing);
+        if (!MayIssue(r.Author, Item(r.Order.Item))) return false;
+        Move(r, StockStage.Transit);
+        return true;
+    }
+
+    public void Arrive(StockRef key) => Move(At(key, StockStage.Transit), StockStage.Arrived);
+
+    public void Ready(StockRef key)
+    {
+        var r = At(key, StockStage.Arrived);
+        if (Item(r.Order.Item).Kind == StockKind.Person)
+            staff.Activate(r.Order.Item, r.Order.Id, r.Order.Recipient);
+        Move(r, StockStage.Ready);
+    }
+
+    public void Return(StockRef key)
+    {
+        var r = At(key, StockStage.Returning);
+        if (Item(r.Order.Item).Kind == StockKind.Person) staff.Return(r.Order.Item);
+        Move(r, StockStage.Returned);
+    }
+
+    public void Use(StockRef key, int quantity = 1)
+    {
+        var r = requests[key];
+        if (r.Stage is not (StockStage.Arrived or StockStage.Ready) || quantity <= 0 || quantity > r.Remaining ||
+            Item(r.Order.Item).Kind is not (StockKind.Light or StockKind.Fuel or StockKind.Consumable))
+            throw new InvalidOperationException("Недоступный материал или количество.");
+        Move(r with { Remaining = r.Remaining - quantity }, r.Remaining == quantity ? StockStage.Used : StockStage.Ready);
+    }
+
+    public Spare Exchange(StockRef key, Spare removed)
+    {
+        var r = At(key, StockStage.Arrived);
+        var item = Item(r.Order.Item);
+        if (item.Spare is not { } spare || spare.Model != removed.Model ||
+            items.Values.Any(i => i.Spare?.Serial == removed.Serial))
+            throw new InvalidOperationException("Несовместимый или уже учтённый модуль.");
+        items[item.Id] = item with { Spare = removed };
+        Move(r, StockStage.Returning);
+        return spare;
+    }
+}

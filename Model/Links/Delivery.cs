@@ -262,6 +262,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         journal.Add(now, "ack", recipient, $"№{Message.Number(id)} · получено адресатом{from}", receipt.Message.Body.Command?.Id, recipient);
     }
 
+    public IEnumerable<Pending> PendingAcks => waiting.Values;
+
     public State Capture() => new([.. sequences],
         [.. waiting.Values.Select(p => p with { RetryAt = new(p.RetryAt) })],
         [.. received.Values.SelectMany(r => r)], [.. blocked.Order(StringComparer.Ordinal)]);

@@ -7,7 +7,7 @@ public partial class Battle : Control
 {
     private Episode episode = null!;
     private string catalogJson = "";
-    private string? report;
+    private string? report, summary;
     private bool auto, saveRequested;
     private long? cutReturnUs;
 
@@ -47,6 +47,7 @@ public partial class Battle : Control
                     case "--communications": preset = "communications"; break;
                     case "--map" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): map = args[++i]; break;
                     case "--auto": auto = true; break;
+                    case "--summary" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): summary = args[++i]; break;
                     case "--report" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): report = args[++i]; break;
                     default: throw new ArgumentException($"Проверьте аргумент {args[i]}");
                 }
@@ -223,6 +224,11 @@ public partial class Battle : Control
         DisposePrograms();
         foreach (var result in episode.Results.Where(r => episode.PlayerSide == null || r.Side == episode.PlayerSide))
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
+        if (summary != null)
+        {
+            using var stream = File.Create(summary);
+            episode.WriteSummary(stream);
+        }
         if (report != null)
         {
             using var stream = File.Create(report);

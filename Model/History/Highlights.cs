@@ -1,0 +1,44 @@
+namespace Nrtk;
+
+// The index contains counts and small bookmarks, never actor inputs or replies.
+// Order is the one-based position in the research journal, including time ties.
+public sealed record Highlight(int Order, long TimeUs, string Kind, string Source, string Detail,
+    long? CommandId, long? Cycle);
+
+internal sealed class JournalIndex
+{
+    public Dictionary<string, int> Counts { get; init; } = [];
+    public Dictionary<string, int> Actions { get; init; } = [];
+    public Dictionary<string, int> Missed { get; init; } = [];
+    public Dictionary<string, Dictionary<string, Sample>> Samples { get; init; } = [];
+
+    public sealed record Sample(Highlight First, Highlight Last);
+
+    public void Observe(Entry e)
+    {
+        Counts[e.Kind] = Counts.GetValueOrDefault(e.Kind) + 1;
+        if (e.Kind == "decision")
+        {
+            if (e.Decision?.Reply is { } reply)
+            {
+                if (reply.Actions.Length == 0) return;
+                Actions[e.Source] = Actions.GetValueOrDefault(e.Source) + reply.Actions.Length;
+            }
+            else Missed[e.Source] = Missed.GetValueOrDefault(e.Source) + 1;
+        }
+        else if (e.Kind is not ("intervention" or "program-error" or "assignment" or "task" or
+            "person-lost" or "accepted" or "refused" or "action-refused" or "control-refused" or
+            "handover-refused" or "unconfirmed" or "interrupted" or "sample.missed" or "depleted" or
+            "contact" or "hazard" or "effect.hit" or "effect.miss" or "effect.recovered" or "launch" or
+            "service-impact" or "service-report" or "stock" or "stock-request" or "stock-received" or
+            "work-wait" or "work-end" or "work-cancel" or "supply-trip" or "terminal.failed")) return;
+
+        string group = e.Kind == "decision" && e.Decision?.Reply == null ? "missed" : e.Kind;
+        if (!Samples.TryGetValue(group, out var sources)) Samples[group] = sources = [];
+        var mark = new Highlight(e.Order, e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId, e.Decision?.Cycle);
+        sources[e.Source] = new(sources.GetValueOrDefault(e.Source)?.First ?? mark, mark);
+    }
+
+    public Highlight[] Highlights() => Samples.Values.SelectMany(s => s.Values)
+        .SelectMany(s => new[] { s.First, s.Last }).DistinctBy(h => h.Order).OrderBy(h => h.Order).ToArray();
+}

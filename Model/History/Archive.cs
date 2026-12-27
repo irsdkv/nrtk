@@ -103,12 +103,14 @@ public sealed partial class Episode
 
 public sealed partial class Journal
 {
+    private sealed record DirectoryIndex(Page[] Pages, JournalIndex Events);
+
     internal void Bind(ActorView view) => mail[view.Actor] = view.Inbox;
 
     internal void Write(Stream output)
     {
         using var writer = new BinaryWriter(output, Encoding.UTF8, leaveOpen: true);
-        var index = JsonSerializer.SerializeToUtf8Bytes(pages);
+        var index = JsonSerializer.SerializeToUtf8Bytes(new DirectoryIndex([.. pages], Index));
         writer.Write(index.Length);
         writer.Write(index);
         foreach (var page in pages) writer.Write(Bytes(page));
@@ -123,7 +125,11 @@ public sealed partial class Journal
         if (size <= 0 || remaining <= 0)
             throw new InvalidDataException("Неверный размер указателя журнала.");
         var index = reader.ReadBytes(size);
-        foreach (var page in JsonSerializer.Deserialize<Page[]>(index)!)
+        var directory = JsonSerializer.Deserialize<DirectoryIndex>(index);
+        if (directory?.Pages == null || directory.Events == null)
+            throw new InvalidDataException("Нет указателя событий журнала.");
+        Index = directory.Events;
+        foreach (var page in directory.Pages)
         {
             if (page.Bytes <= 0 || page.Bytes >= remaining || page.Offset != (storage?.Length ?? 0) ||
                 page.Audience.Any(kv => kv.Value <= 0) || page.Audience.Values.Sum() > Capacity)
@@ -137,6 +143,8 @@ public sealed partial class Journal
         tail = Unpack(reader.ReadBytes(checked((int)remaining)));
         foreach (var actor in tail.Visible.Keys) Recipient(actor);
         if (tail.All.Count is 0 or > Capacity || Entries[0] is not { Kind: "start", TimeUs: 0 } ||
+            Index.Counts.Values.Sum(v => (long)v) != Entries.Count ||
+            Index.Highlights().Any(h => h.Order <= 0 || h.Order > Entries.Count || h.TimeUs < 0 || h.TimeUs > nowUs) ||
             tail.All[^1].TimeUs > nowUs || tail.All[^1].Order != Entries.Count)
             throw new InvalidDataException("Нарушен порядок сохранённой истории.");
     }

@@ -49,6 +49,7 @@ public sealed partial class Journal : IDisposable
     private readonly Dictionary<string, Timeline> recipients = [];
     private readonly Dictionary<string, ImmutableList<InboxItem>> mail = [];
     private readonly Dictionary<string, ImmutableList<InboxItem>> prefixes = [];
+    internal JournalIndex Index { get; private set; } = new();
     private Batch tail = new();
     private int cachedIndex = -1;
     private Batch? cached;
@@ -130,6 +131,7 @@ public sealed partial class Journal : IDisposable
         if (entry.Audience is { } actor) Recipient(actor);
         if (entry.Input is { } view) mail[view.Actor] = view.Inbox;
         tail.Add(entry);
+        Index.Observe(entry);
     }
 
     private Timeline Recipient(string actor)

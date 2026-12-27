@@ -50,6 +50,30 @@ static class ReportChecks
             summary.RootElement.GetProperty("Results").EnumerateArray().Single().GetProperty("Side").GetString() == side,
             "A player report contains only public settings and the outcome for the chosen side.");
 
+        using var compact = new MemoryStream();
+        player.WriteSummary(compact);
+        Check.That(compact.ToArray().SequenceEqual(output.ToArray()), "Both exports enforce the same player boundary.");
+
+        // An intervention on a sealed page must survive the checkpoint without
+        // duplicating counts or expanding the summary into all decision inputs.
+        using var longRun = Episode.Load(Read("catalog.json"), Read("communications.json"));
+        longRun.SetReceiveMail("Кадр", false);
+        longRun.Advance(45);
+        using var copy = Episode.Resume(longRun.Snapshot());
+        copy.RunToEnd();
+        compact.SetLength(0);
+        copy.WriteSummary(compact);
+        using var reduced = JsonDocument.Parse(compact.ToArray());
+        var root = reduced.RootElement;
+        var counts = root.GetProperty("EventCounts");
+        Check.That(!root.TryGetProperty("Events", out _) && !root.TryGetProperty("Inboxes", out _) &&
+            copy.Events.Count > Journal.Capacity && root.GetProperty("EventCount").GetInt32() == copy.Events.Count &&
+            copy.Events.GroupBy(e => e.Kind).All(g => counts.GetProperty(g.Key).GetInt32() == g.Count()) &&
+            root.GetProperty("Highlights").EnumerateArray().Any(h => h.GetProperty("Kind").GetString() == "intervention" &&
+                copy.Events[h.GetProperty("Order").GetInt32() - 1].Kind == "intervention"),
+            "Summarize the whole continued journal with exact one-based evidence links.");
+        using var fresh = Episode.Load(root.GetProperty("Catalog").GetRawText(), root.GetProperty("Scenario").GetRawText());
+
         state["GroupWaitSeconds"] = 99;
         try
         {

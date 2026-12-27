@@ -6,7 +6,7 @@ public partial class Battle
 {
     private static readonly Color Ink = new("182c2d"), Muted = new("586a68"), Rule = new("d7ddd6");
     private static readonly Color Teal = new("006e70"), Red = new("b5482b"), Mint = new("a6e6cb");
-    private bool FirstSide(int index) => view != null || roster[index].Side == roster[0].Side;
+    private bool FirstSide(int index) => view != null || roster[index].Side == episode.Scenario.Goals[0].Side;
     private Color Team(int index) => FirstSide(index) ? Teal : Red;
     private readonly Button[] speeds = new Button[4];
     private OptionButton roles = null!, units = null!;
@@ -135,10 +135,15 @@ public partial class Battle
     private void PopulateUnits(string? vehicle)
     {
         ReadDesk();
+        FillUnits(vehicle);
+    }
+
+    private void FillUnits(string? vehicle)
+    {
         units.Clear();
         foreach (var row in roster) units.AddItem($"{row.Vehicle}   /   {row.Side}");
         units.Disabled = roster.Length == 0;
-        if (units.Disabled) units.AddItem("Нет источников");
+        if (units.Disabled) units.AddItem(view == null ? "Нет машин на карте" : "Нет источников");
         selected = Math.Max(0, Array.FindIndex(roster, r => r.Vehicle == (vehicle ?? view?.Assignment?.Vehicle)));
         BuildList();
     }
@@ -330,9 +335,9 @@ public partial class Battle
         roles.Select(role);
         Paint(roles, Ink, Colors.White);
         units.Select(selected);
-        Paint(units, Team(selected), Colors.White);
+        Paint(units, roster.Length == 0 ? Muted : Team(selected), Colors.White);
         RefreshLayers();
-        nodes.Visible = view == null;
+        nodes.Visible = view == null && roster.Length > 0;
         instructions.Visible = view != null;
         DeskControls();
         filter.Text = detailed ? "Все" : "Главное";
@@ -361,7 +366,16 @@ public partial class Battle
     private void Refresh()
     {
         if (sheet != null) return;
+        var previous = roster;
         ReadDesk();
+        if (previous.Length != roster.Length ||
+            !previous.Select(r => r.Vehicle).SequenceEqual(roster.Select(r => r.Vehicle)))
+        {
+            int filterIndex = states.Selected;
+            FillUnits(previous.Length > 0 ? previous[selected].Vehicle : null);
+            states.Select(filterIndex);
+            RefreshControls();
+        }
         UpdatePage();
         UpdateFeed();
         if (episode.Finished) RefreshControls();
@@ -440,7 +454,11 @@ public partial class Battle
         string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" :
             episode.Cycle.TechnicalPause ? "Тех. пауза" : episode.Cycle.Waiting ? "Ждём группу" : "Идёт бой";
         Text(377, 30, status, 14, Mint, true);
-        Text(377, 57, $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с", 18, Colors.White, true);
+        long seconds = episode.NowUs / 1_000_000;
+        string clock = episode.Scenario.DurationUs < 1_000_000_000
+            ? $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с"
+            : $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+        Text(377, 57, clock, 17, Colors.White, true);
         DrawRect(new Rect2(0, 73, 1160f * episode.NowUs / episode.Scenario.DurationUs, 3), Mint);
 
         DrawMap(view);

@@ -166,7 +166,9 @@ public partial class Battle
         }
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
-        if (page == Page.Card && roster.Length == 0)
+        if (view == null && roster.Length == 0)
+            Line("На карте нет техники. Проверьте сроки поставок на складе.", Muted);
+        else if (page == Page.Card && roster.Length == 0)
         {
             Line($"{Organization.RoleName(view!.Brief.Role)}   /   {view.Actor}", Teal, true);
             Line("Нет источников телеметрии. Сообщения и задачи доступны отдельно.", Muted);

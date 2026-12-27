@@ -70,6 +70,7 @@ public partial class Battle
 
     private void DrawPublications()
     {
+        if (view == null && roster.Length == 0) return;
         var active = view == null ? episode.Publications(Selected.Side) : view.Marks.Select(m => m.Mark);
         foreach (var mark in active)
         {

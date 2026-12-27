@@ -45,6 +45,41 @@ static class RestockChecks
         Check.That(!Lights(loaded) && loaded.Inventory.Balances.Single(b => b.Item.Id == fuel.Item).Free == 22,
             "The additional zone expires normally, and the return only credits untransferred fuel.");
 
+        // A disconnected deck generator holds fuel even with no draw. Its old tank
+        // travels back in the same stock slot while the new one is on the vehicle.
+        var builds = Scenario.Read<Catalog>(catalog);
+        int index = Array.FindIndex(builds.Builds, b => b.Id == "Гранит" && b.Version == 1);
+        var truck = builds.Builds[index];
+        builds.Builds[index] = truck with
+        {
+            Design = truck.Design.Move("generator", "hull", "deck", new(0, 0, 0))
+        };
+        var exchange = new StockOrder("Замена", "Склад С", "Генератор С", "Пост С");
+        var spare = new Spare(exchange.Item, WorkOrder.Model(truck, "generator"), 12, 1_000_000_000);
+        var service = setup with
+        {
+            Stock = [.. setup.Stock, new(exchange.Item, exchange.Warehouse, "Мастерская", StockKind.Module, Spare: spare)],
+            WorkOrders = [new("Смена", "Мастерская С", exchange.Recipient, "generator", WorkKind.Replace, 1_000_000, exchange.Item)],
+            Deliveries = [new(0, actor, exchange)]
+        };
+        using var swap = Episode.Load(Scenario.Write(builds), Scenario.Write(service));
+        swap.Advance(10);
+        using var returned = Episode.Resume(swap.Snapshot());
+        returned.Advance(5);
+        var totals = Totals(returned);
+        var north = returned.ResearchResults().Equipment.Where(m => m.Side == totals.Side).ToArray();
+        Check.That(returned.Inventory.Requests is [{ Stage: StockStage.Returning }] &&
+            returned.PartState(exchange.Recipient, "generator").Serial == spare.Serial &&
+            totals.RemainingFuelMl == north.Sum(m => m.Sources.Sum(s => s.FuelMl)) + 20 &&
+            totals.InitialEnergyUj == unsupplied.InitialEnergyUj &&
+            totals.RemainingEnergyUj == north.Sum(m => m.Sources.Sum(s => s.EnergyUj)) + 4_000_000_000,
+            "The removed generator still carries 20 ml on its return. Only the spare battery contributes 4000 J.");
+        returned.Advance(20);
+        Check.That(returned.Inventory.Requests is [{ Stage: StockStage.Returned }] &&
+            Totals(returned).FuelUsedMl == Totals(control).FuelUsedMl &&
+            Totals(returned).RemainingFuelMl == Totals(control).RemainingFuelMl + 10,
+            "A generator exchange adds no consumption. Its 1000 J of fuel count as 10 ml throughout.");
+
         const string reserve = "Резерв С";
         using var absent = Start(setup with
         {

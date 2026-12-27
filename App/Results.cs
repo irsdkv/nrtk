@@ -71,8 +71,8 @@ public partial class Battle
                     (goal.Vehicles == null ? "любая машина стороны" : string.Join(", ", goal.Vehicles)));
                 Line($"Игровые потери на карте · {s.OnMapLosses} чел.     Машин с разрушенной основой · {s.Destroyed}");
                 Line($"Работа на карте · {Hours(s.OnMapWorkUs)}     Вне карты · {Hours(s.OffMapWorkUs)}");
-                Line($"Израсходовано зарядов · {s.ChargesUsed}     Топливо генераторов · {s.FuelUsedMl:0.###} мл, осталось {s.RemainingFuelMl:0.###} мл");
-                Line($"Накопители с резервом · {s.InitialEnergyUj / 1e6m:0.##} → {s.RemainingEnergyUj / 1e6m:0.##} Дж     Станции · израсходовано {s.StationUsedUj / 1e6:0.##} Дж");
+                Line($"Зарядов потрачено · {s.ChargesUsed}     Генераторы, включая запасные · израсходовано {s.FuelUsedMl:0.###} мл топлива, осталось {s.RemainingFuelMl:0.###} мл");
+                Line($"Батареи, включая запасные · {s.InitialEnergyUj / 1e6m:0.##} → {s.RemainingEnergyUj / 1e6m:0.##} Дж     Станции · израсходовано {s.StationUsedUj / 1e6:0.##} Дж");
                 Line($"Заявок в работе · {s.DeliveriesPending}     Обслуживание · в очереди {s.JobsWaiting}, выполняется {s.JobsWorking}\n");
             }
             Line("Вне карты игровые потери людей не оцениваются. Трудозатраты указаны суммарно для всех людей стороны.");

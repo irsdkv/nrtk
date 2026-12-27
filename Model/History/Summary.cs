@@ -72,6 +72,15 @@ public sealed partial class Episode
         var consumed = inventory.Requests.GroupBy(r => r.Order.Item)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Order.Quantity - r.Remaining));
 
+        // A generator's spare stores fuel as equivalent µJ, just like the fitted part.
+        var fuelUjPerMl = new Dictionary<string, decimal>();
+        foreach (var build in Installed().Builds)
+        foreach (var part in build.Design.Parts.Where(p => p.Profile.Kind == PartKind.Generator))
+        {
+            var profile = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
+            fuelUjPerMl.Add(WorkOrder.Model(build, part.Id), profile.JoulesPerMl * 1_000_000m);
+        }
+
         SideResult Totals(string side)
         {
             var staff = people.Where(p => p.Side == side).ToArray();
@@ -80,21 +89,32 @@ public sealed partial class Episode
             var local = nodes.Where(n => n.Station?.Side == side).ToArray();
             var warehouses = Scenario.Boards.Where(b => b.Side == side).Select(b => b.Address).ToHashSet();
             var sites = Scenario.WorkSites.Where(s => s.Side == side).Select(s => s.Id).ToHashSet();
-            // Count each energy store exactly once across its vehicle and
-            // warehouse slot. A physical exchange or return is not a discharge.
-            decimal initial = machines.Sum(m => m.InitialEnergyUj) + Scenario.Stock
-                .Where(i => warehouses.Contains(i.Warehouse)).Sum(i => i.Spare?.EnergyUj ?? 0);
-            decimal remaining = sources.Sum(s => s.EnergyUj) + inventory.Balances
-                .Where(b => warehouses.Contains(b.Item.Warehouse)).Sum(b => b.Item.Spare?.EnergyUj ?? 0);
+            decimal initial = machines.Sum(m => m.InitialEnergyUj), remaining = sources.Sum(s => s.EnergyUj);
+            decimal initialFuel = machines.Sum(m => m.InitialFuelMl), fuel = sources.Sum(s => s.FuelMl);
+            // The slot holds the outbound spare or the removed part, including in transit.
+            foreach (var item in Scenario.Stock)
+            {
+                if (item.Spare is not { } before || !warehouses.Contains(item.Warehouse)) continue;
+                var after = stock.Item(item.Id).Spare!;
+                if (fuelUjPerMl.TryGetValue(before.Model, out var perMl))
+                {
+                    initialFuel += before.EnergyUj / perMl;
+                    fuel += after.EnergyUj / perMl;
+                }
+                else
+                {
+                    initial += before.EnergyUj;
+                    remaining += after.EnergyUj;
+                }
+            }
             // Warehouse withdrawals first replenish the receiver. Only the
             // difference from the final device balance was actually spent.
             int Loaded(StockKind kind) => Scenario.Stock.Where(i => warehouses.Contains(i.Warehouse) && i.Kind == kind)
                 .Sum(i => consumed.GetValueOrDefault(i.Id));
-            decimal fuel = sources.Sum(s => s.FuelMl);
             return new(side, staff.Count(p => p.LostUs != null), staff.Sum(p => p.OnMapWorkUs),
                 staff.Sum(p => p.OffMapWorkUs), machines.Count(m => m.Destroyed),
                 machines.Sum(m => m.InitialCharges - m.Charges) + Loaded(StockKind.Light), initial, remaining,
-                machines.Sum(m => m.InitialFuelMl) + Loaded(StockKind.Fuel) - fuel, fuel,
+                initialFuel + Loaded(StockKind.Fuel) - fuel, fuel,
                 local.Sum(n => n.Station!.EnergyUj - stations[n.Id]), local.Sum(n => stations[n.Id]),
                 inventory.Requests.Count(r => warehouses.Contains(r.Order.Warehouse) && r.Stage is
                     StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Arrived or StockStage.Returning),

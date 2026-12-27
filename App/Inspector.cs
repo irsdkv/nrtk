@@ -10,7 +10,7 @@ public partial class Battle
     private Color Team(int index) => FirstSide(index) ? Teal : Red;
     private readonly Button[] speeds = new Button[4];
     private OptionButton roles = null!, units = null!;
-    private Button play = null!, grid = null!, filter = null!;
+    private Button play = null!, filter = null!;
     private RichTextLabel feed = null!;
     private Workshop? workshop;
     private Label notice = null!;
@@ -58,15 +58,15 @@ public partial class Battle
         hideNotice = new Godot.Timer { OneShot = true };
         hideNotice.Timeout += notice.Hide;
         AddChild(hideNotice);
-        roles = Selector("Roles", 117, ChangeRole);
-        units = Selector("Units", 181, Select);
+        roles = Selector("Roles", 708, ChangeRole);
+        units = Selector("Units", 928, Select);
         roles.TooltipText = "1 — исследователь, 2–9 — операторы";
         units.TooltipText = "Выбор машины · ← и → или щелчок по карте";
         PopulateRoles();
         nodes = MakeButton("Узлы", 864, 471, 106, 32, () => ShowNodes());
         Paint(nodes, Teal, Colors.White);
         nodes.TooltipText = "Оборудование выбранной машины · Пауза";
-        grid = MakeButton("Сетка", 577, 691, 59, 26, ToggleGrid);
+        MapControls();
         filter = MakeButton("Все события", 982, 471, 154, 32, () =>
         {
             detailed = !detailed;
@@ -86,15 +86,15 @@ public partial class Battle
         ResetFeed();
     }
 
-    private OptionButton Selector(string name, int y, Action<int> choose)
+    private OptionButton Selector(string name, int x, Action<int> choose)
     {
         var list = new OptionButton
         {
-            Name = name, Position = new(708, y), Size = new(428, 38),
+            Name = name, Position = new(x, 117), Size = new(208, 38),
             FitToLongestItem = false, ClipText = true
         };
         list.AddThemeFontOverride("font", bold);
-        list.AddThemeFontSizeOverride("font_size", 16);
+        list.AddThemeFontSizeOverride("font_size", 15);
         list.ItemSelected += index => choose((int)index);
         AddChild(list);
         return list;
@@ -104,7 +104,7 @@ public partial class Battle
     {
         roles.Clear();
         roles.AddItem("Исследователь");
-        foreach (var actor in Actors) roles.AddItem($"Оператор   /   {actor.Actor}");
+        foreach (var actor in Actors) roles.AddItem($"Актор  /  {actor.Actor}");
         PopulateUnits();
     }
 
@@ -203,7 +203,10 @@ public partial class Battle
         saveRequested = false;
         notice.Hide();
         string actor = Selected.Actor;
+        if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
+        legend = false;
         episode = next;
+        stationSigns.Clear();
         selected = Array.FindIndex(Actors, a => a.Actor == actor);
         if (selected < 0) selected = role = 0;
         if (role != 0) role = selected + 1;
@@ -227,12 +230,6 @@ public partial class Battle
         RefreshControls();
     }
 
-    private void ToggleGrid()
-    {
-        showGrid = !showGrid;
-        RefreshControls();
-    }
-
     public override void _Input(InputEvent input)
     {
         if (workshop?.Visible == true) return;
@@ -248,6 +245,8 @@ public partial class Battle
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         switch (key.Keycode)
         {
+            case Key.Escape when legend: legend = false; RefreshControls(); break;
+            case Key.K when role == 0: contours = !contours; RefreshControls(); break;
             case Key.Space: Play(); break;
             case Key.F2: ShowWorkshop(); break;
             case Key.F5: Save(); break;
@@ -267,7 +266,7 @@ public partial class Battle
 
     public override void _GuiInput(InputEvent input)
     {
-        if (role != 0 || input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
+        if (legend || role != 0 || input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
             return;
         var nearest = episode.Machines.MinBy(m => click.Position.DistanceSquaredTo(Pixel(m.Pose.Position)));
         if (nearest != null && click.Position.DistanceTo(Pixel(nearest.Pose.Position)) < 30)
@@ -288,7 +287,7 @@ public partial class Battle
             units.Select(selected);
             Paint(units, Team(selected), Colors.White);
         }
-        Paint(grid, showGrid ? Ink : Rule, showGrid ? Colors.White : Ink);
+        RefreshLayers();
         nodes.Visible = role == 0;
         filter.Text = detailed ? "Все события" : "Главное";
         QueueRedraw();
@@ -316,7 +315,7 @@ public partial class Battle
             feed.Pop();
             int source = Array.FindIndex(Actors, a => a.Actor == item.Source || a.Vehicle == item.Source);
             feed.PushColor(source < 0 ? Ink : Team(source));
-            feed.AddText((item.Kind == "start" ? "Долина" : item.Source) + "   ");
+            feed.AddText((item.Kind == "start" ? episode.Terrain.Name : item.Source) + "   ");
             feed.Pop();
             string detail = item.Detail;
             if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
@@ -346,46 +345,57 @@ public partial class Battle
         ActorView? view = role == 0 ? null : episode.View(Selected.Actor);
         DrawMap(view);
         Text(708, 105, "ПРЕДСТАВЛЕНИЕ", 13, Muted, true);
-        if (role == 0 && episode.CutReturnUs != null)
-            Text(919, 105, "С разрывом обратного канала", 13, Red, true);
+        Text(928, 105, "МАШИНА   /   СТОРОНА", 13, Muted, true);
         RuleAt(166);
         if (view == null)
         {
-            Machine machine = episode.Machines.Single(m => m.Vehicle == Selected.Vehicle);
-            Text(708, 248, $"Оператор {Selected.Actor}   ·   {PositionText(machine.Pose)}", 15, Muted);
+            var machines = episode.Machines;
+            DrawWorld(machines);
+            Machine machine = machines.Single(m => m.Vehicle == Selected.Vehicle);
+            Text(708, 191, $"{(Selected.Local ? "На борту" : "Оператор")}   ·   {Selected.Actor}", 15, Muted);
+            if (episode.CutReturnUs != null) Text(932, 191, $"Разрыв · {Actors[0].Vehicle}", 14, Red, true);
+            Text(708, 218, PositionText(machine.Pose) + HeightText(machine.Z), 17, Ink, true);
+            if (machine.Flight is { } flight) FlightLine(flight);
+            else Text(708, 245, episode.Scenario.GridPowerAvailable ?
+                "Электросеть доступна" : "Внешняя электросеть недоступна", 14, Muted);
             Metrics(machine.HasBattery, machine.EnergyUj, machine.HasPayload, machine.Charges,
                 machine.Drive, machine.Camera, machine.Payload, machine.Durability);
             if (machine.HasPayload) Text(708, 372, $"Прочность нагрузки   {machine.Durability:0.0}", 15, Ink, true);
         }
         else
         {
-            Text(708, 206, $"{Selected.Vehicle}   /   {Selected.Side}", 18, Team(selected), true);
+            DrawEstimates(view);
+            Text(928, 141, $"{Selected.Vehicle}   /   {Selected.Side}", 16, Team(selected), true);
             if (view.Self is { } self)
             {
-                string state = Stale(self.SampleUs) ? "Устарело" : "Данные";
-                string age = $"{state}   {Age(self.SampleUs)} назад";
-                string estimate = $"{PositionText(self.Pose)} ±{Measure(self.ErrorM)} м";
-                var color = Stale(self.SampleUs) ? Red : Muted;
-                if (episode.Terrain.Contains(self.Pose.Position))
-                    Text(708, 248, $"{age}   ·   {estimate}", 14, color);
-                else
+                string state = Stale(self.SampleUs) ? "Устарело" : "Телеметрия";
+                string age = $"{state}   ·   {Age(self.SampleUs)} назад";
+                long? time = PositionTime(self);
+                if (!self.NavigationAvailable && time != null) age += $"   ·   Позиция {Age(time.Value)} назад";
+                Text(708, 191, age, 14, Stale(self.SampleUs) ? Red : Muted);
+                if (time is { } sample)
                 {
-                    Text(708, 238, $"{age}   ·   Оценка вне карты", 14, color);
-                    Text(708, 257, estimate, 14, color);
+                    string mark = episode.Terrain.Contains(self.Pose.Position) ? "" : "Вне карты  ·  ";
+                    Text(708, 218, $"{mark}{PositionText(self.Pose)}{HeightText(self.AltitudeM)} ±{Measure(self.ErrorM)} м",
+                        15, !self.NavigationAvailable || Stale(sample) ? Red : Ink, true);
                 }
+                else Text(708, 218, "Положение неизвестно", 15, Muted);
+                if (self.Flight is { } flight) FlightLine(flight);
                 Metrics(self.HasBattery, self.EnergyUj, self.HasPayload, self.Charges, self.Drive, self.Camera, self.Payload);
             }
             else Text(708, 273, "Ожидание первой телеметрии", 18, Muted);
-            var c = view.Contact;
-            if (c == null) Text(708, 372, "Нет отметок камеры", 15, Ink, true);
-            else
+            if (view.Observations.Count > 0)
+                Text(1026, 373, $"Отчёты ({view.Observations.Count}) ↖", 14, Teal);
+            if (view.Contact is { } c)
             {
-                string mark = episode.Terrain.Contains(c.Estimate) ? $"Камера {c.Source}" : "Отметка вне карты";
-                Text(708, 372, $"{mark}   ·   ±{Measure(c.ErrorM)} м   ·   {Age(c.SampleUs)} назад", 15,
-                    Stale(c.SampleUs) ? Red : Ink, true);
+                string mark = episode.Terrain.Contains(c.Estimate) ? "Отметка" : "Отметка вне карты";
+                Text(708, 373, $"{mark} · ±{Measure(c.ErrorM)} м · {Age(c.SampleUs)} назад",
+                    14, Stale(c.SampleUs) ? Red : Ink, true);
             }
+            else Text(708, 373, view.Observations.Count == 0 ? "Нет наблюдений" : "Без координат", 14, Ink);
         }
 
+        if (legend) DrawLegend();
         DrawRect(new Rect2(708, 390, 428, 64), new Color("eeeede"));
         if (episode.Finished && view == null)
         {
@@ -399,22 +409,44 @@ public partial class Battle
         }
         else
         {
-            Text(722, 415, "Задача к концу боя", 15, Ink, true);
-            string requirement = episode.Scenario.Goals.Single(g => g.Side == Selected.Side).Function switch
+            var goal = episode.Scenario.Goals.Single(g => g.Side == Selected.Side);
+            string objective = view == null && goal.Vehicles != null
+                ? $"Цель стороны «{goal.Side}»   ·   {string.Join(", ", goal.Vehicles)}" : "Задача стороны к концу боя";
+            DrawString(bold, new(722, 415), objective, width: 400, fontSize: 15, modulate: Ink);
+            string requirement = goal.Function switch
             {
                 FunctionKind.Drive => "рабочим приводом",
-                FunctionKind.Camera => "рабочей камерой",
+                FunctionKind.Camera => "рабочим датчиком",
                 FunctionKind.Payload => "доступной нагрузкой",
                 FunctionKind.Controller => "рабочим контроллером",
                 FunctionKind.Radio => "доступной связью",
                 _ => throw new InvalidOperationException()
             };
-            Text(722, 439, $"Сохранить в зоне машину с {requirement}", 15, Ink);
+            if (view != null && goal.Vehicles != null)
+                Text(722, 439, $"В зоне — назначенная машина с {requirement}", 14, Ink);
+            else Text(722, 439, $"Сохранить в зоне машину с {requirement}", 15, Ink);
         }
         Text(708, 495, "Журнал боя", 21, Ink, true);
         RuleAt(507);
         if (feed.GetTotalCharacterCount() == 0)
             Text(708, 545, "Событий пока нет", 15, Muted);
+    }
+
+    private void FlightLine(FlightStatus flight)
+    {
+        string state = flight switch
+        {
+            { Progress: { } progress } => $"Переход {progress:0%}",
+            { Rolling: true } => "Пробег",
+            { Landed: true } => "Посадка",
+            { Mode: AirMode.Hover } => "Висение",
+            { Mode: AirMode.Wing } => "Самолётный режим",
+            { Active: LaunchAction.Runway } => "Разбег",
+            { Active: LaunchAction.Guide } => "Направляющая",
+            { Carrier: { } carrier } => $"На борту · {carrier}",
+            _ => "Вне режима полёта"
+        };
+        Text(708, 245, $"{state}   ·   {flight.Speed:0.0} м/с   ·   По высоте {flight.Climb:+0.0;-0.0;0.0} м/с", 14, Muted);
     }
 
     private void RuleAt(int y) => DrawLine(new(708, y), new(1136, y), Rule);
@@ -436,6 +468,6 @@ public partial class Battle
         Text(708, 309, hasBattery ? $"{energy / 3.6e9:0.00} Вт·ч" : "Нет на борту", hasBattery ? 21 : 17, Ink, true);
         Text(861, 309, hasPayload ? $"{charges}" : "—", 21, Ink, true);
         Text(983, 309, PayloadState(hasPayload, payload, charges, durability).Title, 20, payload ? Teal : Red, true);
-        Text(708, 345, $"Привод   {(drive ? "работает" : "недоступен")}       Камера   {(camera ? "работает" : "недоступна")}", 15, Ink);
+        Text(708, 345, $"Привод   {(drive ? "работает" : "недоступен")}       Датчик   {(camera ? "работает" : "недоступна")}", 15, Ink);
     }
 }

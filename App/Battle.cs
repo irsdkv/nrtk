@@ -83,7 +83,7 @@ public partial class Battle : Control
         }
         try
         {
-            LocalFile.Write("battle", episode.Snapshot(), json => Episode.Resume(json));
+            LocalFile.Write("battle-v2", episode.Snapshot(), json => Episode.Resume(json));
             Notify($"Бой сохранён   ·   {episode.NowUs / 1e6:0.######} с");
         }
         catch (Exception error)
@@ -100,10 +100,11 @@ public partial class Battle : Control
     {
         try
         {
-            var json = LocalFile.Read("battle");
+            var json = LocalFile.Read("battle-v2");
             if (json == null)
             {
-                Notify("Сохранённого боя пока нет.", true);
+                Notify(!Godot.FileAccess.FileExists("user://battle.json") ? "Сохранённого боя пока нет." :
+                    "Старое сохранение можно открыть в предыдущей версии НРТК. Оно останется в battle.json.", true);
                 return;
             }
             Open(Episode.Resume(json));

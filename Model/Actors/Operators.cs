@@ -29,6 +29,8 @@ public static class Operators
         if (!Fresh(self.SampleUs, view.SelfReceivedUs))
             return new(null, "Нужна свежая телеметрия");
 
+        if (FieldEffects.Decide(profile, view) is { } field) return field;
+
         // Near the waypoint, an accepted drive continues while the operator uses the payload.
         double remaining = self.Pose.Position.DistanceTo(profile.Destination);
         bool drive = profile.CanDrive && self.Drive && remaining > 1;

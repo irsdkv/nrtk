@@ -34,6 +34,7 @@ public sealed partial class Episode
         journal.Add(NowUs, "intervention", vehicle, enabled
             ? "Исследователь включил внешнее питание" : "Исследователь отключил внешнее питание");
         AdvanceLinks(startQueued: true);
+        CheckWork();
     }
 
     public string? RequestMechanical(string vehicle, MechanicalCommand command)
@@ -50,7 +51,11 @@ public sealed partial class Episode
         };
         journal.Add(NowUs, "intervention", vehicle,
             $"Исследователь · {command.PartId} · {action} · {problem ?? "принято"}");
-        if (problem == null) AdvanceLinks(startQueued: true);
+        if (problem == null)
+        {
+            AdvanceLinks(startQueued: true);
+            CheckWork();
+        }
         return problem;
     }
 }

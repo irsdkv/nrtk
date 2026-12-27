@@ -6,14 +6,15 @@ public sealed partial class Episode
     // Both built-in operators are stateless. Their inputs come from delivered
     // knowledge and the immutable assignments, not from re-reading the world.
     private const string ProgramId = "operators/1/stateless";
+    private sealed record Header(int Format);
     private sealed record SavedBattle(int Format, string Program, Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
-        Entry[] History, Outcome[] Results);
+        Entry[] History, Outcome[] Results, FieldState Fields);
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, long RequestCount,
         string? SampleProblem,
         ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
-        double? Z = null, Transform3 Velocity = default);
+        double Z, Transform3 Velocity);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -32,14 +33,17 @@ public sealed partial class Episode
             u.SampleProblem, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(), u.Z, u.Velocity)).ToArray();
-        return Scenario.Write(new SavedBattle(1, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
-            random.Capture(), states, [.. effects], [.. Events], [.. Results]));
+        return Scenario.Write(new SavedBattle(2, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
+            random.Capture(), states, [.. effects], [.. Events], [.. Results], Fields.Capture()));
     }
 
     public static Episode Resume(string json)
     {
+        // Read the version without retaining a second tree of the entire journal.
+        if (System.Text.Json.JsonSerializer.Deserialize<Header>(json)?.Format != 2)
+            throw new InvalidDataException("Откройте сохранение формата 2. Для формата 1 нужна предыдущая версия приложения.");
         var saved = Scenario.Read<SavedBattle>(json);
-        if (saved.Format != 1 || saved.Program != ProgramId)
+        if (saved.Program != ProgramId)
             throw new InvalidDataException("Неизвестный формат сохранения или программа оператора.");
         return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved);
     }
@@ -75,7 +79,7 @@ public sealed partial class Episode
             u.Assembly.Design = u.Design with { Parts = parts, Connections = state.Connections };
             u.Design.Validate();
             u.Pose = state.Pose;
-            u.Z = state.Z ?? Terrain.HeightAt(u.Pose.Position);
+            u.Z = state.Z;
             u.Velocity = state.Velocity;
             u.Target = state.Target;
             u.Result = state.Result;
@@ -87,6 +91,8 @@ public sealed partial class Episode
             u.Payload.Restore(state.Damage, NowUs);
             u.Mechanics.Restore(state.Mechanics);
         }
+        Fields.Restore(saved.Fields, NowUs);
+        ValidateWork();
         foreach (var effect in saved.Effects)
         {
             if (effect.DueUs <= NowUs || !units.Any(u => u.Actor.Vehicle == effect.Command.Vehicle &&

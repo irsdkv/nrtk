@@ -4,7 +4,21 @@ namespace Nrtk;
 
 public sealed record DeliveryProfile(string Method, long DelayUs, long BusyUs, double HitChance);
 public sealed record LoadProfile(string Name, double Energy, double TransmissionPerM);
-public sealed record ImpactProfile(double DamagePerEnergy, long OutageUs, double RadiusM = 0);
+public sealed record ImpactProfile(double DamagePerEnergy, long OutageUs, double RadiusM = 0,
+    VisibilityZone? Zone = null, double WorkReachM = 0)
+{
+    internal void Validate()
+    {
+        if (RadiusM < 0 || !double.IsFinite(RadiusM) || WorkReachM < 0 || !double.IsFinite(WorkReachM)
+            || DamagePerEnergy < 0 || !double.IsFinite(DamagePerEnergy) || OutageUs < 0)
+            throw new ArgumentException("Проверьте радиус действия, досягаемость, урон и срок отказа.");
+        bool damage = DamagePerEnergy > 0 || OutageUs > 0;
+        if (Zone != null ? damage || RadiusM == 0 || WorkReachM > 0 :
+            WorkReachM > 0 ? damage || RadiusM > 0 : !damage)
+            throw new ArgumentException("Выберите воздействие на узел, временную зону или инженерные работы.");
+        Zone?.Validate();
+    }
+}
 
 public sealed partial record Command
 {
@@ -26,11 +40,11 @@ public sealed record EffectProfile(DeliveryProfile Delivery, LoadProfile Load, I
             throw new ArgumentException("Задержка и время занятости нагрузки должны быть положительными.");
         if (Delivery.HitChance is not (>= 0 and <= 1) || Load.TransmissionPerM is not (>= 0 and <= 1))
             throw new ArgumentException("Вероятность и пропускание должны быть от 0 до 1.");
-        if (!double.IsFinite(Impact.RadiusM) || Impact.RadiusM < 0)
-            throw new ArgumentException("Радиус действия должен быть неотрицательным.");
-        if (Load.Energy <= 0 || Impact.DamagePerEnergy < 0 || !double.IsFinite(Load.Energy * Impact.DamagePerEnergy)
-            || Impact.OutageUs < 0 || Impact.DamagePerEnergy == 0 && Impact.OutageUs == 0)
-            throw new ArgumentException("Нужны положительная энергия и хотя бы один эффект. Урон и время отказа не могут быть отрицательными.");
+        Impact.Validate();
+        if (Load.Energy <= 0 || !double.IsFinite(Load.Energy * Impact.DamagePerEnergy))
+            throw new ArgumentException("Укажите положительную энергию и конечный урон.");
+        if (Impact.WorkReachM > 0 && (Delivery.HitChance != 1 || Delivery.BusyUs < Delivery.DelayUs))
+            throw new ArgumentException("Для работ нужна вероятность 1 и занятость на весь срок обработки.");
     }
 }
 

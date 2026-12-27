@@ -42,7 +42,7 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
 
     // The controller has checked the command's identity, rights, destination and lifetime.
     public ActionResult TryApply(Command command, long nowUs, Point origin, Terrain terrain,
-        Equipment equipment, out PendingEffect? pending, double? originZ = null)
+        Equipment equipment, out PendingEffect? pending, FieldEffects? fields = null, double? originZ = null)
     {
         pending = null;
         if (!terrain.Contains(command.Target) || command.TargetZ is double z && !double.IsFinite(z))
@@ -50,12 +50,27 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
         if (nowUs < BusyUntilUs)
             return new(command.Id, false, "Нагрузка занята", nowUs);
 
+        if (profile.Impact.Zone != null && fields == null)
+            return new(command.Id, false, "Нет среды для временного эффекта", nowUs);
+        FieldSite? site = null;
+        if (profile.Impact.WorkReachM > 0)
+        {
+            site = fields?.WorkSite(command, origin, originZ ?? terrain.HeightAt(origin) + 1, profile.Impact.WorkReachM);
+            if (site == null)
+                return new(command.Id, false, "Нет доступного участка для обработки", nowUs);
+        }
+
         long dueUs = checked(nowUs + profile.Delivery.DelayUs);
         long busyUntilUs = checked(nowUs + profile.Delivery.BusyUs);
         if (!equipment.TryFire())
             return new(command.Id, false, "Нагрузка недоступна или исчерпаны запасы", nowUs);
 
         BusyUntilUs = busyUntilUs;
+        if (site != null)
+        {
+            fields!.Work.Add(new(site.Id, command.Vehicle, command.Id, dueUs));
+            return new(command.Id, true, $"Обработка начата, осталось материалов {equipment.Charges}", nowUs);
+        }
         pending = new PendingEffect(command, origin, dueUs, profile, originZ);
         return new(command.Id, true, $"Нагрузка применена, осталось зарядов {equipment.Charges}", nowUs);
     }

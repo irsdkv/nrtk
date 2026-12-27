@@ -28,12 +28,13 @@ public sealed partial class Episode
         Scenario = scenario;
         Terrain = new(scenario.Map);
         var builds = scenario.Resolve(catalog, Terrain);
+        Fields = new(scenario.Sites, Terrain, scenario.DurationUs);
         units = scenario.Actors.Select((actor, i) => new BattleUnit(actor,
             scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
         var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
-        if (loose.Any(body => !Terrain.CanStand(body)) ||
+        if (loose.Any(body => !Terrain.CanStand(body, Fields.Obstacles)) ||
             units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design,
-                [.. loose, .. units.Where(v => v != u).SelectMany(v => v.Bodies())])))
+                [.. loose, .. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies())])))
             throw new InvalidDataException("Проверьте размещение машин и свободных частей на старте.");
 
         if (cutReturnUs < 0)
@@ -52,6 +53,7 @@ public sealed partial class Episode
 
     public Scenario Scenario { get; }
     public Terrain Terrain { get; }
+    public FieldEffects Fields { get; }
     public IReadOnlyList<Machine> Machines => units.Select(u => u.Inspect()).ToArray();
     public IReadOnlyList<Entry> Events => journal.Entries;
     public ActorView View(string actor) => units.Single(u => u.Actor.Actor == actor).Knowledge.View(NowUs);
@@ -104,14 +106,17 @@ public sealed partial class Episode
     private BattleUnit NearestOpponent(BattleUnit u) => units.Where(v => v.Actor.Side != u.Actor.Side)
         .MinBy(v => v.Pose.Position.DistanceTo(u.Pose.Position))!;
     private Obstacle[] OtherBodies(BattleUnit u) =>
-        units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies)).ToArray();
+        [.. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies))];
+
+    private Obstacle[] Obstacles() => [.. Fields.Obstacles, .. units.SelectMany(u => u.Mechanics.LooseBodies)];
 
     private long PlanStep()
     {
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
+        next = Math.Min(next, Fields.NextUs);
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
-        var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
+        var obstacles = Obstacles();
         foreach (var u in units)
         {
             next = Math.Min(next, Math.Min(u.Link.NextUs, u.Payload.NextUs));
@@ -131,12 +136,13 @@ public sealed partial class Episode
                 var target = u.Mechanics.RequiresStop || u.Unavailable(FunctionKind.Drive, u.Power) != null
                     ? null : u.Target;
                 u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
-                    u.Power.DriveWatts, elapsed, u.Design, loose);
+                    u.Power.DriveWatts, elapsed, u.Design, obstacles);
                 u.Path = GroundMotion.Path(u.Position, u.Motion, Terrain);
                 u.Watts = u.Motion.Watts;
                 elapsed = u.Power.LimitInterval(u.Path.IntervalUs, u.Watts);
                 elapsed = u.Mechanics.LimitInterval(elapsed, u.Pose, u.Power.HasPower, u.Others);
             }
+            if (elapsed == proposed) elapsed = LimitHazards(elapsed);
         } while (elapsed < proposed);
         return elapsed;
     }
@@ -179,11 +185,13 @@ public sealed partial class Episode
     {
         if (NowUs == cutUs)
             journal.Add(NowUs, "cut", units[0].Actor.Vehicle, "Обратный канал отключён");
+        Fields.Expire(NowUs, journal);
         foreach (var u in units) u.Payload.Recover(NowUs, u.Actor.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
             effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Design,
-                u.World, u.Payload)), Terrain, random, journal);
+                u.World, u.Payload)), Terrain, random, journal, Fields);
         effects.RemoveAll(e => e.DueUs == NowUs);
+        ProcessFields();
 
         // Finish transfers first. An admission or a sample can consume the last
         // energy, so defer starting another transfer until all charges settle.
@@ -224,6 +232,7 @@ public sealed partial class Episode
         if (NowUs == boundaryUs && NowUs != 0)
             foreach (var u in units) Apply(u);
         AdvanceLinks(startQueued: true);
+        CheckWork();
 
         if (Finished)
             Results = Scenario.Goals.Select(Evaluate).ToArray();
@@ -314,7 +323,7 @@ public sealed partial class Episode
         {
             var origin = u.World(u.Design.Owner(FunctionKind.Payload)!.Id);
             u.Result = u.Payload.TryApply(command, NowUs, new(origin.X, origin.Y), Terrain,
-                u.Equipment, out var pending, originZ: origin.Z);
+                u.Equipment, out var pending, Fields, origin.Z);
             if (pending != null) effects.Add(pending);
         }
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,

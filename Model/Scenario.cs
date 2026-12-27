@@ -91,7 +91,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
             var r = build.Radio;
             long txUs = (Math.Max(r.CommandBytes, r.ReadingBytes) * 1_000_000L + r.BytesPerSecond - 1) / r.BytesPerSecond;
             long[] times = [1_000_000, CommandLifetimeUs, build.Effect.Delivery.DelayUs,
-                build.Effect.Delivery.BusyUs, build.Effect.Impact.OutageUs,
+                build.Effect.Delivery.BusyUs, build.Effect.Impact.OutageUs, build.Effect.Impact.Zone?.DurationUs ?? 0,
                 txUs, r.LatencyUs, r.LifetimeUs];
             if (times.Max() > long.MaxValue - DurationUs)
                 throw new InvalidDataException("Время события выходит за пределы модельных часов.");
@@ -100,6 +100,8 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         return Actors.Select(actor =>
         {
             Operators.Validate(actor);
+            if (actor.FieldTarget is { } target && (!target.Finite() || !terrain.Contains(new(target.X, target.Y))))
+                throw new InvalidDataException($"Проверьте назначенный участок оператора {actor.Actor}.");
             var placement = Vehicles.SingleOrDefault(v => v.Vehicle == actor.Vehicle);
             if (!Goals.Any(g => g.Side == actor.Side))
                 throw new InvalidDataException($"Не задана цель стороны {actor.Side}.");

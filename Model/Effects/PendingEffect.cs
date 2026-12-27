@@ -5,16 +5,26 @@ public sealed record ImpactTarget(string Id, AssemblyDesign Design, Func<string,
 public sealed record PendingEffect(Command Command, Point Origin, long DueUs, EffectProfile Profile,
     double? OriginZ = null)
 {
-    public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal)
+    public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal,
+        FieldEffects? fields = null)
     {
         Point point = Command.Target;
         double startZ = OriginZ ?? terrain.HeightAt(Origin) + 1;
         double endZ = Command.TargetZ ?? terrain.HeightAt(point) + 1;
         bool hit = random.NextDouble() < Profile.Delivery.HitChance;
-        bool blocked = !terrain.ClearRay(Origin, startZ, point, endZ);
+        bool blocked = !terrain.ClearRay(Origin, startZ, point, endZ, fields?.Obstacles);
         if (blocked || !hit)
         {
             Miss(blocked ? "Помешало препятствие" : "Промах");
+            return;
+        }
+
+        if (Profile.Impact.Zone is { } zone)
+        {
+            long untilUs = checked(DueUs + zone.DurationUs);
+            fields!.AddZone(new(point, endZ, Profile.Impact.RadiusM, untilUs, zone, Command.Vehicle, Command.Id));
+            journal.Add(DueUs, "zone.start", Command.Vehicle,
+                FormattableString.Invariant($"{Profile.Load.Name} · до {untilUs / 1e6:0.######} с"), Command.Id);
             return;
         }
 
@@ -55,8 +65,14 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
             {
                 if (double.Hypot(double.Hypot(x, y), dz) <= radius) yield return (target, part);
             }
-            else if (x == 0 && y == 0 && (Command.TargetZ == null || dz == 0) && pose.Z + size.HeightM / 2 > top)
+            else
             {
+                // A ground estimate covers the first metre above terrain.
+                // It cannot follow an aircraft climbing out of that layer.
+                bool covered = Command.TargetZ == null
+                    ? pose.Z - size.HeightM / 2 <= z && pose.Z + size.HeightM / 2 >= z - 1
+                    : dz == 0;
+                if (!covered || x != 0 || y != 0 || pose.Z + size.HeightM / 2 <= top) continue;
                 top = pose.Z + size.HeightM / 2;
                 highest = (target, part);
             }

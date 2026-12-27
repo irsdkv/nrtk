@@ -92,7 +92,9 @@ static class EffectsChecks
         var direct = new PendingEffect(aim, origin, 50, profile with { Load = new("Импульс", 2, 1) }, hit.Z);
         frame = frame with { Z = 10 };
         direct.Resolve([target with { Payload = current }], terrain, random, journal);
-        Check.That(current.Durability == 5 && journal.Entries.Last().Kind == "effect.miss",
+        (direct with { Command = aim with { TargetZ = null } })
+            .Resolve([target with { Payload = current }], terrain, random, journal);
+        Check.That(current.Durability == 5 && journal.Entries.TakeLast(2).All(e => e.Kind == "effect.miss"),
             "Point delivery does not follow a recipient that climbed away from its estimated altitude.");
         var high = target with { Id = "C", Payload = new(profile, design), World = id => target.World(id) with { Z = 10 } };
         frame = frame with { Z = 0 };

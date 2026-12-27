@@ -120,12 +120,6 @@ internal sealed partial class BattleUnit
             reading == 0 ? "Нет канала данных для телеметрии" : null);
     }
 
-    public Point Origin(FunctionKind function)
-    {
-        var at = World(Design.Owner(function)!.Id);
-        return new(at.X, at.Y);
-    }
-
     public Machine Inspect()
     {
         var power = Allocate();

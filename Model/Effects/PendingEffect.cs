@@ -2,46 +2,65 @@ namespace Nrtk;
 
 public sealed record ImpactTarget(string Id, AssemblyDesign Design, Func<string, Transform3> World, Payload Payload);
 
-public sealed record PendingEffect(Command Command, Point Origin, long DueUs, EffectProfile Profile)
+public sealed record PendingEffect(Command Command, Point Origin, long DueUs, EffectProfile Profile,
+    double? OriginZ = null)
 {
     public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal)
     {
         Point point = Command.Target;
-        double energy = Profile.Load.Energy * Math.Pow(Profile.Load.TransmissionPerM, Origin.DistanceTo(point));
+        double startZ = OriginZ ?? terrain.HeightAt(Origin) + 1;
+        double endZ = Command.TargetZ ?? terrain.HeightAt(point) + 1;
         bool hit = random.NextDouble() < Profile.Delivery.HitChance;
-        bool blocked = !terrain.HasLineOfSight(Origin, point);
-        var recipient = Recipient(targets, point);
-        if (recipient is not { } contact || blocked || !hit)
+        bool blocked = !terrain.ClearRay(Origin, startZ, point, endZ);
+        if (blocked || !hit)
         {
-            string reason = blocked ? "Помешало препятствие" : recipient is null ? "Точка пуста" : "Промах";
-            journal.Add(DueUs, "effect.miss", Command.Vehicle, reason, Command.Id);
+            Miss(blocked ? "Помешало препятствие" : "Промах");
             return;
         }
 
-        string detail = contact.Target.Payload.Receive(contact.Part,
-            energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs);
-        journal.Add(DueUs, "effect.hit", Command.Vehicle,
-            $"{Profile.Delivery.Method} · {Profile.Load.Name} · {contact.Target.Id} · {detail}", Command.Id);
+        double distance = double.Hypot(Origin.DistanceTo(point), endZ - startZ);
+        double energy = Profile.Load.Energy * Math.Pow(Profile.Load.TransmissionPerM, distance);
+        bool affected = false;
+        foreach (var (target, part) in Recipients(targets, endZ))
+        {
+            string detail = target.Payload.Receive(part,
+                energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs);
+            journal.Add(DueUs, "effect.hit", Command.Vehicle,
+                $"{Profile.Delivery.Method} · {Profile.Load.Name} · {target.Id} · {detail}", Command.Id);
+            affected = true;
+        }
+        if (!affected) Miss("Точка пуста");
+
+        void Miss(string reason) => journal.Add(DueUs, "effect.miss", Command.Vehicle, reason, Command.Id);
     }
 
-    // The point profile hits the uppermost surface covering the estimate at impact time.
-    private static (ImpactTarget Target, Part Part)? Recipient(IEnumerable<ImpactTarget> targets, Point point)
+    // The aim is fixed. Query each current oriented box at delivery, including loose parts.
+    // A point selects the highest covering surface, a sphere affects every intersected part once.
+    private IEnumerable<(ImpactTarget, Part)> Recipients(IEnumerable<ImpactTarget> targets, double z)
     {
-        (ImpactTarget, Part)? recipient = null;
-        double highest = double.NegativeInfinity;
+        (ImpactTarget, Part)? highest = null;
+        double top = double.NegativeInfinity;
+        double radius = Profile.Impact.RadiusM;
         foreach (var target in targets)
         foreach (var part in target.Design.Parts)
         {
             var pose = target.World(part.Id);
-            double top = pose.Z + part.Profile.HeightM / 2;
-            if (top <= highest) continue;
+            var size = part.Profile;
             var (sin, cos) = Math.SinCos(pose.Yaw);
-            double dx = point.X - pose.X, dy = point.Y - pose.Y;
-            if (Math.Abs(dx * cos + dy * sin) > part.Profile.LengthM / 2 ||
-                Math.Abs(dy * cos - dx * sin) > part.Profile.WidthM / 2) continue;
-            highest = top;
-            recipient = (target, part);
+            double dx = Command.Target.X - pose.X, dy = Command.Target.Y - pose.Y;
+            double x = Math.Max(0, Math.Abs(dx * cos + dy * sin) - size.LengthM / 2);
+            double y = Math.Max(0, Math.Abs(dy * cos - dx * sin) - size.WidthM / 2);
+            double dz = Math.Max(0, Math.Abs(z - pose.Z) - size.HeightM / 2);
+            if (radius > 0)
+            {
+                if (double.Hypot(double.Hypot(x, y), dz) <= radius) yield return (target, part);
+            }
+            else if (x == 0 && y == 0 && (Command.TargetZ == null || dz == 0) && pose.Z + size.HeightM / 2 > top)
+            {
+                top = pose.Z + size.HeightM / 2;
+                highest = (target, part);
+            }
         }
-        return recipient;
+        if (highest.HasValue) yield return highest.Value;
     }
 }

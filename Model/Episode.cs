@@ -282,7 +282,7 @@ public sealed partial class Episode
         var actor = u.Actor;
         Command? command = decision.Request is { } request
             ? new Command(++u.RequestCount, actor.Actor, actor.Vehicle, request.Function,
-                request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs)
+                request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs) { TargetZ = request.TargetZ }
             : null;
         string reference = input.Self == null ? "без данных" : $"снимок №{input.Self.Sequence}";
         if (input.Contact is { } mark) reference += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
@@ -312,7 +312,9 @@ public sealed partial class Episode
             u.Result = new(command.Id, false, $"Нагрузка недоступна · {problem}", NowUs);
         else
         {
-            u.Result = u.Payload.TryApply(command, NowUs, u.Origin(FunctionKind.Payload), Terrain, u.Equipment, out var pending);
+            var origin = u.World(u.Design.Owner(FunctionKind.Payload)!.Id);
+            u.Result = u.Payload.TryApply(command, NowUs, new(origin.X, origin.Y), Terrain,
+                u.Equipment, out var pending, originZ: origin.Z);
             if (pending != null) effects.Add(pending);
         }
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,

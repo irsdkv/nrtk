@@ -42,10 +42,10 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
 
     // The controller has checked the command's identity, rights, destination and lifetime.
     public ActionResult TryApply(Command command, long nowUs, Point origin, Terrain terrain,
-        Equipment equipment, out PendingEffect? pending)
+        Equipment equipment, out PendingEffect? pending, double? originZ = null)
     {
         pending = null;
-        if (!terrain.Contains(command.Target))
+        if (!terrain.Contains(command.Target) || command.TargetZ is double z && !double.IsFinite(z))
             return new(command.Id, false, "Точка вне карты", nowUs);
         if (nowUs < BusyUntilUs)
             return new(command.Id, false, "Нагрузка занята", nowUs);
@@ -56,16 +56,23 @@ public sealed class Payload(EffectProfile profile, AssemblyDesign design)
             return new(command.Id, false, "Нагрузка недоступна или исчерпаны запасы", nowUs);
 
         BusyUntilUs = busyUntilUs;
-        pending = new PendingEffect(command, origin, dueUs, profile);
+        pending = new PendingEffect(command, origin, dueUs, profile, originZ);
         return new(command.Id, true, $"Нагрузка применена, осталось зарядов {equipment.Charges}", nowUs);
     }
 
     internal string Receive(Part part, double damage, long outageUs, long nowUs)
     {
         var resistance = part.Profile.Resistance;
-        var before = parts[part.Id];
-        double durability = Math.Max(0, before.Durability - damage * (1 - resistance.Armor));
         long duration = (long)decimal.Ceiling(outageUs * (1 - (decimal)resistance.OutageResistance));
+        return Apply(part, damage * (1 - resistance.Armor), duration, nowUs);
+    }
+
+    public string ReceiveContact(Part part, double damage) => Apply(part, damage, 0, 0);
+
+    private string Apply(Part part, double damage, long duration, long nowUs)
+    {
+        var before = parts[part.Id];
+        double durability = Math.Max(0, before.Durability - damage);
         long until = durability == 0 ? 0 : before.OutageUntilUs;
         if (durability > 0 && duration > 0)
             until = Math.Max(until, checked(nowUs + duration));

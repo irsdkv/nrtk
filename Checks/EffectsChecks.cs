@@ -82,6 +82,34 @@ static class EffectsChecks
         Check.That(supply.Available(FunctionKind.Drive) && !supply.Available(FunctionKind.Payload)
             && resumed.Durability == 0 && resumed.NextUs == long.MaxValue && journal.For("a").Count == 0,
             "Recovery restores power without repairing permanent damage or disclosing hidden outcomes.");
+
+        // One aim point, one delivery and the same armored receiver. A change
+        // of altitude invalidates the point even when the XY estimate still matches.
+        var current = new Payload(profile, design);
+        var module = design.Owner(FunctionKind.Payload)!;
+        var hit = target.World(module.Id);
+        var aim = command with { Id = 8, Target = new(hit.X, hit.Y), TargetZ = hit.Z };
+        var direct = new PendingEffect(aim, origin, 50, profile with { Load = new("Импульс", 2, 1) }, hit.Z);
+        frame = frame with { Z = 10 };
+        direct.Resolve([target with { Payload = current }], terrain, random, journal);
+        Check.That(current.Durability == 5 && journal.Entries.Last().Kind == "effect.miss",
+            "Point delivery does not follow a recipient that climbed away from its estimated altitude.");
+        var high = target with { Id = "C", Payload = new(profile, design), World = id => target.World(id) with { Z = 10 } };
+        frame = frame with { Z = 0 };
+        var area = direct with { DueUs = 51, Profile = direct.Profile with { Impact = new(0, 10, .5) } };
+        int rolls = random.Rolls;
+        area.Resolve([target with { Payload = current }, high], terrain, random, journal);
+        Check.That(random.Rolls == rolls + 1 && !current.Operational(module.Id) && current.Durability == 5
+            && !current.Operational(design.Root.Id) && high.Payload.Operational(module.Id),
+            "One area roll affects intersecting parts, leaving a higher assembly and durability intact.");
+        current.Recover(61, "B", journal);
+        (direct with { DueUs = 62 }).Resolve([target with { Payload = current }], terrain, random, journal);
+        Check.That(current.Operational(module.Id) && current.Durability == 3,
+            "Same delivery applies permanent kinetic damage after the temporary effect ends.");
+        var contact = module.Profile.Resistance.Contact;
+        current.ReceiveContact(module, contact.Damage(contact.Tolerance + 1 / contact.DamagePerSeverity));
+        Check.That(current.Durability == 2 && random.Rolls == rolls + 2,
+            "Armor and hit chance do not alter contact damage.");
     }
 
     private sealed class CountingRandom() : Random(1)

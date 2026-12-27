@@ -35,6 +35,7 @@ public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
 public sealed class Journal
 {
     private readonly List<Entry> entries = [];
+    private readonly Dictionary<string, List<Entry>> audience = [];
     public IReadOnlyList<Entry> Entries => entries.AsReadOnly();
 
     internal void Restore(Entry[] history, long nowUs)
@@ -45,20 +46,27 @@ public sealed class Journal
             if (entry.Order != entries.Count + 1 || entry.TimeUs < previous || entry.TimeUs > nowUs)
                 throw new InvalidDataException("Нарушен порядок сохранённой истории.");
             previous = entry.TimeUs;
-            entries.Add(entry);
+            Append(entry);
         }
     }
 
     // Hidden events must not leave sequence gaps in the participant's timeline.
-    public IReadOnlyList<Entry> For(string actor) => entries
-        .Where(e => e.Audience != null && e.Audience == actor)
-        .Select((e, i) => e with { Order = i + 1 }).ToArray();
+    public IReadOnlyList<Entry> For(string actor) =>
+        audience.TryGetValue(actor, out var visible) ? visible.AsReadOnly() : [];
+
+    private void Append(Entry entry)
+    {
+        entries.Add(entry);
+        if (entry.Audience is not { } actor) return;
+        if (!audience.TryGetValue(actor, out var visible)) audience.Add(actor, visible = []);
+        visible.Add(entry with { Order = visible.Count + 1 });
+    }
 
     public void Add(long timeUs, string kind, string source, string detail,
         long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null)
     {
         if (timeUs < 0 || entries.Count > 0 && entries[^1].TimeUs > timeUs)
             throw new ArgumentOutOfRangeException(nameof(timeUs));
-        entries.Add(new Entry(timeUs, entries.Count + 1, kind, source, detail, commandId, audience, input, request));
+        Append(new Entry(timeUs, entries.Count + 1, kind, source, detail, commandId, audience, input, request));
     }
 }

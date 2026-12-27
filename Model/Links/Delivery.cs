@@ -190,7 +190,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             Confirm(original, message.Sender, address, now);
             return;
         }
-        if ((message.Body.Text != null || message.Body.Forwarded != null) && blocked.Contains(address)) return;
+        if ((message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null) && blocked.Contains(address)) return;
         var result = receipts == null ? null : Array.Find(receipts, r => r.Recipient == address)?.Result;
         if (result == null)
         {
@@ -198,7 +198,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             if (result == null) return;
             // Streams, reads and service responses do not retain an episode's worth of snapshots.
             if (message.RetryUs != null || message.Body.Command != null || message.Body.Text != null ||
-                message.Body.Forwarded != null || message.Body.Handover != null || message.Body.PermissionChange != null)
+                message.Body.Forwarded != null || message.Body.Task != null ||
+                message.Body.Handover != null || message.Body.PermissionChange != null)
             {
                 var receipt = new Receipt(message, address, now, result);
                 received[message.Id] = receipts == null ? [receipt] : [.. receipts, receipt];

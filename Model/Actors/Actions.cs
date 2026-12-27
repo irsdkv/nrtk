@@ -15,7 +15,8 @@ public sealed partial record ActorAction
     internal bool Single()
     {
         int count = (Command != null ? 1 : 0) + (Send != null ? 1 : 0) + (Edit != null ? 1 : 0) +
-            (Read != null ? 1 : 0) + (PermissionChange != null ? 1 : 0) + (Handover != null ? 1 : 0);
+            (Read != null ? 1 : 0) + (PermissionChange != null ? 1 : 0) + (Handover != null ? 1 : 0) +
+            (Task != null ? 1 : 0);
         return count == 1 && (Vehicle == null || Command != null);
     }
 }
@@ -116,6 +117,12 @@ public sealed partial class Episode
             else if (action.Handover != null || action.PermissionChange?.Key != null)
             {
                 if (controls.Send(input, action) != null) return;
+            }
+            else if (action.Task is { } order &&
+                     (order.Operation != TaskOperation.Complete || input.Brief.Active(order.Id)))
+            {
+                problem = SendTask(actor, order);
+                if (problem == null) return;
             }
             else if (action.Send is { } send)
             {

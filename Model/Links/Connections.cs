@@ -164,6 +164,7 @@ public sealed partial class Episode
         var body = message.Body;
         if (body.Handover != null || body.PermissionChange != null || body.ControlNotice != null)
             return controls.Apply(message, recipient);
+        if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
         {
             var receiver = Unit(recipient);

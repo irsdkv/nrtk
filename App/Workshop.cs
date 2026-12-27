@@ -18,7 +18,6 @@ public partial class Workshop : Control
     private Label message = null!, total = null!, heading = null!;
     private ColorRect setup = null!;
     private Catalog supplied = null!, versions = null!, drafts = null!;
-    private Scenario scenario = null!;
     private bool fromMap;
     private long? cutReturnUs;
     private Build draft = null!;
@@ -36,7 +35,6 @@ public partial class Workshop : Control
         // Parent the controls before reading files so a rejected catalog frees the whole panel.
         Layout();
         supplied = Scenario.Read<Catalog>(catalog);
-        scenario = Battle.ReadPreset("pass");
         cutReturnUs = cut;
         string? saved = LocalFile.Read("versions-v3");
         versions = ReadLibrary(saved ?? LocalFile.Read("versions-v2") ?? LocalFile.Read("versions"), true);
@@ -320,127 +318,6 @@ public partial class Workshop : Control
         library.Select(ready ? ReadyBuilds.Length - 1 : library.ItemCount - 1);
         Say(ready ? $"Сохранена версия «{Caption(next)}». Она доступна в новом бою." :
             $"Сохранён черновик «{next.Id}». Чтобы взять его в бой, сохраните версию.");
-    }
-
-    // Both launch points use the same fixed assignments. Changing a version does
-    // not change the actor, the goal or the initial placement for that slot.
-    public void Prepare(string? currentMap = null)
-    {
-        fromMap = currentMap != null;
-        if (!fromMap && !Clean()) return;
-        foreach (var child in setup.GetChildren()) child.Free();
-        var form = new VBoxContainer { Position = new(224, 93), Size = new(712, 574) };
-        form.AddThemeConstantOverride("separation", 12);
-        setup.AddChild(new ColorRect { Position = new(192, 62), Size = new(776, 636), Color = Paper });
-        setup.AddChild(form);
-        form.AddChild(Text("Новый бой", 25, Ink, true));
-        form.AddChild(Text("Выберите готовый состав, карту и версии сборок. Назначения закреплены за машинами.", 15, Muted));
-
-        var settings = new HBoxContainer();
-        settings.AddThemeConstantOverride("separation", 16);
-        form.AddChild(settings);
-        var presets = Choice(["Наземный бой", "Земля и воздух", "Связь и обмен"]);
-        presets.Name = "PresetChoice";
-        presets.Select(fromMap ? 1 : 0);
-        string[] maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
-        var map = Choice(maps.Select(id => new Terrain(id).Name));
-        map.Name = "MapChoice";
-        map.Select(Array.IndexOf(maps, currentMap ?? scenario.Map));
-        foreach (var field in new[] { presets, map })
-        {
-            field.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            settings.AddChild(field);
-        }
-
-        var table = new ScrollContainer
-        {
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true,
-            SizeFlagsVertical = SizeFlags.ExpandFill
-        };
-        form.AddChild(table);
-        var rows = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        rows.AddThemeConstantOverride("h_separation", 18);
-        rows.AddThemeConstantOverride("v_separation", 10);
-        table.AddChild(rows);
-        var error = Text("", 14, Red);
-        error.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        error.CustomMinimumSize = new(0, 54);
-        form.AddChild(error);
-
-        var list = ReadyBuilds;
-        var choices = new Dictionary<string, OptionButton>();
-        Scenario template = scenario;
-        var launch = Button("Открыть на паузе", Launch, Teal);
-        void ShowRoster()
-        {
-            foreach (var child in rows.GetChildren()) child.Free();
-            choices.Clear();
-            launch.Disabled = true;
-            error.Text = "";
-            try
-            {
-                template = presets.Selected == 0 ? scenario : Battle.ReadPreset(presets.Selected == 1 ? "mixed" : "communications");
-                rows.AddChild(Text("СТОРОНА   /   МАШИНА   /   АКТОР", 13, Muted, true));
-                rows.AddChild(Text("СБОРКА   /   ВЕРСИЯ", 13, Muted, true));
-                foreach (var actor in template.Actors)
-                {
-                    var v = template.Vehicles.Single(v => v.Vehicle == actor.Vehicle);
-                    var label = Text($"{actor.Side}   /   {v.Vehicle}   /   {actor.Actor}", 15, Teal, true);
-                    label.CustomMinimumSize = new(308, 34);
-                    rows.AddChild(label);
-                    var choice = Choice(list.Select(Caption));
-                    choice.Name = $"Version{choices.Count}";
-                    choice.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                    int index = Array.FindIndex(list, b => b.Id == v.BuildId && b.Version == v.Version);
-                    if (!fromMap && presets.Selected == 0 && library.Selected >= 0 && library.Selected < list.Length)
-                        index = library.Selected;
-                    if (index < 0) throw new InvalidDataException($"Не найдена сборка для машины «{v.Vehicle}».");
-                    choice.Select(index);
-                    choice.TooltipText = $"По сценарию   ·   {v.BuildId}   ·   в. {v.Version}";
-                    choice.ItemSelected += _ => { if (!launch.Disabled) error.Text = ""; };
-                    rows.AddChild(choice);
-                    choices.Add(v.Vehicle, choice);
-                }
-                table.ScrollVertical = 0;
-                launch.Disabled = false;
-            }
-            catch (Exception ex) { error.Text = LocalFile.Explain(ex); }
-        }
-
-        presets.ItemSelected += _ => ShowRoster();
-        map.ItemSelected += _ => { if (!launch.Disabled) error.Text = ""; };
-        ShowRoster();
-        var actions = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
-        actions.AddThemeConstantOverride("separation", 12);
-        form.AddChild(actions);
-        var hint = Text("Пробел — пауза   ·   1 — обзор, 2–9 — акторы   ·   ← → — машина", 14, Muted);
-        hint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        actions.AddChild(hint);
-        actions.AddChild(Button("Отмена", () => CloseSetup()));
-        actions.AddChild(launch);
-
-        void Launch()
-        {
-            try
-            {
-                var vehicles = template.Vehicles.Select(v =>
-                {
-                    var build = list[choices[v.Vehicle].Selected];
-                    return v with { BuildId = build.Id, Version = build.Version };
-                }).ToArray();
-                var battle = template with { Vehicles = vehicles, Map = maps[map.Selected] };
-                var used = choices.Values.Select(c => list[c.Selected]).Distinct().ToArray();
-                var next = Episode.Load(Scenario.Write(new Catalog(supplied.Format, used)), Scenario.Write(battle), cutReturnUs);
-                CloseSetup(true);
-                Started?.Invoke(next);
-            }
-            catch (Exception ex)
-            {
-                error.Text = LocalFile.Explain(ex) + "\nИсходные версии указаны в подсказках к сборкам.";
-            }
-        }
-        foreach (var c in GetChildren().OfType<Control>()) c.Visible = c == setup;
-        presets.GrabFocus();
     }
 
     private void CloseSetup(bool launched = false)

@@ -1,0 +1,271 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private static readonly string[] Maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
+    private static readonly (string Id, string Name)[] Presets =
+        [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен")];
+
+    private sealed record Plan(string Name, Scenario Data);
+    private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";
+    private readonly Stack<(Plan Plan, string? Source)> undo = new();
+    private Scenario scenario = null!;
+    private LineEdit planName = null!;
+    private Label status = null!;
+    private VBoxContainer form = null!, menu = null!;
+    private ScrollContainer body = null!;
+    private Button back = null!;
+    private OptionButton plans = null!;
+    private Plan[] savedPlans = [];
+    private string? currentName;
+
+    public void Prepare(string? currentMap = null)
+    {
+        fromMap = currentMap != null;
+        if (!fromMap && !Clean()) return;
+        undo.Clear();
+        Empty(setup);
+        foreach (var c in GetChildren().OfType<Control>()) c.Visible = c == setup;
+
+        T Put<T>(T c, int x, int y, int width, int height) where T : Control
+        {
+            setup.AddChild(c);
+            c.Position = new(x, y);
+            c.Size = new(width, height);
+            return c;
+        }
+
+        Put(Text("Новый бой", 22, Colors.White, true), 22, 14, 152, 44);
+        planName = Put(Field(""), 180, 19, 245, 36);
+        planName.PlaceholderText = "Имя сценария";
+        Put(Act("Сохранить", () => SavePlan(false)), 438, 19, 116, 36);
+        Put(Act("Копия", () => SavePlan(true)), 563, 19, 85, 36);
+        back = Put(Act("Отменить правку", Undo), 657, 19, 161, 36);
+        Put(Act("Закрыть", () => CloseSetup()), 827, 19, 99, 36);
+        Put(Act("Открыть на паузе", StartPlan, Mint), 942, 19, 196, 36);
+
+        Put(new ColorRect { Color = Paper }, 0, 74, 1160, 686);
+        Put(new ColorRect { Color = Pale }, 0, 690, 1160, 70);
+        status = Put(Text("", 15, Teal, true), 22, 694, 1116, 60);
+        status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        status.ClipText = true;
+        Put(Text("СЦЕНАРИИ", 14, Muted, true), 22, 94, 242, 22);
+        plans = Put(Choice([]), 22, 125, 242, 36);
+        plans.Name = "PresetChoice";
+        plans.MouseEntered += () => plans.TooltipText = plans.Text;
+        Put(Act("Открыть выбранный", OpenPlan), 22, 169, 242, 36);
+        Put(Act("Вернуть автосохранение", () =>
+        {
+            var json = LocalFile.Read(DraftFile) ?? throw new InvalidDataException("Автосохранения пока нет.");
+            LoadPlan(Scenario.Read<Plan>(json));
+        }), 22, 214, 242, 36);
+        menu = Put(new VBoxContainer(), 22, 267, 242, 408);
+        menu.AddThemeConstantOverride("separation", 7);
+        body = Put(new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
+        }, 296, 94, 842, 580);
+        form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        form.AddThemeConstantOverride("separation", 10);
+        body.AddChild(form);
+
+        int index = fromMap ? 1 : 0;
+        savedPlans = [];
+        ListPlans(index);
+        LoadPlan(Preset(index, currentMap), initial: true);
+        try
+        {
+            savedPlans = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
+            ListPlans(index);
+        }
+        catch (Exception e) { Alert(LocalFile.Explain(e), true); }
+    }
+
+    private void ListPlans(int index)
+    {
+        plans.Clear();
+        foreach (var p in Presets) plans.AddItem(p.Name);
+        foreach (var p in savedPlans) plans.AddItem($"Мой · {p.Name}");
+        plans.Select(index);
+    }
+
+    private Plan Preset(int index, string? map)
+    {
+        var (id, name) = Presets[index];
+        var preset = Battle.ReadPreset(id);
+        if (!fromMap && index == 0 && library.Selected >= 0 && library.Selected < ReadyBuilds.Length)
+        {
+            var build = ReadyBuilds[library.Selected];
+            preset = preset with { Vehicles = preset.Vehicles.Select(v =>
+                v with { BuildId = build.Id, Version = build.Version }).ToArray() };
+        }
+        return new(name, preset with { Map = map ?? preset.Map });
+    }
+
+    private void OpenPlan()
+    {
+        int index = plans.Selected;
+        LoadPlan(index < Presets.Length ? Preset(index, scenario.Map) : savedPlans[index - Presets.Length]);
+    }
+
+    private void LoadPlan(Plan plan, bool initial = false)
+    {
+        if (!Maps.Contains(plan.Data.Map) || plan.Data.Format != 1 || plan.Data.Goals.Length != 2)
+            throw new InvalidDataException("Проверьте формат сценария, карту и цели сторон.");
+        if (!initial) undo.Push((new(planName.Text, scenario), currentName));
+        scenario = plan.Data;
+        planName.Text = plan.Name;
+        currentName = savedPlans.FirstOrDefault(p => p == plan)?.Name;
+        RefreshPlan();
+        Alert("Изменения начальных условий не затрагивают текущий бой. Правки автоматически сохраняются в черновике.");
+    }
+
+    private void SavePlan(bool copy)
+    {
+        var name = planName.Text.Trim();
+        if (name.Length == 0) throw new InvalidDataException("Укажите имя сценария.");
+        var existing = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
+        if (copy)
+        {
+            var root = $"{name} · копия";
+            name = root;
+            for (int n = 2; existing.Any(p => p.Name == name); n++) name = $"{root} {n}";
+        }
+        if (name != currentName && existing.Any(p => p.Name == name))
+            throw new InvalidDataException("Имя уже занято. Выберите другое имя или сохраните копию.");
+        Plan[] next = [.. existing.Where(p => p.Name != name), new(name, scenario)];
+        LocalFile.Write(PlansFile, Scenario.Write(next), json => Scenario.Read<Plan[]>(json));
+        savedPlans = next;
+        planName.Text = currentName = name;
+        ListPlans(Presets.Length + next.Length - 1);
+        Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
+    }
+
+    private void UpdatePlan(Scenario next)
+    {
+        undo.Push((new(planName.Text, scenario), currentName));
+        scenario = next;
+        RecordPlan();
+    }
+
+    private void Undo()
+    {
+        var (previous, source) = undo.Pop();
+        currentName = source;
+        scenario = previous.Data;
+        planName.Text = previous.Name;
+        RecordPlan();
+    }
+
+    private void RecordPlan()
+    {
+        int offset = body.ScrollVertical;
+        RefreshPlan();
+        body.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
+        var plan = new Plan(planName.Text.Trim(), scenario);
+        try
+        {
+            LocalFile.Write(DraftFile, Scenario.Write(plan), json => Scenario.Read<Plan>(json));
+            Alert("Черновик сохранён автоматически. «Сохранить» запишет сценарий под указанным именем.");
+        }
+        catch (Exception e) { Alert($"Не удалось записать черновик. {LocalFile.Explain(e)}", true); }
+    }
+
+    private void RefreshPlan()
+    {
+        back.Disabled = undo.Count == 0;
+        Empty(menu);
+        Empty(form);
+        body.ScrollVertical = 0;
+        menu.AddChild(Text("КАРТА", 14, Muted, true));
+        var map = Choice(Maps.Select(id => new Terrain(id).Name));
+        map.Name = "MapChoice";
+        map.Select(Array.IndexOf(Maps, scenario.Map));
+        map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
+        menu.AddChild(map);
+        Versions();
+    }
+
+    private void Versions()
+    {
+        form.AddChild(Text("Техника сторон", 22, Ink, true));
+        Note("Выберите сохранённую версию для каждой машины. Сценарий запоминает её номер.");
+        var builds = ReadyBuilds;
+        int number = 0;
+        foreach (var v in scenario.Vehicles)
+        {
+            var row = Row();
+            var actor = scenario.Actors.FirstOrDefault(a => a.Vehicle == v.Vehicle);
+            var label = Text($"{actor?.Side}  /  {v.Vehicle}  ·  {actor?.Actor}", 16, Teal, true);
+            label.CustomMinimumSize = new(394, 35);
+            label.ClipText = true;
+            label.TooltipText = label.Text;
+            row.AddChild(label);
+            var pick = Choice(builds.Select(Caption));
+            pick.Name = $"Version{number++}";
+            pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            pick.Select(Array.FindIndex(builds, b => b.Id == v.BuildId && b.Version == v.Version));
+            if (pick.Selected < 0) pick.Text = $"Не найдена · {v.BuildId} · в. {v.Version}";
+            pick.TooltipText = pick.Text;
+            pick.ItemSelected += i => UpdatePlan(scenario with
+            {
+                Vehicles = scenario.Vehicles.Select(x => x == v
+                    ? x with { BuildId = builds[i].Id, Version = builds[i].Version } : x).ToArray()
+            });
+            row.AddChild(pick);
+        }
+    }
+
+    private Episode CreateBattle()
+    {
+        var builds = ReadyBuilds;
+        var used = scenario.Vehicles.Select(v => builds.SingleOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
+            ?? throw new InvalidDataException($"Не найдена версия сборки для «{v.Vehicle}».")).Distinct().ToArray();
+        return Episode.Load(Scenario.Write(new Catalog(supplied.Format, used)), Scenario.Write(scenario), cutReturnUs);
+    }
+
+    private void StartPlan()
+    {
+        var next = CreateBattle();
+        CloseSetup(true);
+        Started?.Invoke(next);
+    }
+
+    private void Alert(string text, bool error = false)
+    {
+        status.AddThemeColorOverride("font_color", error ? Red : Teal);
+        status.Text = status.TooltipText = text;
+    }
+
+    private Button Act(string text, Action action, Color? color = null) => Button(text, () =>
+    {
+        try { action(); }
+        catch (Exception e) { Alert(LocalFile.Explain(e), true); }
+    }, color);
+
+    private static void Empty(Control parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    private HBoxContainer Row()
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        form.AddChild(row);
+        return row;
+    }
+
+    private void Note(string text)
+    {
+        var note = Text(text, 15, Muted);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(note);
+    }
+}

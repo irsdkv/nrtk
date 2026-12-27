@@ -74,13 +74,14 @@ public sealed class Episode
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
     public bool Finished => NowUs == Scenario.DurationUs;
+    public bool CanSave => Finished || NowUs == boundaryUs;
     public bool Paused { get; set; }
     public double Speed { get; set; } = 1;
 
     // Rendering contributes a budget. Neither a short frame nor a pause splits a model step.
-    public void Advance(double realSeconds)
+    public void Advance(double realSeconds, bool stopForSave = false)
     {
-        if (Paused || Finished) return;
+        if (Paused || Finished || stopForSave && CanSave) return;
         if (!double.IsFinite(realSeconds) || realSeconds < 0 || !double.IsFinite(Speed) || Speed <= 0)
             throw new ArgumentOutOfRangeException();
         budgetUs += realSeconds * Speed * Second;
@@ -91,6 +92,11 @@ public sealed class Episode
             budgetUs -= elapsed;
             Move(elapsed);
             ProcessEvents();
+            if (stopForSave && CanSave)
+            {
+                budgetUs = 0;
+                break;
+            }
         }
     }
 
@@ -104,9 +110,12 @@ public sealed class Episode
         }
     }
 
+    private long NextBoundaryUs => NowUs != boundaryUs ? boundaryUs :
+        Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
+
     private long PlanStep()
     {
-        long next = Math.Min(Scenario.DurationUs, Math.Min(boundaryUs, sampleUs));
+        long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         foreach (var u in units) next = Math.Min(next, u.Link.NextUs);
@@ -130,6 +139,17 @@ public sealed class Episode
 
     private void Move(long elapsed)
     {
+        // Freeze inputs only when the first segment actually starts. A short
+        // frame, save or pause at the boundary must not open a decision.
+        if (NowUs == boundaryUs)
+        {
+            boundaryUs = NextBoundaryUs;
+            if (boundaryUs != long.MaxValue)
+            {
+                foreach (var u in units) u.Input = u.Knowledge.View(NowUs);
+                foreach (var u in units) u.Decision = Operators.Decide(u.Actor, u.Input!);
+            }
+        }
         NowUs += elapsed;
         foreach (var u in units)
         {
@@ -197,14 +217,6 @@ public sealed class Episode
                 return new Outcome(goal.Side, achieved, reason);
             }).ToArray();
         }
-        else if (NowUs == boundaryUs)
-        {
-            boundaryUs = long.MaxValue;
-            if (Scenario.DurationUs - NowUs < Scenario.IntervalUs) return;
-            boundaryUs = NowUs + Scenario.IntervalUs;
-            foreach (var u in units) u.Input = u.Knowledge.View(NowUs);
-            foreach (var u in units) u.Decision = Operators.Decide(u.Actor, u.Input!);
-        }
     }
 
     private void AdvanceLinks(bool startQueued)
@@ -231,6 +243,8 @@ public sealed class Episode
     {
         var decision = u.Decision!;
         var input = u.Input!;
+        u.Input = null;
+        u.Decision = null;
         var actor = u.Actor;
         Command? command = decision.Request is { } request
             ? new Command(++u.RequestCount, actor.Actor, actor.Vehicle, request.Function,

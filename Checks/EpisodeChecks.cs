@@ -44,17 +44,23 @@ static class EpisodeChecks
             "Component loss must affect a later admission and a subsequent informed decision.");
 
         var framed = Episode.Load(catalog, scenario);
+        framed.Advance(1, stopForSave: true);
+        Check.That(framed.CanSave && framed.NowUs == 0, "Saving at startup cannot open a cycle.");
         framed.Advance(2.2);
         var frozen = framed.Machines;
         int count = framed.Events.Count;
         long pausedAt = framed.NowUs;
         framed.Paused = true;
-        framed.Advance(5);
-        Check.That(pausedAt is > 2_000_000 and < 3_000_000 && framed.NowUs == pausedAt &&
+        framed.Advance(5, stopForSave: true);
+        Check.That(!framed.CanSave && framed.Paused && pausedAt is > 2_000_000 and < 3_000_000 && framed.NowUs == pausedAt &&
             framed.Events.Count == count && frozen.SequenceEqual(framed.Machines),
             "Pause between decisions must freeze motion, energy and messages.");
         framed.Paused = false;
         framed.Speed = 4;
+        framed.Advance(5, stopForSave: true);
+        Check.That(framed.CanSave && framed.NowUs == 3_000_000 &&
+            framed.Events.Count(e => e.Kind == "decision") == 6,
+            "Stop after both results at the next boundary, before starting any new call.");
         for (int i = 0; i < 600 && !framed.Finished; i++)
         {
             framed.Advance((i % 3 + 1) / 60.0);
@@ -89,7 +95,7 @@ static class EpisodeChecks
         input["DurationUs"] = 25_500_000;
         var partial = Episode.Load(catalog, input.ToJsonString());
         partial.RunToEnd();
-        Check.That(partial.NowUs == 25_500_000 && partial.Events.Count(e => e.Kind == "decision") == 50 &&
+        Check.That(partial.CanSave && partial.NowUs == 25_500_000 && partial.Events.Count(e => e.Kind == "decision") == 50 &&
             partial.Results.Count(r => r.Achieved) == 1,
             "A fractional tail advances the world without extra decisions. Goals are independent.");
         input["DurationUs"] = 1_000_000;

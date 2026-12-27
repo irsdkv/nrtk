@@ -172,8 +172,11 @@ public partial class Battle
             foreach (var v in scenario.Vehicles)
             {
                 var reserve = scenario.Stock.FirstOrDefault(i => i.Kind == StockKind.Equipment && i.Id == v.Vehicle);
-                string location = reserve == null ? "на карте" : $"в резерве · {reserve.Warehouse} · точка ввода";
-                Line($"{v.Vehicle} · {v.BuildId} в. {v.Version} · {location} · {PositionText(v.Start.Position)}");
+                string location = v.Mount is { } mount
+                    ? $"на носителе «{mount.Carrier}» · смещение X {mount.Offset.X:0.###}   Y {mount.Offset.Y:0.###}   Z {mount.Offset.Z:0.###} м"
+                    : reserve == null ? $"на карте · {PositionText(v.Start.Position)}"
+                    : $"в резерве · {reserve.Warehouse} · точка ввода · {PositionText(v.Start.Position)}";
+                Line($"{v.Vehicle} · {v.BuildId} в. {v.Version} · {location}");
             }
         }
 

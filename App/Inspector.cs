@@ -18,8 +18,9 @@ public partial class Battle
     private bool detailed;
     private ActorProfile[] Actors => episode.Scenario.Actors;
     private ActorProfile Selected => Actors[selected];
-    private static (string Title, string Marker) PayloadState(bool available, int charges, double? durability = null) =>
-        available ? ("Доступна", "") : durability == 0 ? ("Повреждена", " · урон") :
+    private static (string Title, string Marker) PayloadState(bool present, bool available, int charges, double? durability = null) =>
+        !present ? ("Нет на борту", " · без нагрузки") : available ? ("Доступна", "") :
+        durability == 0 ? ("Повреждена", " · урон") :
         charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · отказ");
 
     private bool Stale(long sample) => episode.NowUs - sample >= Selected.MaxAgeUs;
@@ -66,6 +67,9 @@ public partial class Battle
             int index = i;
             units[i] = MakeButton(Actors[i].Vehicle, 708 + 217 * i, 181, 210, 40, () => Select(index));
         }
+        nodes = MakeButton("Узлы", 864, 471, 106, 32, () => ShowNodes());
+        Paint(nodes, Teal, Colors.White);
+        nodes.TooltipText = "Оборудование выбранной машины · Пауза";
         grid = MakeButton("Сетка", 577, 691, 59, 26, ToggleGrid);
         filter = MakeButton("Все события", 982, 471, 154, 32, () =>
         {
@@ -139,8 +143,8 @@ public partial class Battle
                 Notify($"Не удалось открыть каталог. {LocalFile.Explain(error)}", true);
                 return;
             }
-            panel.Closed += CloseWorkshop;
-            panel.Started += next => { CloseWorkshop(); Open(next); };
+            panel.Closed += ReturnToMap;
+            panel.Started += next => { ReturnToMap(); Open(next); };
             workshop = panel;
         }
         episode.Paused = true;
@@ -148,7 +152,7 @@ public partial class Battle
         foreach (var control in GetChildren().OfType<Control>()) control.Visible = control == workshop;
     }
 
-    private void CloseWorkshop()
+    private void ReturnToMap()
     {
         foreach (var control in GetChildren().OfType<Control>()) control.Visible = control != workshop && control != notice;
         RefreshControls();
@@ -200,6 +204,15 @@ public partial class Battle
     public override void _Input(InputEvent input)
     {
         if (workshop?.Visible == true) return;
+        if (diagnostics != null)
+        {
+            if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
+            {
+                CloseNodes();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         switch (key.Keycode)
         {
@@ -242,6 +255,7 @@ public partial class Battle
             Paint(units[i], i == selected ? Team(i) : new Color(Team(i), 0.12f), i == selected ? Colors.White : Team(i));
         }
         Paint(grid, showGrid ? Ink : Rule, showGrid ? Colors.White : Ink);
+        nodes.Visible = role == 0;
         filter.Text = detailed ? "Все события" : "Главное";
         QueueRedraw();
     }
@@ -305,8 +319,9 @@ public partial class Battle
         {
             Machine machine = episode.Machines.Single(m => m.Vehicle == Selected.Vehicle);
             Text(708, 248, $"Оператор {Selected.Actor}   ·   {PositionText(machine.Pose)}", 15, Muted);
-            Metrics(machine.EnergyUj, machine.Charges, machine.Drive, machine.Camera, machine.Payload, machine.Durability);
-            Text(708, 372, $"Прочность нагрузки   {machine.Durability:0.0}", 15, Ink, true);
+            Metrics(machine.HasBattery, machine.EnergyUj, machine.HasPayload, machine.Charges,
+                machine.Drive, machine.Camera, machine.Payload, machine.Durability);
+            if (machine.HasPayload) Text(708, 372, $"Прочность нагрузки   {machine.Durability:0.0}", 15, Ink, true);
         }
         else
         {
@@ -316,7 +331,7 @@ public partial class Battle
                 string state = Stale(self.SampleUs) ? "Устарело" : "Данные";
                 Text(708, 248, $"{state}   {Age(self.SampleUs)} назад   ·   {PositionText(self.Pose)} ±{self.ErrorM:0.0} м",
                     14, Stale(self.SampleUs) ? Red : Muted);
-                Metrics(self.EnergyUj, self.Charges, self.Drive, self.Camera, self.Payload);
+                Metrics(self.HasBattery, self.EnergyUj, self.HasPayload, self.Charges, self.Drive, self.Camera, self.Payload);
             }
             else Text(708, 273, "Ожидание первой телеметрии", 18, Muted);
             var c = view.Contact;
@@ -362,14 +377,15 @@ public partial class Battle
 
     private static string PositionText(Pose pose) => $"X {pose.Position.X:0.0}   Y {pose.Position.Y:0.0} м";
 
-    private void Metrics(long energy, int charges, bool drive, bool camera, bool payload, double? durability = null)
+    private void Metrics(bool hasBattery, long energy, bool hasPayload, int charges,
+        bool drive, bool camera, bool payload, double? durability = null)
     {
-        Text(708, 279, "ЭНЕРГИЯ", 13, Muted, true);
+        Text(708, 279, "БАТАРЕЯ", 13, Muted, true);
         Text(861, 279, "ЗАРЯДЫ", 13, Muted, true);
         Text(983, 279, "НАГРУЗКА", 13, Muted, true);
-        Text(708, 309, $"{energy / 3.6e9:0.00} Вт·ч", 21, Ink, true);
-        Text(861, 309, $"{charges}", 21, Ink, true);
-        Text(983, 309, PayloadState(payload, charges, durability).Title, 20, payload ? Teal : Red, true);
+        Text(708, 309, hasBattery ? $"{energy / 3.6e9:0.00} Вт·ч" : "Нет на борту", hasBattery ? 21 : 17, Ink, true);
+        Text(861, 309, hasPayload ? $"{charges}" : "—", 21, Ink, true);
+        Text(983, 309, PayloadState(hasPayload, payload, charges, durability).Title, 20, payload ? Teal : Red, true);
         Text(708, 345, $"Привод   {(drive ? "работает" : "недоступен")}       Камера   {(camera ? "работает" : "недоступна")}", 15, Ink);
     }
 }

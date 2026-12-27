@@ -84,13 +84,13 @@ public partial class Battle
             {
                 int index = Array.FindIndex(Actors, a => a.Vehicle == machine.Vehicle);
                 DrawMachine(index, machine.Pose,
-                    PayloadState(machine.Payload, machine.Charges, machine.Durability).Marker, false);
+                    PayloadState(machine.HasPayload, machine.Payload, machine.Charges, machine.Durability).Marker, false);
             }
         }
         else
         {
             if (view.Self is { } self)
-                DrawMachine(selected, self.Pose, PayloadState(self.Payload, self.Charges).Marker, Stale(self.SampleUs));
+                DrawMachine(selected, self.Pose, PayloadState(self.HasPayload, self.Payload, self.Charges).Marker, Stale(self.SampleUs));
             if (view.Contact is { } contact)
             {
                 var center = Pixel(contact.Estimate);

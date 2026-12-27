@@ -26,7 +26,7 @@ internal sealed partial class Terminals
     // A peer or a usable external route is not required for a working radio.
     public string? RadioProblem(BattleUnit u)
     {
-        string vehicle = u.Actor.Vehicle;
+        string vehicle = u.Vehicle;
         if (kits[vehicle].Selected is not { } part) return "Не выбран выносной узел";
         string controller = Controller(u);
         if (!bound.TryGetValue((vehicle, controller), out string? bus) || State(bus) != TerminalState.Ready)
@@ -110,7 +110,7 @@ internal sealed partial class Terminals
     // the job without debiting power; a destroyed component cannot resume.
     private void SetWorking(BattleUnit u, bool active)
     {
-        if (active ? working.Add(u.Actor.Vehicle) : working.Remove(u.Actor.Vehicle))
+        if (active ? working.Add(u.Vehicle) : working.Remove(u.Vehicle))
             Adjust(u.TerminalWatts, Controller(u), (active ? 1 : -1) * u.Build.RemoteNodes!.WorkWatts);
     }
 
@@ -132,7 +132,7 @@ internal sealed partial class Terminals
         }
     }
 
-    private bool Working(BattleUnit u) => working.Contains(u.Actor.Vehicle) && u.Power.HasPower(Controller(u));
+    private bool Working(BattleUnit u) => working.Contains(u.Vehicle) && u.Power.HasPower(Controller(u));
 
     // A stowed module is lowered vertically from its actual mount at completion.
     // Recheck the full stroke because another body may have moved in the meantime.
@@ -154,7 +154,7 @@ internal sealed partial class Terminals
     private void AdvanceJob(BattleUnit u, RemoteState state, long elapsedUs, long nowUs)
     {
         var job = state.Job!;
-        string vehicle = u.Actor.Vehicle;
+        string vehicle = u.Vehicle;
         if (elapsedUs < job.RemainingUs)
         {
             kits[vehicle] = state with { Job = job with { RemainingUs = job.RemainingUs - elapsedUs } };

@@ -148,8 +148,8 @@ static class TransportChecks
         build.Validate();
         var terrain = new Terrain();
         var journal = new Journal();
-        var unit = new BattleUnit(new("side", "operator", "a", default, false, false, Second, true),
-            new("a", build.Id, 1, new(new(15, 15), 0)), build, terrain, journal);
+        var unit = new BattleUnit("side",
+            new("a", build.Id, 1, new(new(15, 15), 0)), build, terrain);
         var nodes = new TerminalProfile[] { new("a", "a", "radio", 1024),
             new("b", "", "", 1024, Station: new(unit.Position, "side", new())),
             new("c", "", "", 1024, Station: new(unit.Position, "side", new())) };

@@ -30,7 +30,10 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
 }
 
 public sealed partial record Catalog(int Format, Build[] Builds);
-public sealed partial record Placement(string Vehicle, string BuildId, int Version, Pose Start);
+public sealed partial record Placement(string Vehicle, string BuildId, int Version, Pose Start)
+{
+    public string? Side { get; init; }
+}
 public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKind Function, string[]? Vehicles = null);
 
 public sealed partial record Scenario(int Format, string Map, int Seed, long DurationUs,
@@ -58,7 +61,11 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
 
     public static string Write<T>(T value) where T : class => JsonSerializer.Serialize(value, Options);
 
-    // Resolve exactly one version for each fixed assignment, in scenario actor order.
+    // A standalone device declares a side even when no actor uses it as their primary machine.
+    public string SideOf(string vehicle) =>
+        Vehicles.FirstOrDefault(v => v.Vehicle == vehicle)?.Side ??
+        Actors.FirstOrDefault(a => a.Vehicle == vehicle)?.Side ??
+        throw new InvalidDataException($"Укажите сторону машины «{vehicle}».");
     internal Build[] Resolve(Catalog catalog, Terrain terrain)
     {
         if (Format != 1 || catalog.Format != 2 || Map != terrain.MapId)
@@ -66,17 +73,17 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         ValidateEnvironment();
         if (DurationUs <= 0 || IntervalUs <= 0 || CommandLifetimeUs <= 0)
             throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");
-        if (Actors.Length != Vehicles.Length || Goals.Length != 2 ||
+        if (Goals.Length != 2 ||
             Actors.Any(a => a is null) || Vehicles.Any(v => v is null) || Goals.Any(g => g is null) ||
             Actors.DistinctBy(a => a.Actor).Count() != Actors.Length ||
-            Actors.DistinctBy(a => a.Vehicle).Count() != Actors.Length ||
+            Vehicles.Any(v => string.IsNullOrWhiteSpace(v.Vehicle)) ||
             Vehicles.DistinctBy(v => v.Vehicle).Count() != Vehicles.Length ||
             Goals[0].Side == Goals[1].Side)
-            throw new InvalidDataException("Для двух сторон нужны разные цели и по одному оператору на машину.");
+            throw new InvalidDataException("Проверьте имена машин и акторов и цели обеих сторон.");
 
         foreach (var goal in Goals)
         {
-            var side = Actors.Where(a => a.Side == goal.Side).Select(a => a.Vehicle).ToHashSet();
+            var side = Vehicles.Select(v => v.Vehicle).Where(id => SideOf(id) == goal.Side).ToHashSet();
             if (goal.RadiusM <= 0 || !terrain.Contains(goal.Center) ||
                 (goal.Vehicles is { } selected
                     ? selected.Length == 0 || selected.Any(id => !side.Remove(id))
@@ -87,7 +94,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         Knowledge.Validate(this);
         Delivery.Validate(this);
         Board.Validate(this);
-        var addresses = Actors.SelectMany(a => new[] { a.Actor, a.Vehicle })
+        var addresses = Actors.Select(a => a.Actor).Concat(Vehicles.Select(v => v.Vehicle))
             .Concat(Boards.Select(b => b.Address)).Concat(Groups.Select(g => g.Name)).ToArray();
         if (addresses.Distinct().Count() != addresses.Length)
             throw new InvalidDataException("Адреса акторов, машин, групп и сервисов должны различаться.");
@@ -107,7 +114,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
                 throw new InvalidDataException("Время события выходит за пределы модельных часов.");
         }
 
-        return Actors.Select(actor =>
+        foreach (var actor in Actors)
         {
             Operators.Validate(actor);
             if (actor.Briefing is { } note && (string.IsNullOrWhiteSpace(note.Text) ||
@@ -117,17 +124,24 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
             actor.Interpretation?.Validate();
             if (actor.FieldTarget is { } target && (!target.Finite() || !terrain.Contains(new(target.X, target.Y))))
                 throw new InvalidDataException($"Проверьте назначенный участок оператора {actor.Actor}.");
-            var placement = Vehicles.SingleOrDefault(v => v.Vehicle == actor.Vehicle);
-            if (!Goals.Any(g => g.Side == actor.Side))
-                throw new InvalidDataException($"Не задана цель стороны {actor.Side}.");
-            if (placement is null || !builds.TryGetValue((placement.BuildId, placement.Version), out var build))
-                throw new InvalidDataException($"Не найдена машина или версия сборки для {actor.Actor}.");
-            if (!terrain.Contains(placement.Start.Position) || !terrain.Contains(actor.Destination))
-                throw new InvalidDataException($"Недопустимая точка старта или назначения для {actor.Vehicle}.");
-            try { Flight.Validate(actor, build); }
-            catch (InvalidDataException error)
+            if (!Goals.Any(g => g.Side == actor.Side) || !terrain.Contains(actor.Destination) ||
+                (actor.Vehicle.Length > 0
+                    ? !Vehicles.Any(v => v.Vehicle == actor.Vehicle) || SideOf(actor.Vehicle) != actor.Side
+                    : actor.CanDrive || actor.CanUsePayload || actor.CanManageNodes || actor.Flight != null))
+                throw new InvalidDataException($"Проверьте сторону, назначение и цель актора «{actor.Actor}».");
+        }
+        return Vehicles.Select(placement =>
+        {
+            if (!Goals.Any(g => g.Side == SideOf(placement.Vehicle)) || !terrain.Contains(placement.Start.Position) ||
+                !builds.TryGetValue((placement.BuildId, placement.Version), out var build))
+                throw new InvalidDataException($"Проверьте сторону, старт и версию сборки для «{placement.Vehicle}».");
+            foreach (var actor in Actors.Where(a => a.Vehicle == placement.Vehicle))
             {
-                throw new InvalidDataException($"{actor.Vehicle} · {build.Id} · {error.Message}", error);
+                try { Flight.Validate(actor, build); }
+                catch (InvalidDataException error)
+                {
+                    throw new InvalidDataException($"{actor.Vehicle} · {build.Id} · {error.Message}", error);
+                }
             }
             return build;
         }).ToArray();

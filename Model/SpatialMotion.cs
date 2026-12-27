@@ -7,8 +7,8 @@ public sealed partial class Episode
         foreach (var u in units)
         {
             if (u.Launch.Mount is not { } mount) continue;
-            var carrier = units.SingleOrDefault(v => v.Actor.Vehicle == mount.Carrier)
-                ?? throw new InvalidDataException($"Не найден носитель аппарата {u.Actor.Vehicle}.");
+            var carrier = units.SingleOrDefault(v => v.Vehicle == mount.Carrier)
+                ?? throw new InvalidDataException($"Не найден носитель аппарата {u.Vehicle}.");
             u.Position = carrier.Position.Then(mount.Offset);
         }
         Launches.Validate(units, Terrain);
@@ -20,7 +20,7 @@ public sealed partial class Episode
                 ? GroundMotion.CanStand(u.Pose, Terrain, u.Design, others)
                 : u.Bodies().All(b => Terrain.CanStand(b, others) && b.Bottom(Terrain) >= Terrain.HeightAt(b.Center));
             if (!clear || u.Mechanics.LooseBodies.Any(b => !Terrain.CanStand(b, Fields.Obstacles)))
-                throw new InvalidDataException($"Проверьте размещение машины «{u.Actor.Vehicle}» и её частей на старте.");
+                throw new InvalidDataException($"Проверьте размещение машины «{u.Vehicle}» и её частей на старте.");
         }
     }
 
@@ -34,7 +34,7 @@ public sealed partial class Episode
             u.Watts = 0;
             u.LiftUs = 0;
             if (u.Launch.Occupied) continue;
-            double mounted = units.Where(v => v.Launch.Mount?.Carrier == u.Actor.Vehicle).Sum(v => v.Mass);
+            double mounted = units.Where(v => v.Launch.Mount?.Carrier == u.Vehicle).Sum(v => v.Mass);
             if (u.Contact.Falling)
                 u.Path = Contacts.Fall(u, elapsed, mounted);
             else if (u.Flight is { Airborne: true } or { Rolling: true })
@@ -79,11 +79,11 @@ public sealed partial class Episode
         {
             if (u.Contact.Blocked || u.Contact.Landed) continue;
             if (u.Flight != null && Flight.Advance(u, Terrain) is { } detail)
-                journal.Add(NowUs, "flight", u.Actor.Vehicle, detail);
+                journal.Add(NowUs, "flight", u.Vehicle, detail);
             if (u.Motion.Reached || u.Motion.Blocked && u.Contact.Touches == null)
             {
                 u.Target = null;
-                journal.Add(NowUs, "stop", u.Actor.Vehicle, u.Motion.Reached ? "Цель достигнута" : "Препятствие");
+                journal.Add(NowUs, "stop", u.Vehicle, u.Motion.Reached ? "Цель достигнута" : "Препятствие");
             }
         }
     }

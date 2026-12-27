@@ -47,7 +47,7 @@ public sealed partial class Episode
         {
             foreach (var u in units)
             {
-                if (source.Side == u.Actor.Side || u.Intercepts.ContainsKey(source.Id) ||
+                if (source.Side == u.Side || u.Intercepts.ContainsKey(source.Id) ||
                     u.Build.Sensors.FirstOrDefault(s => s.Channel == SensorChannel.Radio) is not { } receiver ||
                     source.Signature.Band != receiver.Band || u.Unavailable(FunctionKind.Camera, u.Power) != null)
                     continue;
@@ -69,7 +69,7 @@ public sealed partial class Episode
             var power = u.Allocate();
             string? controller = u.Unavailable(FunctionKind.Controller, power);
             if (controller != null && controller != u.SampleProblem)
-                journal.Add(NowUs, "sample.missed", u.Actor.Vehicle, $"Нет снимка · контроллер · {controller}");
+                journal.Add(NowUs, "sample.missed", u.Vehicle, $"Нет снимка · контроллер · {controller}");
             u.SampleProblem = controller;
             if (controller != null) continue;
 
@@ -89,8 +89,8 @@ public sealed partial class Episode
             {
                 if (signal == null) return;
                 if (sensor == u.Build.Sensors[0]) raw = Math.Max(raw, signal.Raw);
-                if (!sensor.Active && u.Actor.Interpretation != null) signals.Add(signal);
-                if (signal.Process(u.Actor.Vehicle, measurement++, false, sensor.Automatic ?? new(), random)
+                if (!sensor.Active && Scenario.Actors.Any(a => a.Vehicle == u.Vehicle && a.Interpretation != null)) signals.Add(signal);
+                if (signal.Process(u.Vehicle, measurement++, false, sensor.Automatic ?? new(), random)
                     is { } report) detections.Add(report);
             }
 
@@ -104,14 +104,14 @@ public sealed partial class Episode
                     {
                         foreach (var signal in u.Intercepts.Values) Record(sensor, signal);
                         foreach (var (other, admission) in ready)
-                            if (admission == null && other.Actor.Side != u.Actor.Side &&
+                            if (admission == null && other.Side != u.Side &&
                                 other.Build.Sensors.Any(s => s.Active && s.Band == sensor.Band))
                                 Record(sensor, CaptureSignal(u, sensor, Aperture(other), 1, "Измерительное излучение",
                                     paths.Between(u, other)));
                         continue;
                     }
                     foreach (var target in units)
-                        if (target.Actor.Side != u.Actor.Side)
+                        if (target.Side != u.Side)
                             Record(sensor, Measure(u, sensor, target, paths.Between(u, target)));
                 }
             }
@@ -120,7 +120,7 @@ public sealed partial class Episode
             var self = Navigate(u);
             var reading = new Reading(self, contact, raw) { Detections = [.. detections], Signals = [.. signals] };
             string result = problem ?? (contact == null ? "отметки нет" : "отметка есть");
-            journal.Add(NowUs, "sample", u.Actor.Vehicle,
+            journal.Add(NowUs, "sample", u.Vehicle,
                 Invariant($"Снимок №{self.Sequence} · сигнал {raw:0.###} · {result}"));
             SubmitReading(u, reading);
         }
@@ -145,7 +145,7 @@ public sealed partial class Episode
             else if (Terrain.Contains(pose.Position)) altitude = Terrain.HeightAt(pose.Position);
         }
         var state = u.Inspect();
-        return new(u.Actor.Vehicle, NowUs / Second + 1, NowUs, pose, state.EnergyUj,
+        return new(u.Vehicle, NowUs / Second + 1, NowUs, pose, state.EnergyUj,
             state.HasPayload ? state.Charges : 0, state.Drive, state.Camera, state.Payload, u.Result,
             available ? error : 0, state.HasBattery, state.HasPayload)
         {

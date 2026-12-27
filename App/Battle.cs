@@ -92,7 +92,7 @@ public partial class Battle : Control
         }
         try
         {
-            LocalFile.Write("battle-v3", episode.Snapshot(), json => Episode.Resume(json));
+            LocalFile.Write("battle-v4", episode.Snapshot(), json => Episode.Resume(json));
             Notify($"Бой сохранён   ·   {episode.NowUs / 1e6:0.######} с");
         }
         catch (Exception error)
@@ -109,10 +109,11 @@ public partial class Battle : Control
     {
         try
         {
-            var json = LocalFile.Read("battle-v3");
+            var json = LocalFile.Read("battle-v4");
             if (json == null)
             {
-                bool legacy = Godot.FileAccess.FileExists("user://battle-v2.json") ||
+                bool legacy = Godot.FileAccess.FileExists("user://battle-v3.json") ||
+                    Godot.FileAccess.FileExists("user://battle-v2.json") ||
                     Godot.FileAccess.FileExists("user://battle.json");
                 Notify(legacy ? "Старый бой сохранён отдельно. Откройте его в той версии НРТК, где он был создан."
                     : "Сохранённого боя пока нет.", true);

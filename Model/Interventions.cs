@@ -10,7 +10,7 @@ public sealed partial class Episode
     // receive only the measurements that have reached their own Knowledge.
     public MachineInfo Inspect(string vehicle)
     {
-        var unit = units.Single(u => u.Actor.Vehicle == vehicle);
+        var unit = units.Single(u => u.Vehicle == vehicle);
         var power = unit.Allocate();
         var reasons = Enum.GetValues<FunctionKind>().ToDictionary(f => f, f => unit.Unavailable(f, power));
         return new(Scenario.Read<Build>(Scenario.Write(unit.Build)),
@@ -29,7 +29,7 @@ public sealed partial class Episode
     private BattleUnit InterventionTarget(string vehicle)
     {
         EnsureBoundary();
-        return units.Single(u => u.Actor.Vehicle == vehicle);
+        return units.Single(u => u.Vehicle == vehicle);
     }
 
     public void SetExternalPower(string vehicle, bool enabled)

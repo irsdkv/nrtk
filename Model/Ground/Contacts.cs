@@ -71,7 +71,7 @@ internal static partial class Contacts
             if (terrain.Obstacles.Any(RestsOn) || obstacles.Any(RestsOn)) return true;
             foreach (var other in units)
             {
-                if (other == u || other.Launch.Mount?.Carrier == u.Actor.Vehicle) continue;
+                if (other == u || other.Launch.Mount?.Carrier == u.Vehicle) continue;
                 foreach (var candidate in other.Design.Parts)
                     if (other.Design.OnBoard(candidate.Id) &&
                         RestsOn(Obstacle.From(other.World(candidate.Id), candidate.Profile))) return true;
@@ -118,7 +118,7 @@ internal static partial class Contacts
         return new(v.X - v.Yaw * (point.Y - u.Position.Y), v.Y + v.Yaw * (point.X - u.Position.X), z);
     }
 
-    private static string Assembly(BattleUnit u) => u.Launch.Mount?.Carrier ?? u.Actor.Vehicle;
+    private static string Assembly(BattleUnit u) => u.Launch.Mount?.Carrier ?? u.Vehicle;
     private static bool Attached(BattleUnit a, BattleUnit b) => Assembly(a) == Assembly(b);
 
     private static double Severity(BattleUnit u, Hit hit, BattleUnit[] units, Terrain terrain)
@@ -154,7 +154,7 @@ internal static partial class Contacts
         var other = touch.Solid;
         if (other == null)
         {
-            var target = units.SingleOrDefault(o => o.Actor.Vehicle == touch.Vehicle);
+            var target = units.SingleOrDefault(o => o.Vehicle == touch.Vehicle);
             if (target == null || touch.OtherPart is not string id || !target.Design.Parts.Any(a => a.Id == id))
                 return false;
             other = Obstacle.From(target.World(id), target.Design.Get(id).Profile);
@@ -192,7 +192,7 @@ internal static partial class Contacts
                     double damage = receiver.GroupBy(h => h.Other == null ? null : Assembly(h.Other))
                         .Sum(pair => profile.Damage(pair.Max(h => Severity(u, h, units, terrain))));
                     string detail = u.Payload.ReceiveContact(receiver.Key, damage);
-                    journal.Add(nowUs, "contact", u.Actor.Vehicle, Invariant($"Удар · {detail} · урон {damage:0.###}"));
+                    journal.Add(nowUs, "contact", u.Vehicle, Invariant($"Удар · {detail} · урон {damage:0.###}"));
                 }
                 // The surface may have been removed at the same event.
                 held = [.. held.Union(u.Hits.Select(h => h.Key)
@@ -206,12 +206,12 @@ internal static partial class Contacts
             {
                 Flight.Touchdown(u, u.Velocity);
                 u.Velocity = u.Flight?.Rolling == true ? u.Velocity with { Z = 0, Yaw = 0 } : default;
-                journal.Add(nowUs, "touchdown", u.Actor.Vehicle, "Штатное посадочное касание");
+                journal.Add(nowUs, "touchdown", u.Vehicle, "Штатное посадочное касание");
             }
             else if (u.Contact.Blocked)
             {
                 if (u.Launch.Action != LaunchAction.None)
-                    journal.Add(nowUs, "launch", u.Actor.Vehicle, "Старт прерван препятствием");
+                    journal.Add(nowUs, "launch", u.Vehicle, "Старт прерван препятствием");
                 u.Launch.Interrupt();
                 u.Velocity = default;
                 Flight.Impact(u, Supported(u, units, terrain, obstacles));

@@ -14,6 +14,16 @@ public sealed partial class Episode
     private readonly Journal journal = new();
     private readonly EpisodeRandom random;
     private readonly BattleUnit[] units;
+    private readonly Dictionary<string, BattleUnit> machines;
+    private readonly Dictionary<string, ActorProfile> actors;
+    private readonly Dictionary<string, Knowledge> knowledge;
+    private (ActorView Input, Decision Decision)[] pending = [];
+
+    private ActorProfile Actor(string actor) => actors[actor];
+    private BattleUnit Unit(string vehicle) => machines[vehicle];
+    private Knowledge KnowledgeOf(string actor) => knowledge[actor];
+    private bool Local(string actor, string vehicle) => Actor(actor) is { Local: true } a && a.Vehicle == vehicle;
+
     private readonly List<PendingEffect> effects = [];
     private readonly long cutUs;
     private long boundaryUs;
@@ -29,15 +39,17 @@ public sealed partial class Episode
         Terrain = new(scenario.Map);
         var builds = scenario.Resolve(catalog, Terrain);
         Fields = new(scenario.Sites, Terrain, scenario.DurationUs);
-        units = scenario.Actors.Select((actor, i) => new BattleUnit(actor,
-            scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
+        units = scenario.Vehicles.Select((v, i) => new BattleUnit(scenario.SideOf(v.Vehicle), v, builds[i], Terrain)).ToArray();
+        machines = units.ToDictionary(u => u.Vehicle);
+        actors = scenario.Actors.ToDictionary(a => a.Actor);
+        knowledge = scenario.Actors.ToDictionary(a => a.Actor, a => new Knowledge(a));
         PlaceUnits();
 
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
         cutUs = cutReturnUs ?? long.MaxValue;
         random = saved == null ? new EpisodeRandom(scenario.Seed) : new EpisodeRandom(saved.Random);
-        nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(units) : scenario.Terminals;
+        nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(units, scenario.Actors) : scenario.Terminals;
         terminals = new(nodes, units, Terrain, journal, OtherBodies);
         transport = CreateTransport();
         foreach (var u in units)
@@ -102,8 +114,8 @@ public sealed partial class Episode
     private long NextBoundaryUs => NowUs != boundaryUs ? boundaryUs :
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
-    public Obstacle[] Footprint(string vehicle) => units.Single(u => u.Actor.Vehicle == vehicle).Bodies();
-    public Obstacle[] Loose(string vehicle) => [.. units.Single(u => u.Actor.Vehicle == vehicle).Mechanics.LooseBodies];
+    public Obstacle[] Footprint(string vehicle) => Unit(vehicle).Bodies();
+    public Obstacle[] Loose(string vehicle) => [.. Unit(vehicle).Mechanics.LooseBodies];
 
     private Obstacle[] OtherBodies(BattleUnit u) =>
         [.. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies))];
@@ -145,8 +157,8 @@ public sealed partial class Episode
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
             {
-                foreach (var u in units) u.Input = View(u.Actor.Actor);
-                foreach (var u in units) u.Decision = Operators.Decide(u.Actor, u.Input!);
+                var inputs = Scenario.Actors.Select(a => View(a.Actor)).ToArray();
+                pending = inputs.Select(input => (input, Operators.Decide(Actor(input.Actor), input))).ToArray();
             }
         }
         ObserveRadio(nodes.Where(n => transport.Emitting(n.Id)).Select(n => terminals.Endpoint(n.Id)));
@@ -156,12 +168,12 @@ public sealed partial class Episode
             var before = u.Equipment.Sources;
             u.Power.Consume(elapsed, u.Watts);
             if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others) is { } detail)
-                journal.Add(NowUs, "mechanics", u.Actor.Vehicle, detail);
+                journal.Add(NowUs, "mechanics", u.Vehicle, detail);
             u.Position = u.Path.End;
             u.Velocity = u.Path.After;
             foreach (var (start, end) in before.Zip(u.Equipment.Sources))
                 if (start.Running && !end.Running && end.FuelMl == 0 && end.EnergyUj == 0)
-                    journal.Add(NowUs, "depleted", u.Actor.Vehicle,
+                    journal.Add(NowUs, "depleted", u.Vehicle,
                         start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
         }
         terminals.Advance(elapsed, NowUs);
@@ -173,11 +185,11 @@ public sealed partial class Episode
     private void ProcessEvents()
     {
         if (NowUs == cutUs)
-            journal.Add(NowUs, "cut", units[0].Actor.Vehicle, "Обратный канал отключён");
+            journal.Add(NowUs, "cut", units[0].Vehicle, "Обратный канал отключён");
         Fields.Expire(NowUs, journal);
-        foreach (var u in units) u.Payload.Recover(NowUs, u.Actor.Vehicle, journal);
+        foreach (var u in units) u.Payload.Recover(NowUs, u.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
-            effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Design,
+            effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
                 u.World, u.Payload)), Terrain, random, journal, Fields);
         effects.RemoveAll(e => e.DueUs == NowUs);
         ProcessHazards();
@@ -196,7 +208,7 @@ public sealed partial class Episode
             sampleUs += Second;
         }
         if (NowUs == boundaryUs && NowUs != 0)
-            foreach (var u in units) Apply(u);
+            foreach (var (input, decision) in pending) Apply(input, decision);
         AdvanceLinks(startQueued: true);
 
         if (Finished)
@@ -209,7 +221,7 @@ public sealed partial class Episode
         bool achieved = false;
         foreach (var u in units)
         {
-            if (u.Actor.Side != goal.Side || goal.Vehicles?.Contains(u.Actor.Vehicle) == false ||
+            if (u.Side != goal.Side || goal.Vehicles?.Contains(u.Vehicle) == false ||
                 u.Pose.Position.DistanceTo(goal.Center) > goal.RadiusM) continue;
             if (u.Unavailable(goal.Function, u.Allocate()) is not { } problem)
             {
@@ -224,32 +236,30 @@ public sealed partial class Episode
         return new(goal.Side, achieved, reason);
     }
 
-    private void Receive(BattleUnit u, Reading reading)
+    private void Receive(string actor, Reading reading)
     {
-        if (!u.Knowledge.Receive(reading, NowUs, u.Actor.Interpretation, random)) return;
+        var owner = Actor(actor);
+        var known = KnowledgeOf(actor);
+        if (!known.Receive(reading, NowUs, owner.Interpretation, random)) return;
         var state = reading.Self;
-        if (state.Vehicle != u.Actor.Vehicle)
+        if (state.Vehicle != owner.Vehicle)
         {
-            journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: u.Actor.Actor);
+            journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: actor);
             return;
         }
-        var delivered = u.Knowledge.View(NowUs);
+        var delivered = known.View(NowUs);
         string contact = delivered.ContactReceivedUs == NowUs && delivered.Contact is { } c
             ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
         string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";
         if (!state.Payload)
             receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
-        journal.Add(NowUs, "telemetry", u.Actor.Vehicle, $"Снимок №{state.Sequence}{contact}{receipt}",
-            state.LastResult?.CommandId, u.Actor.Actor);
+        journal.Add(NowUs, "telemetry", owner.Vehicle, $"Снимок №{state.Sequence}{contact}{receipt}",
+            state.LastResult?.CommandId, actor);
     }
 
-    private void Apply(BattleUnit u)
+    private void Apply(ActorView input, Decision decision)
     {
-        var decision = u.Decision!;
-        var input = u.Input!;
-        u.Input = null;
-        u.Decision = null;
-        var actor = u.Actor;
+        var actor = Actor(input.Actor);
         Command? command = decision.Request is { } request
             ? Issue(actor, input, request)
             : null;
@@ -258,7 +268,7 @@ public sealed partial class Episode
         string action = command == null ? "" : $"№{Message.Number(command.Id)} ";
         journal.Add(NowUs, "decision", actor.Actor, $"{action}{decision.Reason} · {reference}",
             command?.Id, actor.Actor, input, command);
-        if (command != null) SendCommand(u, command);
+        if (command != null) SendCommand(Unit(command.Vehicle), command);
         if (decision.Briefing is { } note)
         {
             delivery.SendMail(actor.Actor, note.Address, note.Text, confirm: true);
@@ -269,7 +279,7 @@ public sealed partial class Episode
 
     private void Admit(BattleUnit u, Command command)
     {
-        string? reason = Operators.Rejection(u.Actor, command, NowUs);
+        string? reason = Operators.Rejection(Actor(command.Actor), command, NowUs);
         if (reason == null && (u.Control.For(command.Function) is not { Active: true } assignment ||
             assignment.Number != command.Assignment))
             reason = "Назначение управления недействительно";

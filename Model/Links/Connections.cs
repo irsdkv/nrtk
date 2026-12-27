@@ -30,8 +30,8 @@ public sealed partial class Episode
             var direct = new List<TransportLink>();
             foreach (var u in units)
             {
-                var actor = u.Actor;
-                if (actor.Local || terminals.Resolve(actor.Vehicle) == null) continue;
+                var operators = Scenario.Actors.Where(a => !a.Local && a.Vehicle == u.Vehicle).ToArray();
+                if (operators.Length == 0 || terminals.Resolve(u.Vehicle) == null) continue;
                 var radio = u.Build.Radio;
                 void Connect(string from, string to, string? line = null)
                 {
@@ -42,18 +42,21 @@ public sealed partial class Episode
                 {
                     foreach (string part in kit.Parts)
                     {
-                        string remote = $"{actor.Vehicle}/{part}";
+                        string remote = $"{u.Vehicle}/{part}";
                         foreach (var c in u.Design.Connections.Where(c => c.Service == Service.Data &&
                             c.Line != null && (c.From == part || c.To == part)))
-                            Connect(c.From == part ? remote : actor.Vehicle, c.To == part ? remote : actor.Vehicle, c.Line);
-                        Connect(actor.Actor, remote);
-                        Connect(remote, actor.Actor);
+                            Connect(c.From == part ? remote : u.Vehicle, c.To == part ? remote : u.Vehicle, c.Line);
+                        foreach (var actor in operators)
+                        {
+                            Connect(actor.Actor, remote);
+                            Connect(remote, actor.Actor);
+                        }
                     }
                 }
-                else
+                else foreach (var actor in operators)
                 {
-                    Connect(actor.Actor, actor.Vehicle);
-                    Connect(actor.Vehicle, actor.Actor);
+                    Connect(actor.Actor, u.Vehicle);
+                    Connect(u.Vehicle, actor.Actor);
                 }
             }
             links = [.. direct];
@@ -70,11 +73,11 @@ public sealed partial class Episode
         foreach (var node in nodes)
             foreach (string address in node.Addresses ?? [])
             {
-                string? side = Scenario.Actors.FirstOrDefault(a => a.Actor == address || a.Vehicle == address)?.Side ??
+                string? side = actors.GetValueOrDefault(address)?.Side ?? machines.GetValueOrDefault(address)?.Side ??
                     Scenario.Boards.FirstOrDefault(b => b.Address == address)?.Side;
                 if (side != terminals.Endpoint(node.Id).Side)
                     throw new InvalidDataException($"Проверьте сторону и адрес «{address}» на терминале «{node.Id}».");
-                if (units.FirstOrDefault(u => u.Actor.Vehicle == address) is { } owner &&
+                if (units.FirstOrDefault(u => u.Vehicle == address) is { } owner &&
                     (node.Vehicle != address || node.Part != owner.Design.Owner(FunctionKind.Radio)?.Id &&
                      node.Part != owner.Design.Owner(FunctionKind.Controller)?.Id))
                     throw new InvalidDataException($"Назначьте адрес «{address}» собственной радиостанции или контроллеру.");
@@ -87,7 +90,7 @@ public sealed partial class Episode
 
     private LinkCondition Condition(TransportLink link)
     {
-        if (NowUs >= cutUs && terminals.Resolve(units[0].Actor.Vehicle) == link.From ||
+        if (NowUs >= cutUs && terminals.Resolve(units[0].Vehicle) == link.From ||
             Scenario.Outages.Any(o => o.Link == link.Id && NowUs >= o.FromUs && NowUs < o.UntilUs))
             return default;
         if (link.Line != null) return new(terminals.WiredRate(link), link.Success);
@@ -140,27 +143,26 @@ public sealed partial class Episode
         var body = message.Body;
         if (body.Command is { } command)
         {
-            var receiver = units.Single(u => u.Actor.Vehicle == recipient);
+            var receiver = Unit(recipient);
             Admit(receiver, command);
             return new(receiver.Result);
         }
         if (body.Edit != null || body.Revision != null || body.Read != null || body.Reply != null)
             return board.Receive(message, recipient, NowUs);
 
-        var actor = units.Single(u => u.Actor.Actor == recipient);
-        if (body.Reading is { } reading) Receive(actor, reading);
-        else if (body.Live is { } slice) actor.Knowledge.ReceiveLive(slice, NowUs);
+        if (body.Reading is { } reading) Receive(recipient, reading);
+        else if (body.Live is { } slice) KnowledgeOf(recipient).ReceiveLive(slice, NowUs);
         else
         {
-            actor.Knowledge.ReceiveMail(message, NowUs);
+            KnowledgeOf(recipient).ReceiveMail(message, NowUs);
             journal.Add(NowUs, "mail", message.Sender, body.Text ?? "Переслана отметка", audience: recipient);
             return new();
         }
         return null;
     }
 
-    public ActorView View(string actor) => board.Project(units.Single(u => u.Actor.Actor == actor)
-        .Knowledge.View(NowUs) with { Addresses = [.. delivery.Addresses(actor)] });
+    public ActorView View(string actor) => board.Project(KnowledgeOf(actor)
+        .View(NowUs) with { Addresses = delivery.Addresses(actor) });
 
     public bool Connection(string from, string to) => terminals.Resolve(from) is { } source &&
         terminals.Resolve(to) is { } target && transport.CanReach(source, target);

@@ -10,8 +10,8 @@ static class ContactChecks
         var terrain = new Terrain();
         var journal = new Journal();
         BattleUnit Unit(string name, double x, double z = 0) =>
-            new(scenario.Actors[0] with { Vehicle = name }, scenario.Vehicles[0] with { Vehicle = name },
-                build, terrain, journal) { Position = new(x, 80, z) };
+            new(scenario.Actors[0].Side, scenario.Vehicles[0] with { Vehicle = name },
+                build, terrain) { Position = new(x, 80, z) };
         long now = 0;
         long Step(BattleUnit[] units, long us, Obstacle[] obstacles, Func<BattleUnit, double>? speed = null)
         {
@@ -116,8 +116,8 @@ static class ContactChecks
                 "Hold and idle only the pressing drive. The departing one must move independently in either order.");
         }
 
-        var wing = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0],
-            build with { Flight = FlightProfile.Heavy }, terrain, journal)
+        var wing = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0],
+            build with { Flight = FlightProfile.Heavy }, terrain)
         {
             Position = new(22, 80, 5), Velocity = new(4, 0, -1)
         };
@@ -126,7 +126,7 @@ static class ContactChecks
         Check.That(wing.Flight?.Airborne == true && !wing.Contact.Falling, "Passive glide is a valid airborne mode.");
         wing.Payload.Receive(wing.Design.Root, 0, 100, now);
         Contacts.Refresh([wing], terrain, []);
-        wing.Payload.Recover(now + 100, wing.Actor.Vehicle, journal);
+        wing.Payload.Recover(now + 100, wing.Vehicle, journal);
         now += 100;
         Contacts.Refresh([wing], terrain, []);
         Check.That(wing.Payload.Operational(wing.Design.Root.Id) && wing.Flight == null && wing.Contact.Falling &&
@@ -135,7 +135,7 @@ static class ContactChecks
 
         foreach (bool blocked in new[] { false, true })
         {
-            var plane = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0], wing.Build, terrain, journal)
+            var plane = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0], wing.Build, terrain)
                 { Position = new(22, 80, 1) };
             var v = new Transform3(4, 0, -1);
             Flight.Enter(plane, AirMode.Wing, v, new(60, 80), -1);
@@ -156,8 +156,8 @@ static class ContactChecks
             var profile = PartTemplates.Create(PartKind.Cargo) with { MassKg = kg };
             Part trailer = new("trailer", profile, "hull", "tow", default, true);
             var design = build.Design with { Parts = [.. build.Design.Parts, trailer] };
-            var tow = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0],
-                build with { Design = design }, terrain, journal)
+            var tow = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0],
+                build with { Design = design }, terrain)
                 { Position = new(21.5, 40, terrain.HeightAt(new(21.5, 40))) };
             double radius = double.Hypot(profile.LengthM, profile.WidthM) / 2;
             Obstacle post = new(new(19.25 - radius - .1, 40), .1, 2);

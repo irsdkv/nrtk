@@ -1,6 +1,6 @@
 namespace Nrtk;
 
-// One fixed operator per vehicle. The camera samples automatically.
+// An empty vehicle name means that this actor has no primary machine.
 public sealed partial record ActorProfile(string Side, string Actor, string Vehicle, Point Destination,
     bool CanDrive, bool CanUsePayload, long MaxAgeUs, bool Local);
 
@@ -14,8 +14,8 @@ public static class Operators
     public static void Validate(ActorProfile profile)
     {
         if (string.IsNullOrWhiteSpace(profile.Side) || string.IsNullOrWhiteSpace(profile.Actor) ||
-            string.IsNullOrWhiteSpace(profile.Vehicle))
-            throw new ArgumentException("Нужны сторона, оператор и назначенная машина.");
+            profile.Vehicle == null || (profile.Local || profile.Vehicle.Length > 0) && string.IsNullOrWhiteSpace(profile.Vehicle))
+            throw new ArgumentException("Укажите сторону и имя актора. Бортовому актору нужна машина.");
         if (!double.IsFinite(profile.Destination.X) || !double.IsFinite(profile.Destination.Y) ||
             profile.MaxAgeUs <= 0)
             throw new ArgumentException("Нужны конечные координаты цели и положительный срок актуальности данных.");

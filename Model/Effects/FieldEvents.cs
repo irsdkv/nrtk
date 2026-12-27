@@ -36,7 +36,7 @@ public sealed partial class Episode
             {
                 if (Entry(unit, site) == null) continue;
                 var detail = unit.Payload.Receive(unit.Design.Root, hazard.DamagePerEnergy, hazard.OutageUs, NowUs);
-                journal.Add(NowUs, "hazard", site.Id, $"{unit.Actor.Vehicle} · {detail}");
+                journal.Add(NowUs, "hazard", site.Id, $"{unit.Vehicle} · {detail}");
                 Fields.Remove(site);
                 break;
             }
@@ -48,7 +48,7 @@ public sealed partial class Episode
         for (int i = Fields.Work.Count - 1; i >= 0; i--)
         {
             var work = Fields.Work[i];
-            var unit = units.Single(u => u.Actor.Vehicle == work.Vehicle);
+            var unit = units.Single(u => u.Vehicle == work.Vehicle);
             var site = Fields.ActiveSites.SingleOrDefault(s => s.Id == work.Site);
             if (site != null && unit.Controlled(FunctionKind.Payload, unit.Allocate()) &&
                 unit.Design.Owner(FunctionKind.Payload) is { } tool &&
@@ -69,7 +69,7 @@ public sealed partial class Episode
     private void ValidateWork()
     {
         foreach (var work in Fields.Work)
-            if (!units.Any(u => u.Actor.Vehicle == work.Vehicle && u.Build.Effect.Impact.WorkReachM > 0 &&
+            if (!units.Any(u => u.Vehicle == work.Vehicle && u.Build.Effect.Impact.WorkReachM > 0 &&
                 u.Payload.BusyUntilUs >= work.DueUs && work.DueUs - NowUs <= u.Build.Effect.Delivery.DelayUs))
                 throw new InvalidDataException("Не найден инструмент для сохранённых работ.");
     }

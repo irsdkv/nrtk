@@ -15,10 +15,10 @@ static class TerminalChecks
         build.Validate();
         var terrain = new Terrain();
         var journal = new Journal();
-        BattleUnit Unit() => new(new("a", "operator", "kit", default, false, false, second, true),
-            new("kit", build.Id, 1, new(new(15, 15), 0)), build, terrain, journal);
+        BattleUnit Unit() => new("a",
+            new("kit", build.Id, 1, new(new(15, 15), 0)), build, terrain);
         var u = Unit();
-        var standard = new Terminals(Terminals.Defaults([u]), [u], terrain, journal, _ => []);
+        var standard = new Terminals(Terminals.Defaults([u], [new("a", "operator", "kit", default, false, false, second, true)]), [u], terrain, journal, _ => []);
         Check.That(standard.Resolve("operator") == "kit" && standard.State("kit/node-1") == TerminalState.Ready &&
             standard.State("kit/node-3") == TerminalState.Offline, "A catalog kit binds only its selected relay.");
         var nodes = new List<TerminalProfile> {

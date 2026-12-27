@@ -18,7 +18,7 @@ static class FlightChecks
                 Assembly = source.Assembly with { Battery = new(stock, watts) }
             };
             build.Validate();
-            var unit = new BattleUnit(scenario.Actors[0], scenario.Vehicles[0], build, terrain, new Journal())
+            var unit = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0], build, terrain)
                 { Position = new(22, 80, 5) };
             unit.Power = unit.Allocate();
             return unit;
@@ -51,7 +51,7 @@ static class FlightChecks
         var change = profile.ToWing! with { SupportWatts = new(170, 170) };
         var hybrid = Aircraft(190, 1_000_000_000, profile with { ToWing = change });
         Flight.Enter(hybrid, AirMode.Hover, default, target, 0);
-        Command order = new(1, hybrid.Actor.Actor, hybrid.Actor.Vehicle, FunctionKind.Drive, target, 0, 1_000_000)
+        Command order = new(1, scenario.Actors[0].Actor, hybrid.Vehicle, FunctionKind.Drive, target, 0, 1_000_000)
             { Flight = new(AirMode.Wing, 5, 0) };
         Check.That(Flight.Admit(hybrid, order, 0).Accepted, "The source provides transition energy.");
         void Fly(bool transmit)

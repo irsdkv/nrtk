@@ -48,7 +48,7 @@ public sealed partial class Knowledge
     public Knowledge(ActorProfile profile) : this(profile.Actor, profile.Vehicle)
     {
         assignment = new(profile.Side, profile.Vehicle, profile.Destination, profile.Local, profile.MaxAgeUs);
-        feeds = profile.Feeds.Any(f => f.Source == profile.Vehicle)
+        feeds = profile.Vehicle.Length == 0 || profile.Feeds.Any(f => f.Source == profile.Vehicle)
             ? [.. profile.Feeds] : [new(profile.Vehicle), .. profile.Feeds];
     }
 
@@ -59,7 +59,7 @@ public sealed partial class Knowledge
             throw new InvalidDataException("Проверьте объём и срок доставки порций наблюдения.");
         foreach (var actor in scenario.Actors)
             if (actor.Feeds.Any(f => f == null ||
-                !scenario.Actors.Any(a => a.Vehicle == f.Source && a.Side == actor.Side)) ||
+                !scenario.Vehicles.Any(v => v.Vehicle == f.Source && scenario.SideOf(v.Vehicle) == actor.Side)) ||
                 actor.Feeds.DistinctBy(f => f.Source).Count() != actor.Feeds.Length)
                 throw new InvalidDataException($"Проверьте источники данных для {actor.Actor}.");
     }

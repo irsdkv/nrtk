@@ -78,14 +78,15 @@ public sealed partial class Episode
 
     private long? SendCommand(BattleUnit u, Command command) => delivery.Send(command.Actor, command.Vehicle,
         new(Command: command), u.Build.Radio.CommandBytes, u.Build.Radio.LifetimeUs,
-        u.Actor.ConfirmCommands, local: u.Actor.Local);
+        Actor(command.Actor).ConfirmCommands, local: Local(command.Actor, command.Vehicle));
 
     public long? RequestNode(string actor, RemoteCommand order)
     {
         EnsureBoundary();
-        var u = units.Single(u => u.Actor.Actor == actor);
-        if (!u.Actor.CanManageNodes) return null;
-        var command = Issue(u.Actor, View(actor), new(FunctionKind.Controller, default) { Remote = order });
+        var profile = Actor(actor);
+        if (!profile.CanManageNodes || profile.Vehicle.Length == 0) return null;
+        var u = Unit(profile.Vehicle);
+        var command = Issue(profile, View(actor), new(FunctionKind.Controller, default) { Remote = order });
         var id = SendCommand(u, command);
         AdvanceLinks(startQueued: true);
         return id == null ? null : Message.Number(id.Value);

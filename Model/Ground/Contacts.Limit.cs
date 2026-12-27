@@ -89,9 +89,9 @@ internal static partial class Contacts
                     pressingB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius,
                         b.Height, a.Height, b.Error) is <= 1e-9;
                 }
-                u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Actor.Vehicle, b.Part.Id, null),
+                u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Vehicle, b.Part.Id, null),
                     other, point, time, pressingA));
-                other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Actor.Vehicle, a.Part.Id, null),
+                other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Vehicle, a.Part.Id, null),
                     u, point, time, pressingB));
             }
 

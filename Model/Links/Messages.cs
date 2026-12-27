@@ -26,7 +26,10 @@ public sealed record Message(long Id, string Sender, ImmutableArray<string> Reci
 public sealed record MailProfile(int MessageBytes = 1024, long LifetimeUs = 10_000_000,
     long RetryUs = 2_000_000, int MaxPending = 8, int AckBytes = 64, long AckLifetimeUs = 10_000_000);
 public sealed record MailGroup(string Name, string[] Members);
-public sealed record MailAddress(string Address, bool CanSend = true);
+public sealed record MailAddress(string Address, bool CanSend = true)
+{
+    public bool Group { get; init; }
+}
 
 public sealed partial record ActorProfile
 {

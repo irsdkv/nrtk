@@ -20,9 +20,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     private readonly Dictionary<long, Receipt[]> received = [];
     // Slot zero is reserved for automatic confirmations, which must not advance any actor's counter.
     private readonly Dictionary<string, int> slots = scenario.Actors.Select(a => a.Actor)
-        .Concat(scenario.Actors.Select(a => a.Vehicle)).Concat(scenario.Boards.Select(b => b.Address))
+        .Concat(scenario.Vehicles.Select(a => a.Vehicle)).Concat(scenario.Boards.Select(b => b.Address))
         .Select((name, index) => (name, slot: index + 1)).ToDictionary(p => p.name, p => p.slot);
-    private readonly uint[] sequences = new uint[1 + scenario.Actors.Length * 2 + scenario.Boards.Length];
+    private readonly uint[] sequences = new uint[1 + scenario.Actors.Length + scenario.Vehicles.Length + scenario.Boards.Length];
     private long reserved;
 
     public static void Validate(Scenario scenario)
@@ -37,7 +37,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         var addresses = new HashSet<string>(names);
         foreach (var group in scenario.Groups)
             if (group == null || string.IsNullOrWhiteSpace(group.Name) || !addresses.Add(group.Name) ||
-                scenario.Actors.Any(a => a.Vehicle == group.Name) || group.Members.Length == 0 ||
+                scenario.Vehicles.Any(a => a.Vehicle == group.Name) || group.Members.Length == 0 ||
                 group.Members.Any(m => !names.Contains(m)) || group.Members.Distinct().Count() != group.Members.Length)
                 throw new InvalidDataException("Проверьте имена групп и состав адресатов.");
         foreach (var actor in scenario.Actors)
@@ -46,7 +46,12 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
                 throw new InvalidDataException($"Проверьте адресную книгу актора «{actor.Actor}».");
     }
 
-    public IReadOnlyList<MailAddress> Addresses(string actor) => actors[actor].Addresses;
+    private readonly Dictionary<string, ImmutableArray<MailAddress>> addresses = scenario.Actors.ToDictionary(
+        a => a.Actor, a => a.Addresses.Select(d => d with { Group = scenario.Groups.Any(g => g.Name == d.Address) }).ToImmutableArray());
+
+    public ImmutableArray<MailAddress> Addresses(string actor) => addresses[actor];
+
+    public bool SentBy(string actor, long id) => id >> 32 == slots[actor];
 
     public void SetReceiveMail(string actor, bool permitted)
     {

@@ -23,7 +23,7 @@ internal sealed partial class Terminals
         this.terrain = terrain;
         this.journal = journal;
         this.others = others;
-        carriers = units.ToDictionary(u => u.Actor.Vehicle);
+        carriers = units.ToDictionary(u => u.Vehicle);
         foreach (var node in nodes)
         {
             if (node == null || string.IsNullOrWhiteSpace(node.Id) || !profiles.TryAdd(node.Id, node) ||
@@ -57,23 +57,23 @@ internal sealed partial class Terminals
         }
     }
 
-    public static TerminalProfile[] Defaults(BattleUnit[] units)
+    public static TerminalProfile[] Defaults(BattleUnit[] units, ActorProfile[] actors)
     {
         var nodes = new List<TerminalProfile>();
         foreach (var u in units)
         {
-            var a = u.Actor;
+            var assigned = actors.Where(a => a.Vehicle == u.Vehicle);
             int bytes = u.Build.Radio.QueueBytes;
-            string[] local = a.Local ? [a.Vehicle, a.Actor] : [a.Vehicle];
+            string[] local = [u.Vehicle, .. assigned.Where(a => a.Local).Select(a => a.Actor)];
             if (u.Build.RemoteNodes is { } kit)
             {
-                nodes.Add(new(a.Vehicle, a.Vehicle, Controller(u), bytes, Addresses: local));
+                nodes.Add(new(u.Vehicle, u.Vehicle, Controller(u), bytes, Addresses: local));
                 foreach (string part in kit.Parts)
-                    nodes.Add(new($"{a.Vehicle}/{part}", a.Vehicle, part, bytes, Relay: true));
+                    nodes.Add(new($"{u.Vehicle}/{part}", u.Vehicle, part, bytes, Relay: true));
             }
             else if (u.Design.Owner(FunctionKind.Radio) is { } radio)
-                nodes.Add(new(a.Vehicle, a.Vehicle, radio.Id, bytes, Addresses: local));
-            if (!a.Local)
+                nodes.Add(new(u.Vehicle, u.Vehicle, radio.Id, bytes, Addresses: local));
+            foreach (var a in assigned.Where(a => !a.Local))
                 nodes.Add(new(a.Actor, "", "", bytes, Addresses: [a.Actor],
                     Station: new(u.Position, a.Side, u.Build.Signature)));
         }
@@ -90,7 +90,7 @@ internal sealed partial class Terminals
         if (node.Station is { } station)
             return new(id, station.Side, station.Position, station.Signature, null, "");
         var u = carriers[node.Vehicle];
-        return new(id, u.Actor.Side, u.World(node.Part), u.Build.Signature, u, node.Part);
+        return new(id, u.Side, u.World(node.Part), u.Build.Signature, u, node.Part);
     }
 
     public TerminalState State(string id)

@@ -1,15 +1,15 @@
 namespace Nrtk;
 
-// One installed assembly with its operator, communication endpoint and local state.
+// One installed assembly with its communication endpoint and local state.
 internal sealed partial class BattleUnit
 {
-    public readonly ActorProfile Actor;
+    public readonly string Side;
+    public readonly string Vehicle;
     public readonly Build Build;
     public readonly AssemblyRuntime Assembly;
     public readonly Equipment Equipment;
     public readonly Mechanics Mechanics;
     public readonly Payload Payload;
-    public readonly Knowledge Knowledge;
     public bool Transmitting;
     public Func<BattleUnit, string?>? RemoteProblem;
     public readonly Dictionary<string, double> TerminalWatts = [];
@@ -33,8 +33,6 @@ internal sealed partial class BattleUnit
     public Point? Target;
     public ActionResult? Result;
     public string? SampleProblem;
-    public ActorView? Input;
-    public Decision? Decision;
 
     // Proposals are recalculated before every step and never persisted.
     public GroundStep Motion;
@@ -43,18 +41,18 @@ internal sealed partial class BattleUnit
     public PowerPlan Power = null!;
     public Obstacle[] Others = [];
 
-    public BattleUnit(ActorProfile actor, Placement start, Build build, Terrain terrain, Journal journal)
+    public BattleUnit(string side, Placement start, Build build, Terrain terrain)
     {
-        Actor = actor;
+        Side = side;
+        Vehicle = start.Vehicle;
         Build = build;
         Pose = start.Start;
         Launch.Mount = start.Mount;
         Z = terrain.HeightAt(Pose.Position);
-        Assembly = AssemblyRuntime.Create(actor.Vehicle, build);
+        Assembly = AssemblyRuntime.Create(Vehicle, build);
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
         Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
-        Knowledge = new(actor);
     }
 
     public AssemblyDesign Design => Assembly.Design;
@@ -125,7 +123,7 @@ internal sealed partial class BattleUnit
     public Machine Inspect()
     {
         var power = Allocate();
-        return new(Actor.Vehicle, Actor.Side, Pose, Equipment.EnergyUj, Equipment.Charges,
+        return new(Vehicle, Side, Pose, Equipment.EnergyUj, Equipment.Charges,
             Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
             Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin, Build.Flight?.Wing != null)
             { Flight = Nrtk.Flight.Inspect(this) };

@@ -21,8 +21,8 @@ internal static partial class Launches
                 continue;
             }
 
-            var carrier = units.SingleOrDefault(c => c.Actor.Vehicle == mount.Carrier);
-            if (carrier == null || carrier == u || carrier.Actor.Side != u.Actor.Side ||
+            var carrier = units.SingleOrDefault(c => c.Vehicle == mount.Carrier);
+            if (carrier == null || carrier == u || carrier.Side != u.Side ||
                 carrier.Build.Flight != null || !mount.Offset.Finite() || !double.IsFinite(mount.LengthM) ||
                 mount.Guide == null && (mount.LengthM != 0 || state.Distance != 0 || state.Speed != 0 ||
                     state.Action != LaunchAction.None || u.Build.Launch?.Release != true) ||
@@ -49,7 +49,7 @@ internal static partial class Launches
         }
         foreach (var carrier in units)
         {
-            double carried = units.Where(u => u.Launch.Mount?.Carrier == carrier.Actor.Vehicle)
+            double carried = units.Where(u => u.Launch.Mount?.Carrier == carrier.Vehicle)
                 .Sum(u => u.Design.ReferenceKg + u.Design.LoadKg);
             if (carried + carrier.Design.LoadKg > carrier.Design.CapacityKg + 1e-9)
                 throw new InvalidDataException("Превышена грузоподъёмность носителя.");
@@ -101,7 +101,7 @@ internal static partial class Launches
         u.LaunchStep = (state.Distance, state.Speed);
         if (state.Mount is { } mount)
         {
-            var carrier = units.First(c => c.Actor.Vehicle == mount.Carrier);
+            var carrier = units.First(c => c.Vehicle == mount.Carrier);
             double available = state.Action == LaunchAction.Guide && carrier.Controlled(FunctionKind.Drive, carrier.Power)
                 ? Math.Max(0, carrier.Power.DriveWatts - carrier.Watts) : 0;
             var (draw, acceleration) = mount.Guide?.Drive(state.Speed, available) ?? (0, 0);
@@ -193,7 +193,7 @@ internal static partial class Launches
     private static void Release(BattleUnit u, Journal journal, long nowUs)
     {
         var state = u.Launch;
-        journal.Add(nowUs, "release", u.Actor.Vehicle, $"Снято крепление на {state.Mount!.Carrier}");
+        journal.Add(nowUs, "release", u.Vehicle, $"Снято крепление на {state.Mount!.Carrier}");
         state.Mount = null;
         state.Speed = 0;
     }
@@ -229,6 +229,6 @@ internal static partial class Launches
         }
         state.Order = null;
         state.Speed = state.Distance = 0;
-        journal.Add(nowUs, "launch", u.Actor.Vehicle, state.Outcome);
+        journal.Add(nowUs, "launch", u.Vehicle, state.Outcome);
     }
 }

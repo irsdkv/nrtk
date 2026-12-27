@@ -4,7 +4,8 @@ namespace Nrtk;
 
 public sealed record Outcome(string Side, bool Achieved, string Reason);
 public sealed partial record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
-    bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true);
+    bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true,
+    double Z = 0, string Skin = "");
 
 public sealed partial class Episode
 {
@@ -32,7 +33,7 @@ public sealed partial class Episode
         var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
         if (loose.Any(body => !Terrain.CanStand(body)) ||
             units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design,
-                [.. loose, .. units.Where(v => v != u).SelectMany(Bodies)])))
+                [.. loose, .. units.Where(v => v != u).SelectMany(v => v.Bodies())])))
             throw new InvalidDataException("Проверьте размещение машин и свободных частей на старте.");
 
         if (cutReturnUs < 0)
@@ -97,11 +98,13 @@ public sealed partial class Episode
     private long NextBoundaryUs => NowUs != boundaryUs ? boundaryUs :
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
-    private Obstacle[] Bodies(BattleUnit u) => GroundMotion.Bodies(u.Pose, Terrain, u.Design);
+    public Obstacle[] Footprint(string vehicle) => units.Single(u => u.Actor.Vehicle == vehicle).Bodies();
+    public Obstacle[] Loose(string vehicle) => [.. units.Single(u => u.Actor.Vehicle == vehicle).Mechanics.LooseBodies];
+
     private BattleUnit NearestOpponent(BattleUnit u) => units.Where(v => v.Actor.Side != u.Actor.Side)
         .MinBy(v => v.Pose.Position.DistanceTo(u.Pose.Position))!;
     private Obstacle[] OtherBodies(BattleUnit u) =>
-        units.Where(v => v != u).SelectMany(v => Bodies(v).Concat(v.Mechanics.LooseBodies)).ToArray();
+        units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies)).ToArray();
 
     private long PlanStep()
     {
@@ -129,7 +132,9 @@ public sealed partial class Episode
                     ? null : u.Target;
                 u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
                     u.Power.DriveWatts, elapsed, u.Design, loose);
-                elapsed = u.Power.LimitInterval(u.Motion.IntervalUs, u.Motion.Watts);
+                u.Path = GroundMotion.Path(u.Position, u.Motion, Terrain);
+                u.Watts = u.Motion.Watts;
+                elapsed = u.Power.LimitInterval(u.Path.IntervalUs, u.Watts);
                 elapsed = u.Mechanics.LimitInterval(elapsed, u.Pose, u.Power.HasPower, u.Others);
             }
         } while (elapsed < proposed);
@@ -153,10 +158,11 @@ public sealed partial class Episode
         foreach (var u in units)
         {
             var before = u.Equipment.Sources;
-            u.Power.Consume(elapsed, u.Motion.Watts);
+            u.Power.Consume(elapsed, u.Watts);
             if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others) is { } detail)
                 journal.Add(NowUs, "mechanics", u.Actor.Vehicle, detail);
-            u.Pose = u.Motion.Pose;
+            u.Position = u.Path.End;
+            u.Velocity = u.Path.After;
             foreach (var (start, end) in before.Zip(u.Equipment.Sources))
                 if (start.Running && !end.Running && end.FuelMl == 0 && end.EnergyUj == 0)
                     journal.Add(NowUs, "depleted", u.Actor.Vehicle,
@@ -176,7 +182,7 @@ public sealed partial class Episode
         foreach (var u in units) u.Payload.Recover(NowUs, u.Actor.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
             effect.Resolve(units.Select(u => new ImpactTarget(u.Actor.Vehicle, u.Design,
-                id => u.Mechanics.World(u.Pose, id), u.Payload)), Terrain, random, journal);
+                u.World, u.Payload)), Terrain, random, journal);
         effects.RemoveAll(e => e.DueUs == NowUs);
 
         // Finish transfers first. An admission or a sample can consume the last
@@ -197,7 +203,7 @@ public sealed partial class Episode
                 if (problem != null) continue;
                 string? unavailable = u.Unavailable(FunctionKind.Camera, power);
                 Transform3? aperture = unavailable == null
-                    ? u.Mechanics.World(u.Pose, u.Design.Owner(FunctionKind.Camera)!.Id) : null;
+                    ? u.World(u.Design.Owner(FunctionKind.Camera)!.Id) : null;
                 var reading = Camera.Sample(u.Actor.Vehicle, NowUs / Second + 1, NowUs, u.Pose,
                     NearestOpponent(u).Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random,
                     aperture, unavailable == null);

@@ -12,6 +12,22 @@ internal sealed partial class BattleUnit
     public readonly VehicleLink Link;
     public readonly Knowledge Knowledge;
     public Pose Pose;
+    public double Z;
+    public Transform3 Velocity;
+    public Transform3 Position
+    {
+        get => new(Pose.Position.X, Pose.Position.Y, Z, Pose.Heading);
+        set { Pose = new(new(value.X, value.Y), value.Yaw); Z = value.Z; }
+    }
+    public double Mass => Design.ReferenceKg + Design.LoadKg;
+    public double Load => Design.CapacityKg > 0 ? Design.LoadKg / Design.CapacityKg : 0;
+
+    public Transform3 World(string id) => Design.OnBoard(id)
+        ? Position.Then(Design.PoseOf(id)) : Mechanics.World(Pose, id);
+
+    public Obstacle[] Bodies() => Design.Parts.Where(p => Design.OnBoard(p.Id) || Design.Towed(p.Id))
+        .Select(p => Obstacle.From(World(p.Id), p.Profile)).ToArray();
+
     public Point? Target;
     public ActionResult? Result;
     public string? SampleProblem;
@@ -21,6 +37,8 @@ internal sealed partial class BattleUnit
 
     // Proposals are recalculated before every step and never persisted.
     public GroundStep Motion;
+    public Trajectory Path;
+    public double Watts;
     public PowerPlan Power = null!;
     public Obstacle[] Others = [];
 
@@ -29,6 +47,7 @@ internal sealed partial class BattleUnit
         Actor = actor;
         Build = build;
         Pose = start.Start;
+        Z = terrain.HeightAt(Pose.Position);
         Assembly = AssemblyRuntime.Create(actor.Vehicle, build);
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
@@ -47,6 +66,21 @@ internal sealed partial class BattleUnit
     private bool Online(string id, PowerPlan power) =>
         Design.Installed(id) && Equipment.HasSupply(id, power);
 
+    // Continuous work needs an intact control and supply path. Starting a new
+    // action also requires event resources, checked separately on admission.
+    public bool Controlled(FunctionKind function, PowerPlan power) =>
+        Design.Owner(function) is { } part && Payload.Operational(Design.Root.Id) && Online(part.Id, power) &&
+        ControlProblem(part, power) == null;
+
+    private string? ControlProblem(Part part, PowerPlan power)
+    {
+        if (Design.Owner(FunctionKind.Controller) is not { } controller ||
+            !Equipment.Available(FunctionKind.Controller) || !power.Supplied(controller.Id))
+            return "Контроллер недоступен";
+        return Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power))
+            ? null : "Нет канала управления";
+    }
+
     public string? Unavailable(FunctionKind function, PowerPlan power) =>
         function == FunctionKind.Radio ? RadioRates().Problem : DeviceProblem(function, power);
 
@@ -61,13 +95,9 @@ internal sealed partial class BattleUnit
         if (!Equipment.Available(function) || !power.Supplied(part.Id))
             return "Нет питания";
         if (function == FunctionKind.Controller) return null;
-        if (Design.Owner(FunctionKind.Controller) is not { } controller ||
-            !Equipment.Available(FunctionKind.Controller) || !power.Supplied(controller.Id))
-            return "Контроллер недоступен";
-        if (!Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power)))
-            return "Нет канала управления";
+        if (ControlProblem(part, power) is { } problem) return problem;
         if (function == FunctionKind.Camera &&
-            !Design.Linked(part.Id, controller.Id, Service.Data, id => Online(id, power)))
+            !Design.Linked(part.Id, Design.Owner(FunctionKind.Controller)!.Id, Service.Data, id => Online(id, power)))
             return "Нет канала данных камеры";
         if (function == FunctionKind.Drive && power.DriveWatts <= Build.Drive.IdleWatts)
             return "Не хватает мощности";
@@ -92,7 +122,7 @@ internal sealed partial class BattleUnit
 
     public Point Origin(FunctionKind function)
     {
-        var at = Mechanics.World(Pose, Design.Owner(function)!.Id);
+        var at = World(Design.Owner(function)!.Id);
         return new(at.X, at.Y);
     }
 
@@ -101,6 +131,6 @@ internal sealed partial class BattleUnit
         var power = Allocate();
         return new(Actor.Vehicle, Actor.Side, Pose, Equipment.EnergyUj, Equipment.Charges,
             Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
-            Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload);
+            Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin);
     }
 }

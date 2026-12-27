@@ -59,7 +59,19 @@ static class GroundChecks
         var level = new Pose(new(55, 90), 0);
         GroundStep Travel(AssemblyDesign assembly) =>
             GroundMotion.Propose(level, new(60, 90), terrain, loaded, 500, 1_000_000, assembly);
+        var edge = GroundMotion.Propose(new(new(61, 98), 0), new(65, 98), terrain, drive, 500, 5_000_000);
+        var rim = GroundMotion.Path(new(61, 98, terrain.HeightAt(new(61, 98))), edge, terrain);
+        Check.That(!edge.Blocked && rim.End.X == 62 && rim.After.X > 0 &&
+            Math.Abs(rim.End.Z - terrain.HeightAt(edge.Pose.Position)) < 1e-9 &&
+            rim.End.Z > terrain.HeightAt(new(62.1, 98)) + 1,
+            "The edge ends the supported segment with its actual velocity, without lowering the body to the bottom.");
+        var water = GroundMotion.Propose(new(new(72, 40), 0), new(76, 40), terrain, drive, 500, 1_000_000);
+        Check.That(water.Blocked && water.Pose.Position.X == 72, "A water surface can hold an immobile unit.");
+
         var deck = Travel(carried);
+        var mounted = GroundMotion.Propose(level, new(60, 90), terrain, loaded, 500, 1_000_000, design,
+            extraLoadKg: crate.Profile.MassKg);
+        Check.That(deck == mounted, "A mounted craft contributes to the same load and rolling cost as on-board mass.");
         var tow = Travel(towed);
         Check.That(Math.Abs(deck.Pose.Position.X - 56.48) < 1e-9 && Math.Abs(deck.Watts - (40 + 1.48 * 118.8)) < 1e-9
             && Math.Abs(tow.Pose.Position.X - 56.6) < 1e-9 && Math.Abs(tow.Watts - (40 + 1.6 * (108 + 24))) < 1e-9,

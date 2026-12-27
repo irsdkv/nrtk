@@ -7,12 +7,13 @@ public sealed record DriveProfile(
     double SpeedMps, double TurnRadPerSec, double IdleWatts, double MaxWatts,
     double JoulesPerMeter, double JoulesPerRadian, double MassKg, double UphillEfficiency, double RadiusM,
     double? FullSpeedMps = null, double? FullJoulesPerMeter = null,
-    double RoughSpeedFactor = 0.5, double RoughCostFactor = 2, double MaxGrade = 1, double MaxCrossGrade = 1)
+    double RoughSpeedFactor = 0.5, double RoughCostFactor = 2, double MaxGrade = 1, double MaxCrossGrade = 1,
+    double FreeFallMps = 12, double? FullFreeFallMps = null)
 {
     public void Validate()
     {
         double[] values = [SpeedMps, TurnRadPerSec, IdleWatts, MaxWatts,
-            JoulesPerMeter, JoulesPerRadian, MassKg, UphillEfficiency, RadiusM, RoughCostFactor,
+            JoulesPerMeter, JoulesPerRadian, MassKg, UphillEfficiency, RadiusM, RoughCostFactor, FreeFallMps, FullFreeFallMps ?? FreeFallMps,
             FullSpeedMps ?? SpeedMps, FullJoulesPerMeter ?? JoulesPerMeter];
         double[] limits = [RoughSpeedFactor, MaxGrade, MaxCrossGrade];
         if (values.Any(v => !double.IsFinite(v) || v <= 0) || MaxWatts < IdleWatts || UphillEfficiency > 1 ||
@@ -118,11 +119,26 @@ public static class GroundMotion
         }
     }
 
+    // Movement stops at slope changes. Continue on the current plane up
+    // to a rim, without snapping to the surface on its opposite side.
+    public static Trajectory Path(Transform3 start, GroundStep step, Terrain terrain)
+    {
+        var to = step.Pose;
+        double x = to.Position.X - start.X, y = to.Position.Y - start.Y;
+        var slope = terrain.SlopeAt(new(start.X + x / 2, start.Y + y / 2));
+        double z = x * slope.X + y * slope.Y;
+        double seconds = step.IntervalUs / 1e6;
+        var velocity = new Transform3(x / seconds, y / seconds, z / seconds,
+            Math.IEEERemainder(to.Heading - start.Yaw, Math.Tau) / seconds);
+        return new(start, new(to.Position.X, to.Position.Y, start.Z + z, to.Heading),
+            velocity, velocity, step.IntervalUs);
+    }
+
     // Propose only to the next event. The shared clock may shorten the
     // interval for another consumer or source before committing this work.
     public static GroundStep Propose(Pose pose, Point? target, Terrain terrain, DriveProfile drive,
         double maxWatts, long deltaUs, AssemblyDesign? design = null,
-        IReadOnlyList<Obstacle>? obstacles = null, bool reverse = false)
+        IReadOnlyList<Obstacle>? obstacles = null, bool reverse = false, double extraLoadKg = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deltaUs);
         double cap = Math.Min(maxWatts, drive.MaxWatts);
@@ -136,9 +152,9 @@ public static class GroundMotion
         double turn = Math.IEEERemainder(heading - pose.Heading, Math.Tau);
         if (Math.Abs(turn) < 1e-9) turn = 0;
         Point delta = turn == 0 ? new(goal.X - from.X, goal.Y - from.Y) : default;
-        double load = design?.LoadKg ?? 0;
+        double load = (design?.LoadKg ?? 0) + extraLoadKg;
         double mass = design == null ? drive.MassKg : design.ReferenceKg + load;
-        if (design != null && (load < 0 || load > design.CapacityKg * (1 + 1e-12)))
+        if (design != null && (!double.IsFinite(load) || extraLoadKg < 0 || load > design.CapacityKg * (1 + 1e-12)))
             throw new ArgumentException("Нагрузка выходит за пределы опорной комплектации.");
         double q = design is { CapacityKg: > 0 } ? load / design.CapacityKg : 0;
         double speed = drive.SpeedMps + q * ((drive.FullSpeedMps ?? drive.SpeedMps) - drive.SpeedMps);
@@ -213,6 +229,7 @@ public static class GroundMotion
             limit = Math.Min(limit, terrain.SurfaceLimit(path));
             var sample = path.At(limit / 2);
             var slope = terrain.SlopeAt(sample);
+            if (terrain.SurfaceAt(sample) == SurfaceKind.Water) speedFactor = 0;
             bool rough = terrain.IsRough(sample);
             speedFactor = Math.Min(speedFactor, rough ? drive.RoughSpeedFactor : 1);
             if (rough) cost *= drive.RoughCostFactor;

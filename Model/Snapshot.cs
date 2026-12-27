@@ -12,7 +12,8 @@ public sealed partial class Episode
     private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, long RequestCount,
         string? SampleProblem,
         ActorView Knowledge, VehicleLink.State Link, SavedPart[] Parts, Connection[] Connections,
-        EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage);
+        EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
+        double? Z = null, Transform3 Velocity = default);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -30,7 +31,7 @@ public sealed partial class Episode
         var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.RequestCount,
             u.SampleProblem, u.Knowledge.View(NowUs), u.Link.Capture(), u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
-            u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture())).ToArray();
+            u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(), u.Z, u.Velocity)).ToArray();
         return Scenario.Write(new SavedBattle(1, ProgramId, Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects], [.. Events], [.. Results]));
     }
@@ -74,6 +75,8 @@ public sealed partial class Episode
             u.Assembly.Design = u.Design with { Parts = parts, Connections = state.Connections };
             u.Design.Validate();
             u.Pose = state.Pose;
+            u.Z = state.Z ?? Terrain.HeightAt(u.Pose.Position);
+            u.Velocity = state.Velocity;
             u.Target = state.Target;
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;

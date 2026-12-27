@@ -84,6 +84,13 @@ internal sealed partial class Terminals
     public bool Contains(string id) => profiles.ContainsKey(id);
     public string? Resolve(string address) => addresses.GetValueOrDefault(address);
 
+    // A shared workstation is a local path even after its battery runs out.
+    // Readiness gates new operations, not the receipt history of earlier ones.
+    public TerminalState? SharedStation(string from, string to) =>
+        Resolve(from) is { } id && Resolve(to) == id && profiles[id].Station != null ? State(id) : null;
+
+    public bool SameStation(string from, string to) => SharedStation(from, to) == TerminalState.Ready;
+
     public RadioEndpoint Endpoint(string id)
     {
         var node = profiles[id];

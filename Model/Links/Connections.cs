@@ -198,7 +198,8 @@ public sealed partial class Episode
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
         .View(NowUs) with { Addresses = delivery.Addresses(actor) }));
 
-    public bool Connection(string from, string to) => terminals.Resolve(from) is { } source &&
+    public bool Connection(string from, string to) => terminals.SameStation(from, to) ||
+        terminals.Resolve(from) is { } source &&
         terminals.Resolve(to) is { } target && transport.CanReach(source, target);
     public ImmutableArray<RemoteStatus> Nodes(string vehicle) => terminals.Inspect(vehicle);
     public IEnumerable<BoardRevision> Publications(string side) => board.Publications(side);

@@ -58,7 +58,7 @@ public sealed partial class Episode : IDisposable
         foreach (var u in units)
             if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
-            (message, _, result) => board!.Reply(message, result));
+            (message, _, result) => board!.Reply(message, result), terminals.SharedStation);
         board = new(scenario, journal, delivery, actor => controls!.KnownPermissions(actor));
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);

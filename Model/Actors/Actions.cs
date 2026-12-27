@@ -109,6 +109,7 @@ public sealed partial class Episode
     private bool LocalChange(string actor, ActorAction action) =>
         (action.Handover is { } h && Local(actor, h.Vehicle) ||
          action.PermissionChange?.Key is { } k && (actor == k.Endpoint || Local(actor, k.Endpoint) ||
+            terminals.SameStation(actor, k.Endpoint) ||
             actors.TryGetValue(k.Endpoint, out var receiver) && receiver.Local && Local(actor, receiver.Vehicle))) && action.Single();
 
     private Command? Prepare(ActorView input, ActorAction action)

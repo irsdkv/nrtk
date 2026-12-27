@@ -4,7 +4,7 @@ namespace Nrtk;
 
 internal sealed class Delivery(Scenario scenario, Transport transport, Journal journal,
     Func<long> nowUs, Func<string, string?> node, Func<Message, string, DeliveryResult?> apply,
-    Action<Message, string, DeliveryResult> respond)
+    Action<Message, string, DeliveryResult> respond, Func<string, string, TerminalState?>? station = null)
 {
     // Only live sender waits participate in scheduling. Endpoint outcomes survive the whole episode.
     internal sealed record Pending(Message Message, int Attempt, Dictionary<string, long> RetryAt);
@@ -83,8 +83,11 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         actors.TryGetValue(sender, out var a) && a.Local &&
         actors.TryGetValue(recipient, out var b) && b.Local && a.Vehicle == b.Vehicle;
 
+    private bool Remote(string sender, string recipient) =>
+        !OnSameVehicle(sender, recipient) && station?.Invoke(sender, recipient) == null;
+
     private bool NeedsAck(Message message, string recipient) =>
-        message.RetryUs != null && !OnSameVehicle(message.Sender, recipient);
+        message.RetryUs != null && Remote(message.Sender, recipient);
 
     private long? Submit(string sender, ImmutableArray<string> recipients, MessageContent body,
         int bytes, long lifetimeUs, bool confirm, string? replaceKey, bool local)
@@ -101,7 +104,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
         // Freeze the whole group in one operation. Only off-board copies compete for the sender's queue.
-        var remote = local ? ImmutableArray<string>.Empty : recipients.RemoveAll(a => OnSameVehicle(sender, a));
+        var remote = local ? ImmutableArray<string>.Empty : recipients.RemoveAll(a => !Remote(sender, a));
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
             body, confirm && !remote.IsEmpty ? profile.RetryUs : null, replaceKey);
         if (body.Task is { } task)
@@ -110,14 +113,18 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         else if (body.Handover != null || body.PermissionChange != null)
             journal.Add(now, "control-request", sender,
                 $"Распоряжение №{Message.Number(id)} → {recipients.Single()}", id, sender);
-        bool hasLocal = remote.Length < recipients.Length;
-        if (hasLocal)
+        bool hasLocal = false;
+        if (remote.Length < recipients.Length)
         {
             if (body.Command != null)
                 journal.Add(now, "local", sender, $"Команда №{Message.Number(id)} передана на борту {recipients.Single()}", id);
             foreach (string address in recipients)
-                if (local || OnSameVehicle(sender, address)) Receive(message, address);
-            if (remote.IsEmpty) return id;
+                if (local || OnSameVehicle(sender, address) || station?.Invoke(sender, address) == TerminalState.Ready)
+                {
+                    hasLocal = true;
+                    Receive(message, address);
+                }
+            if (remote.IsEmpty) return hasLocal ? id : null;
         }
         if (confirm && waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
         {
@@ -211,7 +218,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             result = apply(message, address);
             if (result == null) return;
             // Streams, reads and service responses do not retain an episode's worth of snapshots.
-            if (message.RetryUs != null || message.Body.Command != null || message.Body.Text != null ||
+            if (message.RetryUs != null || message.Body.Edit != null || message.Body.Command != null || message.Body.Text != null ||
                 message.Body.Forwarded != null || message.Body.Task != null ||
                 message.Body.Handover != null || message.Body.PermissionChange != null)
             {

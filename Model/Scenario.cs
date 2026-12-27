@@ -110,6 +110,10 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         return Actors.Select(actor =>
         {
             Operators.Validate(actor);
+            if (actor.Briefing is { } note && (string.IsNullOrWhiteSpace(note.Text) ||
+                !actor.Addresses.Any(a => a.Address == note.Address) || note.Scope != null &&
+                !Boards.Any(b => b.Grants.Any(g => g.Actor == actor.Actor && g.Scope == note.Scope))))
+                throw new InvalidDataException($"Проверьте адрес, текст и раздел донесения для {actor.Actor}.");
             actor.Interpretation?.Validate();
             if (actor.FieldTarget is { } target && (!target.Finite() || !terrain.Contains(new(target.X, target.Y))))
                 throw new InvalidDataException($"Проверьте назначенный участок оператора {actor.Actor}.");

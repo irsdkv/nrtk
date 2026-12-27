@@ -5,7 +5,9 @@ public sealed partial record ActorProfile(string Side, string Actor, string Vehi
     bool CanDrive, bool CanUsePayload, long MaxAgeUs, bool Local);
 
 public sealed partial record Request(FunctionKind Function, Point Target);
-public sealed record Decision(Request? Request, string Reason);
+public sealed record Briefing(string Address, string Text, string? Scope = null);
+public sealed partial record ActorProfile { public Briefing? Briefing { get; init; } }
+public sealed record Decision(Request? Request, string Reason, Briefing? Briefing = null);
 
 public static class Operators
 {
@@ -22,9 +24,12 @@ public static class Operators
     public static Decision Decide(ActorProfile profile, ActorView view)
     {
         var decision = Choose(profile, view);
-        return decision.Request is { } order && view.Self?.Control.For(order.Function).Active == false
-            ? new(null, "Управление приостановлено")
-            : decision;
+        if (decision.Request is { } order && view.Self?.Control?.For(order.Function).Active == false)
+            decision = new(null, "Управление приостановлено");
+        if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
+            view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
+            decision = decision with { Briefing = note };
+        return decision;
     }
 
     private static Decision Choose(ActorProfile profile, ActorView view)
@@ -36,6 +41,18 @@ public static class Operators
             return new(null, "Нет телеметрии назначенной машины");
         if (!Fresh(self.SampleUs, view.SelfReceivedUs))
             return new(null, "Нужна свежая телеметрия");
+
+        // A local operator can respond to a reported cable break even after
+        // the last route to a remote workstation has disappeared.
+        if (profile.Local && profile.CanManageNodes && self.Nodes.Any(n => n.Selected && !n.Connected) &&
+            !self.Nodes.Any(n => n.RemainingUs > 0))
+        {
+            var spare = self.Nodes.FirstOrDefault(n => !n.Selected && n.Connected && n.State != TerminalState.Destroyed)
+                ?? self.Nodes.FirstOrDefault(n => n.Stowed && n.State != TerminalState.Destroyed);
+            if (spare != null)
+                return new(new Request(FunctionKind.Controller, default) { Remote = new(spare.Part, spare.Stowed) },
+                    spare.Stowed ? "Развернуть запасной узел" : "Переключить выносной узел");
+        }
 
         if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
         Decision? payload = FieldEffects.Decide(profile, view);

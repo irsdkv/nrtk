@@ -259,6 +259,12 @@ public sealed partial class Episode
         journal.Add(NowUs, "decision", actor.Actor, $"{action}{decision.Reason} · {reference}",
             command?.Id, actor.Actor, input, command);
         if (command != null) SendCommand(u, command);
+        if (decision.Briefing is { } note)
+        {
+            delivery.SendMail(actor.Actor, note.Address, note.Text, confirm: true);
+            if (note.Scope != null)
+                board.Edit(actor.Actor, new(note.Scope, actor.Vehicle, 0, actor.Destination, note.Text, input.NowUs, 0), NowUs);
+        }
     }
 
     private void Admit(BattleUnit u, Command command)

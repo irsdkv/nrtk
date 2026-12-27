@@ -36,7 +36,7 @@ public partial class Workshop : Control
         // Parent the controls before reading files so a rejected catalog frees the whole panel.
         Layout();
         supplied = Scenario.Read<Catalog>(catalog);
-        scenario = Battle.ReadPreset(false);
+        scenario = Battle.ReadPreset("pass");
         cutReturnUs = cut;
         string? saved = LocalFile.Read("versions-v2");
         versions = ReadLibrary(saved ?? LocalFile.Read("versions"), true);
@@ -336,7 +336,7 @@ public partial class Workshop : Control
         var settings = new HBoxContainer();
         settings.AddThemeConstantOverride("separation", 16);
         form.AddChild(settings);
-        var presets = Choice(["Наземный бой", "Земля и воздух"]);
+        var presets = Choice(["Наземный бой", "Земля и воздух", "Связь и обмен"]);
         presets.Name = "PresetChoice";
         presets.Select(fromMap ? 1 : 0);
         string[] maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
@@ -376,7 +376,7 @@ public partial class Workshop : Control
             error.Text = "";
             try
             {
-                template = presets.Selected == 0 ? scenario : Battle.ReadPreset(true);
+                template = presets.Selected == 0 ? scenario : Battle.ReadPreset(presets.Selected == 1 ? "mixed" : "communications");
                 rows.AddChild(Text("СТОРОНА   /   МАШИНА   /   АКТОР", 13, Muted, true));
                 rows.AddChild(Text("СБОРКА   /   ВЕРСИЯ", 13, Muted, true));
                 foreach (var actor in template.Actors)

@@ -18,14 +18,15 @@ public partial class Battle : Control
     {
         try
         {
-            bool mixed = false;
+            string preset = "pass";
             string? map = null;
             string[] args = OS.GetCmdlineUserArgs();
             for (int i = 0; i < args.Length; i++)
                 switch (args[i])
                 {
                     case "--cut-return": cutReturnUs = 2_100_000; break;
-                    case "--mixed": mixed = true; break;
+                    case "--mixed": preset = "mixed"; break;
+                    case "--communications": preset = "communications"; break;
                     case "--map" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): map = args[++i]; break;
                     case "--auto": auto = true; break;
                     case "--report" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): report = args[++i]; break;
@@ -33,7 +34,7 @@ public partial class Battle : Control
                 }
 
             catalogJson = ReadResource("res://Scenario/catalog.json");
-            var scenario = ReadPreset(mixed);
+            var scenario = ReadPreset(preset);
             if (map != null) scenario = scenario with { Map = map };
             episode = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
             if (DisplayServer.GetName() == "headless")
@@ -54,8 +55,8 @@ public partial class Battle : Control
         }
     }
 
-    internal static Scenario ReadPreset(bool mixed) =>
-        Scenario.Read<Scenario>(ReadResource(mixed ? "res://Scenario/mixed.json" : "res://Scenario/pass.json"));
+    internal static Scenario ReadPreset(string preset) =>
+        Scenario.Read<Scenario>(ReadResource($"res://Scenario/{preset}.json"));
 
     private static string ReadResource(string path)
     {

@@ -10,7 +10,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     internal sealed record Pending(Message Message, int Attempt, Dictionary<string, long> RetryAt);
     internal sealed record Receipt(Message Message, string Recipient, long ReceivedUs,
         DeliveryResult Result, long? ConfirmedUs = null);
-    internal sealed record State(long LastId, Pending[] Waiting, Receipt[] Received, string[] Blocked);
+    internal sealed record State(uint[] Sequences, Pending[] Waiting, Receipt[] Received, string[] Blocked);
 
     private readonly MailProfile profile = scenario.Mail;
     private readonly Dictionary<string, ActorProfile> actors = scenario.Actors.ToDictionary(a => a.Actor);
@@ -18,7 +18,11 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     private readonly HashSet<string> blocked = [.. scenario.Actors.Where(a => !a.ReceiveMail).Select(a => a.Actor)];
     private readonly SortedDictionary<long, Pending> waiting = [];
     private readonly Dictionary<long, Receipt[]> received = [];
-    private long lastId;
+    // Slot zero is reserved for automatic confirmations, which must not advance any actor's counter.
+    private readonly Dictionary<string, int> slots = scenario.Actors.Select(a => a.Actor)
+        .Concat(scenario.Actors.Select(a => a.Vehicle)).Concat(scenario.Boards.Select(b => b.Address))
+        .Select((name, index) => (name, slot: index + 1)).ToDictionary(p => p.name, p => p.slot);
+    private readonly uint[] sequences = new uint[1 + scenario.Actors.Length * 2 + scenario.Boards.Length];
     private long reserved;
 
     public static void Validate(Scenario scenario)
@@ -51,7 +55,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         else blocked.Add(actor);
     }
 
-    public long NextId() => reserved = checked(++lastId);
+    private long Allocate(int slot) => ((long)slot << 32) | checked(++sequences[slot]);
+
+    public long NextId(string sender) => reserved = Allocate(slots[sender]);
 
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
     {
@@ -75,19 +81,19 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         if (bytes <= 0 || lifetimeUs <= 0 || confirm && (replaceKey != null || body.Reading != null || body.Ack != null))
             throw new ArgumentException("Недопустимые объём, срок или подтверждение сообщения.");
         if (body.Command is { } command && (command.Actor != sender || command.Vehicle != recipients.Single() ||
-            command.Id <= 0 || command.Id != reserved))
+            command.Id != reserved || command.Id >> 32 != slots[sender]))
         {
             journal.Add(now, "conflict", sender, "Неверный номер или адрес команды", command.Id, sender);
             return null;
         }
-        long id = body.Command?.Id ?? checked(++lastId);
+        long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
             body, confirm && !local ? profile.RetryUs : null, replaceKey);
         if (local)
         {
             if (body.Command != null)
-                journal.Add(now, "local", sender, $"Команда №{id} передана на борту {recipients.Single()}", id);
+                journal.Add(now, "local", sender, $"Команда №{Message.Number(id)} передана на борту {recipients.Single()}", id);
             Receive(message, recipients.Single());
             return id;
         }
@@ -158,7 +164,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             else
             {
                 waiting.Remove(message.Id);
-                journal.Add(now, "unconfirmed", message.Sender, $"№{message.Id} · ожидание подтверждения истекло",
+                journal.Add(now, "unconfirmed", message.Sender, $"№{Message.Number(message.Id)} · ожидание подтверждения истекло",
                     message.Body.Command?.Id, message.Sender);
             }
         }
@@ -171,7 +177,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         if (received.TryGetValue(message.Id, out var receipts) && receipts[0].Message != message ||
             waiting.TryGetValue(message.Id, out var pending) && pending.Message != message)
         {
-            journal.Add(now, "conflict", address, $"№{message.Id} · изменённое содержание", message.Body.Command?.Id);
+            journal.Add(now, "conflict", address, $"№{Message.Number(message.Id)} · изменённое содержание", message.Body.Command?.Id);
             return;
         }
         if (message.Body.Ack is long original)
@@ -214,24 +220,28 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         }
         string from = actors.TryGetValue(recipient, out var actor) && actor.Addresses.Any(a => a.Address == sender)
             ? $" · {sender}" : "";
-        journal.Add(now, "ack", recipient, $"№{id} · получено адресатом{from}", receipt.Message.Body.Command?.Id, recipient);
+        journal.Add(now, "ack", recipient, $"№{Message.Number(id)} · получено адресатом{from}", receipt.Message.Body.Command?.Id, recipient);
     }
 
-    public State Capture() => new(lastId,
+    public State Capture() => new([.. sequences],
         [.. waiting.Values.Select(p => p with { RetryAt = new(p.RetryAt) })],
         [.. received.Values.SelectMany(r => r)], [.. blocked.Order(StringComparer.Ordinal)]);
 
     public void Restore(State state)
     {
         long now = nowUs();
-        lastId = state.LastId;
+        if (state.Sequences.Length != sequences.Length)
+            throw new InvalidDataException("Число счётчиков не соответствует составу отправителей.");
+        state.Sequences.CopyTo(sequences, 0);
         reserved = 0;
         blocked.Clear();
         received.Clear();
         waiting.Clear();
-        if (lastId < 0 || state.Blocked.Any(a => !actors.ContainsKey(a) || !blocked.Add(a)))
+        if (state.Blocked.Any(a => !actors.ContainsKey(a) || !blocked.Add(a)))
             throw new InvalidDataException("Повреждены адреса или номер сообщения.");
-        bool Valid(Message m) => m.Id > 0 && m.Id <= lastId && m.CreatedUs >= 0 && m.CreatedUs <= now &&
+        bool Valid(Message m) => slots.TryGetValue(m.Sender, out int slot) && m.Id >> 32 == slot &&
+            Message.Number(m.Id) > 0 && Message.Number(m.Id) <= sequences[slot] &&
+            m.CreatedUs >= 0 && m.CreatedUs <= now &&
             m.CreatedUs < m.DeadlineUs && m.Bytes > 0 && (m.RetryUs == null || m.RetryUs == profile.RetryUs) && !m.Recipients.IsDefaultOrEmpty &&
             (m.Body.Command is not { } c || c.Id == m.Id && c.Actor == m.Sender &&
                 m.Recipients.Length == 1 && m.Recipients[0] == c.Vehicle);

@@ -26,7 +26,7 @@ public sealed partial class Knowledge
     // Delivery has checked the final recipient, permission and message ID. Store no group roster.
     internal void ReceiveMail(Message message, long nowUs)
     {
-        inbox = inbox.Add(new(message.Id, message.Sender, message.CreatedUs, nowUs, message.Body.Text,
+        inbox = inbox.Add(new(inbox.Count + 1L, message.Sender, message.CreatedUs, nowUs, message.Body.Text,
             message.Body.Forwarded));
     }
 
@@ -37,7 +37,7 @@ public sealed partial class Knowledge
                 m.CreatedUs > m.ReceivedUs || m.ReceivedUs > nowUs ||
                 string.IsNullOrWhiteSpace(m.Text) && m.Forwarded == null ||
                 m.Forwarded is { } c && (c.SampleUs < 0 || c.SampleUs > m.CreatedUs || c.ErrorM <= 0)) ||
-            view.Inbox.DistinctBy(m => m.Id).Count() != view.Inbox.Count)
+            view.Inbox.Where((m, i) => m.Id != i + 1L).Any())
             throw new InvalidDataException("Проверьте назначение и полученные сообщения актора.");
         inbox = view.Inbox;
     }

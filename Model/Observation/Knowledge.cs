@@ -15,7 +15,8 @@ public sealed partial class Knowledge(string actor, string vehicle)
     public bool Receive(Reading reading, long receivedUs, Processing? interpretation = null, Random? random = null)
     {
         if (Access(reading.Self.Vehicle)?.Telemetry != true) return false;
-        if (reading.Self.Vehicle != vehicle) return ReceivePeer(reading.Self, receivedUs);
+        if (reading.Self.Vehicle != vehicle)
+            return ReceivePeer(reading.Self with { LastResult = null }, receivedUs);
         if (reading.Self.Sequence <= self?.Sequence)
             return false;
 
@@ -30,6 +31,8 @@ public sealed partial class Knowledge(string actor, string vehicle)
         NumberVisible(detections);
         observations = [.. detections];
         self = KeepNavigation(reading.Self, self);
+        if (self.LastResult is { } result)
+            self = self with { LastResult = result with { CommandId = Message.Number(result.CommandId) } };
         selfReceivedUs = receivedUs;
         // A missed detection doesn't refresh or invalidate the last known position.
         var best = reading.Contact;

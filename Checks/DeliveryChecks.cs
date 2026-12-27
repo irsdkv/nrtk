@@ -14,6 +14,8 @@ static class DeliveryChecks
             Groups = [new("team", ["b", "c"])]
         };
         Delivery.Validate(scenario);
+        Check.That(VisibleTraffic(scenario, false) == VisibleTraffic(scenario, true),
+            "Hidden traffic must not change a program input or actor journal, including after resume.");
         var journal = new Journal();
         long now = 0;
         bool offline = true, loseAck = true;
@@ -95,7 +97,7 @@ static class DeliveryChecks
 
         // The first admission is valid; a retry after command expiry must return the identical earlier result.
         loseAck = true;
-        var drive = new Command(delivery.NextId(), "a", "v", FunctionKind.Drive, new(4, 2), now, now + 3_000_000);
+        var drive = new Command(delivery.NextId("a"), "a", "v", FunctionKind.Drive, new(4, 2), now, now + 3_000_000);
         delivery.Send("a", "v", new(drive), 1024, 7_000_000, confirm: true);
         Until(18_000_000);
         Resume();
@@ -107,9 +109,54 @@ static class DeliveryChecks
         Until(23_000_000);
         Check.That(actions == 1 && replies.Count == 2 && replies[0] == replies[1] && replies[0].AtUs == 17_500_000,
             "A duplicate must preserve the exact admitted outcome across command expiry and restoration.");
-        delivery.Send("a", "v", new(drive with { Id = delivery.NextId(), IssuedUs = now, ExpiresUs = now + 2_500_000 }),
+        delivery.Send("a", "v", new(drive with { Id = delivery.NextId("a"), IssuedUs = now, ExpiresUs = now + 2_500_000 }),
             1024, 6_000_000);
         Until(26_000_000);
         Check.That(actions == 1 && !replies[^1].Accepted, "A newly received command expires at its exact admission boundary.");
+    }
+
+    private static string VisibleTraffic(Scenario scenario, bool extra)
+    {
+        var journal = new Journal();
+        var actor = new Knowledge(scenario.Actors[1] with { Feeds = [new("x")] });
+        var t = new Transport([new("a", "", "", 8192), new("b", "", "", 8192),
+                new("c", "", "", 8192), new("w", "", "", 8192)],
+            [new("cb", "c", "b", ["mail"], 1024, 0), new("ca", "c", "a", ["other"], 1024, 0),
+                new("bw", "b", "w", ["command"], 1024, 0)],
+            [new("mail", 1024), new("other", 1024), new("command", 1024)],
+            _ => TerminalState.Ready, l => new(l.BytesPerSecond, 1), new Random(1), journal);
+        var d = new Delivery(scenario, t, journal, () => t.NowUs, name => name, (m, recipient) =>
+        {
+            if (recipient == "b") actor.ReceiveMail(m, t.NowUs);
+            return new();
+        }, (_, _, _) => { });
+        for (int i = 1; i <= 2; i++)
+        {
+            if (extra)
+            {
+                d.Send("c", "a", new(Text: "private"), 1024, 2_000_000);
+                d.Send("b", "a", new(Ack: 1), 64, 2_000_000);
+            }
+            long mail = d.Send("c", "b", new(Text: "report"), 1024, 2_000_000)!.Value;
+            var command = new Command(d.NextId("b"), "b", "w", FunctionKind.Drive, default, t.NowUs, t.NowUs + 2_000_000);
+            journal.Add(t.NowUs, "decision", "b", "input", command.Id, "b", actor.View(t.NowUs), command);
+            d.Send("b", "w", new(command), 1024, 2_000_000);
+            t.Start();
+            t.Advance(i * 1_000_000, d.Completed);
+            t.Settle(d.Completed, d.Receive);
+            var state = new Telemetry("w", i, t.NowUs, default, 100, 1, true, true, true,
+                new(command.Id, true, "ok", t.NowUs));
+            actor.Receive(new(state, null, 0), t.NowUs);
+            actor.Receive(new(state with { Vehicle = "x", LastResult = new(mail, false, "private", t.NowUs) },
+                null, 0), t.NowUs);
+            var view = actor.View(t.NowUs);
+            Check.That(mail != command.Id && view.Inbox[^1].Id == i && view.Self!.LastResult!.CommandId == i &&
+                view.Peers.Single().State.LastResult == null && journal.For("b").Last().CommandId == i &&
+                journal.For("b").Last().Detail.Contains($"№{i} ·"),
+                "Internal IDs remain distinct, with only local sequence numbers in public records.");
+            d.Restore(Scenario.Read<Delivery.State>(Scenario.Write(d.Capture())));
+            actor.Restore(Scenario.Read<ActorView>(Scenario.Write(view)), t.NowUs);
+        }
+        return Scenario.Write(journal.For("b")) + Scenario.Write(actor.View(t.NowUs));
     }
 }

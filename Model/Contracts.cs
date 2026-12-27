@@ -59,7 +59,12 @@ public sealed class Journal
         entries.Add(entry);
         if (entry.Audience is not { } actor) return;
         if (!audience.TryGetValue(actor, out var visible)) audience.Add(actor, visible = []);
-        visible.Add(entry with { Order = visible.Count + 1 });
+        visible.Add(entry with
+        {
+            Order = visible.Count + 1,
+            CommandId = entry.CommandId is long id ? Message.Number(id) : null,
+            Request = entry.Request is { } c ? c with { Id = Message.Number(c.Id) } : null
+        });
     }
 
     public void Add(long timeUs, string kind, string source, string detail,

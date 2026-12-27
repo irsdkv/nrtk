@@ -11,6 +11,9 @@ public sealed record Message(long Id, string Sender, ImmutableArray<string> Reci
     long CreatedUs, long DeadlineUs, int Bytes, MessageContent Body, long? RetryUs = null,
     string? ReplaceKey = null)
 {
+    // Only the low word is a sender-visible sequence. The high word is private to the episode.
+    public static long Number(long id) => id & uint.MaxValue;
+
     // ImmutableArray equality is by identity. The same recipients loaded from JSON have a new backing array.
     public bool Equals(Message? other) => other != null && Id == other.Id && Sender == other.Sender &&
         CreatedUs == other.CreatedUs && DeadlineUs == other.DeadlineUs && Bytes == other.Bytes &&

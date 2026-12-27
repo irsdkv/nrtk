@@ -180,7 +180,8 @@ internal sealed class Board
     {
         if (!readers.TryGetValue(view.Actor, out var reader)) return view;
         if (reader.Visible.IsDefault) reader.Visible = [.. reader.Copies.Values.Where(c => !c.Mark.Deleted)];
-        if (reader.Results.IsDefault) reader.Results = [.. reader.Replies.Values];
+        if (reader.Results.IsDefault)
+            reader.Results = [.. reader.Replies.Values.Select(r => r with { OperationId = Message.Number(r.OperationId) })];
         return view with { Marks = reader.Visible, BoardReplies = reader.Results };
     }
 

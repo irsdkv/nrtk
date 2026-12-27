@@ -240,7 +240,7 @@ internal sealed partial class Transport
         string source = b.Hop == 0 ? m.Sender : b.Node;
         bool visible = local && b.Hop == 0 && m.Body.Ack == null;
         string targets = visible ? "" : " → " + string.Join(", ", b.Copies.Select(c => c.Target.Address));
-        journal.Add(NowUs, kind, source, $"№{m.Id} · попытка {b.Attempt}{targets}. {text}",
+        journal.Add(NowUs, kind, source, $"№{Message.Number(m.Id)} · попытка {b.Attempt}{targets}. {text}",
             m.Body.Command?.Id, visible ? m.Sender : null);
     }
 }

@@ -298,6 +298,13 @@ public sealed partial class Episode : IDisposable
             !Evaluate(Scenario.Goals.First(g => g.Side == Scenario.EndWhen)).Achieved) return false;
         if (Cycle.Opened)
         {
+            if (NowUs == boundaryUs)
+            {
+                // This exit skips SettleBoundary. Resolve power loss and due
+                // routes without starting another transmission at the goal.
+                transport.Settle(delivery.Completed, delivery.Receive);
+                transport.RecheckRoutes();
+            }
             Cycle.Discard();
             journal.Add(NowUs, "discard", Scenario.EndWhen, "Незавершённая группа решений отменена");
         }

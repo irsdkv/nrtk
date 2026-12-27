@@ -5,7 +5,7 @@ internal sealed partial class Transport
     public bool CanReach(string from, string to) =>
         nodes.ContainsKey(from) && nodes.ContainsKey(to) && Route(from, to, 1).Length > 0;
 
-    private void RecheckRoutes()
+    public void RecheckRoutes()
     {
         for (int i = waiting.Count - 1; i >= 0; --i)
         {

@@ -24,7 +24,7 @@ static class BoardChecks
         LinkCondition Condition(TransportLink link) => link.Id switch
         {
             "ack" when now < 500_000 => new(1000, 0),
-            "fast" when now is >= 3_000_000 and < 3_300_000 => default,
+            "fast" when now is >= 3_000_000 and < 3_300_000 or >= 7_000_000 and < 7_200_000 => default,
             _ => new(1000, 1)
         };
         Transport network = null!;
@@ -43,6 +43,9 @@ static class BoardChecks
             var links = Scenario.Read<Transport.State>(Scenario.Write(network.Capture()));
             var messages = Scenario.Read<Delivery.State>(Scenario.Write(delivery.Capture()));
             var copies = Scenario.Read<Board.State>(Scenario.Write(board.Capture()));
+            var history = Scenario.Read<Entry[]>(Scenario.Write(journal.Entries));
+            journal = new();
+            journal.Restore(history, now);
             Connect();
             network.Restore(links);
             delivery.Restore(messages);
@@ -121,5 +124,29 @@ static class BoardChecks
         Check.That(board.Publications("red").Any(m => m.Id == "road") &&
             View("b").BoardReplies.All(r => r.Id != "road"),
             "The service must check current write permission at application.");
+
+        // The first success and ACK take the slow route. The second write conflicts,
+        // then a retry brings the success before its original reply arrives.
+        var detour = mark with { Id = "detour" };
+        board.Edit("b", detour, now);
+        board.Edit("b", detour, now);
+        Advance(7_450_000);
+        BoardReply Latest() => View("b").BoardReplies.Single(r => r.Id == detour.Id);
+        var conflict = Latest();
+        Check.That(conflict.Error != null, "The later write's conflict arrives first.");
+        Advance(7_800_000);
+        Entry[] Outcomes() => journal.For("b").Where(e => e.Kind == "board-reply" && e.TimeUs >= 7_000_000).ToArray();
+        var outcomes = Outcomes();
+        Check.That(network.Capture().Sent.Any(f => f.Batch.Message.Body.Reply is { Id: "detour", AppliedVersion: 1 }),
+            "The first response is still in flight when its retry arrives.");
+        Check.That(outcomes.Length == 2 && outcomes[0].CommandId == conflict.OperationId &&
+            outcomes[1].CommandId == conflict.OperationId - 1 && outcomes[1].Detail.Contains("версия 1") &&
+            conflict.OperationId <= uint.MaxValue && Latest() == conflict,
+            "The authorized journal retains both operations, while the latest reply stays current.");
+        Resume();
+        Advance(10_500_000);
+        Check.That(Outcomes().SequenceEqual(outcomes) && Latest() == conflict &&
+            View("b").Marks.Single(m => m.Mark.Id == detour.Id).Mark.Version == 1,
+            "The delayed original cannot repeat the journal entry or roll the view back after restore.");
     }
 }

@@ -9,7 +9,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     // Only live sender waits participate in scheduling. Endpoint outcomes survive the whole episode.
     internal sealed record Pending(Message Message, int Attempt, Dictionary<string, long> RetryAt);
     internal sealed record Receipt(Message Message, string Recipient, long ReceivedUs,
-        DeliveryResult Result, long? ConfirmedUs = null);
+        DeliveryResult Result, long? ConfirmedUs = null, bool ReplyDelivered = false);
     internal sealed record State(uint[] Sequences, Pending[] Waiting, Receipt[] Received, string[] Blocked);
 
     private readonly MailProfile profile = scenario.Mail;
@@ -203,6 +203,18 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         respond(message, address, result);
     }
 
+    // The ACK and the edit result travel independently. Repeated results have
+    // different message IDs but refer to the same single-recipient operation.
+    public bool AcceptReply(string service, string actor, BoardReply reply)
+    {
+        if (!received.TryGetValue(reply.OperationId, out var receipts) || receipts.Length != 1) return false;
+        var receipt = receipts[0];
+        if (receipt.ReplyDelivered || receipt.Recipient != service || receipt.Message.Sender != actor ||
+            receipt.Result.Reply != reply) return false;
+        receipts[0] = receipt with { ReplyDelivered = true };
+        return true;
+    }
+
     private void Confirm(long id, string sender, string recipient, long now)
     {
         // A late receipt can still be reported. It never restarts a wait or admits an expired command.
@@ -262,6 +274,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
                 m.RetryUs == null && receipt.ConfirmedUs != null ||
                 receipt.ConfirmedUs < receipt.ReceivedUs || receipt.ConfirmedUs > now ||
                 receipt.Result.Action is { } action && action.CommandId != m.Id ||
+                receipt.Result.Reply is { } reply && reply.OperationId != m.Id ||
+                receipt.ReplyDelivered && receipt.Result.Reply == null ||
                 waiting.TryGetValue(m.Id, out var p) && (p.Message != m ||
                     p.RetryAt.ContainsKey(receipt.Recipient) != (receipt.ConfirmedUs == null)) ||
                 received.TryGetValue(m.Id, out var previous) &&

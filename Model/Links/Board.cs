@@ -155,14 +155,17 @@ internal sealed class Board
                     $"{mark.Scope} · {mark.Id} · версия {mark.Version} · {(mark.Deleted ? "удалено" : mark.Text)}",
                     audience: recipient);
             }
-            if (body.Reply is { } reply && MayWrite(reader, reply.Scope, reply.Publish))
+            if (body.Reply is { } reply && MayWrite(reader, reply.Scope, reply.Publish) &&
+                delivery.AcceptReply(message.Sender, recipient, reply))
             {
                 var key = (reply.Scope, reply.Id);
-                if (reader.Replies.GetValueOrDefault(key)?.OperationId >= reply.OperationId) return null;
-                reader.Replies[key] = reply;
-                reader.Results = default;
+                if (!reader.Replies.TryGetValue(key, out var latest) || latest.OperationId < reply.OperationId)
+                {
+                    reader.Replies[key] = reply;
+                    reader.Results = default;
+                }
                 journal.Add(nowUs, "board-reply", message.Sender,
-                    $"{reply.Scope} · {reply.Id} · {reply.Error ?? $"версия {reply.AppliedVersion}"}",
+                    $"№{Message.Number(reply.OperationId)} · {reply.Scope} · {reply.Id} · {reply.Error ?? $"версия {reply.AppliedVersion}"}",
                     reply.OperationId, recipient);
             }
         }

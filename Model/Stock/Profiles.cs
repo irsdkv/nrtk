@@ -6,6 +6,10 @@ namespace Nrtk;
 public sealed partial record Scenario
 {
     public StockItem[] Stock { get; init; } = [];
+
+    public IEnumerable<string> ReserveTechnicians(string side) =>
+        People.Where(p => p.Side == side && p.Technician && p.Vehicle == null &&
+            !Actors.Any(a => a.Actor == p.Id)).Select(p => p.Id);
 }
 
 public enum StockKind { Equipment, Module, Battery, Light, Consumable, Fuel, Person }
@@ -30,7 +34,7 @@ public sealed record StockItem(string Id, string Warehouse, string Scope, StockK
         StockKind.Light => "Освещение",
         StockKind.Consumable => "Материалы",
         StockKind.Fuel => "Топливо",
-        StockKind.Person => "Персонал",
+        StockKind.Person => "Техник",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }

@@ -65,20 +65,19 @@ public partial class Workshop
             bool crew = kind == StockKind.Person;
             if (current == null)
             {
-                var available = crew ? scenario.People.Where(p => p.Side == Side && p.Vehicle == null &&
-                    !People.Contains(p.Id)).Select(p => p.Id) :
+                var available = crew ? scenario.ReserveTechnicians(Side) :
                     scenario.Vehicles.Where(v => v.Side == Side && v.Mount == null &&
                         !scenario.Personnel().Any(p => p.Vehicle == v.Vehicle)).Select(v => v.Vehicle);
                 var choices = available.Except(scenario.Stock.Select(i => i.Id)).ToArray();
                 if (choices.Length == 0)
                 {
-                    Note(crew ? "Добавьте сотрудника без актора вне карты в «Люди и смены»."
+                    Note(crew ? "В разделе «Люди и смены» добавьте техника без актора и выберите «Вне карты»."
                         : "Нужен экземпляр без людей и без носителя. Проверьте «Состав и размещение» и «Люди и смены».");
                     return;
                 }
-                member = SelectField(crew ? "Сотрудник" : "Экземпляр", choices, 0);
+                member = SelectField(crew ? "Техник" : "Экземпляр", choices, 0);
             }
-            Note(crew ? "До поставки сотрудник недоступен для работ."
+            Note(crew ? "Техник доступен для работ только после поставки. Для смены оператора нужен актор с допуском."
                 : "Техника поступит на карту в точке из «Состав и размещение». Вне запаса она начинает бой на карте.");
         }
         else

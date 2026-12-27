@@ -70,12 +70,13 @@ internal sealed partial class Stock
             {
                 StockKind.Equipment => item.Quantity == 1 && s.Vehicles.Any(v => v.Vehicle == item.Id &&
                     s.SideOf(v.Vehicle) == board.Side),
-                StockKind.Person => item.Quantity == 1 && !s.Actors.Any(a => a.Actor == item.Id) &&
-                    s.People.Any(p => p.Id == item.Id && p.Side == board.Side && p.Vehicle == null),
+                StockKind.Person => item.Quantity == 1 && s.ReserveTechnicians(board.Side).Contains(item.Id),
                 StockKind.Module or StockKind.Battery => item.Quantity == 1 && item.Spare is { } spare &&
                     Valid(spare) && serials.Add(spare.Serial),
                 _ => true
             };
+            if (!valid && item.Kind == StockKind.Person)
+                throw new InvalidDataException($"«{item.Id}» · для резерва нужен один техник своей стороны вне карты без актора.");
             if (!valid || (item.Kind is StockKind.Module or StockKind.Battery) != (item.Spare != null))
                 throw new InvalidDataException($"Проверьте экземпляр в резерве «{item.Id}», его состояние и принадлежность.");
         }

@@ -19,6 +19,12 @@ static class StockChecks
         };
         var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
         Stock.Validate(s, catalog);
+        try
+        {
+            Stock.Validate(s with { People = [s.People[0] with { Technician = false, Operator = true }] }, catalog);
+            throw new Exception("An operator without an actor cannot serve as a reserve technician.");
+        }
+        catch (InvalidDataException) { }
         using var journal = new Journal();
         bool canIssue = true;
         var staff = new Staff(s, journal, () => 0, ["Мастер"]);

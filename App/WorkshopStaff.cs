@@ -53,12 +53,13 @@ public partial class Workshop
         var name = current == null ? Entry("Имя сотрудника", "") : null;
         var control = actor != null ? YesNo("Оператор", p.Operator) : null;
         var tech = YesNo("Техник", p.Technician);
+        tech.Disabled = stored && p.Technician;
         string[] vehicles = ["", .. Fleet];
         var place = SelectField("Место работы", ["Вне карты", .. Fleet], Array.IndexOf(vehicles, p.Vehicle ?? ""));
         place.Disabled = actor?.Local == true || stored;
         var fatigue = Entry("Утомление · 0–1", p.Fatigue.ToString());
         var debt = Entry("Недосып · 0–1", p.SleepDebt.ToString());
-        Note(stored ? "Сотрудник в резерве вне карты. Для удаления сначала исключите его из запасов."
+        Note(stored ? "Для резерва нужен техник вне карты. Чтобы снять квалификацию или удалить сотрудника, сначала исключите его из запасов."
             : actor?.Local == true ? "Бортовой оператор находится на основной машине. Её можно сменить в разделе «Участники»."
             : "На карте человек находится на выбранной машине и выбывает при разрушении её основы. Вне карты учитывается труд, потери не оцениваются.");
         Note("Техник выполняет обслуживание. Для управления нужен актор с допуском к функции. Исполнителя выбирают в разделе «Участники».");

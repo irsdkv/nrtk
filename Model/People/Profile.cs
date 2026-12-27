@@ -21,7 +21,11 @@ public sealed record PersonProfile(string Id, string Side, bool Operator, bool T
 public enum Duty { Waiting, Working, Break, Sleeping, Lost }
 public sealed record PersonState(string Id, string Side, string? Vehicle, Duty Duty,
     double Fatigue, double SleepDebt, long OnMapWorkUs, long OffMapWorkUs,
-    long WaitUs, long BreakUs, long SleepUs, string? Job, long? LostUs);
+    long WaitUs, long BreakUs, long SleepUs, string? Job, long? LostUs)
+{
+    public bool InStock { get; init; }
+    public string? Reservation { get; init; }
+}
 
 public sealed partial record Scenario
 {

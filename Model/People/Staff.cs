@@ -74,12 +74,14 @@ internal sealed partial class Staff
                 throw new InvalidDataException($"Для управления требуется квалификация оператора у «{f.Actor}».");
     }
 
-    public Staff(Scenario scenario, Journal journal, Func<long> now)
+    public Staff(Scenario scenario, Journal journal, Func<long> now, IEnumerable<string>? reserved = null)
     {
         this.scenario = scenario;
         this.journal = journal;
         this.now = now;
         people = scenario.Personnel().ToDictionary(p => p.Id, p => new Person(p));
+        foreach (var id in reserved ?? [])
+            people[id].Data = people[id].Data with { InStock = true };
         foreach (var actor in scenario.Actors)
             if (actor.Human) people[actor.Actor].Duties = actor.InitialTasks.Length;
     }

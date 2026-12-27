@@ -1,0 +1,37 @@
+namespace Nrtk;
+
+internal sealed partial class Staff
+{
+    // Service duration uses the person's load and time of day at admission.
+    // A later clock boundary never recomputes a job that already started.
+    private long Duration(Person person, long baseUs) =>
+        checked((long)Math.Ceiling(baseUs * Multiplier(person)));
+
+    public string? FindWorker(string side, string? vehicle, long baseDurationUs)
+    {
+        foreach (var p in people.Values)
+        {
+            var s = p.Data;
+            if (s.Side == side && s.Vehicle == vehicle && p.Profile.Technician &&
+                s.Duty == Duty.Waiting && !s.InStock && s.Reservation == null &&
+                (p.Rest == null || Duration(p, baseDurationUs) <= p.Rest.StartUs - now())) return s.Id;
+        }
+        return null;
+    }
+
+    public long BeginWork(string id, string task, long baseDurationUs)
+    {
+        var p = people[id];
+        long duration = Duration(p, baseDurationUs);
+        p.Data = p.Data with { Job = task };
+        Refresh(p);
+        return duration;
+    }
+
+    public bool Working(string id, string task) => people[id].Data.Job == task;
+
+    public void EndWork(string id, string task)
+    {
+        if (Working(id, task)) Release(id);
+    }
+}

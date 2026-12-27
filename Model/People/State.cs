@@ -15,7 +15,9 @@ internal sealed partial class Staff
         foreach (var (p, saved) in people.Values.Zip(state.People))
         {
             if (saved?.Data is not { } s || s.Id != p.Profile.Id || s.Side != p.Profile.Side ||
-                s.Vehicle != p.Profile.Vehicle ||
+                (!p.Data.InStock && (s.Vehicle != p.Profile.Vehicle || s.InStock || s.Reservation != null)) ||
+                (s.InStock || s.Reservation != null) && (s.Vehicle != null || s.Job != null) ||
+                s.Vehicle != null && !scenario.Vehicles.Any(v => v.Vehicle == s.Vehicle && scenario.SideOf(v.Vehicle) == s.Side) ||
                 saved.SinceUs < 0 || saved.SinceUs > now() || s.Fatigue is not (>= 0 and <= 1) ||
                 s.SleepDebt is not (>= 0 and <= 1) || s.OnMapWorkUs < 0 || s.OffMapWorkUs < 0 ||
                 s.WaitUs < 0 || s.BreakUs < 0 || s.SleepUs < 0 ||
@@ -34,8 +36,9 @@ internal sealed partial class Staff
                     p.Duties++;
                 }
             bool preparing = shifts.Any(q => q.Request.Candidate == s.Id) && s.LostUs == null;
-            if (s.Job != (preparing ? Shift : null) || preparing && !p.Profile.Operator ||
-                p.Current(now()) != s.Duty) throw Invalid();
+            if (preparing && (s.Job != Shift || !p.Profile.Operator) ||
+                !preparing && s.Job != null && (!p.Profile.Technician || s.Job == Shift) ||
+                s.Job != null && s.Duty != Duty.Working || p.Current(now()) != s.Duty) throw Invalid();
         }
     }
 }

@@ -101,6 +101,7 @@ public partial class Workshop
         Note(terminal == null ? "Без основной машины актор здесь изолирован. Для связи через отдельную станцию откройте состав «Связь и обмен»."
             : "На борту используется терминал машины. Для удалённого актора выберите станцию со связью или оставьте его изолированным.");
         Note("Точка задаёт цель. Для взлёта выберите план полёта и отдельно назначьте управление движением. При смене машины предлагается план её пилота.");
+        Note("Квалификация, место работы и отдых задаются в «Техника и режим → Люди и смены». При замене человека автоматикой его профиль удаляется.");
         if (actor != null && People.Length > 1)
         {
             var remove = Act("Удалить актора и его связи", () => RemoveActor(a));
@@ -110,7 +111,12 @@ public partial class Workshop
         readPlan = () =>
         {
             string id = name?.Text.Trim() ?? a.Actor;
-            if (name != null) CheckAddress(id);
+            if (name != null)
+            {
+                CheckAddress(id);
+                if (scenario.People.Any(p => p.Id == id))
+                    throw new InvalidDataException("Имя занято сотрудником. Выберите другое имя актора.");
+            }
             string vehicle = vehicles[primary.Selected];
             bool onboard = local.Selected == 1;
             if (onboard && vehicle == "") throw new InvalidDataException("Бортовому актору нужна машина.");
@@ -126,10 +132,16 @@ public partial class Workshop
             Operators.Validate(next);
             var port = onboard ? scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(vehicle) == true)
                 : terminal is { Selected: > 0 } ? stations[terminal.Selected - 1] : null;
-            var edited = WithActor(next) with { Terminals = AssignTerminal(id, port) };
+            var edited = WithActor(next) with
+            {
+                Terminals = AssignTerminal(id, port),
+                People = scenario.People.Where(p => p.Id != id || next.Human)
+                    .Select(p => p.Id == id && onboard ? p with { Vehicle = vehicle } : p).ToArray()
+            };
             Organization.Validate(edited);
             RequireAdminKeys(edited);
             person = id;
+            if (next.Human) staffId = id;
             UpdatePlan(edited);
         };
     }
@@ -185,6 +197,7 @@ public partial class Workshop
         bool Keep(PermissionKey key) => key.Actor != id && key.Endpoint != id;
         UpdatePlan(scenario with
         {
+            People = scenario.People.Where(p => p.Id != id).ToArray(),
             Actors = scenario.Actors.Where(a => a != actor).Select(a => a with
             {
                 Superior = a.Superior == id ? null : a.Superior,

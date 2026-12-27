@@ -16,6 +16,7 @@ public partial class Workshop
             ("Время и среда", ClockForm),
             ("Погода", WeatherForm),
             ("Препятствия и опасности", SitesForm),
+            ("Люди и смены", StaffForm),
         ];
         Labeled("Условия сценария", Navigate("WorldSection", pages.Select(p => p.Name), worldTab, i => worldTab = i));
         pages[worldTab].Draw();

@@ -20,6 +20,7 @@ public partial class Workshop
             ("Цели и завершение", GoalForm),
             ("Препятствия и опасности", SitesForm),
             ("Люди и смены", StaffForm),
+            ("Запасы и снабжение", Provision),
         ];
         Labeled("Условия сценария", Navigate("WorldSection", pages.Select(p => p.Name), worldTab, i => worldTab = i));
         pages[worldTab].Draw();

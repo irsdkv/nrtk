@@ -1,0 +1,152 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private int provisionRow;
+
+    private void Provision()
+    {
+        var warehouse = scenario.Boards.FirstOrDefault(b => b.Side == Side)?.Address;
+        if (warehouse == null)
+        {
+            Note("Для склада нужен сервис стороны. Откройте «Связь и данные» → «Общая картина».");
+            return;
+        }
+        StockForm(warehouse);
+    }
+
+    private void StockForm(string warehouse)
+    {
+        var items = scenario.Stock.Where(i => i.Warehouse == warehouse).ToArray();
+        var kinds = Enum.GetValues<StockKind>();
+        string Label(StockItem i) => $"{i.Id} · {StockItem.Label(i.Kind)} · {i.Quantity} {i.Unit}";
+        if (provisionRow >= items.Length + kinds.Length) provisionRow = 0;
+        Labeled($"Склад · {warehouse}", Navigate("StockItem",
+            [.. items.Select(Label), .. kinds.Select(k => $"+ {StockItem.Label(k)}")], provisionRow, i => provisionRow = i));
+        var current = items.ElementAtOrDefault(provisionRow);
+        var kind = current?.Kind ?? kinds[provisionRow - items.Length];
+        if (current != null)
+            form.AddChild(Act("Убрать из запаса", () =>
+            {
+                if (scenario.WorkOrders.Any(w => w.Item == current.Id) || scenario.Deliveries.Any(d => d.Order.Item == current.Id))
+                    throw new InvalidDataException("Сначала уберите эту позицию из работ и расписания поставок.");
+                provisionRow = 0;
+                UpdatePlan(scenario with { Stock = scenario.Stock.Where(i => i != current).ToArray() });
+            }));
+
+        var scopes = scenario.Permissions.Where(p => p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == warehouse)
+            .Select(p => p.Key.Scope!).Union(items.Select(i => i.Scope)).ToArray();
+        if (scopes.Length == 0)
+        {
+            Note("Создайте раздел запаса для ответственного актора в «Полномочия» → «Выдача запасов».");
+            return;
+        }
+        var scope = SelectField("Раздел выдачи", scopes, current == null ? 0 : Array.IndexOf(scopes, current.Scope));
+        LineEdit? name = null, amount = null;
+        OptionButton? member = null;
+        Func<string, Spare>? spare = null;
+        if (kind is StockKind.Person or StockKind.Equipment)
+        {
+            bool crew = kind == StockKind.Person;
+            if (current == null)
+            {
+                var available = crew ? scenario.People.Where(p => p.Side == Side && p.Vehicle == null &&
+                    !People.Contains(p.Id)).Select(p => p.Id) :
+                    scenario.Vehicles.Where(v => v.Side == Side && v.Mount == null &&
+                        !scenario.Personnel().Any(p => p.Vehicle == v.Vehicle)).Select(v => v.Vehicle);
+                var choices = available.Except(scenario.Stock.Select(i => i.Id)).ToArray();
+                if (choices.Length == 0)
+                {
+                    Note(crew ? "Добавьте сотрудника без актора вне карты в «Люди и смены»."
+                        : "Нужен экземпляр без людей и без носителя. Проверьте «Состав и размещение» и «Люди и смены».");
+                    return;
+                }
+                member = SelectField(crew ? "Сотрудник" : "Экземпляр", choices, 0);
+            }
+            Note(crew ? "До поставки сотрудник недоступен для работ."
+                : "Техника поступит на карту в точке из «Состав и размещение». Вне запаса она начинает бой на карте.");
+        }
+        else
+        {
+            if (current == null) name = Entry("Название позиции", "");
+            if (kind is StockKind.Module or StockKind.Battery)
+            {
+                spare = SpareFields(kind, current?.Spare);
+                if (spare == null) return;
+            }
+            else amount = Entry(kind == StockKind.Fuel ? "Количество, мл" : "Количество, шт.", (current?.Quantity ?? 1).ToString());
+        }
+        Note("Права на раздел задаются в «Полномочия» → «Выдача запасов». Для поставки нужен маршрут.");
+        readPlan = () =>
+        {
+            string id = current?.Id ?? member?.Text ?? name!.Text.Trim();
+            if (id == "" || scenario.Stock.Any(i => i != current && i.Id == id))
+                throw new InvalidDataException("Укажите свободное название позиции, уникальное для обеих сторон.");
+            int count = amount == null ? 1 : Parse<int>(amount.Text, "Количество");
+            if (count <= 0) throw new InvalidDataException("Укажите положительное количество.");
+            var item = new StockItem(id, warehouse, scope.Text, kind, count, spare?.Invoke(id));
+            if (current == null) provisionRow = items.Length;
+            UpdatePlan(scenario with { Stock = current == null ? [.. scenario.Stock, item] :
+                scenario.Stock.Select(i => i == current ? item : i).ToArray() });
+        };
+    }
+
+    private Func<string, Spare>? SpareFields(StockKind kind, Spare? current)
+    {
+        bool battery = kind == StockKind.Battery;
+        var parts = (from b in ReadyBuilds
+                     where scenario.Vehicles.Any(v => v.Side == Side && v.BuildId == b.Id && v.Version == b.Version)
+                     from p in b.Design.Parts
+                     where (p.Profile.Kind == PartKind.Battery) == battery && p.Parent != null &&
+                         b.Design.OnBoard(p.Id) && !b.Design.Included.Contains(p.Id) &&
+                         b.Design.PortOf(p.Parent, p.Mount!).Releasable
+                     select (Build: b, Part: p, Model: WorkOrder.Model(b, p.Id))).ToArray();
+        if (parts.Length == 0)
+        {
+            Note("В составе стороны нет подходящих сменных частей. Проверьте сборки в «Состав и размещение».");
+            return null;
+        }
+        var version = SelectField("Сборка и сменная часть", parts.Select(p =>
+            $"{Caption(p.Build)} · {WorkshopNames.Part(p.Build.Design, p.Part.Id)}"),
+            current == null ? 0 : Array.FindIndex(parts, p => p.Model == current.Model));
+        if (version.Selected < 0) Note("Нет прежней версии в составе стороны. Выберите другую часть или верните сборку.");
+        var durability = Entry("Прочность, ед.", current?.Durability.ToString() ?? "");
+        var energy = Entry(battery ? "Заряд, Дж" : "Энергия топлива, Дж", (current?.EnergyUj / 1_000_000m)?.ToString() ?? "");
+        durability.AddThemeColorOverride("font_placeholder_color", Muted);
+        energy.AddThemeColorOverride("font_placeholder_color", Muted);
+        var outage = Entry("Отказ до, с от начала", Seconds(current?.OutageUntilUs ?? 0));
+        void Limits()
+        {
+            if (version.Selected < 0) return;
+            var (build, part, _) = parts[version.Selected];
+            durability.PlaceholderText = $"По сборке · {part.Profile.Resistance.Durability}";
+            ((Control)energy.GetParent()).Visible = Initial(part, build) > 0;
+            energy.PlaceholderText = $"По сборке · {Initial(part, build) / 1_000_000m}";
+        }
+        Limits();
+        version.ItemSelected += _ => Limits();
+        Note("Пустые поля прочности и энергии означают начальные значения сборки.");
+        return id =>
+        {
+            if (version.Selected < 0) throw new InvalidDataException("Выберите сборку и сменную часть.");
+            var (build, part, model) = parts[version.Selected];
+            double max = part.Profile.Resistance.Durability;
+            decimal limit = Initial(part, build);
+            double hp = string.IsNullOrWhiteSpace(durability.Text) ? max : Parse<double>(durability.Text, "Прочность");
+            decimal charge = limit == 0 || string.IsNullOrWhiteSpace(energy.Text) ? limit : Parse<decimal>(energy.Text, "Заряд") * 1_000_000m;
+            long until = Micros(outage, "Отказ до");
+            if (hp < 0 || hp > max) throw new InvalidDataException($"Укажите прочность от 0 до {max} ед.");
+            if (until < 0) throw new InvalidDataException("Время отказа не может быть отрицательным.");
+            if (charge < 0 || charge > limit) throw new InvalidDataException($"Укажите энергию от 0 до {limit / 1_000_000m} Дж.");
+            return new(current?.Serial ?? id, model, hp, charge, until);
+        };
+
+        static decimal Initial(Part part, Build build)
+        {
+            var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
+            return power.CapacityUj + power.FuelMl * power.JoulesPerMl * 1_000_000m;
+        }
+    }
+}

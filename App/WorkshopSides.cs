@@ -190,6 +190,12 @@ public partial class Workshop
         string id = actor.Actor;
         if (scenario.Actors.Any(a => a != actor && a.InitialTasks.Any(t => t.Author == id)))
             throw new InvalidDataException("Сначала измените автора задач, выданных этим актором.");
+        if (scenario.Deliveries.FirstOrDefault(d => d.Author == id || d.Order.Recipient == id) is { } delivery)
+            throw new InvalidDataException($"«Расписание поставок» · сначала измените или удалите заявку «{delivery.Order.Id}» с участием «{id}».");
+        if (scenario.SupplyRoutes.FirstOrDefault(r => r.Recipient == id) is { } route)
+            throw new InvalidDataException($"«Маршруты» · сначала удалите маршрут «{route.Warehouse} → {id}».");
+        if (scenario.Reports.FirstOrDefault(r => r.Recipient == id) is { } report)
+            throw new InvalidDataException($"«Внешнее наблюдение» · смените получателя или удалите событие для «{id}» на {Seconds(report.AtUs)} с.");
         var groups = scenario.Groups.Select(g => g with { Members = g.Members.Where(m => m != id).ToArray() })
             .Where(g => g.Members.Length != 0).ToArray();
         bool Retained(string address) => address != id &&

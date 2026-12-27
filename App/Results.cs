@@ -164,7 +164,12 @@ public partial class Battle
             foreach (var a in scenario.Actors)
                 Line($"{a.Side} · {a.Actor} · {Organization.RoleName(a.Role)} · {a.Program.Id} в. {a.Program.Version}   ·   {report.Actions.GetValueOrDefault(a.Actor)}   ·   {report.Missed.GetValueOrDefault(a.Actor)}");
             Title("\nНачальное размещение   /   версия сборки");
-            foreach (var v in scenario.Vehicles) Line($"{v.Vehicle} · {v.BuildId} в. {v.Version} · {PositionText(v.Start.Position)}");
+            foreach (var v in scenario.Vehicles)
+            {
+                var reserve = scenario.Stock.FirstOrDefault(i => i.Kind == StockKind.Equipment && i.Id == v.Vehicle);
+                string location = reserve == null ? "на карте" : $"в резерве · {reserve.Warehouse} · точка ввода";
+                Line($"{v.Vehicle} · {v.BuildId} в. {v.Version} · {location} · {PositionText(v.Start.Position)}");
+            }
         }
 
         var browse = Put(new LineEdit { Name = "EventNumber", PlaceholderText = "№ события" }, 28, 157, 152, 40);
@@ -234,7 +239,13 @@ public partial class Battle
                     Line($"Устав №{brief.Charter.Revision} · {brief.Charter.Text}");
                     Line($"Указание №{brief.DirectiveRevision} · {brief.Directive?.Text ?? "нет"}");
                     foreach (var task in brief.Tasks) Line(TaskDescription(task));
-                    if (input.Self is { } state) Line($"Снимок №{state.Sequence} · {PositionText(state.Pose.Position)} · {Seconds(state.SampleUs)}");
+                    if (input.Self is { } state)
+                    {
+                        string position = PositionTime(state) is not { } time ? "Положение неизвестно" :
+                            state.NavigationAvailable ? PositionText(state.Pose.Position) :
+                            $"Последняя позиция на {Seconds(time)} · {PositionText(state.Pose.Position)}";
+                        Line($"Снимок №{state.Sequence} · замер в {Seconds(state.SampleUs)} · {position}");
+                    }
                     if (input.Contact is { } c) Line($"Отметка · {c.Source} · {PositionText(c.Estimate)} ± {c.ErrorM:0.##} м · {Seconds(c.SampleUs)}");
                     foreach (var f in input.Feedback) Line($"Ответ · {Seconds(f.TimeUs)} · {f.Source} · {f.Detail}");
                     foreach (var action in decision.Reply?.Actions ?? []) Line($"Запрос · {ActionText(action, input)}");
@@ -272,6 +283,8 @@ public partial class Battle
 
     private static string ActionText(ActorAction a, ActorView input) => a switch
     {
+        { Command.Remote: { } node } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · " +
+            $"{(node.Deploy ? "Развернуть" : "Переключиться на")} узел {node.Part}",
         { Command: { } c } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · {Device(c.Function)} · {PositionText(c.Target)}",
         { Task: { } t } => $"задача {t.Id} → {t.Recipient} · {t.Text}",
         { Handover: { } h } => $"{h.Vehicle} · {FunctionProfile.Label(h.Function)} → {h.Candidate}",

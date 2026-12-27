@@ -24,15 +24,26 @@ public sealed record Processing(double Detect = 1, double Classify = 0, double L
 }
 
 public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null, double? Quality = null,
-    double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false)
+    double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false, double Resistance = 0)
 {
     internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
 }
 
 public sealed record SignatureProfile(double Heat = 1, double HeatMask = 0, double Sound = 1,
-    double Vibration = 1, double Radio = 1, int Band = 1);
+    double Vibration = 1, double Radio = 1, int Band = 1, double Resistance = 0, double? RangeM = null)
+{
+    public void Validate()
+    {
+        if (Heat is not (>= 0 and <= 1) || HeatMask is not (>= 0 and <= 1) ||
+            Sound is not (>= 0 and <= 1) || Vibration is not (>= 0 and <= 1) ||
+            Radio is not (>= 0 and <= 1) || Band <= 0 || Resistance is not (>= 0 and <= 1) ||
+            RangeM is double range && (!double.IsFinite(range) || range <= 0))
+            throw new ArgumentException("Проверьте уровни сигналов, маскировку, диапазон, дальность и устойчивость радиостанции.");
+    }
+}
 
-public sealed record NavigationProfile(double Availability = 1, double DriftMPerSecond = 0);
+public sealed record NavigationProfile(double Availability = 1, double DriftMPerSecond = 0,
+    int? Band = null, double Resistance = 0);
 
 public sealed partial record ActorProfile
 {
@@ -54,16 +65,17 @@ public sealed partial record Build
         {
             new CameraProfile(sensor.RangeM ?? Camera.RangeMeters, sensor.Quality ?? Camera.Quality,
                 sensor.ErrorM ?? Camera.ErrorMeters, Camera.NavigationErrorMeters).Validate();
+            if (sensor.Resistance is not (>= 0 and <= 1) ||
+                sensor.Channel != SensorChannel.Radio && sensor.Resistance != 0)
+                throw new ArgumentException("Устойчивость сканера от 0 до 1 задаётся только для радиоприёма.");
             sensor.Automatic?.Validate();
         }
 
-        if (Signature.Heat is not (>= 0 and <= 1) || Signature.HeatMask is not (>= 0 and <= 1) ||
-            Signature.Sound is not (>= 0 and <= 1) || Signature.Vibration is not (>= 0 and <= 1) ||
-            Signature.Radio is not (>= 0 and <= 1) || Signature.Band <= 0)
-            throw new ArgumentException("Проверьте уровни сигналов, тепловую маскировку и диапазон передатчика.");
-        if (Navigation.Availability is not (>= 0 and <= 1) ||
+        Signature.Validate();
+        if (Navigation.Band is <= 0 || Navigation.Resistance is not (>= 0 and <= 1) ||
+            Navigation.Availability is not (>= 0 and <= 1) ||
             !double.IsFinite(Navigation.DriftMPerSecond) || Navigation.DriftMPerSecond < 0)
-            throw new ArgumentException("Проверьте доступность и скорость накопления ошибки навигации.");
+            throw new ArgumentException("Проверьте доступность, накопление ошибки, диапазон и устойчивость навигации.");
     }
 
     public Build StandaloneSensor(SensorChannel channel)
@@ -72,19 +84,26 @@ public sealed partial record Build
         {
             SensorChannel.Visual => "Автономная камера",
             SensorChannel.Sound => "Детектор шума",
+            SensorChannel.Radio => "Сканер активности",
             _ => throw new ArgumentOutOfRangeException(nameof(channel))
         };
-        var design = AssemblyDesign.Standard();
-        var parts = design.Parts.Where(p => p.Id is "hull" or "camera" or "controller" or "battery" or "radio")
+        var design = StationDesign(camera: true);
+        var parts = design.Parts
             .Select(p => p.Id == "camera" ? p with { Profile = p.Profile with { Name = name } } : p).ToArray();
-        bool Keep(string id) => parts.Any(p => p.Id == id);
         return this with
         {
             Id = name, Version = 1, Flight = null, Launch = null, Assembly = Assembly with { Charges = 0 },
-            Design = new(parts, [.. design.Connections.Where(c => Keep(c.From) && Keep(c.To))],
-                ["hull", "controller"], 13, 20),
-            Sensors = [new(channel, RangeM: 150, BearingOnly: channel == SensorChannel.Sound,
+            Design = design with { Parts = parts },
+            Sensors = [new(channel, RangeM: 150, BearingOnly: channel is SensorChannel.Sound or SensorChannel.Radio,
                 Automatic: new(Classify: .9))]
         };
+    }
+
+    private static AssemblyDesign StationDesign(bool camera)
+    {
+        var design = AssemblyDesign.Standard();
+        bool Keep(string id) => id is "hull" or "controller" or "battery" or "radio" || camera && id == "camera";
+        return new([.. design.Parts.Where(p => Keep(p.Id))],
+            [.. design.Connections.Where(c => Keep(c.From) && Keep(c.To))], ["hull", "controller"], 13, 20);
     }
 }

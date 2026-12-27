@@ -125,7 +125,10 @@ public sealed partial class Episode
     private Telemetry Navigate(BattleUnit u)
     {
         var navigation = u.Build.Navigation;
-        bool available = Signal.Succeeds(navigation.Availability, random);
+        double availability = navigation.Availability;
+        if (navigation.Band is int band)
+            availability *= Reception(u.Position, band, navigation.Resistance, s => s.Navigation);
+        bool available = Signal.Succeeds(availability, random);
         double error = u.Build.Camera.NavigationErrorMeters + navigation.DriftMPerSecond * (NowUs / 1e6);
         var pose = available ? u.Pose with { Position = Signal.Estimate(u.Pose.Position, error, random) } : default;
         double? altitude = null;
@@ -213,7 +216,8 @@ public sealed partial class Episode
                     * Math.Pow(.8, Walls());
                 break;
             case SensorChannel.Radio:
-                raw *= Math.Pow(.995, forest) * Math.Pow(.65, Walls());
+                raw *= Math.Pow(.995, forest) * Math.Pow(.65, Walls())
+                    * Reception(origin, sensor.Band, sensor.Resistance, s => s.Scanner);
                 break;
             case SensorChannel.Radar:
                 raw *= Clear(source.Z) ? Math.Pow(.98, forest) : 0;

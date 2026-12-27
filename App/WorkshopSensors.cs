@@ -40,7 +40,9 @@ public partial class Workshop
             if (type.Selected == 0) throw new ArgumentException("Выберите канал наблюдения.");
             double? d = detect(), c = classify(), l = locate();
             Processing? processing = d == null && c == null && l == null ? null : new(d ?? 1, c ?? 0, l ?? 1);
-            var next = new SensorProfile(channels[type.Selected - 1], range(), quality(), error(), band(), processing, bearing.ButtonPressed);
+            var channel = channels[type.Selected - 1];
+            var next = new SensorProfile(channel, range(), quality(), error(), band(), processing, bearing.ButtonPressed,
+                channel == SensorChannel.Radio ? sensor?.Resistance ?? 0 : 0);
             return draft with { Sensors = item == sensors.Length ? [.. sensors, next]
                 : sensors.Select((s, i) => i == item ? next : s).ToArray() };
         };
@@ -61,8 +63,8 @@ public partial class Workshop
         var drift = Number("Рост ошибки, м/с ≥ 0", draft.Navigation.DriftMPerSecond);
         return () => draft with
         {
-            Signature = new(heat(), mask(), sound(), vibration(), radio(), band()),
-            Navigation = new(available(), drift())
+            Signature = new(heat(), mask(), sound(), vibration(), radio(), band(), s.Resistance, s.RangeM),
+            Navigation = draft.Navigation with { Availability = available(), DriftMPerSecond = drift() }
         };
     }
 }

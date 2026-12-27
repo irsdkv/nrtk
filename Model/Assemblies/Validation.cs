@@ -66,6 +66,7 @@ public sealed partial record AssemblyDesign
     private static void CheckProfile(Part part)
     {
         var p = part.Profile;
+        p.Suppression?.Validate(p);
         if (p.Version <= 0 || string.IsNullOrWhiteSpace(p.Name) || !Enum.IsDefined(p.Kind) ||
             !Positive(p.MassKg) || !Positive(p.LengthM) || !Positive(p.WidthM) || !Positive(p.HeightM) ||
             !double.IsFinite(p.TowJoulesPerMeter) || p.TowJoulesPerMeter < 0)

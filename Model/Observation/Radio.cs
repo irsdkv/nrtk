@@ -1,0 +1,65 @@
+namespace Nrtk;
+
+// Fictional channels. The module operates continuously while installed and powered.
+public sealed record SuppressionProfile(int Band, double RadiusM, double Strength,
+    bool Link = true, bool Navigation = false, bool Scanner = false)
+{
+    internal void Validate(PartProfile profile)
+    {
+        if (profile.Kind != PartKind.Module || profile.Power is not { DemandWatts: > 0 } ||
+            Band <= 0 || !double.IsFinite(RadiusM) || RadiusM <= 0 || Strength is not (> 0 and <= 1) ||
+            !Link && !Navigation && !Scanner)
+            throw new ArgumentException("Подавителю нужен модуль с расходом энергии, положительные диапазон и радиус, сила от 0 (исключая) до 1 и хотя бы одна функция.");
+    }
+}
+
+public sealed partial record PartProfile
+{
+    public SuppressionProfile? Suppression { get; init; }
+}
+
+public sealed partial record Build
+{
+    public Build StandaloneSuppressor(SuppressionProfile? suppression = null)
+    {
+        var design = StationDesign(camera: false);
+        var module = PartTemplates.Create(PartKind.Module) with
+        {
+            Name = "Подавитель", Power = new(DemandWatts: 8), Suppression = suppression ?? new(1, 45, .6)
+        };
+        return this with
+        {
+            Id = module.Name, Version = 1, Flight = null, Launch = null, Assembly = Assembly with { Charges = 0 },
+            Design = design with
+            {
+                Parts = [.. design.Parts, new("suppressor", module, "hull", "deck", default)],
+                Connections = [.. design.Connections, new("battery", "out", "suppressor", "in", Service.Power)]
+            }
+        };
+    }
+}
+
+public sealed partial class Episode
+{
+    // Part identities and profiles are fixed. Position, damage and power come from the live assembly.
+    private (BattleUnit Unit, Part Part)[]? suppressors;
+
+    private double Reception(Transform3 at, int band, double resistance, Func<SuppressionProfile, bool> affects)
+    {
+        suppressors ??= [.. from u in units from part in u.Build.Design.Parts
+                            where part.Profile.Suppression != null select (u, part)];
+        double strongest = 0;
+        foreach (var (u, part) in suppressors)
+        {
+            var profile = part.Profile.Suppression!;
+            if (profile.Band != band || profile.Strength <= strongest || !affects(profile) ||
+                !u.Design.Installed(part.Id) || !u.Payload.Operational(u.Design.Root.Id)) continue;
+            if (Distance(at, u.World(part.Id)) <= profile.RadiusM && u.Allocate().HasPower(part.Id))
+                strongest = profile.Strength;
+        }
+        return 1 - Math.Max(0, strongest - resistance);
+    }
+
+    private static double Distance(Transform3 a, Transform3 b) =>
+        double.Hypot(double.Hypot(a.X - b.X, a.Y - b.Y), a.Z - b.Z);
+}

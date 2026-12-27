@@ -82,8 +82,28 @@ public partial class Battle
             waiting.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             waiting.Size = new(350, 72);
         }
-        var hint = LabelAt(message, 24, 681, 1112, 16, Teal, true);
-        hint.Size = new(1112, 60);
+        var lines = design.Connections.Select(c => c.Line).OfType<string>().Distinct().ToArray();
+        bool canCut = allowed && lines.Length > 0;
+        if (canCut)
+        {
+            var cable = Place(new OptionButton
+            {
+                Name = "Cable", FitToLongestItem = false, ClipText = true,
+                TooltipText = "Разрыв отключит все соединения этого провода в текущем бою"
+            }, 750, 689, 204, 38);
+            Paint(cable, Ink, Colors.White);
+            foreach (string line in lines) cable.AddItem(line);
+            ButtonAt("Разорвать провод", 964, 689, 176, () =>
+            {
+                string line = lines[cable.Selected];
+                episode.CutLine(vehicle, line);
+                Refresh();
+                ShowNodes(current, $"Провод «{line}» разорван. Его соединения отключены.");
+            }, Red);
+        }
+        int width = canCut ? 706 : 1112;
+        var hint = LabelAt(message, 24, 681, width, 16, Teal, true);
+        hint.Size = new(width, 60);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         string guidance = episode.Finished ? "Бой завершён. Доступен только просмотр." :
             !allowed ? "Для вмешательства завершите текущий цикл. После этого бой останется на паузе." :
@@ -252,7 +272,8 @@ public partial class Battle
             string kind = c.Service switch { Service.Power => "Питание", Service.Data => "Данные",
                 Service.Control => "Управление", _ => "Крепление" };
             text += kind + (c.From == current ? "  →  " + WorkshopNames.Part(design, c.To)
-                : "  ←  " + WorkshopNames.Part(design, c.From)) + "\n";
+                : "  ←  " + WorkshopNames.Part(design, c.From)) +
+                (c.Line == null ? "" : $"  ·  провод {c.Line}") + "\n";
         }
         return text.TrimEnd();
     }

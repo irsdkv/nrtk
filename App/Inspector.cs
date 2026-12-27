@@ -329,15 +329,27 @@ public partial class Battle
             if (view.Self is { } self)
             {
                 string state = Stale(self.SampleUs) ? "Устарело" : "Данные";
-                Text(708, 248, $"{state}   {Age(self.SampleUs)} назад   ·   {PositionText(self.Pose)} ±{self.ErrorM:0.0} м",
-                    14, Stale(self.SampleUs) ? Red : Muted);
+                string age = $"{state}   {Age(self.SampleUs)} назад";
+                string estimate = $"{PositionText(self.Pose)} ±{Measure(self.ErrorM)} м";
+                var color = Stale(self.SampleUs) ? Red : Muted;
+                if (episode.Terrain.Contains(self.Pose.Position))
+                    Text(708, 248, $"{age}   ·   {estimate}", 14, color);
+                else
+                {
+                    Text(708, 238, $"{age}   ·   Оценка вне карты", 14, color);
+                    Text(708, 257, estimate, 14, color);
+                }
                 Metrics(self.HasBattery, self.EnergyUj, self.HasPayload, self.Charges, self.Drive, self.Camera, self.Payload);
             }
             else Text(708, 273, "Ожидание первой телеметрии", 18, Muted);
             var c = view.Contact;
-            Text(708, 372, c == null ? "Нет отметок камеры" :
-                $"Камера {c.Source}   ·   ±{c.ErrorM:0.0} м   ·   {Age(c.SampleUs)} назад", 15,
-                c != null && Stale(c.SampleUs) ? Red : Ink, true);
+            if (c == null) Text(708, 372, "Нет отметок камеры", 15, Ink, true);
+            else
+            {
+                string mark = episode.Terrain.Contains(c.Estimate) ? $"Камера {c.Source}" : "Отметка вне карты";
+                Text(708, 372, $"{mark}   ·   ±{Measure(c.ErrorM)} м   ·   {Age(c.SampleUs)} назад", 15,
+                    Stale(c.SampleUs) ? Red : Ink, true);
+            }
         }
 
         DrawRect(new Rect2(708, 390, 428, 64), new Color("eeeede"));
@@ -375,7 +387,11 @@ public partial class Battle
 
     private string Age(long sampleUs) => $"{(episode.NowUs - sampleUs) / 1e6:0.0} с";
 
-    private static string PositionText(Pose pose) => $"X {pose.Position.X:0.0}   Y {pose.Position.Y:0.0} м";
+    private static string Measure(double meters) =>
+        Math.Abs(meters) < 10_000 ? $"{meters:0.0}" : $"{meters:g4}";
+
+    private static string PositionText(Pose pose) =>
+        $"X {Measure(pose.Position.X)}   Y {Measure(pose.Position.Y)} м";
 
     private void Metrics(bool hasBattery, long energy, bool hasPayload, int charges,
         bool drive, bool camera, bool payload, double? durability = null)

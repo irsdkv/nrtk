@@ -91,12 +91,16 @@ public partial class Battle
         {
             if (view.Self is { } self)
                 DrawMachine(selected, self.Pose, PayloadState(self.HasPayload, self.Payload, self.Charges).Marker, Stale(self.SampleUs));
-            if (view.Contact is { } contact)
+            if (view.Contact is { } contact && ground.Contains(contact.Estimate))
             {
                 var center = Pixel(contact.Estimate);
                 bool old = Stale(contact.SampleUs);
                 var tint = old ? Muted : Bronze;
-                DrawCircle(center, (float)contact.ErrorM * ScaleM, tint);
+                // Keep the true error on the card when its disk would extend past the map.
+                var at = contact.Estimate;
+                if (contact.ErrorM > 0 && contact.ErrorM <= Math.Min(Math.Min(at.X, ground.Width - at.X),
+                    Math.Min(at.Y, ground.Height - at.Y)))
+                    DrawCircle(center, (float)contact.ErrorM * ScaleM, tint);
                 DrawArc(center, 13, 0, Mathf.Tau, 32, tint, 2, true);
                 Caption(center + Vector2.Down * 34, old ? "Старая отметка" : "Отметка", tint);
             }
@@ -122,11 +126,18 @@ public partial class Battle
     private void DrawMachine(int index, Pose pose, string payload, bool old)
     {
         Color tint = old ? Muted : Team(index);
-        var point = Pixel(pose.Position);
         var target = Pixel(Actors[index].Destination);
-        if (point.DistanceTo(target) > 34)
+        // The destination is on the map by construction. A delivered estimate need not be.
+        if (!episode.Terrain.Contains(pose.Position) || !float.IsFinite((float)pose.Heading))
         {
-            for (float d = 0; d < point.DistanceTo(target) - 6; d += 12)
+            DrawCircle(target, 5, tint, false, 2, true);
+            return;
+        }
+        var point = Pixel(pose.Position);
+        float distance = point.DistanceTo(target);
+        if (distance > 34)
+        {
+            for (int d = 0; d < distance - 6; d += 12)
                 DrawLine(point.MoveToward(target, d), point.MoveToward(target, d + 6), tint, 2, true);
             DrawCircle(target, 5, tint, false, 2, true);
         }

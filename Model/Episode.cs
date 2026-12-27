@@ -40,6 +40,8 @@ public sealed partial class Episode
         nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(units) : scenario.Terminals;
         terminals = new(nodes, units, Terrain, journal, OtherBodies);
         transport = CreateTransport();
+        foreach (var u in units)
+            if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
             (message, _, result) => board!.Reply(message, result));
         board = new(scenario, journal, delivery);

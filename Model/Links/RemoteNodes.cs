@@ -22,6 +22,42 @@ internal sealed partial class Terminals
     private static bool Connected(BattleUnit u, string part) =>
         u.Design.Get(part).Parent == null && Wired(u, part);
 
+    // Research inspection and radio goals concern the local two-way function.
+    // A peer or a usable external route is not required for a working radio.
+    public string? RadioProblem(BattleUnit u)
+    {
+        string vehicle = u.Actor.Vehicle;
+        if (kits[vehicle].Selected is not { } part) return "Не выбран выносной узел";
+        string controller = Controller(u);
+        if (!bound.TryGetValue((vehicle, controller), out string? bus) || State(bus) != TerminalState.Ready)
+            return "Контроллер недоступен";
+        string remote = bound[(vehicle, part)];
+        if (State(remote) != TerminalState.Ready) return $"Недоступен выносной узел «{part}»";
+        if (!profiles[remote].Relay) return "На выносном узле отключена ретрансляция";
+        bool Data(string from, string to) => u.Design.Connections.Any(c => c.Service == Service.Data &&
+            c.Line != null && c.From == from && c.To == to);
+        if (!Data(part, controller)) return "Нет канала данных для команд";
+        if (!Data(controller, part)) return "Нет канала данных для телеметрии";
+
+        // The two transmitters work on successive hops. Probe each separately,
+        // without reserving power or charging a transmitter already in use.
+        bool Powered(string id, string other)
+        {
+            if (sending.Contains(id)) return true;
+            var watts = new Dictionary<string, double>(u.TerminalWatts);
+            if (sending.Contains(other))
+            {
+                var previous = profiles[other];
+                Adjust(watts, previous.Part, -previous.TransmitWatts);
+            }
+            var node = profiles[id];
+            Adjust(watts, node.Part, node.TransmitWatts);
+            var power = u.Equipment.Plan(u.Transmitting, true, u.Mechanics.Requests, watts);
+            return watts.Keys.All(power.HasPower) && power.Supplied(controller) && (!u.Transmitting || power.Radio);
+        }
+        return Powered(bus, remote) && Powered(remote, bus) ? null : "Не хватает мощности передатчику";
+    }
+
     public ImmutableArray<RemoteStatus> Inspect(string vehicle)
     {
         if (!kits.TryGetValue(vehicle, out var state)) return [];
@@ -75,7 +111,7 @@ internal sealed partial class Terminals
     private void SetWorking(BattleUnit u, bool active)
     {
         if (active ? working.Add(u.Actor.Vehicle) : working.Remove(u.Actor.Vehicle))
-            Adjust(u, Controller(u), (active ? 1 : -1) * u.Build.RemoteNodes!.WorkWatts);
+            Adjust(u.TerminalWatts, Controller(u), (active ? 1 : -1) * u.Build.RemoteNodes!.WorkWatts);
     }
 
     public void Refresh(long nowUs)

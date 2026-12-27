@@ -43,6 +43,7 @@ internal sealed partial class Terminals
             }
             else if (!carriers.TryGetValue(node.Vehicle, out var unit) || !bound.TryAdd((node.Vehicle, node.Part), node.Id) ||
                 unit.Design.Get(node.Part).Profile is not { Kind: PartKind.Controller or PartKind.Radio or PartKind.Module } ||
+                unit.Design.Owner(FunctionKind.Radio)?.Id != node.Part &&
                 !unit.Build.Design.Connections.Any(c => c.To == node.Part && c.Service == Service.Power))
                 throw new InvalidDataException($"Проверьте привязку терминала «{node.Id}» к питаемому устройству.");
         }
@@ -166,11 +167,11 @@ internal sealed partial class Terminals
     private static bool Granted(BattleUnit u, PowerPlan plan) =>
         (!u.Transmitting || plan.Radio) && u.TerminalWatts.Keys.All(plan.HasPower);
 
-    private static void Adjust(BattleUnit u, string part, int change)
+    private static void Adjust(Dictionary<string, double> loads, string part, int change)
     {
-        double watts = u.TerminalWatts.GetValueOrDefault(part) + change;
-        if (watts == 0) u.TerminalWatts.Remove(part);
-        else u.TerminalWatts[part] = watts;
+        double watts = loads.GetValueOrDefault(part) + change;
+        if (watts == 0) loads.Remove(part);
+        else loads[part] = watts;
     }
 
     public bool Start(string id)
@@ -180,7 +181,7 @@ internal sealed partial class Terminals
         if (node.Station != null) return true;
         var u = carriers[node.Vehicle];
         if (u.Design.Owner(FunctionKind.Radio)?.Id == node.Part) u.Transmitting = true;
-        else Adjust(u, node.Part, node.TransmitWatts);
+        else Adjust(u.TerminalWatts, node.Part, node.TransmitWatts);
         if (Granted(u, u.Allocate()) && State(id) == TerminalState.Ready) return true;
         Stop(id);
         return false;
@@ -192,7 +193,7 @@ internal sealed partial class Terminals
         if (!sending.Remove(id) || node.Station != null) return;
         var u = carriers[node.Vehicle];
         if (u.Design.Owner(FunctionKind.Radio)?.Id == node.Part) u.Transmitting = false;
-        else Adjust(u, node.Part, -node.TransmitWatts);
+        else Adjust(u.TerminalWatts, node.Part, -node.TransmitWatts);
     }
 
     public long LimitInterval(long elapsedUs)

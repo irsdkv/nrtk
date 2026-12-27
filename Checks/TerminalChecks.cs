@@ -6,7 +6,9 @@ static class TerminalChecks
     {
         const long second = 1_000_000;
         string file = Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json");
-        var build = Scenario.Read<Catalog>(File.ReadAllText(file)).Builds[0].StandaloneRelay(kit: true);
+        var first = Scenario.Read<Catalog>(File.ReadAllText(file)).Builds[0];
+        CheckRadio(first);
+        var build = first.StandaloneRelay(kit: true);
         var terrain = new Terrain();
         var journal = new Journal();
         BattleUnit Unit() => new(new("a", "operator", "kit", default, false, false, second, true),
@@ -117,5 +119,70 @@ static class TerminalChecks
             empty.Start("desk") && empty.LimitInterval(second) == 250_000, "No reminted spare or station energy.");
         empty.Advance(250_000, net.NowUs + 250_000);
         Check.That(empty.State("desk") == TerminalState.Offline, "Workstation energy is finite.");
+    }
+
+    private static void CheckRadio(Build first)
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, "Scenario", "pass.json");
+        var scenario = Scenario.Read<Scenario>(File.ReadAllText(file)) with { DurationUs = 3_000_000 };
+        var local = scenario.Actors[0] with { Local = true, CanManageNodes = true };
+        var remote = scenario.Actors[1];
+        scenario.Actors[0] = local;
+        scenario.Goals[0] = scenario.Goals[0] with { Function = FunctionKind.Radio, RadiusM = 100 };
+        string vehicle = local.Vehicle;
+        Episode Load(Build build) => Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(scenario));
+        bool Ready(Episode e) => e.Inspect(vehicle).Unavailable[FunctionKind.Radio] == null;
+
+        var unpowered = Load(first with { Design = first.Design with
+        {
+            Connections = [.. first.Design.Connections.Where(c => c.Service != Service.Power || c.To != "radio")]
+        } });
+        unpowered.RunToEnd();
+        Check.That(!Ready(unpowered) && !unpowered.Results[0].Achieved && unpowered.View(remote.Actor).Self == null &&
+            unpowered.Machines[0].Pose.Position != scenario.Vehicles[0].Start.Position,
+            "An unwired radio stays offline without preventing local driving.");
+
+        var kit = first.StandaloneRelay(kit: true) with { Id = first.Id };
+        var working = Load(kit);
+        Check.That(Ready(working) && working.Connection(remote.Vehicle, remote.Actor),
+            "A selected remote radio supports its local function and the remote operator's route.");
+        working.CutLine(vehicle, "node-1");
+        var broken = Episode.Resume(working.Snapshot());
+        broken.SetControl(vehicle, FunctionKind.Controller, false); // Prevent the local operator from selecting a spare.
+        broken.RunToEnd();
+        Check.That(!Ready(broken) && !broken.Results[0].Achieved, "The selected cable is required after reload.");
+        working.RequestNode(local.Actor, new("node-2", false));
+        var switched = Episode.Resume(working.Snapshot());
+        switched.RunToEnd();
+        Check.That(Ready(switched) && switched.Results[0].Achieved && switched.Nodes(vehicle)[1].Selected,
+            "A completed switch restores the same radio function used by inspection and the goal.");
+
+        Episode AtLimit(int watts) => Load(kit with { Assembly = kit.Assembly with
+        {
+            Battery = kit.Assembly.Battery with { OutputWatts = watts }
+        } });
+        var tight = AtLimit(2);
+        string before = tight.Snapshot();
+        Check.That(tight.Inspect(remote.Vehicle).Unavailable[FunctionKind.Radio] == null &&
+            before == tight.Snapshot() && !Ready(AtLimit(1)),
+            "Probe sequential 2 W hops without reserving power or requiring simultaneous transmission.");
+
+        var outage = Load(kit with { Design = kit.Design with
+        {
+            Connections = [.. kit.Design.Connections.Select(c => c.To == "controller" && c.Service == Service.Power
+                ? c with { Line = "supply" } : c)]
+        } });
+        outage.CutLine(vehicle, "supply");
+        outage.RunToEnd();
+        Check.That(!Ready(outage) && !outage.Results[0].Achieved && outage.Nodes(vehicle)[0].Connected,
+            "An intact remote cable cannot compensate for an unpowered controller.");
+
+        var oneWay = Load(kit with { Design = kit.Design with
+        {
+            Connections = [.. kit.Design.Connections.Where(c => c.From != "node-1" || c.Service != Service.Data)]
+        } });
+        oneWay.RunToEnd();
+        Check.That(!Ready(oneWay) && !oneWay.Results[0].Achieved && oneWay.View(remote.Actor).Self != null &&
+            !oneWay.Connection(remote.Actor, remote.Vehicle), "One-way telemetry cannot meet a two-way radio goal.");
     }
 }

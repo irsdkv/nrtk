@@ -11,6 +11,7 @@ internal sealed partial class BattleUnit
     public readonly Payload Payload;
     public readonly Knowledge Knowledge;
     public bool Transmitting;
+    public Func<BattleUnit, string?>? RemoteProblem;
     public readonly Dictionary<string, double> TerminalWatts = [];
     public Pose Pose;
     public double Z;
@@ -82,7 +83,8 @@ internal sealed partial class BattleUnit
     }
 
     public string? Unavailable(FunctionKind function, PowerPlan power) =>
-        function == FunctionKind.Radio ? RadioRates().Problem : DeviceProblem(function, power);
+        function != FunctionKind.Radio ? DeviceProblem(function, power) :
+        RemoteProblem != null ? RemoteProblem(this) : RadioRates().Problem;
 
     private string? DeviceProblem(FunctionKind function, PowerPlan power)
     {

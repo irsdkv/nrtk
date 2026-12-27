@@ -52,7 +52,7 @@ public sealed partial record AssemblyDesign
 
     private static bool Positive(double n) => double.IsFinite(n) && n > 0;
 
-    private static bool Supports(PartKind kind, FunctionKind function) => kind switch
+    public static bool Supports(PartKind kind, FunctionKind function) => kind switch
     {
         PartKind.Module or PartKind.Platform => true,
         PartKind.Controller => function == FunctionKind.Controller,

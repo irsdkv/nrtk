@@ -1,0 +1,317 @@
+using System.Globalization;
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private readonly ScrollContainer scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+    private readonly VBoxContainer fields = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private Button apply = null!;
+    private int page, item;
+    private bool dirty;
+    private Func<Build> read = null!;
+
+    private static string NameOf(PartKind kind) => kind switch
+    {
+        PartKind.Controller => "Контроллер", PartKind.Drive => "Движитель", PartKind.Camera => "Камера",
+        PartKind.Radio => "Радиостанция", PartKind.Payload => "Нагрузка", PartKind.Battery => "Батарея",
+        PartKind.Generator => "Генератор", PartKind.Converter => "Преобразователь", PartKind.Joint => "Подвижный узел",
+        PartKind.Winch => "Лебёдка", PartKind.Cargo => "Груз", PartKind.Module => "Модуль", _ => "Платформа"
+    };
+
+    private static string NameOf(Service service) => service switch
+    {
+        Service.Power => "Питание", Service.Data => "Данные", Service.Control => "Управление", _ => "Крепление"
+    };
+
+    private void Properties(int index)
+    {
+        heading.Text = PartName(selected);
+        section.Clear();
+        foreach (string name in new[] { "Свойства и внешний вид", "Размещение", "Крепления и разъёмы",
+            "Соединения", "Функции и управление", "Питание", "Защита" })
+            section.AddItem(name);
+        if (Current.Profile.Joint != null) section.AddItem("Ход механизма");
+        section.AddSeparator("Профили сборки");
+        foreach (string name in new[] { "Движение", "Наблюдение", "Связь", "Игровая нагрузка" })
+            section.AddItem(name);
+        ShowPage(index);
+    }
+
+    private void ShowPage(int index, int cursor = 0)
+    {
+        page = index;
+        item = cursor;
+        section.Select(index);
+        scroll.ScrollVertical = 0;
+        foreach (var field in fields.GetChildren())
+        {
+            fields.RemoveChild(field);
+            field.QueueFree();
+        }
+        fields.AddThemeConstantOverride("separation", 7);
+        read = index switch
+        {
+            0 => General(), 1 => Placement(), 2 => Ports(), 3 => Connections(),
+            4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(),
+            _ when index == section.ItemCount - 4 => Drive(),
+            _ when index == section.ItemCount - 3 => Camera(),
+            _ when index == section.ItemCount - 2 => Radio(),
+            _ => Payload()
+        };
+        dirty = false;
+        apply.Text = "Применить";
+    }
+
+    private bool Clean()
+    {
+        if (dirty) Say("Есть правки в полях. Нажмите «Применить» или «Сбросить поля».", true);
+        return !dirty;
+    }
+
+    private void Changed()
+    {
+        apply.Text = "Применить   •";
+        dirty = true;
+    }
+
+    private void Apply()
+    {
+        var next = read();
+        next.Design.Validate(false);
+        int dropped = Design.Connections.Length - next.Design.Connections.Length;
+        Replace(next, selected);
+        Say(dropped > 0 ? $"Изменения применены. Отключено связей — {dropped}." :
+            "Изменения применены к рабочей копии. Сохраните её в каталоге.");
+    }
+
+    private Build Update(PartProfile p, bool? included = null, double? offset = null)
+    {
+        var parts = Design.Parts.Select(x => x.Id == selected ? x with { Profile = p, Offset = offset ?? x.Offset } : x).ToArray();
+        string[] ids = included switch
+        {
+            true => Design.Included.Append(selected).Distinct().ToArray(),
+            false => Design.Included.Where(id => id != selected).ToArray(),
+            _ => Design.Included
+        };
+        return draft with { Design = Reweigh(parts, ids) };
+    }
+
+    private void Hint(string text)
+    {
+        var label = Text(text, 14, Muted);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        fields.AddChild(label);
+    }
+
+    private LineEdit InputField(string label, string value, bool wide = false)
+    {
+        var row = wide ? (BoxContainer)new VBoxContainer() : new HBoxContainer();
+        var caption = Text(label, 14, Ink);
+        caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var control = Field(value);
+        control.CustomMinimumSize = new(103, 32);
+        control.TextChanged += _ => { if (control.IsInsideTree()) Changed(); };
+        control.TextSubmitted += _ => apply.EmitSignal(BaseButton.SignalName.Pressed);
+        row.AddChild(caption);
+        row.AddChild(control);
+        fields.AddChild(row);
+        return control;
+    }
+
+    private Func<T> Number<T>(string label, T value) where T : struct, System.Numerics.INumber<T>
+    {
+        var input = InputField(label, value.ToString(null, CultureInfo.InvariantCulture));
+        return () => Parse<T>(input.Text, label);
+    }
+
+    private static T Parse<T>(string text, string label) where T : struct, System.Numerics.INumber<T> =>
+        T.TryParse(text.Replace(',', '.'), CultureInfo.InvariantCulture, out var v) && T.IsFinite(v)
+            ? v : throw new ArgumentException($"Проверьте число в поле «{label}».");
+
+    private Func<long> Micro(string label, long value)
+    {
+        var readValue = Number(label, value / 1_000_000m);
+        return () => checked((long)decimal.Round(readValue() * 1_000_000m));
+    }
+
+    private CheckBox Tick(string label, bool value)
+    {
+        var control = new CheckBox { Text = label, ButtonPressed = value };
+        control.AddThemeColorOverride("font_focus_color", Ink);
+        foreach (var name in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color" })
+            control.AddThemeColorOverride(name, Ink);
+        control.AddThemeFontSizeOverride("font_size", 14);
+        control.Toggled += _ => Changed();
+        fields.AddChild(control);
+        return control;
+    }
+
+    private OptionButton Pick(IEnumerable<string> names, int index)
+    {
+        var options = Choice(names);
+        options.Select(index);
+        options.ItemSelected += _ => Changed();
+        fields.AddChild(options);
+        return options;
+    }
+
+    private void Browse(IEnumerable<string> names)
+    {
+        var menu = Choice(names);
+        menu.Select(item);
+        menu.ItemSelected += i =>
+        {
+            if (Clean()) ShowPage(page, (int)i);
+            else menu.Select(item);
+        };
+        fields.AddChild(menu);
+    }
+
+    private Func<Build> General()
+    {
+        var p = Current.Profile;
+        var name = InputField("Название", p.Name, true);
+        var mass = Number("Масса, кг > 0", p.MassKg);
+        var length = Number("Длина, м > 0", p.LengthM);
+        var width = Number("Ширина, м > 0", p.WidthM);
+        var height = Number("Высота, м > 0", p.HeightM);
+        var color = new ColorPickerButton { Color = Color.FromString(p.Skin, Teal), EditAlpha = false, CustomMinimumSize = new(0, 30) };
+        color.ColorChanged += _ => Changed();
+        Hint("Цвет скина не влияет на свойства");
+        fields.AddChild(color);
+        var capacity = Current == Design.Root ? Number("Доп. нагрузка, кг ≥ 0", Design.CapacityKg) : null;
+        var tow = Current != Design.Root ? Number("Буксировка, Дж/м ≥ 0", p.TowJoulesPerMeter) : null;
+        var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", Design.Included.Contains(selected));
+        Hint($"Опорная масса   {Design.ReferenceKg:g} кг. Масса постоянных частей входит в неё один раз.");
+        return () =>
+        {
+            var next = Update(p with { Name = name.Text.Trim(), MassKg = mass(), LengthM = length(), WidthM = width(),
+                HeightM = height(), Skin = "#" + color.Color.ToHtml(false), TowJoulesPerMeter = tow?.Invoke() ?? 0 },
+                fixedPart?.ButtonPressed);
+            return next with { Design = next.Design with { CapacityKg = capacity?.Invoke() ?? Design.CapacityKg } };
+        };
+    }
+
+    private Func<Transform3> TransformFields(Transform3 t, OptionButton? mount = null)
+    {
+        Func<double> Coordinate(string label, Func<Transform3, double> value)
+        {
+            var field = InputField(label, value(t).ToString(CultureInfo.InvariantCulture));
+            if (mount != null) mount.ItemSelected += i =>
+                field.Text = value(i > 0 ? default : Design.PoseOf(selected)).ToString(CultureInfo.InvariantCulture);
+            return () => Parse<double>(field.Text, label);
+        }
+        var x = Coordinate("X, м", p => p.X);
+        var y = Coordinate("Y, м", p => p.Y);
+        var z = Coordinate("Z, м", p => p.Z);
+        var yaw = Coordinate("Поворот, рад", p => p.Yaw);
+        return () => new(x(), y(), z(), yaw());
+    }
+
+    private Func<Build> Placement()
+    {
+        var p = Current;
+        if (p == Design.Root)
+        {
+            Hint("Сценарий задаёт координаты X, Y и направление корпуса. Z — высота центра платформы над грунтом.");
+            var z = Number("Высота центра Z, м", p.Local.Z);
+            return () => draft with { Design = Design.Move(p.Id, null, null, p.Local with { Z = z() }) };
+        }
+
+        var slots = (from parent in Design.Parts where parent.Id != selected
+                     from port in parent.Profile.Ports
+                     where port.Direction != PortDirection.In && port.Services.Contains(Service.Mount)
+                     select (parent.Id, port)).ToArray();
+        string Describe((string Id, Port port) s)
+        {
+            int n = Design.Parts.Count(c => c.Parent == s.Id && c.Mount == s.port.Id);
+            return $"{PartName(s.Id)} / {WorkshopNames.Mount(s.port.Id)}   ·   {s.port.Mode}   ·   {n}/{s.port.Slots}";
+        }
+        Hint("Место   ·   тип   ·   занято / всего");
+        var target = Pick(slots.Select(Describe).Prepend("Без крепления"),
+            1 + Array.FindIndex(slots, s => s.Id == p.Parent && s.port.Id == p.Mount));
+        Hint("Смещение от крепления или от точки старта для свободной части. Z направлена вверх.");
+        var at = TransformFields(p.Local, target);
+        var cargo = Tick("Перевозить как груз", p.Cargo);
+        Hint("Смена родителя может разорвать линии. После переноса проверьте соединения.");
+        return () =>
+        {
+            int i = target.Selected - 1;
+            var moved = Design.Move(p.Id, i < 0 ? null : slots[i].Id, i < 0 ? null : slots[i].port.Id, at(), cargo.ButtonPressed);
+            return draft with { Design = moved };
+        };
+    }
+
+    private Func<Build> Ports()
+    {
+        var p = Current.Profile;
+        var ports = p.Ports;
+        Browse(ports.Select(x => $"{WorkshopNames.Mount(x.Id)}   ·   {x.Mode}").Append("+ Новая точка"));
+        bool add = item == ports.Length;
+        var port = add ? new Port("точка", "rail", [Service.Mount], PortDirection.Out, default, MaxKg: 2, MaxSizeM: 1) : ports[item];
+        var id = InputField("Имя точки", port.Id);
+        var mode = InputField("Тип стыковки", port.Mode);
+        var direction = Pick(["Вход", "Выход", "Вход и выход"], (int)port.Direction);
+        var services = Enum.GetValues<Service>().ToDictionary(s => s, s => Tick(NameOf(s), port.Services.Contains(s)));
+        var at = TransformFields(port.At);
+        var slots = Number("Число мест > 0", port.Slots);
+        var kg = Number("Предел массы, кг", port.MaxKg);
+        var size = Number("Габарит, м", port.MaxSizeM);
+        var yaw = Number("Отклонение ±, рад", port.MaxYaw);
+        var watts = Number("Питание, Вт", port.Watts);
+        var bytes = Number("Данные, байт/с", port.BytesPerSecond);
+        var release = Tick("Разъёмное крепление", port.Releasable);
+        if (!add) fields.AddChild(Button("Удалить точку", () => Delete(Update(p with { Ports = ports.Where(x => x != port).ToArray() }))));
+        return () =>
+        {
+            var value = new Port(id.Text.Trim(), mode.Text.Trim(), services.Where(x => x.Value.ButtonPressed).Select(x => x.Key).ToArray(),
+                (PortDirection)direction.Selected, at(), slots(), kg(), size(), watts(), bytes(), yaw(), release.ButtonPressed);
+            return Update(p with { Ports = add ? [.. ports, value] : ports.Select(x => x == port ? value : x).ToArray() });
+        };
+    }
+
+    private void Delete(Build next)
+    {
+        next.Design.Validate(false);
+        Replace(next, selected);
+        Say("Удалено из рабочей копии.");
+    }
+
+    private Func<Build> Connections()
+    {
+        var links = Design.Connections;
+        var local = links.Where(c => c.From == selected || c.To == selected).ToArray();
+        Browse(local.Select(c => $"{NameOf(c.Service)}   ·   {PartName(c.From)} → {PartName(c.To)}").Append("+ Новое соединение"));
+        var link = local.ElementAtOrDefault(item);
+        var service = Pick(["Питание", "Данные", "Управление"], (int)(link?.Service ?? Service.Power) - 1);
+        var ports = (from part in Design.Parts from p in part.Profile.Ports where p.Services.Any(s => s != Service.Mount)
+                     select (part.Id, p)).ToArray();
+        var source = ports.Where(t => t.p.Direction != PortDirection.In).ToArray();
+        var sink = ports.Where(t => t.p.Direction != PortDirection.Out).ToArray();
+        string Describe((string Id, Port p) t) => $"{PartName(t.Id)} / {t.p.Id}   ·   {t.p.Mode}";
+        Hint("Откуда");
+        var from = Pick(source.Select(Describe), Array.FindIndex(source, t => link == null ? t.Id == selected :
+            t.Id == link.From && t.p.Id == link.FromPort));
+        Hint("Куда");
+        var to = Pick(sink.Select(Describe), Array.FindIndex(sink, t => link == null ? t.Id == selected :
+            t.Id == link.To && t.p.Id == link.ToPort));
+        var efficiency = Number("КПД   0,01…1", link?.Efficiency ?? 1);
+        var line = InputField("Общая линия (необязательно)", link?.Line ?? "", true);
+        var detach = Tick("Разрывать при снятии", link?.BreakOnDetach ?? true);
+        if (link != null) fields.AddChild(Button("Удалить соединение",
+            () => Delete(draft with { Design = Design with { Connections = links.Where(c => c != link).ToArray() } })));
+        return () =>
+        {
+            if (from.Selected < 0 || to.Selected < 0) throw new ArgumentException("Выберите оба конца соединения.");
+            var a = source[from.Selected];
+            var b = sink[to.Selected];
+            if (a.Id != selected && b.Id != selected) throw new ArgumentException("Выберите один из разъёмов текущей части.");
+            var edge = new Connection(a.Id, a.p.Id, b.Id, b.p.Id, (Service)(service.Selected + 1), detach.ButtonPressed,
+                string.IsNullOrWhiteSpace(line.Text) ? null : line.Text.Trim(), efficiency());
+            return draft with { Design = Design with { Connections = link == null ? [.. links, edge] :
+                links.Select(c => c == link ? edge : c).ToArray() } };
+        };
+    }
+}

@@ -10,6 +10,7 @@ public partial class Battle
     private readonly Button[] roles = new Button[3], speeds = new Button[4], units = new Button[2];
     private Button play = null!, grid = null!, filter = null!;
     private RichTextLabel feed = null!;
+    private Workshop? workshop;
     private Label notice = null!;
     private Godot.Timer hideNotice = null!;
     private Font bold = null!;
@@ -28,6 +29,7 @@ public partial class Battle
         GetWindow().MinSize = new(928, 608);
         bold = new FontVariation { BaseFont = ThemeDB.FallbackFont, VariationEmbolden = 0.65f };
         relief = Relief.Render(episode.Terrain, MapSize);
+        Paint(MakeButton("Конструктор", 150, 19, 130, 38, ShowWorkshop), Teal, Colors.White);
         play = MakeButton("Старт", 445, 17, 138, 42, Play);
         play.TooltipText = "Запуск и пауза · Пробел";
         Paint(play, Mint, Ink);
@@ -121,6 +123,38 @@ public partial class Battle
         RefreshControls();
     }
 
+    private void ShowWorkshop()
+    {
+        if (workshop == null)
+        {
+            var panel = new Workshop();
+            AddChild(panel);
+            try
+            {
+                panel.Initialize(catalogJson, scenarioJson, cutReturnUs);
+            }
+            catch (Exception error)
+            {
+                panel.QueueFree();
+                Notify($"Не удалось открыть каталог. {LocalFile.Explain(error)}", true);
+                return;
+            }
+            panel.Closed += CloseWorkshop;
+            panel.Started += next => { CloseWorkshop(); Open(next); };
+            workshop = panel;
+        }
+        episode.Paused = true;
+        if (saveRequested) SavePending();
+        foreach (var control in GetChildren().OfType<Control>()) control.Visible = control == workshop;
+    }
+
+    private void CloseWorkshop()
+    {
+        foreach (var control in GetChildren().OfType<Control>()) control.Visible = control != workshop && control != notice;
+        RefreshControls();
+        if (saveRequested) SavePending();
+    }
+
     private void Notify(string text, bool error = false)
     {
         hideNotice.Stop();
@@ -165,10 +199,12 @@ public partial class Battle
 
     public override void _Input(InputEvent input)
     {
+        if (workshop?.Visible == true) return;
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         switch (key.Keycode)
         {
             case Key.Space: Play(); break;
+            case Key.F2: ShowWorkshop(); break;
             case Key.F5: Save(); break;
             case Key.F9: LoadBattle(); break;
             case Key.Key1: case Key.Key2: case Key.Key3: ChangeRole((int)(key.Keycode - Key.Key1)); break;
@@ -253,7 +289,7 @@ public partial class Battle
         for (int row = 0; row < 3; row++)
             DrawPolyline([new(24, 36 + 8 * row), new(40, 23 + 8 * row), new(56, 36 + 8 * row)], Mint, 3, true);
         Text(70, 47, "НРТК", 24, Colors.White, true);
-        Text(169, 46, "Долина", 20, Mint, true);
+
         string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" : "Идёт бой";
         Text(293, 30, status, 14, Mint, true);
         Text(293, 57, $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с", 21, Colors.White, true);

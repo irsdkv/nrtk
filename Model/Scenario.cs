@@ -25,6 +25,7 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
             throw new InvalidDataException("Воздушный аппарат не может буксировать груз по земле. Перенесите груз на борт.");
         Equipment.Validate(this);
         Payload.Validate(this);
+        ValidateTerminals();
     }
 }
 

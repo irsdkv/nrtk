@@ -6,7 +6,7 @@ public sealed record Outcome(string Side, bool Achieved, string Reason);
 public sealed record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
     bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true);
 
-public sealed class Episode
+public sealed partial class Episode
 {
     private const long Second = 1_000_000;
     private const long MaxStepUs = Second / 10;

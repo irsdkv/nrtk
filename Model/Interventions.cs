@@ -1,0 +1,56 @@
+namespace Nrtk;
+
+public sealed record MachineInfo(Build Build, AssemblyDesign Design, bool ExternalPower,
+    IReadOnlyList<SourceState> Sources, MechanicalState Mechanics, PayloadState Damage,
+    IReadOnlyDictionary<FunctionKind, string?> Unavailable, bool MechanicalWaiting);
+
+public sealed partial class Episode
+{
+    // Researcher inspection is detached from the mutable installation. Actors
+    // receive only the measurements that have reached their own Knowledge.
+    public MachineInfo Inspect(string vehicle)
+    {
+        var unit = units.Single(u => u.Actor.Vehicle == vehicle);
+        var power = unit.Allocate();
+        var reasons = Enum.GetValues<FunctionKind>().ToDictionary(f => f, f => unit.Unavailable(f, power));
+        return new(Scenario.Read<Build>(Scenario.Write(unit.Build)),
+            Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)),
+            unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
+            unit.Payload.Capture(), reasons, unit.Mechanics.RequiresStop &&
+                !unit.Mechanics.Requests.Keys.Any(power.HasPower));
+    }
+
+    private BattleUnit InterventionTarget(string vehicle)
+    {
+        if (!CanSave || Finished)
+            throw new InvalidOperationException("Вмешательство возможно только между циклами незавершённого боя.");
+        return units.Single(u => u.Actor.Vehicle == vehicle);
+    }
+
+    public void SetExternalPower(string vehicle, bool enabled)
+    {
+        var unit = InterventionTarget(vehicle);
+        unit.Equipment.SetExternalPower(enabled);
+        journal.Add(NowUs, "intervention", vehicle, enabled
+            ? "Исследователь включил внешнее питание" : "Исследователь отключил внешнее питание");
+        AdvanceLinks(startQueued: true);
+    }
+
+    public string? RequestMechanical(string vehicle, MechanicalCommand command)
+    {
+        var unit = InterventionTarget(vehicle);
+        string? problem = unit.Mechanics.Request(command, unit.Pose, unit.Target == null, OtherBodies(unit));
+        string action = command.Action switch
+        {
+            MechanicalAction.Move => FormattableString.Invariant($"переместить до {command.Target}"),
+            MechanicalAction.Place => "установить",
+            MechanicalAction.Release => "освободить",
+            MechanicalAction.Cancel => "отменить операцию",
+            _ => "неизвестная операция"
+        };
+        journal.Add(NowUs, "intervention", vehicle,
+            $"Исследователь · {command.PartId} · {action} · {problem ?? "принято"}");
+        if (problem == null) AdvanceLinks(startQueued: true);
+        return problem;
+    }
+}

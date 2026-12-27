@@ -39,6 +39,8 @@ public partial class Battle : Control
                         i += 2;
                         break;
                     case "--command": preset = "command"; break;
+                    case "--campaign": preset = "campaign"; break;
+                    case "--service": preset = "service"; break;
                     case "--comparison": comparison = true; break;
                     case "--player" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): player = args[++i]; break;
                     case "--mixed": preset = "mixed"; break;

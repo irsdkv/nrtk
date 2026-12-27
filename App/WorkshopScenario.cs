@@ -7,7 +7,7 @@ public partial class Workshop
     private static readonly string[] Maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
     private static readonly (string Id, string Name)[] Presets =
         [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен"),
-            ("command", "Командование")];
+            ("command", "Командование"), ("campaign", "Трое суток"), ("service", "Снабжение и замена")];
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";

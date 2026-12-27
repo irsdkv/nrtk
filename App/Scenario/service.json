@@ -1,0 +1,315 @@
+{
+  "Format": 1,
+  "Map": "valley-1",
+  "Seed": 42,
+  "DurationUs": 120000000,
+  "IntervalUs": 1000000,
+  "CommandLifetimeUs": 5000000,
+  "Mode": "Comparison",
+  "HandoverUs": 30000000,
+  "Environment": {"StartSecond": 28800, "DayLight": 1, "NightLight": 0.25, "Weather": []},
+  "Vehicles": [
+    {
+      "Vehicle": "Вездеход С",
+      "BuildId": "Гранит",
+      "Version": 1,
+      "Side": "Север",
+      "Start": {"Position": {"X": 21, "Y": 85}, "Heading": 0},
+      "Conditions": [{"Part": "battery", "EnergyUj": 14000000000}]
+    },
+    {
+      "Vehicle": "Пост С",
+      "BuildId": "Гранит",
+      "Version": 1,
+      "Side": "Север",
+      "Start": {"Position": {"X": 16, "Y": 75}, "Heading": 0},
+      "Conditions": [{"Part": "camera", "Durability": 0}, {"Part": "battery", "EnergyUj": 12000000000}]
+    },
+    {
+      "Vehicle": "Зарядная С",
+      "BuildId": "Гранит",
+      "Version": 2,
+      "Side": "Север",
+      "Start": {"Position": {"X": 9, "Y": 86}, "Heading": 0},
+      "Charges": 1,
+      "Conditions": [{"Part": "generator", "FuelMl": 18}, {"Part": "battery", "EnergyUj": 2300000000}]
+    },
+    {
+      "Vehicle": "Резерв С",
+      "BuildId": "Автономная камера",
+      "Version": 1,
+      "Side": "Север",
+      "Start": {"Position": {"X": 39, "Y": 76}, "Heading": 0},
+      "Conditions": [{"Part": "battery", "EnergyUj": 640000000}]
+    },
+    {
+      "Vehicle": "Заря С",
+      "BuildId": "Свет",
+      "Version": 1,
+      "Side": "Север",
+      "Start": {"Position": {"X": 36, "Y": 70}, "Heading": 0},
+      "Conditions": [{"Part": "battery", "EnergyUj": 400000000}]
+    },
+    {
+      "Vehicle": "Вездеход Ю",
+      "BuildId": "Гранит",
+      "Version": 1,
+      "Side": "Юг",
+      "Start": {"Position": {"X": 139, "Y": 75}, "Heading": 3.141592653589793},
+      "Conditions": [{"Part": "battery", "EnergyUj": 14000000000}]
+    },
+    {
+      "Vehicle": "Пост Ю",
+      "BuildId": "Гранит",
+      "Version": 1,
+      "Side": "Юг",
+      "Start": {"Position": {"X": 144, "Y": 85}, "Heading": 3.141592653589793},
+      "Conditions": [{"Part": "camera", "Durability": 0}, {"Part": "battery", "EnergyUj": 12000000000}]
+    },
+    {
+      "Vehicle": "Зарядная Ю",
+      "BuildId": "Гранит",
+      "Version": 2,
+      "Side": "Юг",
+      "Start": {"Position": {"X": 151, "Y": 74}, "Heading": 3.141592653589793},
+      "Charges": 1,
+      "Conditions": [{"Part": "generator", "FuelMl": 18}, {"Part": "battery", "EnergyUj": 2300000000}]
+    },
+    {
+      "Vehicle": "Резерв Ю",
+      "BuildId": "Автономная камера",
+      "Version": 1,
+      "Side": "Юг",
+      "Start": {"Position": {"X": 121, "Y": 84}, "Heading": 3.141592653589793},
+      "Conditions": [{"Part": "battery", "EnergyUj": 640000000}]
+    },
+    {
+      "Vehicle": "Заря Ю",
+      "BuildId": "Свет",
+      "Version": 1,
+      "Side": "Юг",
+      "Start": {"Position": {"X": 124, "Y": 90}, "Heading": 3.141592653589793},
+      "Conditions": [{"Part": "battery", "EnergyUj": 400000000}]
+    }
+  ],
+  "Actors": [
+    {
+      "Side": "Север",
+      "Actor": "Водитель С",
+      "Role": "Operator",
+      "Division": "Группа «Север»",
+      "Vehicle": "Вездеход С",
+      "Destination": {"X": 64, "Y": 80},
+      "CanDrive": true,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true
+    },
+    {
+      "Side": "Север",
+      "Actor": "Маяк С",
+      "Role": "Onboard",
+      "Division": "Группа «Север»",
+      "Vehicle": "Заря С",
+      "Destination": {"X": 64, "Y": 80},
+      "CanDrive": false,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": true,
+      "Human": false,
+      "FieldTarget": {"X": 80, "Y": 80, "Z": 5}
+    },
+    {
+      "Side": "Север",
+      "Actor": "Снабженец С",
+      "Role": "Supply",
+      "Division": "Группа «Север»",
+      "Vehicle": "",
+      "Destination": {"X": 64, "Y": 80},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимать заявки"}]
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Водитель Ю",
+      "Role": "Operator",
+      "Division": "Группа «Юг»",
+      "Vehicle": "Вездеход Ю",
+      "Destination": {"X": 96, "Y": 80},
+      "CanDrive": true,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Маяк Ю",
+      "Role": "Onboard",
+      "Division": "Группа «Юг»",
+      "Vehicle": "Заря Ю",
+      "Destination": {"X": 96, "Y": 80},
+      "CanDrive": false,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": true,
+      "Human": false,
+      "FieldTarget": {"X": 80, "Y": 80, "Z": 5}
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Снабженец Ю",
+      "Role": "Supply",
+      "Division": "Группа «Юг»",
+      "Vehicle": "",
+      "Destination": {"X": 96, "Y": 80},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 8000000,
+      "Local": false,
+      "Human": true,
+      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимать заявки"}]
+    }
+  ],
+  "Goals": [
+    {"Side": "Север", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Вездеход С"]},
+    {"Side": "Юг", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Вездеход Ю"]}
+  ],
+  "Sites": [
+    {"Id": "Заслон", "Kind": "Barrier", "Body": {"Center": {"X": 73, "Y": 76}, "Radius": 1, "Height": 2}},
+    {"Id": "Сеть", "Kind": "Net", "Body": {"Center": {"X": 84, "Y": 90}, "Radius": 1, "Height": 2}},
+    {"Id": "Мина", "Kind": "Mine", "Body": {"Center": {"X": 66, "Y": 87}, "Radius": 1, "Height": 2}, "Hazard": {"DamagePerEnergy": 1, "OutageUs": 1000000}},
+    {"Id": "Ловушка", "Kind": "Trap", "Body": {"Center": {"X": 89, "Y": 73}, "Radius": 1, "Height": 2}, "Hazard": {"DamagePerEnergy": 1, "OutageUs": 1000000}},
+    {"Id": "Растяжка", "Kind": "Tripwire", "Body": {"Center": {"X": 32, "Y": 83}, "Radius": 1, "Height": 2}, "Hazard": {"DamagePerEnergy": 1, "OutageUs": 1000000}}
+  ],
+  "Permissions": [
+    {"Key": {"Actor": "Снабженец С", "Kind": "IssueStock", "Endpoint": "Склад С", "Scope": "Мастерская"}},
+    {"Key": {"Actor": "Снабженец Ю", "Kind": "IssueStock", "Endpoint": "Склад Ю", "Scope": "Мастерская"}}
+  ],
+  "Boards": [{"Side": "Север", "Address": "Склад С", "Grants": [], "Subscriptions": []}, {"Side": "Юг", "Address": "Склад Ю", "Grants": [], "Subscriptions": []}],
+  "Terminals": [
+    {
+      "Id": "База С",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Водитель С"],
+      "Station": {"Position": {"X": 10, "Y": 80, "Z": 2}, "Side": "Север", "Signature": {}}
+    },
+    {
+      "Id": "Склад С",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Снабженец С", "Склад С"],
+      "Station": {"Position": {"X": 10, "Y": 73, "Z": 2}, "Side": "Север", "Signature": {}}
+    },
+    {"Id": "Вездеход С", "Vehicle": "Вездеход С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Вездеход С"]},
+    {"Id": "Пост С", "Vehicle": "Пост С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Пост С"]},
+    {"Id": "Зарядная С", "Vehicle": "Зарядная С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Зарядная С"]},
+    {"Id": "Резерв С", "Vehicle": "Резерв С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Резерв С"]},
+    {"Id": "Заря С", "Vehicle": "Заря С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Заря С", "Маяк С"]},
+    {
+      "Id": "База Ю",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Водитель Ю"],
+      "Station": {"Position": {"X": 150, "Y": 80, "Z": 2}, "Side": "Юг", "Signature": {}}
+    },
+    {
+      "Id": "Склад Ю",
+      "Vehicle": "",
+      "Part": "",
+      "QueueBytes": 8192,
+      "Addresses": ["Снабженец Ю", "Склад Ю"],
+      "Station": {"Position": {"X": 150, "Y": 87, "Z": 2}, "Side": "Юг", "Signature": {}}
+    },
+    {"Id": "Вездеход Ю", "Vehicle": "Вездеход Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Вездеход Ю"]},
+    {"Id": "Пост Ю", "Vehicle": "Пост Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Пост Ю"]},
+    {"Id": "Зарядная Ю", "Vehicle": "Зарядная Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Зарядная Ю"]},
+    {"Id": "Резерв Ю", "Vehicle": "Резерв Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Резерв Ю"]},
+    {"Id": "Заря Ю", "Vehicle": "Заря Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Заря Ю", "Маяк Ю"]}
+  ],
+  "Links": [
+    {"Id": "База С → Вездеход С", "From": "База С", "To": "Вездеход С", "Resources": ["База С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Вездеход С → База С", "From": "Вездеход С", "To": "База С", "Resources": ["Вездеход С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "База С → Склад С", "From": "База С", "To": "Склад С", "Resources": ["База С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Склад С → База С", "From": "Склад С", "To": "База С", "Resources": ["Склад С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "База Ю → Вездеход Ю", "From": "База Ю", "To": "Вездеход Ю", "Resources": ["База Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Вездеход Ю → База Ю", "From": "Вездеход Ю", "To": "База Ю", "Resources": ["Вездеход Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "База Ю → Склад Ю", "From": "База Ю", "To": "Склад Ю", "Resources": ["База Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Склад Ю → База Ю", "From": "Склад Ю", "To": "База Ю", "Resources": ["Склад Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000}
+  ],
+  "Resources": [
+    {"Id": "База С", "BytesPerSecond": 4096},
+    {"Id": "Вездеход С", "BytesPerSecond": 4096},
+    {"Id": "Склад С", "BytesPerSecond": 4096},
+    {"Id": "База Ю", "BytesPerSecond": 4096},
+    {"Id": "Вездеход Ю", "BytesPerSecond": 4096},
+    {"Id": "Склад Ю", "BytesPerSecond": 4096}
+  ],
+  "People": [
+    {"Id": "Водитель С", "Side": "Север", "Operator": true, "Technician": false, "Fatigue": 0.15, "SleepDebt": 0.1},
+    {"Id": "Снабженец С", "Side": "Север", "Operator": true, "Technician": false, "Fatigue": 0, "SleepDebt": 0},
+    {"Id": "Мастер С", "Side": "Север", "Operator": false, "Technician": true, "Fatigue": 0, "SleepDebt": 0},
+    {"Id": "Сменщик С", "Side": "Север", "Operator": false, "Technician": true, "Fatigue": 0, "SleepDebt": 0},
+    {"Id": "Водитель Ю", "Side": "Юг", "Operator": true, "Technician": false, "Fatigue": 0.15, "SleepDebt": 0.1},
+    {"Id": "Снабженец Ю", "Side": "Юг", "Operator": true, "Technician": false, "Fatigue": 0, "SleepDebt": 0},
+    {"Id": "Мастер Ю", "Side": "Юг", "Operator": false, "Technician": true, "Fatigue": 0, "SleepDebt": 0},
+    {"Id": "Сменщик Ю", "Side": "Юг", "Operator": false, "Technician": true, "Fatigue": 0, "SleepDebt": 0}
+  ],
+  "Stock": [
+    {"Id": "Камера С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Module", "Spare": {"Serial": "Камера С", "Model": "6:Гранит:1:camera", "Durability": 12}},
+    {"Id": "Резерв С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Equipment"},
+    {"Id": "Сменщик С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Person"},
+    {"Id": "Комплект С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Consumable", "Quantity": 2},
+    {"Id": "Освещение С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Light", "Quantity": 3},
+    {"Id": "Топливо С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Fuel", "Quantity": 30},
+    {
+      "Id": "Батарея С",
+      "Warehouse": "Склад С",
+      "Scope": "Мастерская",
+      "Kind": "Battery",
+      "Spare": {"Serial": "Батарея С", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 4000000000}
+    },
+    {"Id": "Камера Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Module", "Spare": {"Serial": "Камера Ю", "Model": "6:Гранит:1:camera", "Durability": 12}},
+    {"Id": "Резерв Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Equipment"},
+    {"Id": "Сменщик Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Person"},
+    {"Id": "Комплект Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Consumable", "Quantity": 2},
+    {"Id": "Освещение Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Light", "Quantity": 3},
+    {"Id": "Топливо Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Fuel", "Quantity": 30},
+    {
+      "Id": "Батарея Ю",
+      "Warehouse": "Склад Ю",
+      "Scope": "Мастерская",
+      "Kind": "Battery",
+      "Spare": {"Serial": "Батарея Ю", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 4000000000}
+    }
+  ],
+  "SupplyRoutes": [
+    {"Warehouse": "Склад С", "Recipient": "Пост С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад С", "Recipient": "Резерв С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад С", "Recipient": "Вездеход С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад Ю", "Recipient": "Пост Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад Ю", "Recipient": "Резерв Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад Ю", "Recipient": "Вездеход Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000}
+  ],
+  "Deliveries": [],
+  "WorkSites": [{"Id": "Мастерская С", "Side": "Север", "Slots": 1}, {"Id": "Мастерская Ю", "Side": "Юг", "Slots": 1}],
+  "WorkOrders": [
+    {"Id": "Осмотр С", "Site": "Мастерская С", "Vehicle": "Зарядная С", "Part": "hull", "Kind": "Inspect", "DurationUs": 30000000},
+    {"Id": "Смена камеры С", "Site": "Мастерская С", "Vehicle": "Пост С", "Part": "camera", "Kind": "Replace", "DurationUs": 8000000, "Item": "Камера С"},
+    {"Id": "Приёмка С", "Site": "Мастерская С", "Vehicle": "Резерв С", "Part": "camera", "Kind": "Inspect", "DurationUs": 12000000, "Item": "Резерв С"},
+    {"Id": "Смена батареи С", "Site": "Мастерская С", "Vehicle": "Вездеход С", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея С"},
+    {"Id": "Осмотр Ю", "Site": "Мастерская Ю", "Vehicle": "Зарядная Ю", "Part": "hull", "Kind": "Inspect", "DurationUs": 30000000},
+    {"Id": "Смена камеры Ю", "Site": "Мастерская Ю", "Vehicle": "Пост Ю", "Part": "camera", "Kind": "Replace", "DurationUs": 8000000, "Item": "Камера Ю"},
+    {"Id": "Приёмка Ю", "Site": "Мастерская Ю", "Vehicle": "Резерв Ю", "Part": "camera", "Kind": "Inspect", "DurationUs": 12000000, "Item": "Резерв Ю"},
+    {"Id": "Смена батареи Ю", "Site": "Мастерская Ю", "Vehicle": "Вездеход Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея Ю"}
+  ]
+}

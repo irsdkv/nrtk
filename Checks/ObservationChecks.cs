@@ -12,14 +12,15 @@ static class ObservationChecks
         var station = build.StandaloneSensor(SensorChannel.Visual) with { Camera = new(100, 1, .5, .1) };
         Point origin = new(20, 80), target = new(40, 80);
         Episode Start(Build observer, Build? source = null, ActorProfile? owner = null,
-            ActorProfile? opponent = null, EnvironmentProfile? sky = null, bool wall = false, int seed = 1)
+            ActorProfile? opponent = null, EnvironmentProfile? sky = null, bool wall = false, int seed = 1,
+            PersonProfile[]? people = null)
         {
             var setup = scenario with
             {
                 Seed = seed, DurationUs = 4_000_000, Actors = [owner ?? actor, opponent ?? other],
                 Vehicles = [scenario.Vehicles[0] with { BuildId = observer.Id, Start = new(origin, 0) },
                     scenario.Vehicles[1] with { Start = new(target, 0) }],
-                Environment = sky ?? new(),
+                Environment = sky ?? new(), People = people ?? [],
                 Sites = wall ? [new("wall", SiteKind.Barrier, new(new(30, 80), 2, 4))] : []
             };
             return Episode.Load(Scenario.Write(new Catalog(2, [observer, source ?? build])), Scenario.Write(setup));
@@ -73,6 +74,22 @@ static class ObservationChecks
         Check.That(last.Self?.SampleUs > 0 && last.Contact == first.Contact &&
             last.ContactReceivedUs == first.ContactReceivedUs && delayed.Snapshot() == resumed.Snapshot(),
             "Missed readings must not refresh a stale area; in-flight signals survive a save.");
+
+        using var shift = Start(station with
+        {
+            Sensors = [new(SensorChannel.Visual, RangeM: 1e6, Automatic: new(Detect: 0))]
+        }, owner: actor with { Local = false, Human = true, Interpretation = new() },
+            people: [new(actor.Actor, actor.Side, true, false, 0, 0) { Rest = [new(500_000, 1_250_000, true)] }]);
+        shift.Advance(1);
+        Check.That(shift.View(actor.Actor) is { SelfReceivedUs: 750_000, Contact: null, Observations.Count: 0 },
+            "Delivery updates telemetry but a sleeping operator cannot interpret a signal.");
+        using var woken = Episode.Resume(shift.Snapshot());
+        shift.Advance(.5);
+        Check.That(shift.View(actor.Actor).Contact == null, "Waking cannot reinterpret an earlier failure.");
+        shift.Advance(.5);
+        woken.Advance(1);
+        Check.That(shift.View(actor.Actor).Observations is [{ ByOperator: true, SampleUs: 1_000_000 }] &&
+            shift.Snapshot() == woken.Snapshot(), "Only a fresh delivery after waking can be interpreted.");
 
         var knowledge = new Knowledge(actor.Actor, actor.Vehicle);
         var reading = new Reading(first.Self!, first.Contact, 1);

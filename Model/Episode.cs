@@ -339,7 +339,8 @@ public sealed partial class Episode : IDisposable
         // A grant may have been withdrawn during transmission. Never refresh a
         // delayed report from the current holder, only filter the saved values.
         var state = Filter(actor, reading.Self);
-        if (!known.Receive(reading with { Self = state }, NowUs, owner.Interpretation, random)) return;
+        var interpretation = owner.Human && !staff.CanAct(actor) ? null : owner.Interpretation;
+        if (!known.Receive(reading with { Self = state }, NowUs, interpretation, random)) return;
         controls.Observe(actor, state);
         if (state.Vehicle != owner.Vehicle)
         {

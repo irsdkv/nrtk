@@ -123,6 +123,10 @@ public sealed partial class Episode
             transport.Start();
             // Reserving a transmitter can change the availability of a shared bus.
             transport.Settle(delivery.Completed, delivery.Receive);
+            // Boundary operations can occupy the final power grant of an
+            // ongoing job even if transmission ends before the next step.
+            CheckWork();
+            ResolveSupport();
         }
         else
         {

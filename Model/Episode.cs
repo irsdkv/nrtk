@@ -198,8 +198,6 @@ public sealed partial class Episode
         if (NowUs == boundaryUs && NowUs != 0)
             foreach (var u in units) Apply(u);
         AdvanceLinks(startQueued: true);
-        CheckWork();
-        ResolveSupport();
 
         if (Finished)
             Results = Scenario.Goals.Select(Evaluate).ToArray();

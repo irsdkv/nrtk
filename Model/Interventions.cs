@@ -39,8 +39,6 @@ public sealed partial class Episode
         journal.Add(NowUs, "intervention", vehicle, enabled
             ? "Исследователь включил внешнее питание" : "Исследователь отключил внешнее питание");
         AdvanceLinks(startQueued: true);
-        CheckWork();
-        ResolveSupport();
     }
 
     public void CutLine(string vehicle, string line)
@@ -51,8 +49,6 @@ public sealed partial class Episode
         unit.Assembly.Design = unit.Design.Cut(connection);
         journal.Add(NowUs, "intervention", vehicle, $"Исследователь разорвал провод «{line}»");
         AdvanceLinks(startQueued: true);
-        CheckWork();
-        ResolveSupport();
     }
 
     public string? RequestMechanical(string vehicle, MechanicalCommand command)
@@ -76,8 +72,6 @@ public sealed partial class Episode
         if (problem == null)
         {
             AdvanceLinks(startQueued: true);
-            CheckWork();
-            ResolveSupport();
         }
         return problem;
     }

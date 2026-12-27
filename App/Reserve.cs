@@ -1,0 +1,252 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Battle
+{
+    private void ShowReserve()
+    {
+        var actor = perspectives[role]?.Actor;
+        if (actor == null && episode.PlayerSide != null) return;
+        ShowSheet($"Резерв   /   {actor ?? "Исследователь"}");
+        Put(new ColorRect { Color = new("edf1ec") }, 0, 76, 466, 684);
+
+        StockView Ledger() => actor == null ? episode.Inventory : episode.View(actor).Stock;
+        var ledger = Ledger();
+        var grants = (actor == null ? episode.Permissions : episode.View(actor).Permissions)
+            .Where(p => p.Key.Kind == PermissionKind.IssueStock && (actor == null || p.Key.Actor == actor))
+            .ToArray();
+        (string Warehouse, string Scope)[] scopes = ledger.Balances.Select(b => (b.Item.Warehouse, b.Item.Scope))
+            .Concat(grants.Select(p => (p.Key.Endpoint, p.Key.Scope!))).Distinct().ToArray();
+
+        OptionButton Choice(string name, int x, int y, int width)
+        {
+            var choice = Put(new OptionButton { Name = name, FitToLongestItem = false, ClipText = true }, x, y, width, 40);
+            Paint(choice, Ink, Colors.White);
+            choice.AddThemeFontSizeOverride("font_size", 16);
+            return choice;
+        }
+
+        static void Fill(OptionButton box, IEnumerable<string> rows, string empty, int selected = 0)
+        {
+            box.Clear();
+            foreach (var row in rows) box.AddItem(row);
+            box.Disabled = box.ItemCount == 0;
+            if (box.Disabled) box.AddItem(empty);
+            box.Select(Math.Clamp(selected, 0, box.ItemCount - 1));
+            box.TooltipText = box.Text;
+        }
+
+        CaptionAt("Склад и раздел", 24, 90, 417, 26, Teal, 17);
+        var section = Choice("StockScope", 24, 122, actor == null ? 418 : 241);
+        Fill(section, scopes.Select(s => $"{s.Warehouse}  /  {s.Scope}"), "Нет доступа к складам");
+        var read = SheetButton("Запросить учёт", 274, 122, 168);
+        read.Visible = actor != null;
+        CaptionAt("Ресурс и свободный остаток", 24, 172, 418, 26, Ink);
+        var resource = Choice("StockItem", 24, 201, 418);
+        CaptionAt("Кто распоряжается запасом", 24, 251, 418, 26, Ink);
+        var issuer = Choice("StockActor", 24, 280, 418);
+        CaptionAt("Получатель", 24, 330, 418, 26, Ink);
+        var destination = Choice("StockRecipient", 24, 359, 418);
+        var quantity = CaptionAt("Количество", 24, 409, 155, 26, Ink);
+        CaptionAt("Номер заявки", 188, 409, 254, 26, Ink);
+        var count = Put(new LineEdit { Name = "StockQuantity", Text = "1" }, 24, 438, 147, 40);
+        var id = Put(new LineEdit { Name = "StockNumber" }, 188, 438, 254, 40);
+        foreach (var field in new[] { count, id })
+        {
+            var box = new StyleBoxFlat { BgColor = Colors.White, BorderColor = Rule };
+            box.SetBorderWidthAll(1);
+            box.SetCornerRadiusAll(5);
+            box.SetContentMarginAll(8);
+            field.AddThemeStyleboxOverride("normal", box);
+            field.AddThemeStyleboxOverride("read_only", box);
+            field.AddThemeColorOverride("font_color", Ink);
+            field.AddThemeColorOverride("font_uneditable_color", Muted);
+            field.AddThemeColorOverride("caret_color", Teal);
+        }
+        var send = SheetButton("Отправить заявку", 24, 499, 418);
+        var status = CaptionAt("", 24, 547, 418, 75, Teal, 16);
+        status.Name = "StockStatus";
+        var last = CaptionAt("", 24, 629, 418, 112, Muted);
+        last.Name = "StockLast";
+
+        CaptionAt("Заявки и поставки", 490, 90, 644, 26, Teal, 20);
+        var orders = Choice("StockOrders", 490, 122, 458);
+        var cancel = SheetButton("Отменить", 961, 122, 173);
+        var info = Put(new RichTextLabel
+        {
+            Name = "StockInfo", SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        }, 490, 184, 646, 551);
+        info.AddThemeFontSizeOverride("normal_font_size", 17);
+        info.AddThemeColorOverride("default_color", Ink);
+        info.AddThemeConstantOverride("line_separation", 5);
+
+        StockBalance[] goods = [];
+        StockRequest[] requests = [];
+        StockBalance? SelectedBalance() => resource.Disabled ? null : goods[resource.Selected];
+        StockRequest? SelectedRequest() => orders.Disabled ? null : requests[orders.Selected];
+
+        void Render()
+        {
+            var balance = SelectedBalance();
+            var request = SelectedRequest();
+            bool canOrder = !episode.Finished && !issuer.Disabled;
+            read.Disabled = !canOrder;
+            send.Disabled = !canOrder || destination.Disabled || balance is not { Free: > 0 };
+            id.Editable = !send.Disabled;
+            count.Editable = !send.Disabled && balance?.Item.Quantity > 1;
+            cancel.Text = request?.Stage is StockStage.Reserved or StockStage.Preparing ? "Отменить" : "Вернуть";
+            cancel.Disabled = !canOrder || request == null || request.Stage is StockStage.Returned or
+                StockStage.Returning or StockStage.Used or StockStage.Cancelled;
+            var receipt = actor != null ? ledger.Last : issuer.Disabled ? null : episode.View(issuer.Text).Stock.Last;
+            last.Text = receipt == null ? "" :
+                $"{receipt.Warehouse} · {receipt.Id}\nЗапрос в {At(receipt.SentUs)} · " +
+                (receipt.ReceivedUs is { } at ? $"ответ в {At(at)}\n{receipt.Answer}" : "ответ не получен");
+            status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
+                : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
+                : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
+                : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
+                : balance.Free == 0 ? "Свободного остатка нет."
+                : "Повтор с тем же номером не создаёт новую поставку.";
+            status.AddThemeColorOverride("font_color", Muted);
+            ReserveInfo(info, actor == null, balance, request);
+        }
+
+        void ChooseResource(string? orderId = null)
+        {
+            var balance = SelectedBalance();
+            var item = balance?.Item;
+            Fill(destination, ledger.Destinations.Where(d => d.Item == item?.Id).Select(d => d.Recipient), "Нет маршрутов");
+            quantity.Text = item == null ? "Количество" : $"Кол-во, {item.Unit}";
+            count.Text = "1";
+            id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
+            requests = [.. ledger.Requests.Where(r => r.Order.Item == item?.Id).Reverse()];
+            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {StockRequest.Label(r.Stage)}"),
+                "Заявок нет", Array.FindIndex(requests, r => r.Order.Id == orderId));
+            Render();
+        }
+
+        void ChooseSection(int itemIndex = 0, int actorIndex = 0, string? orderId = null)
+        {
+            var (warehouse, scope) = section.Disabled ? default : scopes[section.Selected];
+            goods = [.. ledger.Balances.Where(b => b.Item.Warehouse == warehouse && b.Item.Scope == scope)];
+            Fill(resource, goods.Select(b => $"{b.Item.Id}   ·   {b.Free} {b.Item.Unit}"), "Нет сведений о запасах", itemIndex);
+            Fill(issuer, grants.Where(p => p.Allowed && p.Key.Endpoint == warehouse && p.Key.Scope == scope)
+                .Select(p => p.Key.Actor), "Нет разрешения на выдачу", actorIndex);
+            ChooseResource(orderId);
+        }
+
+        void Submit(string? problem, string? orderId)
+        {
+            if (problem == null)
+            {
+                ledger = Ledger();
+                // A second click must keep even a user-edited number and recipient.
+                string number = id.Text, amount = count.Text;
+                int recipient = destination.Selected;
+                ChooseSection(resource.Selected, issuer.Selected, orderId);
+                if (number.Length > 0)
+                {
+                    id.Text = number;
+                    count.Text = amount;
+                    destination.Select(recipient);
+                }
+            }
+            var reply = actor == null && !issuer.Disabled ? episode.View(issuer.Text).Stock.Last : ledger.Last;
+            status.Text = problem ?? reply?.Answer ?? "Запрос отправлен. Продолжите бой для доставки.";
+            status.AddThemeColorOverride("font_color", problem == null ? Teal : Red);
+        }
+
+        read.Pressed += () =>
+        {
+            var (warehouse, scope) = scopes[section.Selected];
+            Submit(episode.ReadStock(issuer.Text, warehouse, scope), null);
+        };
+        send.Pressed += () =>
+        {
+            var item = SelectedBalance()!.Item;
+            if (!int.TryParse(count.Text, out int amount) || amount < 1 || string.IsNullOrWhiteSpace(id.Text))
+            {
+                Submit("Укажите целое положительное количество и номер заявки.", null);
+                return;
+            }
+            var order = new StockOrder(id.Text, item.Warehouse, item.Id, destination.Text, amount);
+            Submit(episode.RequestStock(issuer.Text, order), order.Id);
+        };
+        cancel.Pressed += () =>
+        {
+            var order = SelectedRequest()!.Order;
+            Submit(episode.RequestStock(issuer.Text, order with { Cancel = true }), order.Id);
+        };
+        section.ItemSelected += _ => ChooseSection();
+        resource.ItemSelected += _ => ChooseResource();
+        issuer.ItemSelected += _ => Render();
+        orders.ItemSelected += _ => Render();
+        ChooseSection();
+        if (!resource.Disabled) resource.GrabFocus();
+        else if (!read.Disabled) read.GrabFocus();
+    }
+
+    private void ReserveInfo(RichTextLabel info, bool world, StockBalance? balance, StockRequest? request)
+    {
+        info.Clear();
+        void Heading(string text)
+        {
+            info.PushColor(Teal);
+            info.PushFont(bold);
+            info.AddText(text + "\n");
+            info.Pop();
+            info.Pop();
+        }
+        void Line(string text) => info.AddText(text + "\n");
+
+        if (balance == null)
+        {
+            Heading(world ? "Запасы не заданы" : "Сведений о запасе нет");
+            Line(world ? "Состав резерва задаётся при подготовке сценария."
+                : "Здесь видны только собственный учёт актора и доставленные ему сведения.");
+            return;
+        }
+
+        var item = balance.Item;
+        Heading($"{StockItem.Label(item.Kind)}   /   {item.Id}");
+        Line((world ? "Фактическое состояние" : "Последние сведения") + $"   ·   {At(balance.ObservedUs)}");
+        Line($"На складе {balance.Stored} {item.Unit}   ·   Резерв {balance.Reserved}   ·   Свободно {balance.Free}");
+        if (item.Spare is { } spare)
+        {
+            Line($"Экземпляр {spare.Serial}   ·   Прочность {spare.Durability:0.##}");
+            if (item.Kind == StockKind.Battery) Line($"Заряд {spare.EnergyUj / 3_600_000_000m:0.###} Вт·ч");
+            if (spare.OutageUntilUs > balance.ObservedUs) Line($"Отказ до {At(spare.OutageUntilUs)}");
+        }
+        if (request != null)
+        {
+            var o = request.Order;
+            Heading($"\n{StockRequest.Label(request.Stage)}   ·   {At(request.ChangedUs)}");
+            Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
+            Line($"По заявке {o.Quantity} {item.Unit}   ·   Израсходовано {o.Quantity - request.Remaining} {item.Unit}");
+            if (request.Reason != null) Line(request.Reason);
+            if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
+                Line($"Конец текущего этапа в {At(trip.DueUs)}");
+        }
+        if (!world) return;
+        string side = episode.Scenario.Boards.Single(b => b.Address == item.Warehouse).Side;
+        var jobs = episode.Jobs.Where(j => episode.Scenario.SideOf(j.Order.Vehicle) == side).ToArray();
+        if (jobs.Length > 0) Heading("\nОбслуживание стороны   /   " + side);
+        foreach (var j in jobs)
+        {
+            string state = j.Stage switch
+            {
+                WorkStage.Waiting => "в очереди", WorkStage.Working => "в работе",
+                WorkStage.Completed => "завершено", _ => "отменено"
+            };
+            Line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
+                (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
+        }
+        var people = episode.People.Where(p => p.Side == side).ToArray();
+        if (people.Length > 0) Heading("\nЛюди   /   " + side);
+        foreach (var p in people)
+            Line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
+                (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
+                $" · утомление {p.Fatigue:P0}");
+    }
+}

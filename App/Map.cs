@@ -15,6 +15,9 @@ public partial class Battle
 
     private void MapControls()
     {
+        var reserve = MakeButton("Резерв · R", 152, 718, 129, 32, ShowReserve);
+        reserve.TooltipText = "Запасы, заявки, поставки и работы · Пауза";
+        Paint(reserve, Teal, Colors.White);
         grid = MakeButton("Сетка", 290, 718, 76, 32, () => { showGrid = !showGrid; RefreshControls(); });
         tasks = MakeButton("Задача", 373, 718, 81, 32, () => { showTask = !showTask; RefreshControls(); });
         shapes = MakeButton("Контуры", 461, 718, 94, 32, () => { contours = !contours; RefreshControls(); });
@@ -104,7 +107,6 @@ public partial class Battle
         DrawRect(new Rect2(22, 731, 20 * ScaleM, 6), Ink);
         DrawRect(new Rect2(22 + 10 * ScaleM, 732, 10 * ScaleM - 1, 4), Colors.White);
         Text(101, 739, "20 м", 13, Ink, true);
-        Text(145, 739, $"Горизонтали {Relief.Interval} м", 14, Ink);
         foreach (var (pixel, height) in relief.Labels)
         {
             Vector2 at = Origin + pixel;
@@ -207,6 +209,7 @@ public partial class Battle
         DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), new Color("fffdf4"));
         DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), Ink, false, 1);
         Text(96, 182, "Условные знаки", 21, Ink, true);
+        Text(300, 181, $"Горизонтали {Relief.Interval} м", 14, Muted);
         Text(470, 181, "Esc  ·  Закрыть", 14, Muted);
         DrawLandmark(LandmarkKind.Tree, new(114, 217), 12);
         DrawLandmark(LandmarkKind.House, new(114, 253), 12);

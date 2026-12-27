@@ -294,6 +294,7 @@ public partial class Battle
             case Key.F2: ShowWorkshop(); break;
             case Key.F3: ShowWorkshop(true); break;
             case Key.F5: Save(); break;
+            case Key.R: ShowReserve(); break;
             case Key.F9: LoadBattle(); break;
             case >= Key.Key1 and <= Key.Key9:
                 int index = (int)(key.Keycode - Key.Key1);

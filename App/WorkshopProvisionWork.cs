@@ -1,0 +1,118 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private void WorkshopForm()
+    {
+        var sites = scenario.WorkSites.Where(s => s.Side == Side).ToArray();
+        provisionRow = Math.Min(provisionRow, sites.Length);
+        Labeled($"Мастерская · {Side}", Navigate("WorkSite", [.. sites.Select(s => s.Id), "+ Новая мастерская"],
+            provisionRow, i => provisionRow = i));
+        var current = sites.ElementAtOrDefault(provisionRow);
+        var name = current == null ? Entry("Название мастерской", "") : null;
+        var slots = Entry("Рабочих мест, шт.", (current?.Slots ?? 1).ToString());
+        var location = SelectField("Где работает техник", ["Вне карты", .. Fleet], Array.IndexOf(Fleet, current?.Vehicle) + 1);
+        Note("На каждую работу нужен свободный техник в выбранном месте. Квалификация и место работы задаются в «Люди и смены».");
+        if (current != null)
+            form.AddChild(Act("Удалить мастерскую", () =>
+            {
+                if (scenario.WorkOrders.Any(w => w.Site == current.Id))
+                    throw new InvalidDataException("Сначала перенесите или удалите работы этой мастерской.");
+                UpdatePlan(scenario with { WorkSites = scenario.WorkSites.Where(s => s != current).ToArray() });
+            }));
+        readPlan = () =>
+        {
+            string id = current?.Id ?? name!.Text.Trim();
+            if (id == "" || scenario.WorkSites.Any(s => s != current && s.Id == id))
+                throw new InvalidDataException("Укажите свободное название мастерской.");
+            int capacity = Parse<int>(slots.Text, "Рабочих мест");
+            if (capacity <= 0) throw new InvalidDataException("Нужно хотя бы одно рабочее место.");
+            var next = new WorkSite(id, Side, capacity, location.Selected == 0 ? null : location.Text);
+            UpdatePlan(scenario with { WorkSites = current == null ? [.. scenario.WorkSites, next] :
+                scenario.WorkSites.Select(s => s == current ? next : s).ToArray() });
+        };
+    }
+
+    private void WorkForm()
+    {
+        var sites = scenario.WorkSites.Where(s => s.Side == Side).Select(s => s.Id).ToArray();
+        if (sites.Length == 0) { Note("Сначала добавьте мастерскую этой стороны."); return; }
+        var jobs = scenario.WorkOrders.Where(w => sites.Contains(w.Site)).ToArray();
+        provisionRow = Math.Min(provisionRow, jobs.Length);
+        Labeled($"Работа · {Side}", Navigate("WorkOrder", [.. jobs.Select(w =>
+            $"{w.Id} · {WorkOrder.Label(w.Kind)} · {w.Vehicle}"), "+ Новая работа"], provisionRow, i => provisionRow = i));
+        var current = jobs.ElementAtOrDefault(provisionRow);
+        var name = current == null ? Entry("Название работы", "") : null;
+        var site = SelectField("Мастерская", sites, current == null ? 0 : Array.IndexOf(sites, current.Site));
+        var fleet = Fleet;
+        var vehicle = SelectField("Обслужить", fleet, current == null ? 0 : Array.IndexOf(fleet, current.Vehicle));
+        var kinds = Enum.GetValues<WorkKind>();
+        var kind = SelectField("Вид работы", kinds.Select(WorkOrder.Label), Array.IndexOf(kinds, current?.Kind ?? WorkKind.Inspect));
+        var target = SelectField("Часть · поставка", [], -1);
+        var time = Entry("Базовое время, с", Seconds(current?.DurationUs ?? 1_000_000));
+        var hint = Text("", 15, Muted);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(hint);
+        var builds = ReadyBuilds;
+        var items = scenario.Stock.Where(i => scenario.Boards.Any(b => b.Side == Side && b.Address == i.Warehouse) &&
+            !jobs.Any(w => w != current && w.Item == i.Id)).ToArray();
+        var options = new List<(string Part, string? Item)>();
+        void Choices()
+        {
+            target.Clear();
+            options.Clear();
+            if (scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle.Text) is not { } unit ||
+                builds.FirstOrDefault(b => b.Id == unit.BuildId && b.Version == unit.Version) is not { } build)
+            {
+                hint.Text = "Выберите доступную версию в «Состав и размещение».";
+                return;
+            }
+            var operation = kinds[kind.Selected];
+            bool reserve = scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == unit.Vehicle);
+            foreach (var part in build.Design.Parts)
+            foreach (var item in items.Cast<StockItem?>().Prepend(null))
+            {
+                if (item == null && reserve || !WorkOrder.Accepts(build, part, operation, item, unit.Vehicle)) continue;
+                options.Add((part.Id, item?.Id));
+                target.AddItem($"{WorkshopNames.Part(build.Design, part.Id)} · {item?.Id ?? "без поставки"}");
+            }
+            int index = current != null && current.Kind == operation && current.Vehicle == unit.Vehicle
+                ? options.IndexOf((current.Part, current.Item)) : 0;
+            if (options.Count > 0) target.Select(index);
+            hint.Text = operation switch
+            {
+                WorkKind.Repair => "На ремонт уходит одна единица материала со склада.",
+                WorkKind.Replace => "Нужна сменная часть той же сборки и версии. Снятая часть возвращается на склад.",
+                WorkKind.Install => "Для установки нужен закрепляемый груз на борту.",
+                WorkKind.Charge => "Для зарядки нужны батарея с подключением питания и доступная мощность.",
+                _ => "Проверка завершается только на исправной части."
+            };
+            if (options.Count == 0) hint.Text = "Нет подходящей части или свободного запаса. " + hint.Text;
+            else if (index < 0) hint.Text = "Прежняя часть или поставка не подходит. Выберите другую.";
+        }
+        Choices();
+        vehicle.ItemSelected += _ => Choices();
+        kind.ItemSelected += _ => Choices();
+        Note("Работа без поставки ставится в очередь при старте. Для работы с поставкой нужна заявка по расписанию или в бою. Утомление и ночь увеличивают время.");
+        if (current != null) form.AddChild(Act("Удалить работу", () =>
+            UpdatePlan(scenario with { WorkOrders = scenario.WorkOrders.Where(w => w != current).ToArray() })));
+        readPlan = () =>
+        {
+            string id = current?.Id ?? name!.Text.Trim();
+            if (id == "" || scenario.WorkOrders.Any(w => w != current && w.Id == id))
+                throw new InvalidDataException("Укажите свободное название работы.");
+            long duration = Micros(time, "Базовое время");
+            if (duration <= 0) throw new InvalidDataException("Укажите положительное время работы.");
+            if (target.Selected < 0) throw new InvalidDataException("Выберите совместимую часть и поставку.");
+            var (part, item) = options[target.Selected];
+            if (item != null && !items.Any(i => i.Id == item && i.Kind == StockKind.Equipment) &&
+                scenario.Deliveries.Any(d => d.Order.Item == item && d.Order.Recipient != vehicle.Text))
+                throw new InvalidDataException("В расписании выберите получателем этой поставки обслуживаемую машину.");
+            var job = new WorkOrder(id, site.Text, vehicle.Text, part, kinds[kind.Selected], duration, item);
+            UpdatePlan(scenario with { WorkOrders = current == null ? [.. scenario.WorkOrders, job] :
+                scenario.WorkOrders.Select(w => w == current ? job : w).ToArray() });
+        };
+    }
+}

@@ -9,16 +9,18 @@ public partial class Workshop
     private void Provision()
     {
         var warehouse = scenario.Boards.FirstOrDefault(b => b.Side == Side)?.Address;
-        if (warehouse == null)
+        void WithWarehouse(Action<string> draw)
         {
-            Note("Для склада нужен сервис стороны. Откройте «Связь и данные» → «Общая картина».");
-            return;
+            if (warehouse != null) draw(warehouse);
+            else Note("Для склада нужен сервис стороны. Откройте «Связь и данные» → «Общая картина».");
         }
         (string Name, Action Draw)[] pages =
         [
-            ("Склад и резерв", () => StockForm(warehouse)),
-            ("Маршруты", () => RouteForm(warehouse)),
-            ("Расписание поставок", () => DeliveryForm(warehouse)),
+            ("Склад и резерв", () => WithWarehouse(StockForm)),
+            ("Маршруты", () => WithWarehouse(RouteForm)),
+            ("Расписание поставок", () => WithWarehouse(DeliveryForm)),
+            ("Мастерские", WorkshopForm),
+            ("Работы", WorkForm),
         ];
         Labeled("Снабжение", Navigate("ProvisionSection", pages.Select(p => p.Name), provisionTab,
             i => { provisionTab = i; provisionRow = 0; }));

@@ -6,8 +6,21 @@ using System.Text.Json;
 
 namespace Nrtk;
 
+// Session GUIDs only route replies to live processes. Cycle, attempt and
+// actor identify the issued call in this branch, including skips and retries.
+public sealed record DecisionEvidence(long Cycle, int Attempt, string? Memory, ProgramReply? Reply)
+{
+    public bool Equals(DecisionEvidence? other) => other != null && Cycle == other.Cycle &&
+        Attempt == other.Attempt && Memory == other.Memory && (Reply == other.Reply ||
+            Reply != null && other.Reply != null && Reply.Reason == other.Reply.Reason &&
+            Reply.Memory == other.Reply.Memory && Reply.Actions.SequenceEqual(other.Reply.Actions));
+
+    public override int GetHashCode() => HashCode.Combine(Cycle, Attempt, Memory, Reply?.Reason, Reply?.Memory);
+}
+
 public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
-    string Detail, long? CommandId, string? Audience, ActorView? Input = null, Command? Request = null);
+    string Detail, long? CommandId, string? Audience, ActorView? Input = null, Command? Request = null,
+    DecisionEvidence? Decision = null);
 
 public sealed partial class Journal : IDisposable
 {
@@ -61,21 +74,29 @@ public sealed partial class Journal : IDisposable
         {
             get
             {
-                if ((uint)i >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(i));
-                if (actor == null) return log.Read(i / Capacity).All[i % Capacity];
-
-                int page = ends.BinarySearch(i + 1);
-                if (page < 0) page = ~page;
-                var batch = page == ends.Count ? log.tail : log.Read(pageNumbers[page]);
-                var entry = batch.Visible[actor][page == 0 ? i : i - ends[page - 1]];
-                // Hidden events must not leave gaps in the participant's timeline.
-                return entry with
-                {
-                    Order = i + 1,
-                    CommandId = entry.CommandId is long id ? Message.Number(id) : null,
-                    Request = entry.Request is { } c ? c with { Id = Message.Number(c.Id) } : null
-                };
+                var entry = At(i);
+                // Keep mutable action arrays private to the journal.
+                if (entry.Decision is not { Reply: { Actions.Length: > 0 } reply } decision) return entry;
+                return entry with { Decision = decision with { Reply = reply with { Actions = [.. reply.Actions] } } };
             }
+        }
+
+        private Entry At(int i)
+        {
+            if ((uint)i >= (uint)Count) throw new ArgumentOutOfRangeException(nameof(i));
+            if (actor == null) return log.Read(i / Capacity).All[i % Capacity];
+
+            int page = ends.BinarySearch(i + 1);
+            if (page < 0) page = ~page;
+            var batch = page == ends.Count ? log.tail : log.Read(pageNumbers[page]);
+            var entry = batch.Visible[actor][page == 0 ? i : i - ends[page - 1]];
+            // Hidden events must not leave gaps in the participant's timeline.
+            return entry with
+            {
+                Order = i + 1,
+                CommandId = entry.CommandId is long id ? Message.Number(id) : null,
+                Request = entry.Request is { } c ? c with { Id = Message.Number(c.Id) } : null
+            };
         }
 
         public IEnumerator<Entry> GetEnumerator()
@@ -86,11 +107,12 @@ public sealed partial class Journal : IDisposable
     }
 
     public void Add(long timeUs, string kind, string source, string detail,
-        long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null)
+        long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null,
+        DecisionEvidence? decision = null)
     {
         if (timeUs < 0 || tail.All.Count > 0 && tail.All[^1].TimeUs > timeUs)
             throw new ArgumentOutOfRangeException(nameof(timeUs));
-        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request));
+        Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request, decision));
     }
 
     private void Append(Entry entry)
@@ -161,7 +183,8 @@ public sealed partial class Journal : IDisposable
     // inbox is shared across pages: time and a prefix length pin exactly what
     // the program knew, even when more mail arrived in that same model instant.
     private sealed record Row(Entry Event, string? Actor = null, long At = 0, int Inbox = 0,
-        Measurements? Reading = null);
+        Measurements? Reading = null, int Before = 0, int After = 0);
+    private sealed record Block(Row[] Rows, string[] Memory);
 
     // A fresh sample must not also write the actor's whole profile, tasks and grants.
     private sealed record Measurements(Telemetry? Self, long? SelfReceivedUs, Contact? Contact,
@@ -178,9 +201,26 @@ public sealed partial class Journal : IDisposable
     private static byte[] Pack(Batch batch)
     {
         var previous = new Dictionary<string, ActorView>();
+        // Program memory is opaque. Intern it within the page, including the
+        // common case where the reply returns the same memory unchanged.
+        var memory = new Dictionary<string, int>();
+        int Index(string? value)
+        {
+            if (value == null) return 0;
+            memory.TryAdd(value, memory.Count + 1);
+            return memory[value];
+        }
         Row Freeze(Entry entry)
         {
             if (entry.Input is not { } view) return new(entry);
+            int before = 0, after = 0;
+            if (entry.Decision is { } decision)
+            {
+                before = Index(decision.Memory);
+                after = Index(decision.Reply?.Memory);
+                var reply = decision.Reply is { } r ? r with { Memory = null } : null;
+                entry = entry with { Decision = decision with { Memory = null, Reply = reply } };
+            }
             var stripped = view with { Inbox = [], NowUs = 0 };
             var prior = previous.GetValueOrDefault(view.Actor);
             previous[view.Actor] = stripped;
@@ -188,13 +228,16 @@ public sealed partial class Journal : IDisposable
             if (prior != null && prior != stripped)
                 reading = new(view.Self, view.SelfReceivedUs, view.Contact, view.ContactReceivedUs,
                     view.Observations, view.Peers, view.Streams);
-            if (prior == null || reading != null && reading.Apply(prior) != stripped)
-                return new(entry with { Input = stripped }, view.Actor, view.NowUs, view.Inbox.Count);
-            return new(entry with { Input = null }, view.Actor, view.NowUs, view.Inbox.Count, reading);
+            bool full = prior == null || reading != null && reading.Apply(prior) != stripped;
+            return new(entry with { Input = full ? stripped : null }, view.Actor, view.NowUs, view.Inbox.Count,
+                full ? null : reading, before, after);
         }
+        var rows = batch.All.Select(Freeze).ToArray();
+        var states = new string[memory.Count];
+        foreach (var (value, index) in memory) states[index - 1] = value;
         using var buffer = new MemoryStream();
         using (var gzip = new GZipStream(buffer, CompressionLevel.Fastest, leaveOpen: true))
-            JsonSerializer.Serialize(gzip, batch.All.Select(Freeze));
+            JsonSerializer.Serialize(gzip, new Block(rows, states));
         return buffer.ToArray();
     }
 
@@ -203,11 +246,18 @@ public sealed partial class Journal : IDisposable
         using var gzip = new GZipStream(new MemoryStream(bytes), CompressionMode.Decompress);
         var previous = new Dictionary<string, ActorView>();
         var batch = new Batch();
-        foreach (var row in JsonSerializer.Deserialize<Row[]>(gzip)!)
+        var block = JsonSerializer.Deserialize<Block>(gzip)!;
+        string? Memory(int index) => index == 0 ? null : block.Memory[index - 1];
+        foreach (var row in block.Rows)
         {
             var e = row.Event;
             if (row.Actor is { } actor)
             {
+                if (e.Decision is { } decision)
+                {
+                    var reply = decision.Reply is { } r ? r with { Memory = Memory(row.After) } : null;
+                    e = e with { Decision = decision with { Memory = Memory(row.Before), Reply = reply } };
+                }
                 var view = e.Input ?? previous[actor];
                 if (row.Reading != null) view = row.Reading.Apply(view);
                 previous[actor] = view;

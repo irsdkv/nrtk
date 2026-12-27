@@ -5,6 +5,7 @@ namespace Nrtk;
 public partial class Battle
 {
     private Label sessionState = null!;
+    private Button results = null!;
     private Action? updatePrograms;
 
     private string GroupState()
@@ -31,6 +32,8 @@ public partial class Battle
         var button = MakeButton("Сеанс", 708, 729, 89, 29, ShowSession);
         Paint(button, Teal, Colors.White);
         button.TooltipText = "Программы, паузы и восстановление";
+        results = MakeButton("Итоги", 1056, 729, 81, 29, ShowResults);
+        Paint(results, Teal, Colors.White);
         sessionState = new Label
         {
             Name = "SessionState", Position = new(806, 727), Size = new(331, 33),
@@ -54,6 +57,7 @@ public partial class Battle
         bool playerResult = episode.Finished && episode.PlayerSide != null;
         string text = playerResult ? GroupState() : $"{mode}   ·   {GroupState()}";
         if (sessionState.Text == text) return;
+        sessionState.Size = new(episode.Finished ? 243 : 331, 33);
         sessionState.Text = sessionState.TooltipText = text;
         sessionState.AddThemeFontSizeOverride("font_size", playerResult ? 13 : 14);
         sessionState.AddThemeConstantOverride("line_spacing", 0);

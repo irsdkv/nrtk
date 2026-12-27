@@ -17,7 +17,7 @@ public partial class Battle
         AddChild(sheet);
         Put(new ColorRect { Color = Ink }, 0, 0, 1160, 76);
         CaptionAt(title, 24, 17, 730, 42, Colors.White, 22);
-        CaptionAt($"Пауза   ·   {At(episode.NowUs)}", 766, 17, 210, 42, Mint, 17);
+        CaptionAt($"{(episode.Finished ? "Завершён" : "Пауза")}   ·   {At(episode.NowUs)}", 766, 17, 210, 42, Mint, 17);
         SheetButton("К карте  ›", 987, 18, 150, CloseSheet);
     }
 

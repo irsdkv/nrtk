@@ -329,6 +329,7 @@ public partial class Battle
 
     private void RefreshControls()
     {
+        if (results != null) results.Visible = episode.Finished;
         play.Text = episode.Finished ? "Ещё раз" : NeedsProgram ? "Подключить" : !episode.Paused ? "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
         for (int i = 0; i < speeds.Length; i++)

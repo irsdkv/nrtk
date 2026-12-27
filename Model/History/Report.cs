@@ -10,8 +10,9 @@ public sealed partial class Episode
     // Bump when simulation rules change, independently of the archive format.
     private const string ModelVersion = "nrtk-2";
     private static double GroupWaitSeconds => DecisionCycle.Limit.TotalSeconds;
-    public string RunDescription => FormattableString.Invariant(
-        $"модель {ModelVersion} · {(Cycle.Mode == DecisionMode.Comparison ? "сравнение" : "интерактивная игра")} · ожидание группы до {GroupWaitSeconds} с");
+    public string RunDescription => Cycle.Mode == DecisionMode.Comparison
+        ? FormattableString.Invariant($"модель {ModelVersion} · сравнение · порог {GroupWaitSeconds} с, ждём всех")
+        : FormattableString.Invariant($"модель {ModelVersion} · интерактивная игра · ожидание группы до {GroupWaitSeconds} с");
 
     public void WriteSummary(Stream stream) => WriteReport(stream, full: false);
     public void WriteReport(Stream stream) => WriteReport(stream, full: true);

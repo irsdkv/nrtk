@@ -29,6 +29,7 @@ public partial class Workshop
         var builds = ReadyBuilds;
         var version = SelectField("Сборка и версия", builds.Select(Caption), current == null ? 0 :
             Array.FindIndex(builds, b => b.Id == current.BuildId && b.Version == current.Version));
+        var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
         var point = Coordinates(current?.Start.Position);
         var heading = Entry("Курс, рад", current?.Start.Heading.ToString() ?? "0");
         var terrain = new Terrain(scenario.Map);
@@ -58,6 +59,7 @@ public partial class Workshop
                 // The compact one-machine goal continues to name only the original machine.
                 next = next with { Goals = scenario.Goals.Select(g => g.Side == Side && g.Vehicles == null
                     ? g with { Vehicles = Fleet } : g).ToArray() };
+                if (radio != null) next = radio(next, vehicle, build);
                 next = next.ExplicitControl();
             }
             placementId = id;

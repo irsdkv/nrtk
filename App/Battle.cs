@@ -264,6 +264,7 @@ public partial class Battle : Control
             using var stream = ReportFile(report);
             episode.WriteReport(stream);
         }
+        if (archiveView) report = summary = null;
         if (auto) GetTree().Quit();
     }
 

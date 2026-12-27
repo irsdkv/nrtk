@@ -1,0 +1,86 @@
+{
+  "Sites": [
+    {"Id": "Заслон", "Kind": "Barrier", "Body": {"Center": {"X": 72, "Y": 76}, "Radius": 1, "Height": 2}},
+    {"Id": "Датчик", "Kind": "Tripwire", "Body": {"Center": {"X": 32, "Y": 83}, "Radius": 0.8, "Height": 1}, "Hazard": {"DamagePerEnergy": 0, "OutageUs": 1000000}}
+  ],
+  "Environment": {
+    "StartSecond": 64795,
+    "DayLight": 1,
+    "NightLight": 0.2,
+    "Weather": [
+      {"AtUs": 3000000, "Fog": 0.25, "Clouds": 0, "CloudBaseM": 10},
+      {"AtUs": 7000000, "Fog": 0.2, "Clouds": 0.45, "CloudBaseM": 2},
+      {"AtUs": 12000000, "Fog": 0, "Clouds": 0, "CloudBaseM": 10}
+    ]
+  },
+  "GridPowerAvailable": false,
+  "Format": 1,
+  "Map": "valley-1",
+  "Seed": 42,
+  "DurationUs": 60000000,
+  "IntervalUs": 1000000,
+  "CommandLifetimeUs": 5000000,
+  "Vehicles": [
+    {"Vehicle": "Атлас", "BuildId": "Гранит", "Version": 1, "Start": {"Position": {"X": 21, "Y": 85}, "Heading": -0.7}},
+    {"Vehicle": "Вега", "BuildId": "Гранит", "Version": 1, "Start": {"Position": {"X": 139, "Y": 75}, "Heading": 2.5}},
+    {"Vehicle": "Стриж", "BuildId": "Сокол", "Version": 1, "Start": {"Position": {"X": 18, "Y": 80}, "Heading": 0}},
+    {"Vehicle": "Чиж", "BuildId": "Ласточка", "Version": 1, "Start": {"Position": {"X": 142, "Y": 84}, "Heading": 3.141592653589793}},
+    {"Vehicle": "Заря", "BuildId": "Свет", "Version": 1, "Start": {"Position": {"X": 34, "Y": 46}, "Heading": 0}},
+    {"Vehicle": "Дозор", "BuildId": "Детектор шума", "Version": 1, "Start": {"Position": {"X": 54, "Y": 46}, "Heading": 3.141592653589793}}
+  ],
+  "Actors": [
+    {"Side": "Север", "Actor": "Альфа", "Vehicle": "Атлас", "Destination": {"X": 61, "Y": 78}, "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false},
+    {"Side": "Юг", "Actor": "Бета", "Vehicle": "Вега", "Destination": {"X": 99, "Y": 82}, "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false},
+    {
+      "Side": "Север",
+      "Actor": "Ястреб",
+      "Vehicle": "Стриж",
+      "Destination": {"X": 109, "Y": 80},
+      "CanDrive": true,
+      "CanUsePayload": false,
+      "MaxAgeUs": 3000000,
+      "Local": true,
+      "Flight": {"Mode": "Wing", "Speed": 5, "Climb": 1, "Launch": "Vertical"},
+      "CruiseAltitudeM": 5,
+      "Interpretation": {"Detect": 0.9, "Classify": 0.8, "Locate": 0.9}
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Искра",
+      "Vehicle": "Чиж",
+      "Destination": {"X": 45, "Y": 84},
+      "CanDrive": true,
+      "CanUsePayload": false,
+      "MaxAgeUs": 3000000,
+      "Local": true,
+      "Flight": {"Mode": "Hover", "Speed": 4, "Climb": 1, "Launch": "Vertical"},
+      "CruiseAltitudeM": 5
+    },
+    {
+      "Side": "Север",
+      "Actor": "Маяк",
+      "Vehicle": "Заря",
+      "Destination": {"X": 34, "Y": 46},
+      "CanDrive": false,
+      "CanUsePayload": true,
+      "MaxAgeUs": 3000000,
+      "Local": true,
+      "FieldTarget": {"X": 80, "Y": 80, "Z": 10}
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Эхо",
+      "Vehicle": "Дозор",
+      "Destination": {"X": 54, "Y": 46},
+      "CanDrive": false,
+      "CanUsePayload": false,
+      "MaxAgeUs": 3000000,
+      "Local": true,
+      "Interpretation": {"Detect": 1, "Classify": 0, "Locate": 1}
+    }
+  ],
+  "Goals": [
+    {"Side": "Север", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Атлас"]},
+    {"Side": "Юг", "Center": {"X": 80, "Y": 80}, "RadiusM": 25, "Function": "Payload", "Vehicles": ["Вега"]}
+  ]
+}

@@ -6,6 +6,8 @@ namespace Nrtk;
 public sealed partial record Build(string Id, int Version, AssemblyProfile Assembly, DriveProfile Drive,
     CameraProfile Camera, EffectProfile Effect, RadioProfile Radio, AssemblyDesign Design)
 {
+    [JsonIgnore] internal double DriveFloorWatts => Flight == null ? Drive.IdleWatts : 0;
+
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Id) || Version <= 0)
@@ -13,9 +15,13 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         if (Design == null) throw new InvalidDataException("Не задан состав сборки.");
         Assembly.Validate(fixedBattery: false);
         Drive.Validate();
+        Flight?.Validate(Drive.MaxWatts);
+        Launch?.Validate(this);
         Camera.Validate();
         Radio.Validate();
         Design.Validate();
+        if (Flight != null && Design.Parts.Any(p => Design.Towed(p.Id)))
+            throw new InvalidDataException("Воздушный аппарат не может буксировать груз по земле. Перенесите груз на борт.");
         Equipment.Validate(this);
         Payload.Validate(this);
     }

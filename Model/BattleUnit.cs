@@ -99,7 +99,7 @@ internal sealed partial class BattleUnit
         if (function == FunctionKind.Camera &&
             !Design.Linked(part.Id, Design.Owner(FunctionKind.Controller)!.Id, Service.Data, id => Online(id, power)))
             return "Нет канала данных камеры";
-        if (function == FunctionKind.Drive && power.DriveWatts <= Build.Drive.IdleWatts)
+        if (function == FunctionKind.Drive && power.DriveWatts <= Build.DriveFloorWatts)
             return "Не хватает мощности";
         return null;
     }

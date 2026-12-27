@@ -63,7 +63,7 @@ public sealed class Equipment
     private readonly HashSet<FunctionKind> disabled = [];
     private readonly Dictionary<string, PowerProfile> profiles;
     private readonly string[] consumers;
-    private readonly DriveProfile? drive;
+    private readonly Build? build;
     // A generator stores its unspent fuel in equivalent µJ, including idle cost.
     // This avoids repeated rounding to/from ml across steps and checkpoints.
     private readonly Dictionary<string, decimal> remaining = [];
@@ -77,15 +77,15 @@ public sealed class Equipment
         Assembly.Design.Installed(p.Key)).Sum(p => p.Value);
 
     public Equipment(AssemblyProfile profile) : this(profile, new("", AssemblyDesign.Standard()), null) { }
-    public Equipment(Build build, AssemblyRuntime assembly) : this(build.Assembly, assembly, build.Drive) { }
+    public Equipment(Build build, AssemblyRuntime assembly) : this(build.Assembly, assembly, build) { }
 
-    private Equipment(AssemblyProfile profile, AssemblyRuntime assembly, DriveProfile? drive)
+    private Equipment(AssemblyProfile profile, AssemblyRuntime assembly, Build? build)
     {
-        profile.Validate(fixedBattery: drive == null);
+        profile.Validate(fixedBattery: build == null);
         Profile = profile;
         Charges = profile.Charges;
         Assembly = assembly;
-        this.drive = drive;
+        this.build = build;
         profiles = assembly.Design.Parts.ToDictionary(p => p.Id, p => p.Profile.Power ??
             PowerProfile.Standard(p.Profile.Kind, profile));
         consumers = profiles.Keys.OrderBy(id => profiles[id].Priority).ThenBy(id => id, StringComparer.Ordinal).ToArray();
@@ -246,7 +246,7 @@ public sealed class Equipment
             if (!Operational(id) || Path(id) is not { } path) continue;
             if (demand > 0 && !plan.Supply(id, path, demand)) continue;
             if (tx) plan.Transmit(path, Profile.TransmitWatts);
-            if (traction) plan.Drive(path, drive?.MaxWatts ?? Profile.Battery.OutputWatts, drive?.IdleWatts ?? 0);
+            if (traction) plan.Drive(path, build?.Drive.MaxWatts ?? Profile.Battery.OutputWatts, build?.DriveFloorWatts ?? 0);
             if (profile.ChargeWatts > 0) plan.Charge(id, path);
         }
         // A stalled control path holds the mechanism without spending its allocation.
@@ -266,7 +266,7 @@ public sealed class Equipment
 
     public long LimitInterval(long intervalUs, double totalWatts)
     {
-        if (drive != null) throw new InvalidOperationException("Для сборки нужен план питания.");
+        if (build != null) throw new InvalidOperationException("Для сборки нужен план питания.");
         ArgumentOutOfRangeException.ThrowIfNegative(intervalUs);
         if (!double.IsFinite(totalWatts) || totalWatts < 0 || totalWatts > Profile.Battery.OutputWatts)
             throw new ArgumentOutOfRangeException(nameof(totalWatts));

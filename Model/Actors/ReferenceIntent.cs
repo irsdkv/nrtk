@@ -9,10 +9,17 @@ internal sealed class ReferenceIntent
     public Point Destination { get; private set; }
     public bool Wait { get; private set; }
     public bool UsePayload { get; private set; } = true;
+    public string? DelegateTo { get; private set; }
+    public bool Cancel { get; private set; }
+    public string? ReportTo { get; private set; }
+    public string? Supply { get; private set; }
+    public (FunctionKind Function, string Vehicle, string Candidate)? Change { get; private set; }
+    private bool followReport;
 
-    public ReferenceIntent(ActorBrief brief, Point destination)
+    public ReferenceIntent(ActorView view, AssignedTask assignment)
     {
-        Destination = destination;
+        var brief = view.Brief;
+        Destination = assignment.Destination;
         string? selected = brief.Directive?.TaskId;
         foreach (var task in brief.Tasks)
             if (task.State == TaskState.Active && (selected == null || selected == task.Id) &&
@@ -26,6 +33,19 @@ internal sealed class ReferenceIntent
             Destination = Task.Destination ?? Destination;
         }
         if (brief.Directive != null) Read(brief.Directive.Text);
+
+        if (!followReport || Wait) return;
+        // The recipient only knows the original estimate. Delivery never refreshes its age.
+        Contact? latest = null;
+        for (int i = view.Inbox.Count - 1; i >= 0; i--)
+        {
+            var note = view.Inbox[i];
+            if (view.NowUs - note.ReceivedUs >= assignment.MaxAgeUs) break;
+            if (note.Forwarded is { } mark && view.NowUs - mark.SampleUs < assignment.MaxAgeUs &&
+                (latest == null || mark.SampleUs > latest.SampleUs)) latest = mark;
+        }
+        if (latest == null) Wait = true;
+        else Destination = latest.Estimate;
     }
 
     private void Read(string text)
@@ -40,11 +60,36 @@ internal sealed class ReferenceIntent
                 case "жди задачи": Wait = Task == null; break;
                 case "без воздействия": UsePayload = false; break;
                 case "воздействуй": UsePayload = true; break;
+                case "к отметке": followReport = true; break;
+                case "отмени поручение": Cancel = true; break;
                 default:
-                    if (phrase.StartsWith("К точке ", StringComparison.OrdinalIgnoreCase) &&
-                        phrase[8..].Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
+                    string? After(string prefix) => phrase.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                        ? phrase[prefix.Length..].Trim() : null;
+                    if (After("К точке ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
                         Number(x, out double a) && Number(y, out double b))
+                    {
                         Destination = new(a, b);
+                        followReport = false;
+                    }
+                    else if (After("Поручи ") is { } recipient)
+                    {
+                        DelegateTo = recipient;
+                        Cancel = false;
+                    }
+                    else if (After("Доложи ") is { } address) ReportTo = address;
+                    else if (After("Запроси ") is { } supply) Supply = supply;
+                    else if (After("Передай ")?.Split(' ', 2) is [var kind, var to] &&
+                        to.Split('/', 2, StringSplitOptions.TrimEntries) is [var vehicle, var candidate])
+                    {
+                        FunctionKind? function = kind.ToLowerInvariant() switch
+                        {
+                            "движение" => FunctionKind.Drive,
+                            "нагрузку" => FunctionKind.Payload,
+                            "узлы" => FunctionKind.Controller,
+                            _ => null
+                        };
+                        if (function != null) Change = (function.Value, vehicle, candidate);
+                    }
                     break;
             }
         }

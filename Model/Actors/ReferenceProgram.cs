@@ -6,18 +6,22 @@ public sealed partial class Knowledge { private readonly AgentSettings? settings
 public sealed partial record Telemetry { public Point? Guidance { get; init; } }
 
 // The same stateless program instance may serve several actors. All memory travels in the call.
-public sealed class ReferenceProgram : IActorProgram
+public sealed partial class ReferenceProgram : IActorProgram
 {
     private sealed record Attempt(Request Request, long Assignment, long SampleUs, long SentUs);
-    private sealed record Memory(Attempt? Last = null);
+    private sealed record Delegation(string Recipient, string Id, Point Destination, string? Origin);
+    private sealed record Report(string Address, Contact Contact);
+    private sealed record Memory(Attempt? Last = null, Delegation? Delegated = null, Handover? Change = null,
+        Report? Sent = null, string? Requested = null, int Read = 0);
 
     public static void Validate(ProgramSpec spec, string? memory)
     {
         if (spec != ProgramSpec.Reference || memory == null)
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
-        if (Scenario.Read<Memory>(memory).Last is { } last &&
+        var state = Scenario.Read<Memory>(memory);
+        if (state.Read < 0 || state.Last is { } last &&
             (last.Assignment <= 0 || last.SampleUs < 0 || last.SampleUs > last.SentUs))
-            throw new InvalidDataException("Неверный номер назначения или время последней команды.");
+            throw new InvalidDataException("Повреждена память о сообщениях или последней команде.");
     }
 
     public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
@@ -25,15 +29,34 @@ public sealed class ReferenceProgram : IActorProgram
         token.ThrowIfCancellationRequested();
         var view = call.Input;
         var assignment = view.Assignment!;
-        var intent = new ReferenceIntent(view.Brief, assignment.Destination);
-        if (intent.Wait) return new(new ProgramReply([], "Ожидание по инструкции", call.Memory));
+        var intent = new ReferenceIntent(view, assignment);
 
         var before = call.Memory == "{}" ? new Memory() : Scenario.Read<Memory>(call.Memory!);
         var memory = before;
+        if (intent.Change == null && memory.Change != null) memory = memory with { Change = null };
+        if (intent.Supply == null && memory.Requested != null) memory = memory with { Requested = null };
         List<ActorAction> actions = [];
-        string reason = view.Brief.Role is ActorRole.Operator or ActorRole.Onboard
-            ? Operate(view, assignment, intent, actions, ref memory)
-            : "Нет действия";
+        string reason = intent.Wait ? "Ожидание по инструкции" : "Ожидание новых сведений";
+        if (!intent.Wait)
+        {
+            if (view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
+                reason = Operate(view, assignment, intent, actions, ref memory);
+            if (view.Brief.Role == ActorRole.Supply)
+                reason = Respond(view, actions, ref memory);
+            if (intent.Change != null)
+                reason = Transfer(view, intent, actions, ref memory);
+            if (intent.ReportTo != null || view.Brief.Role == ActorRole.Observer)
+                reason = Observe(view, intent, actions, ref memory) ?? reason;
+            if (intent.Supply is { } to && to != memory.Requested && CanSend(view, to))
+            {
+                actions.Add(new() { Send = new(to, SupplyRequest, Confirm: true) });
+                memory = memory with { Requested = to };
+                reason = "Запрос снабжения";
+            }
+        }
+        if (view.Brief.Role is ActorRole.Commander or ActorRole.Leader || intent.DelegateTo != null ||
+            memory.Delegated != null)
+            reason = Delegate(view, intent, actions, ref memory) ?? reason;
         return new(new ProgramReply([.. actions], reason, before == memory ? call.Memory : Scenario.Write(memory)));
     }
 
@@ -43,8 +66,7 @@ public sealed class ReferenceProgram : IActorProgram
         string vehicle = assignment.Vehicle;
         FunctionAssignment? Control(FunctionKind kind) => view.Controls.FirstOrDefault(c =>
             c.Vehicle == vehicle && c.Function == kind && c.Actor == view.Actor &&
-            view.Permissions.Any(p => p.Allowed && p.Key.Actor == view.Actor && p.Key.Kind == PermissionKind.Candidate &&
-                p.Key.Endpoint == vehicle && p.Key.Function == kind));
+            Allowed(view, new(view.Actor, PermissionKind.Candidate, vehicle, kind)));
 
         var settings = view.Settings!;
         var profile = new ActorProfile(assignment.Side, view.Actor, vehicle, intent.Destination,

@@ -38,6 +38,7 @@ static class ActorsChecks
             Operators.Decide(profile, view).Request == action,
             "Distinguish delivered depletion from other failures without changing a frozen earlier view.");
         Reference(profile, moving);
+        Reports();
     }
 
     private static void Reference(ActorProfile profile, ActorView view)
@@ -79,5 +80,43 @@ static class ActorsChecks
             Run(redirect with { Brief = brief with { Tasks = [] } }).Actions.Length == 0 &&
             Run(flight with { NowUs = 4_000_000 }).Actions.Length == 0,
             "A task cannot replace delivered telemetry, permission or assignment. The personal charter can require a task.");
+    }
+
+    private static void Reports()
+    {
+        var program = new ReferenceProgram();
+        ProgramReply Run(ActorView view, string? memory = "{}") =>
+            program.DecideAsync(new(default, view, memory), default).Result;
+
+        ActorView Person(string id, ActorRole role, string charter = "") =>
+            new(id, 2_000_000, null, null, null, null)
+            {
+                Assignment = new("side", "", new(11, 8), false, 3_000_000),
+                Brief = Organization.Initial(new ActorProfile("side", id, "", default, false, false, 3_000_000, false)
+                    { Role = role, Charter = charter })
+            };
+
+        var mark = new Contact("Глаз", 1_000_000, new(41, 9), 2);
+        var observer = Person("Дозор", ActorRole.Observer, "Доложи Штаб") with
+        {
+            Addresses = [new("Штаб")], Streams = [new(new("Глаз", 1, 1_000_000, []), 1_300_000, mark, 1_300_000)]
+        };
+        var report = Run(observer);
+        var command = Person("Штаб", ActorRole.Commander, "К отметке") with
+        {
+            Addresses = [new("Группа")],
+            Permissions = [new(new("Штаб", PermissionKind.AssignTask, "Группа"))]
+        };
+        var received = command with
+        {
+            Inbox = [new(1, "Дозор", 1_500_000, 2_000_000, "Отметка", report.Actions.Single().Send!.Forwarded)]
+        };
+        var reply = Run(received);
+        Check.That(report.Actions.Single().Send!.Forwarded == mark &&
+            Run(observer, report.Memory).Actions.Length == 0 && Run(command).Actions.Length == 0 &&
+            Run(received with { NowUs = 4_000_000 }).Actions.Length == 0 &&
+            Run(received with { Permissions = [] }).Actions.Length == 0 &&
+            reply.Actions.Single().Task?.Destination == mark.Estimate && Run(received, reply.Memory).Actions.Length == 0,
+            "Delegation needs a delivered fresh estimate and a known grant. Re-reading does not issue duplicate work.");
     }
 }

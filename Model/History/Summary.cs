@@ -14,7 +14,7 @@ public sealed record PendingMessage(string Side, string Stage, long Id, string S
     string[] Recipients, long DeadlineUs, long? DueUs);
 
 public sealed record ResearchResult(SideResult[] Sides, EquipmentResult[] Equipment,
-    Dictionary<string, int> Consumed, PendingMessage[] Messages, Highlight[] Highlights,
+    Dictionary<string, int> Consumed, PendingMessage[] Messages, PendingEffect[] Effects, Highlight[] Highlights,
     Dictionary<string, int> Actions, Dictionary<string, int> Missed);
 
 public sealed partial class Episode
@@ -121,7 +121,7 @@ public sealed partial class Episode
                 jobs.Count(j => sites.Contains(j.Order.Site) && j.Stage == WorkStage.Waiting),
                 jobs.Count(j => sites.Contains(j.Order.Site) && j.Stage == WorkStage.Working));
         }
-        return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(),
+        return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(), [.. effects],
             journal.Index.Highlights(), new(journal.Index.Actions), new(journal.Index.Missed));
     }
 }

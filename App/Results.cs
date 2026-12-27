@@ -146,6 +146,11 @@ public partial class Battle
             }
             foreach (var w in episode.Fields.Capture().Work)
                 Line($"{w.Vehicle} · работы на участке {w.Site} · до {Seconds(w.DueUs)}");
+            Title($"\nВоздействия в пути   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
+            foreach (var e in report.Effects)
+                Line($"{e.Command.Vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · результат в {Seconds(e.DueUs)}");
+            foreach (var z in episode.Fields.Zones)
+                Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
             Title($"\nСмена управления   ·   {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
                 Line($"{h.Request.Vehicle} · {FunctionProfile.Label(h.Request.Function)} → {h.Request.Candidate} · до {Seconds(h.DueUs)}");

@@ -19,6 +19,26 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
     private readonly Dictionary<long, Command> operations = new();
     private long now;
 
+    public sealed record Item<T>(T Value, long Deadline, string Name, long? CommandId);
+    public sealed record Flight<T>(Item<T> Item, long Due);
+    public sealed record Channel<T>(Item<T>[] Waiting, Item<T>? Active, long Finish, Flight<T>[] Sent);
+    public sealed record State(long NowUs, Channel<Command> Commands, Channel<Reading> Readings, Command[] Operations);
+
+    public State Capture() => new(now, commands.Capture(), readings.Capture(), operations.Values.ToArray());
+
+    public void Restore(State state)
+    {
+        now = state.NowUs;
+        operations.Clear();
+        foreach (var command in state.Operations)
+        {
+            if (command.Actor != actor || command.Vehicle != vehicle || !operations.TryAdd(command.Id, command))
+                throw new InvalidDataException("Повреждён список команд соединения.");
+        }
+        commands.Restore(state.Commands, now);
+        readings.Restore(state.Readings, now);
+    }
+
     public bool Transmitting => readings.Active;
     public long NextUs => Math.Min(commands.NextUs, readings.NextUs);
 
@@ -68,11 +88,24 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
 
     private sealed class Direction<T>(string from, string to, RadioProfile profile, int bytes, Journal journal)
     {
-        private sealed record Item(T Value, long Deadline, string Name, long? CommandId);
-        private readonly Queue<Item> waiting = new();
-        private readonly Queue<(Item Item, long Due)> sent = new();
-        private Item? active;
+        private Queue<Item<T>> waiting = new();
+        private Queue<Flight<T>> sent = new();
+        private Item<T>? active;
         private long finish;
+
+        public Channel<T> Capture() => new(waiting.ToArray(), active, finish, sent.ToArray());
+
+        public void Restore(Channel<T> state, long now)
+        {
+            waiting = new(state.Waiting);
+            active = state.Active;
+            finish = state.Finish;
+            sent = new(state.Sent);
+            if (NextUs <= now || waiting.Count > profile.QueueBytes / bytes ||
+                waiting.Zip(waiting.Skip(1)).Any(pair => pair.First.Deadline > pair.Second.Deadline) ||
+                sent.Zip(sent.Skip(1)).Any(pair => pair.First.Due > pair.Second.Due))
+                throw new InvalidDataException("Повреждены сроки или очередь передачи.");
+        }
 
         public bool Active => active != null;
         public long NextUs
@@ -97,7 +130,7 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
                     commandId.HasValue ? from : null);
                 return;
             }
-            var item = new Item(value, checked(now + profile.LifetimeUs), name, commandId);
+            var item = new Item<T>(value, checked(now + profile.LifetimeUs), name, commandId);
             waiting.Enqueue(item);
             journal.Add(now, "queued", from, $"{name} → {to}. В очереди", commandId,
                 commandId.HasValue ? from : null);
@@ -108,7 +141,7 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
             if (active != null && finish == now)
             {
                 long due = Math.Min(active.Deadline, checked(now + profile.LatencyUs));
-                sent.Enqueue((active, due));
+                sent.Enqueue(new(active, due));
                 Log(now, active, "sent", "передача завершена", local: true);
                 active = null;
             }
@@ -141,10 +174,10 @@ public sealed class VehicleLink(string actor, string vehicle, RadioProfile profi
             }
         }
 
-        private void Expire(long now, Item item, bool local) =>
+        private void Expire(long now, Item<T> item, bool local) =>
             Log(now, item, "expired", "срок доставки истёк", local);
 
-        private void Log(long now, Item item, string kind, string detail, bool local = false) =>
+        private void Log(long now, Item<T> item, string kind, string detail, bool local = false) =>
             journal.Add(now, kind, from, $"{item.Name} → {to}. {detail}", item.CommandId,
                 local && item.CommandId.HasValue ? from : null);
     }

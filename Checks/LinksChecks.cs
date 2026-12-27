@@ -61,7 +61,16 @@ static class LinksChecks
         var latest = Sample with { Self = Sample.Self with { Sequence = 3, SampleUs = 1_500_000 } };
         link.Send(latest);
         link.Send(Drive with { Id = 3, IssuedUs = 1_500_000 });
+        var queued = link.Capture();
+        link = new VehicleLink("a", "v", Radio, journal);
+        link.Restore(queued);
         Step(2_000_000);
+        var saved = System.Text.Json.JsonSerializer.Serialize(link.Capture());
+        link = new VehicleLink("a", "v", Radio, journal);
+        link.Restore(System.Text.Json.JsonSerializer.Deserialize<VehicleLink.State>(saved)!);
+        link.Send(Drive);
+        Check.That(journal.Entries.Last().Kind == "duplicate",
+            "A resumed link cannot execute an already issued operation twice.");
         Step(2_500_000);
         Step(4_000_000);
         Step(4_500_000);

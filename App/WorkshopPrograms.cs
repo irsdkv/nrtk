@@ -1,0 +1,135 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    // Authority to execute a file belongs to the current editor session, never to a serialized plan.
+    private readonly Dictionary<string, (ActorRole Role, ProgramSpec Program, string Path)> trusted = [];
+    private CancellationTokenSource? preflight;
+
+    private void ProgramForm(ActorProfile actor)
+    {
+        var spec = actor.Program;
+        string id = spec.External ? $"Локальная · {spec.Id}" : "Контрольная";
+        Note($"{Organization.RoleName(actor.Role)}   /   {id} · версия {spec.Version}");
+        string limit = spec.MaxInputBytes is { } bytes ? $"   ·   Вход до {bytes} Б" : "";
+        Note((spec.AcceptsText ? "Поддерживает текст" : "Без поддержки текста") +
+            (spec.InitialMemory == null ? "   ·   Без памяти" : "   ·   С памятью") + limit);
+        var path = Field("");
+        path.Name = "Executable";
+        path.MouseEntered += () => path.TooltipText = path.Text;
+        path.PlaceholderText = "Полный путь к исполняемому файлу";
+        if (trusted.TryGetValue(actor.Actor, out var approved)) path.Text = approved.Path;
+        else if (spec.External) Note("Файл не подключён. Подтвердите запуск перед боем или выберите контрольную программу.");
+        if (spec.External)
+            form.AddChild(Act("Назначить контрольную программу", () =>
+                UpdatePlan(WithActor(actor with { Program = ProgramSpec.Reference })), null, true));
+
+        form.AddChild(Text("Исполняемый файл агента", 16, Ink, true));
+        var row = Row();
+        path.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(path);
+        row.AddChild(Act("Выбрать файл", () =>
+        {
+            var picker = new FileDialog
+            {
+                Title = "Исполняемый файл агента", Access = FileDialog.AccessEnum.Filesystem,
+                FileMode = FileDialog.FileModeEnum.OpenFile
+            };
+            AddChild(picker);
+            picker.FileSelected += file =>
+            {
+                path.Text = file;
+                Chosen();
+                picker.QueueFree();
+            };
+            picker.Canceled += picker.QueueFree;
+            picker.PopupCentered(new(820, 500));
+        }, null, true));
+        path.TextChanged += _ => Chosen();
+        void Chosen()
+        {
+            pendingFields = true;
+            Alert("Файл ещё не запущен. Для назначения подтвердите доверие или сбросьте выбор.");
+        }
+        Note("Проверка запускает файл. Программа получит права пользователя компьютера. Выбирайте только доверенные программы.");
+        Note("При успешной проверке назначаются версия и возможности выбранной программы. Сценарий сохраняет их без пути к файлу и разрешения на запуск.");
+        var actions = Row();
+        actions.AddChild(Act("Доверяю файлу · проверить и назначить", () =>
+        {
+            if (string.IsNullOrWhiteSpace(path.Text)) throw new InvalidDataException("Сначала выберите файл.");
+            string file = path.Text;
+            CheckPrograms(async token =>
+            {
+                var offered = await LocalProgram.ProbeAsync(file, actor.Role, token);
+                token.ThrowIfCancellationRequested();
+                if (actor.Side == scenario.PlayerSide && !offered.AcceptsText)
+                    throw new InvalidDataException($"Программа «{offered.Id}» не поддерживает текст, необходимый игроку.");
+                trusted[actor.Actor] = (actor.Role, offered, file);
+                UpdatePlan(WithActor(actor with { Program = offered }));
+            });
+        }, Teal, true));
+        actions.AddChild(Act("Сбросить выбор", () =>
+        {
+            RefreshPlan();
+            Alert("Восстановлено текущее назначение программы.");
+        }, null, true));
+    }
+
+    private void StartPlan() => CheckPrograms(async token =>
+    {
+        Episode next = CreateBattle();
+        Dictionary<string, LocalProgram>? prepared = null;
+        try
+        {
+            prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors,
+                trusted.ToDictionary(p => p.Key, p => p.Value.Path), next.Cycle.Memory, token);
+            token.ThrowIfCancellationRequested();
+            CloseSetup(true);
+            Started!.Invoke(next, prepared);
+        }
+        catch
+        {
+            if (prepared != null) foreach (var program in prepared.Values) program.Dispose();
+            next.Dispose();
+            throw;
+        }
+    });
+
+    private async void CheckPrograms(Func<CancellationToken, Task> operation)
+    {
+        using var call = new CancellationTokenSource();
+        preflight = call;
+        setup.Hide();
+        var overlay = new ColorRect { Size = Size, Color = Ink };
+        AddChild(overlay);
+        var label = Text("Проверяем сценарий и программы…", 20, Colors.White, true);
+        label.Position = new(384, 314);
+        overlay.AddChild(label);
+        var cancel = Button("Отменить проверку", call.Cancel, Mint);
+        cancel.Position = new(470, 380);
+        cancel.Size = new(220, 38);
+        overlay.AddChild(cancel);
+        try { await operation(call.Token); }
+        catch (OperationCanceledException) when (call.IsCancellationRequested)
+        {
+            if (IsInstanceValid(this) && IsInsideTree()) Alert("Проверка отменена.");
+        }
+        catch (Exception error)
+        {
+            if (IsInstanceValid(this) && IsInsideTree()) Alert(LocalFile.Explain(error), true);
+        }
+        finally
+        {
+            preflight = null;
+            if (IsInstanceValid(this) && IsInsideTree())
+            {
+                overlay.QueueFree();
+                if (Visible) setup.Show();
+            }
+        }
+    }
+
+    public override void _ExitTree() => preflight?.Cancel();
+}

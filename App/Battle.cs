@@ -14,10 +14,19 @@ public partial class Battle : Control
     private bool auto, saveRequested;
     private long? cutReturnUs;
 
-    public override void _Ready()
+    private readonly CancellationTokenSource lifetime = new();
+    private Dictionary<string, LocalProgram> programs = [];
+    private bool NeedsProgram => !episode.Finished &&
+        episode.Scenario.Actors.Any(a => a.Program.External && !programs.ContainsKey(a.Actor));
+
+    public override async void _Ready()
     {
+        SetProcess(false);
+        SetProcessInput(false);
+        MouseFilter = MouseFilterEnum.Ignore;
         try
         {
+            var selected = new Dictionary<string, string>();
             string preset = "pass";
             string? map = null, player = null;
             bool comparison = false;
@@ -26,6 +35,12 @@ public partial class Battle : Control
                 switch (args[i])
                 {
                     case "--cut-return": cutReturnUs = 2_100_000; break;
+                    case "--agent" when i + 2 < args.Length && !args[i + 1].StartsWith("--") &&
+                            !args[i + 2].StartsWith("--"):
+                        if (!selected.TryAdd(args[i + 1], args[i + 2]))
+                            throw new ArgumentException("Выберите одну программу для каждого актора.");
+                        i += 2;
+                        break;
                     case "--command": preset = "command"; break;
                     case "--comparison": comparison = true; break;
                     case "--player" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): player = args[++i]; break;
@@ -42,10 +57,35 @@ public partial class Battle : Control
             if (map != null) scenario = scenario with { Map = map };
             if (player != null) scenario = scenario with { PlayerSide = player };
             if (comparison) scenario = scenario with { Mode = DecisionMode.Comparison };
-            episode = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
+            foreach (string actor in selected.Keys)
+                if (!scenario.Actors.Any(a => a.Actor == actor))
+                    throw new ArgumentException($"Нет актора «{actor}».");
+            var token = lifetime.Token;
+            for (int i = 0; i < scenario.Actors.Length; i++)
+            {
+                var actor = scenario.Actors[i];
+                if (selected.TryGetValue(actor.Actor, out var path))
+                {
+                    var spec = await LocalProgram.ProbeAsync(path, actor.Role, token);
+                    scenario.Actors[i] = actor with { Program = spec };
+                }
+            }
+            var next = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
+            try
+            {
+                var prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors, selected, next.Cycle.Memory, token);
+                token.ThrowIfCancellationRequested();
+                Install(next, prepared);
+            }
+            catch
+            {
+                next.Dispose();
+                throw;
+            }
             if (DisplayServer.GetName() == "headless")
             {
                 episode.RunToEnd();
+                RequireProgress();
                 Finish();
                 GetTree().Quit();
                 return;
@@ -53,12 +93,50 @@ public partial class Battle : Control
 
             episode.Paused = !auto;
             if (auto) episode.Speed = 8;
+            MouseFilter = MouseFilterEnum.Stop;
             SetupWindow();
+            SetProcessInput(true);
+            SetProcess(true);
         }
         catch (Exception error)
         {
-            Fail(error);
+            if (!lifetime.IsCancellationRequested) Fail(error);
         }
+    }
+
+    private void Install(Episode next, Dictionary<string, LocalProgram>? prepared = null)
+    {
+        if (prepared != null)
+            foreach (var (actor, program) in prepared)
+                next.Bind(actor, program);
+        episode?.Dispose();
+        DisposePrograms();
+        episode = next;
+        programs = prepared ?? [];
+        saveRequested = false;
+    }
+
+    private void DisposePrograms()
+    {
+        foreach (var program in programs.Values) program.Dispose();
+        programs.Clear();
+    }
+
+    public override void _ExitTree()
+    {
+        lifetime.Cancel();
+        episode?.Dispose();
+        DisposePrograms();
+        lifetime.Dispose();
+    }
+
+    private void RequireProgress()
+    {
+        if (!episode.Cycle.TechnicalPause) return;
+        var statuses = episode.Cycle.Status;
+        var missing = statuses.FirstOrDefault(s => s.Error != null) ?? statuses.FirstOrDefault(s => !s.Ready);
+        if (missing == null) throw new InvalidOperationException("Время ожидания группы истекло.");
+        throw new InvalidOperationException($"Техническая пауза · {missing.Id.Actor} · {missing.Error ?? "нет ответа"}");
     }
 
     internal static Scenario ReadPreset(string preset) =>
@@ -73,13 +151,16 @@ public partial class Battle : Control
 
     public override void _Process(double delta)
     {
-        if (episode.Paused || episode.Finished) return;
         try
         {
+            UpdateSession();
+            if (episode.Finished || NeedsProgram || episode.Paused && !episode.Cycle.Waiting) return;
+            int count = episode.Events.Count;
             long previous = episode.NowUs;
             episode.Advance(delta, saveRequested);
+            if (auto) RequireProgress();
             if (saveRequested && episode.CanSave) Save();
-            if (previous != episode.NowUs) Refresh();
+            if (previous != episode.NowUs || count != episode.Events.Count) Refresh();
             if (episode.Finished) Finish();
         }
         catch (Exception error)
@@ -109,7 +190,9 @@ public partial class Battle : Control
         }
     }
 
-    private void SavePending() => Notify(episode.Paused
+    private void SavePending() => Notify(episode.Cycle.TechnicalPause
+        ? "Бой ещё не сохранён. Откройте «Сеанс» и восстановите программы."
+        : episode.Paused
         ? "Сохранение ждёт продолжения боя. Нажмите «Продолжить»."
         : "Бой ещё не сохранён. Ждём завершения текущего цикла.");
 
@@ -137,6 +220,7 @@ public partial class Battle : Control
 
     private void Finish()
     {
+        DisposePrograms();
         foreach (var result in episode.Results.Where(r => episode.PlayerSide == null || r.Side == episode.PlayerSide))
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (report != null)
@@ -160,7 +244,8 @@ public partial class Battle : Control
     private void Fail(Exception error)
     {
         SetProcess(false);
-        string message = $"Ошибка прогона НРТК. {error.Message}";
+        string message = episode?.PlayerSide == null ? $"Ошибка прогона НРТК. {error.Message}" :
+            "Прогон НРТК прерван. Проверьте сеанс и подключение программ.";
         GD.PrintErr(message);
         if (!auto && DisplayServer.GetName() != "headless")
             OS.Alert(message, "НРТК");

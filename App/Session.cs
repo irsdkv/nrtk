@@ -1,0 +1,215 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Battle
+{
+    private Label sessionState = null!;
+    private Action? updatePrograms;
+
+    private string GroupState()
+    {
+        var cycle = episode.Cycle;
+        if (episode.Finished) return "Бой завершён";
+        if (NeedsProgram) return "Подключите программы";
+        if (cycle.TechnicalPause) return "Техническая пауза";
+        if (cycle.Waiting)
+            return episode.Paused && cycle.Status.All(s => s.Ready)
+                ? "Ответы удержаны"
+                : $"Ожидание группы · {cycle.Waited.TotalSeconds:0.0} / {DecisionCycle.Limit.TotalSeconds:0} с";
+        return cycle.Opened ? "Идёт цикл решений" : "Между циклами";
+    }
+
+    private void SetupSession()
+    {
+        var button = MakeButton("Сеанс", 708, 729, 89, 29, ShowSession);
+        Paint(button, Teal, Colors.White);
+        button.TooltipText = "Программы, паузы и восстановление";
+        sessionState = new Label
+        {
+            Name = "SessionState", Position = new(806, 727), Size = new(331, 33),
+            VerticalAlignment = VerticalAlignment.Center, ClipText = true
+        };
+        sessionState.AddThemeFontSizeOverride("font_size", 14);
+        AddChild(sessionState);
+        UpdateSession();
+    }
+
+    private void UpdateSession()
+    {
+        if (updatePrograms != null)
+        {
+            updatePrograms();
+            return;
+        }
+        if (sessionState == null || sheet != null || diagnostics != null || workshop?.Visible == true) return;
+        bool alert = !episode.Finished && (NeedsProgram || episode.Cycle.TechnicalPause);
+        var mode = episode.Cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
+        string text = $"{mode}   ·   {GroupState()}";
+        if (sessionState.Text == text) return;
+        sessionState.Text = text;
+        sessionState.AddThemeColorOverride("font_color", alert ? Red : Muted);
+        QueueRedraw();
+    }
+
+    private void ShowSession()
+    {
+        var cycle = episode.Cycle;
+        string? selectedActor = perspectives[role]?.Actor;
+        bool VisibleToUser(ActorProfile profile) => selectedActor == null || selectedActor == profile.Actor;
+        bool Missing(ActorProfile profile) => !episode.Finished && profile.Program.External && !programs.ContainsKey(profile.Actor);
+        var statuses = cycle.Status;
+        bool Pending(ActorProfile profile) => cycle.TechnicalPause &&
+            statuses.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
+        // Recovery is a local session operation. Unavailable processes outside
+        // this viewpoint get anonymous slots, never another actor's data.
+        var actors = episode.Scenario.Actors.Where(a => VisibleToUser(a) || Missing(a) || Pending(a)).ToArray();
+        ShowSheet("Сеанс   /   Программы и восстановление");
+        view = null;
+        machines = [];
+        roster = [];
+        panel.Clear();
+        feed.Clear();
+        start = stop = printed = 0;
+
+        Put(new ColorRect { Color = new("edf1ec") }, 0, 76, 437, 684);
+        CaptionAt("Состояние сеанса", 26, 102, 380, 35, Teal, 20);
+        var state = CaptionAt("", 26, 145, 386, 82, Ink, 18);
+        string mode = cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
+        CaptionAt($"Режим · {mode}\nОбщий срок ожидания · {DecisionCycle.Limit.TotalSeconds:0} с\n" +
+            "На пользовательской паузе время ожидания не расходуется.", 26, 231, 376, 120, Muted);
+        CaptionAt("Сохранение", 26, 397, 380, 34, Teal, 18);
+        CaptionAt(saveRequested ? "Запрошено. Нужны завершение цикла и продолжение боя."
+            : episode.CanSave ? "Можно записать бой на карте." : "Запись доступна после завершения цикла.",
+            26, 436, 380, 89, Ink);
+        CaptionAt("Карта отключена от модели. При возврате интерфейс заново прочитает доступные сведения. Бой останется на паузе.",
+            26, 584, 380, 134, Muted);
+
+        const int x = 466, width = 664;
+        CaptionAt("Программа агента", x, 102, width, 35, Teal, 20);
+        if (actors.Length == 0)
+        {
+            state.Text = GroupState();
+            CaptionAt("В сценарии нет акторов.", x, 168, width, 48, Muted);
+            return;
+        }
+        var choice = Put(new OptionButton
+        {
+            Name = "ProgramSlot", FitToLongestItem = false, ClipText = true
+        }, x, 155, width, 42);
+        Paint(choice, Ink, Colors.White);
+        var external = episode.Scenario.Actors.Where(a => a.Program.External).ToArray();
+        foreach (var actor in actors)
+        {
+            string name = VisibleToUser(actor) ? actor.Actor : $"Внешняя программа {Array.IndexOf(external, actor) + 1}";
+            choice.AddItem($"{name}   /   {actor.Program.Id} · в. {actor.Program.Version}");
+        }
+        int focus = Array.FindIndex(actors, a => Missing(a) || Pending(a));
+        if (focus < 0) focus = Array.FindIndex(actors, a => a.Actor == selectedActor);
+        choice.Select(Math.Max(0, focus));
+        var detail = CaptionAt("", x, 209, width, 94, Ink);
+        var retry = SheetButton("Повторить вызов", x, 311, 209);
+        CaptionAt("С теми же вводными и памятью. Готовые ответы других агентов сохраняются.", x + 227, 297, 437, 69, Muted);
+
+        CaptionAt("Исполняемый файл агента", x, 397, width, 34, Teal, 18);
+        var path = Put(new LineEdit
+        {
+            Name = "Executable", PlaceholderText = "Полный путь к доверенной программе"
+        }, x, 443, 540, 42);
+        var field = new StyleBoxFlat { BgColor = Colors.White, BorderColor = Rule };
+        field.SetBorderWidthAll(1);
+        field.SetCornerRadiusAll(6);
+        field.SetContentMarginAll(8);
+        path.AddThemeStyleboxOverride("normal", field);
+        path.AddThemeStyleboxOverride("read_only", field);
+        path.AddThemeColorOverride("font_color", Ink);
+        path.AddThemeColorOverride("font_placeholder_color", Muted);
+        path.AddThemeColorOverride("font_uneditable_color", Muted);
+        path.AddThemeColorOverride("caret_color", Teal);
+        var browse = SheetButton("Выбрать", x + 550, 443, 114, () =>
+        {
+            var dialog = new FileDialog
+            {
+                Access = FileDialog.AccessEnum.Filesystem, FileMode = FileDialog.FileModeEnum.OpenFile,
+                Title = "Исполняемый файл агента"
+            };
+            sheet!.AddChild(dialog);
+            dialog.FileSelected += file => { path.Text = file; dialog.QueueFree(); };
+            dialog.Canceled += dialog.QueueFree;
+            dialog.PopupCenteredRatio(.75f);
+        });
+        CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
+            x, 493, width, 84, Muted);
+        var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
+        var result = CaptionAt("", x, 643, width, 92, Teal, 17);
+
+        CancellationTokenSource? checking = null;
+        sheet!.TreeExiting += () =>
+        {
+            updatePrograms = null;
+            checking?.Cancel();
+        };
+        choice.ItemSelected += _ => { path.Clear(); result.Text = ""; };
+        retry.Pressed += () =>
+        {
+            if (cycle.Retry(actors[choice.Selected].Actor))
+            {
+                result.AddThemeColorOverride("font_color", Teal);
+                result.Text = "Повторный вызов отправлен. Бой на паузе.";
+            }
+        };
+        connect.Pressed += async () =>
+        {
+            var actor = actors[choice.Selected];
+            using var token = checking = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            result.AddThemeColorOverride("font_color", Teal);
+            result.Text = "Проверяем программу и восстановление памяти…";
+            updatePrograms!();
+            LocalProgram? next = null;
+            try
+            {
+                next = await LocalProgram.OpenAsync(path.Text, actor, cycle.Memory(actor.Actor), token.Token);
+                if (token.IsCancellationRequested) return;
+                episode.Bind(actor.Actor, next);
+                if (programs.Remove(actor.Actor, out var previous)) previous.Dispose();
+                programs[actor.Actor] = next;
+                next = null;
+                result.Text = cycle.TechnicalPause
+                    ? "Программа подключена. Повторите вызов."
+                    : "Программа подключена. Бой остаётся на паузе.";
+            }
+            catch (Exception error)
+            {
+                if (token.IsCancellationRequested) return;
+                result.AddThemeColorOverride("font_color", Red);
+                result.Text = VisibleToUser(actor) ? error.Message : "Не удалось подключить программу. Проверьте файл и версию.";
+            }
+            finally
+            {
+                next?.Dispose();
+                checking = null;
+            }
+        };
+
+        updatePrograms = () =>
+        {
+            state.Text = $"Пользовательская пауза\n{GroupState()}";
+            var actor = actors[choice.Selected];
+            var call = cycle.Status.FirstOrDefault(s => s.Id.Actor == actor.Actor);
+            bool pending = cycle.TechnicalPause && call is { Ready: false };
+            bool disabled = checking != null || episode.Finished;
+            choice.Disabled = checking != null;
+            retry.Disabled = disabled || !pending || Missing(actor);
+            path.Editable = !disabled && actor.Program.External && (!cycle.Opened || pending);
+            browse.Disabled = !path.Editable;
+            connect.Disabled = !path.Editable || string.IsNullOrWhiteSpace(path.Text);
+            detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён." : Missing(actor) ? "Для продолжения выберите доверенный файл."
+                : call == null ? "Открытого вызова нет."
+                : call.Error != null ? $"Сбой программы · {(VisibleToUser(actor) ? call.Error : "ошибка вызова")}"
+                : !VisibleToUser(actor) ? "Восстановление программы"
+                : $"Цикл {call.Id.Cycle} · попытка {call.Id.Attempt} · " +
+                    (call.Ready ? "ответ получен и удержан" : "ожидается ответ");
+        };
+        updatePrograms();
+    }
+}

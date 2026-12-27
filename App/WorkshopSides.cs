@@ -36,7 +36,7 @@ public partial class Workshop
             ("Техника и режим", Versions), ("Участники", () => Participant(actor)),
             ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!)),
             ("Связь и данные", () => Communication(actor!)), ("Управление", Assignments),
-            ("Полномочия", () => Rights(actor!))
+            ("Полномочия", () => Rights(actor!)), ("Программа", () => ProgramForm(actor!))
         ];
         if (actor == null && tab > 1) tab = 1;
         for (int i = 0; i < pages.Length; i++)

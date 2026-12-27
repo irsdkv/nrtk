@@ -102,6 +102,7 @@ public partial class Battle
         feed.AddThemeColorOverride("default_color", Ink);
         feed.AddThemeConstantOverride("line_separation", 4);
         AddChild(feed);
+        SetupSession();
         ResetFeed();
     }
 
@@ -174,6 +175,11 @@ public partial class Battle
     private void Play()
     {
         if (episode.Finished) Restart();
+        if (NeedsProgram)
+        {
+            ShowSession();
+            return;
+        }
         episode.Paused = !episode.Paused;
         if (saveRequested) SavePending();
         RefreshControls();
@@ -202,7 +208,7 @@ public partial class Battle
                 return;
             }
             panel.Closed += ReturnToMap;
-            panel.Started += next => { ReturnToMap(); Open(next); };
+            panel.Started += (next, prepared) => { ReturnToMap(); Open(next, prepared); };
             workshop = panel;
         }
         episode.Paused = true;
@@ -231,14 +237,13 @@ public partial class Battle
 
     private void Restart() => Open(episode.Restart());
 
-    private void Open(Episode next)
+    private void Open(Episode next, Dictionary<string, LocalProgram>? prepared = null)
     {
-        saveRequested = false;
         notice.Hide();
         string? actor = view?.Actor;
         if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
         legend = false;
-        episode = next;
+        Install(next, prepared);
         stationSigns.Clear();
         page = Page.Card;
         PopulateRoles(actor);
@@ -302,7 +307,8 @@ public partial class Battle
 
     public override void _GuiInput(InputEvent input)
     {
-        if (legend || input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
+        if (sheet != null || workshop?.Visible == true || diagnostics != null || legend ||
+            input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
             !new Rect2(Origin, Vector2.One * MapSize).HasPoint(click.Position)) return;
         float distance = 30;
         int nearest = -1;
@@ -317,7 +323,7 @@ public partial class Battle
 
     private void RefreshControls()
     {
-        play.Text = episode.Finished ? "Ещё раз" : !episode.Paused ? "Пауза" :
+        play.Text = episode.Finished ? "Ещё раз" : NeedsProgram ? "Подключить" : !episode.Paused ? "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
         for (int i = 0; i < speeds.Length; i++)
             Paint(speeds[i], episode.Speed == (1 << i) ? Mint : new("34494a"), episode.Speed == (1 << i) ? Ink : Colors.White);
@@ -354,6 +360,7 @@ public partial class Battle
 
     private void Refresh()
     {
+        if (sheet != null) return;
         ReadDesk();
         UpdatePage();
         UpdateFeed();
@@ -410,14 +417,15 @@ public partial class Battle
 
     public override void _Draw()
     {
-        if (relief == null) return;
+        if (relief == null || sheet != null) return;
         DrawRect(new Rect2(0, 0, 1160, 760), new Color("fbfaf6"));
         DrawRect(new Rect2(0, 0, 1160, 76), Ink);
         for (int row = 0; row < 3; row++)
             DrawPolyline([new(14, 36 + 8 * row), new(30, 23 + 8 * row), new(46, 36 + 8 * row)], Mint, 3, true);
         Text(55, 46, "НРТК", 21, Colors.White, true);
 
-        string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" : "Идёт бой";
+        string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" :
+            episode.Cycle.TechnicalPause ? "Тех. пауза" : episode.Cycle.Waiting ? "Ждём группу" : "Идёт бой";
         Text(377, 30, status, 14, Mint, true);
         Text(377, 57, $"{episode.NowUs / 1e6:00.0} / {episode.Scenario.DurationUs / 1e6:0} с", 18, Colors.White, true);
         DrawRect(new Rect2(0, 73, 1160f * episode.NowUs / episode.Scenario.DurationUs, 3), Mint);
@@ -433,8 +441,6 @@ public partial class Battle
         if (feed.GetTotalCharacterCount() == 0)
             Text(708, 565, printed == 0 ? "Событий пока нет" : "На странице нет главных событий", 15, Muted);
         RuleAt(725);
-        DrawCircle(new(713, 743), 4, Teal);
-        Text(726, 748, "Сеанс   ·   Интерфейс подключён к локальной модели", 14, Muted);
     }
 
     private static string FlightLine(FlightStatus flight)

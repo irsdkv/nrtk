@@ -46,7 +46,7 @@ public partial class Battle
         LabelAt($"{info.Build.Id}   ·   в. {info.Build.Version}", 312, 26, 240, 17, Mint);
         string state = episode.Finished ? "Итог" : "Пауза";
         LabelAt($"{state}   ·   {episode.NowUs / 1e6:0.######} с", 560, 24, 220, 18, Colors.White, true);
-        if (!episode.CanSave)
+        if (!episode.CanSave && !episode.Cycle.Waiting && !NeedsProgram)
             ButtonAt("До конца цикла", 784, 19, 190, () => EndCycle(current), Mint);
         ButtonAt("К карте  ›", 992, 19, 144, CloseNodes, Teal);
 
@@ -364,7 +364,8 @@ public partial class Battle
             if (save) Save();
             Refresh();
             if (episode.Finished) Finish();
-            ShowNodes(current, save ? notice.Text : "");
+            ShowNodes(current, episode.Cycle.Waiting ? "Ожидаются ответы. Вернитесь к карте и откройте «Сеанс»."
+                : save ? notice.Text : "");
         }
         catch (Exception exception)
         {

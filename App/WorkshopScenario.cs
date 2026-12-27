@@ -125,6 +125,7 @@ public partial class Workshop
         };
         Organization.Validate(data);
         if (!initial) undo.Push((new(planName.Text, scenario), currentName));
+        trusted.Clear();
         scenario = data;
         tab = 0;
         side = 0;
@@ -175,6 +176,12 @@ public partial class Workshop
     private void RecordPlan()
     {
         int offset = body.ScrollVertical;
+        foreach (var id in trusted.Keys.ToArray())
+        {
+            var actor = scenario.Actors.FirstOrDefault(a => a.Actor == id);
+            if (actor == null || actor.Role != trusted[id].Role || actor.Program != trusted[id].Program)
+                trusted.Remove(id);
+        }
         RefreshPlan();
         body.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
         var plan = new Plan(planName.Text.Trim(), scenario);
@@ -257,13 +264,6 @@ public partial class Workshop
         var used = scenario.Vehicles.Select(v => builds.SingleOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
             ?? throw new InvalidDataException($"Не найдена версия сборки для «{v.Vehicle}».")).Distinct().ToArray();
         return Episode.Load(Scenario.Write(new Catalog(supplied.Format, used)), Scenario.Write(scenario), cutReturnUs);
-    }
-
-    private void StartPlan()
-    {
-        var next = CreateBattle();
-        CloseSetup(true);
-        Started?.Invoke(next);
     }
 
     private void Alert(string text, bool error = false)

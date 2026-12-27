@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Workshop : Control
 {
     public event Action? Closed;
-    public event Action<Episode>? Started;
+    public event Action<Episode, Dictionary<string, LocalProgram>>? Started;
 
     private static readonly Color Ink = new("182c2d"), Muted = new("586a68"), Paper = new("fbfaf6"),
         Teal = new("006e70"), Red = new("b5482b"), Mint = new("a6e6cb"), Pale = new("e5ece6");
@@ -323,6 +323,7 @@ public partial class Workshop : Control
     private void CloseSetup(bool launched = false)
     {
         if (!FieldsReady()) return;
+        trusted.Clear();
         foreach (var c in GetChildren().OfType<Control>()) c.Visible = c != setup;
         if (fromMap && !launched) Closed?.Invoke();
     }
@@ -330,7 +331,8 @@ public partial class Workshop : Control
     public override void _UnhandledKeyInput(InputEvent input)
     {
         if (!Visible || input is not InputEventKey { Pressed: true, Keycode: Key.Escape }) return;
-        if (setup.Visible) CloseSetup();
+        if (preflight != null) preflight.Cancel();
+        else if (setup.Visible) CloseSetup();
         else Closed?.Invoke();
         GetViewport().SetInputAsHandled();
     }

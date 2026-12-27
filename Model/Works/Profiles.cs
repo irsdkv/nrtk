@@ -12,7 +12,8 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
 
     public static bool Accepts(Build build, Part part, WorkKind kind, StockItem? item, string vehicle)
     {
-        if (!build.Design.OnBoard(part.Id)) return false;
+        // The kit controller deploys its spares. They never become installed parts.
+        if (!build.Design.OnBoard(part.Id) || build.RemoteNodes?.Parts.Contains(part.Id) == true) return false;
         bool equipment = item == null || item.Kind == StockKind.Equipment && item.Id == vehicle;
         var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
         return kind switch

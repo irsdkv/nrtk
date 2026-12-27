@@ -9,6 +9,12 @@ static class TerminalChecks
         var first = Scenario.Read<Catalog>(File.ReadAllText(file)).Builds[0];
         CheckRadio(first);
         var build = first.StandaloneRelay(kit: true);
+        var node = build.Design.Get("node-3");
+        var spare = new StockItem("Запас", "Склад", "Узлы", StockKind.Module,
+            Spare: new("Узел", WorkOrder.Model(build, node.Id), node.Profile.Resistance.Durability));
+        Check.That(!WorkOrder.Accepts(build, node, WorkKind.Install, null, "kit") &&
+            !WorkOrder.Accepts(build, node, WorkKind.Replace, spare, "kit"),
+            "Workshop orders cannot convert a stowed relay into an installed module or replace it as one.");
         var bus = build.Design.Get("controller");
         build.Design.Parts[Array.IndexOf(build.Design.Parts, bus)] =
             bus with { Profile = bus.Profile with { Kind = PartKind.Module } };

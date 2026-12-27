@@ -15,18 +15,18 @@ public readonly record struct Pose(Point Position, double Heading);
 
 public enum FunctionKind { Drive, Camera, Payload, Controller, Radio }
 
-public sealed record Command(long Id, string Actor, string Vehicle, FunctionKind Function,
+public sealed partial record Command(long Id, string Actor, string Vehicle, FunctionKind Function,
     Point Target, long IssuedUs, long ExpiresUs);
 public sealed record ActionResult(long CommandId, bool Accepted, string Reason, long AtUs);
 
-public sealed record Telemetry(string Vehicle, long Sequence, long SampleUs, Pose Pose,
+public sealed partial record Telemetry(string Vehicle, long Sequence, long SampleUs, Pose Pose,
     long EnergyUj, int Charges, bool Drive, bool Camera, bool Payload,
     ActionResult? LastResult, double ErrorM = 0, bool HasBattery = true, bool HasPayload = true);
 
 // Source identifies the observer. A contact is an estimate without a world object ID.
-public sealed record Contact(string Source, long SampleUs, Point Estimate, double ErrorM);
-public sealed record Reading(Telemetry Self, Contact? Contact, double Raw);
-public sealed record ActorView(string Actor, long NowUs, Telemetry? Self,
+public sealed partial record Contact(string Source, long SampleUs, Point Estimate, double ErrorM);
+public sealed partial record Reading(Telemetry Self, Contact? Contact, double Raw);
+public sealed partial record ActorView(string Actor, long NowUs, Telemetry? Self,
     long? SelfReceivedUs, Contact? Contact, long? ContactReceivedUs);
 
 public sealed record Entry(long TimeUs, int Order, string Kind, string Source,

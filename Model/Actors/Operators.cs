@@ -1,10 +1,10 @@
 namespace Nrtk;
 
 // One fixed operator per side. The camera samples automatically.
-public sealed record ActorProfile(string Side, string Actor, string Vehicle, Point Destination,
+public sealed partial record ActorProfile(string Side, string Actor, string Vehicle, Point Destination,
     bool CanDrive, bool CanUsePayload, long MaxAgeUs, bool Local);
 
-public sealed record Request(FunctionKind Function, Point Target);
+public sealed partial record Request(FunctionKind Function, Point Target);
 public sealed record Decision(Request? Request, string Reason);
 
 public static class Operators

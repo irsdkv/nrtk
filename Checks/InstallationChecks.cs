@@ -10,6 +10,24 @@ static class InstallationChecks
         var battle = Episode.Load(Read("catalog.json"), Scenario.Write(scenario));
         var first = scenario.Actors[0];
         string a = first.Vehicle, b = scenario.Actors[1].Vehicle;
+        var third = first with { Actor = "Лира", Vehicle = "Лада", CanDrive = false, Local = true };
+        var parked = scenario.Vehicles[0] with { Vehicle = third.Vehicle, Start = new(new(40, 80), 0) };
+        var group = scenario with
+        {
+            Actors = [.. scenario.Actors, third], Vehicles = [.. scenario.Vehicles, parked], DurationUs = 1_000_000,
+            Goals = [scenario.Goals[0] with { Center = parked.Start.Position, RadiusM = 2, Vehicles = [a] }, scenario.Goals[1]]
+        };
+        var team = Episode.Load(Read("catalog.json"), Scenario.Write(group));
+        team.RunToEnd();
+        Check.That(!team.Results[0].Achieved && team.Results.Count == 2 &&
+            team.View(first.Actor).Self?.Vehicle == a && team.View(third.Actor).Self?.Vehicle == third.Vehicle &&
+            Episode.Resume(team.Snapshot()).Snapshot() == team.Snapshot(),
+            "A nearby ally cannot satisfy another assignment or lend its observations to another operator.");
+        group.Goals[0] = group.Goals[0] with { Vehicles = [a, third.Vehicle] };
+        team = Episode.Load(Read("catalog.json"), Scenario.Write(group));
+        team.RunToEnd();
+        Check.That(team.Results[0].Achieved, "Either designated machine can meet the side goal.");
+
         var initial = battle.Inspect(a);
         battle.SetExternalPower(a, false);
         Check.That(!battle.Machines[0].Camera && battle.Machines[1].Camera &&

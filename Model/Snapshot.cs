@@ -47,8 +47,8 @@ public sealed partial class Episode
     {
         NowUs = saved.NowUs;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !Finished && NowUs % Scenario.IntervalUs != 0 ||
-            saved.Units.Length != units.Length || saved.Results.Length != (Finished ? units.Length : 0) ||
-            saved.Results.Zip(units).Any(pair => pair.First?.Side != pair.Second.Actor.Side) ||
+            saved.Units.Length != units.Length || saved.Results.Length != (Finished ? Scenario.Goals.Length : 0) ||
+            saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side) ||
             saved.History.FirstOrDefault() is not { Kind: "start", TimeUs: 0 })
             throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
 

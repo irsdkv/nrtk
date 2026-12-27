@@ -22,10 +22,10 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
 }
 
 public sealed partial record Catalog(int Format, Build[] Builds);
-public sealed record Placement(string Vehicle, string BuildId, int Version, Pose Start);
-public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKind Function);
+public sealed partial record Placement(string Vehicle, string BuildId, int Version, Pose Start);
+public sealed record Goal(string Side, Point Center, double RadiusM, FunctionKind Function, string[]? Vehicles = null);
 
-public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
+public sealed partial record Scenario(int Format, string Map, int Seed, long DurationUs,
     long IntervalUs, long CommandLifetimeUs, Placement[] Vehicles, ActorProfile[] Actors, Goal[] Goals)
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -57,12 +57,23 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
             throw new InvalidDataException("Неизвестная версия файла или карта.");
         if (DurationUs <= 0 || IntervalUs <= 0 || CommandLifetimeUs <= 0)
             throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");
-        if (Actors.Length != 2 || Vehicles.Length != 2 || Goals.Length != 2 ||
+        if (Actors.Length != Vehicles.Length || Goals.Length != 2 ||
             Actors.Any(a => a is null) || Vehicles.Any(v => v is null) || Goals.Any(g => g is null) ||
-            Actors[0].Side == Actors[1].Side || Actors[0].Actor == Actors[1].Actor ||
-            Actors[0].Vehicle == Actors[1].Vehicle || Vehicles[0].Vehicle == Vehicles[1].Vehicle ||
+            Actors.DistinctBy(a => a.Actor).Count() != Actors.Length ||
+            Actors.DistinctBy(a => a.Vehicle).Count() != Actors.Length ||
+            Vehicles.DistinctBy(v => v.Vehicle).Count() != Vehicles.Length ||
             Goals[0].Side == Goals[1].Side)
-            throw new InvalidDataException("Нужны две стороны, у каждой одна машина, оператор и цель.");
+            throw new InvalidDataException("Для двух сторон нужны разные цели и по одному оператору на машину.");
+
+        foreach (var goal in Goals)
+        {
+            var side = Actors.Where(a => a.Side == goal.Side).Select(a => a.Vehicle).ToHashSet();
+            if (goal.RadiusM <= 0 || !terrain.Contains(goal.Center) ||
+                (goal.Vehicles is { } selected
+                    ? selected.Length == 0 || selected.Any(id => !side.Remove(id))
+                    : side.Count != 1))
+                throw new InvalidDataException($"Проверьте область и список машин для цели стороны {goal.Side}.");
+        }
 
         var builds = new Dictionary<(string, int), Build>();
         foreach (var build in catalog.Builds)
@@ -83,13 +94,12 @@ public sealed record Scenario(int Format, string Map, int Seed, long DurationUs,
         {
             Operators.Validate(actor);
             var placement = Vehicles.SingleOrDefault(v => v.Vehicle == actor.Vehicle);
-            var goal = Goals.SingleOrDefault(g => g.Side == actor.Side);
+            if (!Goals.Any(g => g.Side == actor.Side))
+                throw new InvalidDataException($"Не задана цель стороны {actor.Side}.");
             if (placement is null || !builds.TryGetValue((placement.BuildId, placement.Version), out var build))
                 throw new InvalidDataException($"Не найдена машина или версия сборки для {actor.Actor}.");
             if (!terrain.Contains(placement.Start.Position) || !terrain.Contains(actor.Destination))
                 throw new InvalidDataException($"Недопустимая точка старта или назначения для {actor.Vehicle}.");
-            if (goal is null || goal.RadiusM <= 0 || !terrain.Contains(goal.Center))
-                throw new InvalidDataException($"Проверьте область цели стороны {actor.Side}.");
             return build;
         }).ToArray();
     }

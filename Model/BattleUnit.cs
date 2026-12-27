@@ -1,7 +1,7 @@
 namespace Nrtk;
 
 // One installed assembly with its operator, communication endpoint and local state.
-internal sealed class BattleUnit
+internal sealed partial class BattleUnit
 {
     public readonly ActorProfile Actor;
     public readonly Build Build;

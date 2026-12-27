@@ -3,7 +3,7 @@ using static System.FormattableString;
 namespace Nrtk;
 
 public sealed record Outcome(string Side, bool Achieved, string Reason);
-public sealed record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
+public sealed partial record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
     bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true);
 
 public sealed partial class Episode
@@ -30,8 +30,8 @@ public sealed partial class Episode
             scenario.Vehicles.Single(v => v.Vehicle == actor.Vehicle), builds[i], Terrain, journal)).ToArray();
         var loose = units.SelectMany(u => u.Mechanics.LooseBodies).ToArray();
         if (loose.Any(body => !Terrain.CanStand(body)) ||
-            units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design, loose)) ||
-            !GroundMotion.CanStand(units[0].Pose, Terrain, units[0].Design, Bodies(units[1])))
+            units.Any(u => !GroundMotion.CanStand(u.Pose, Terrain, u.Design,
+                [.. loose, .. units.Where(v => v != u).SelectMany(Bodies)])))
             throw new InvalidDataException("Проверьте размещение машин и свободных частей на старте.");
 
         if (cutReturnUs < 0)
@@ -97,9 +97,10 @@ public sealed partial class Episode
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
     private Obstacle[] Bodies(BattleUnit u) => GroundMotion.Bodies(u.Pose, Terrain, u.Design);
-    private BattleUnit Other(BattleUnit u) => u == units[0] ? units[1] : units[0];
+    private BattleUnit NearestOpponent(BattleUnit u) => units.Where(v => v.Actor.Side != u.Actor.Side)
+        .MinBy(v => v.Pose.Position.DistanceTo(u.Pose.Position))!;
     private Obstacle[] OtherBodies(BattleUnit u) =>
-        [.. Bodies(Other(u)), .. Other(u).Mechanics.LooseBodies];
+        units.Where(v => v != u).SelectMany(v => Bodies(v).Concat(v.Mechanics.LooseBodies)).ToArray();
 
     private long PlanStep()
     {
@@ -197,7 +198,7 @@ public sealed partial class Episode
                 Transform3? aperture = unavailable == null
                     ? u.Mechanics.World(u.Pose, u.Design.Owner(FunctionKind.Camera)!.Id) : null;
                 var reading = Camera.Sample(u.Actor.Vehicle, NowUs / Second + 1, NowUs, u.Pose,
-                    Other(u).Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random,
+                    NearestOpponent(u).Pose.Position, u.Build.Camera, u.Equipment, u.Result, Terrain, random,
                     aperture, unavailable == null);
                 var state = u.Inspect();
                 reading = reading with { Self = reading.Self with
@@ -218,21 +219,28 @@ public sealed partial class Episode
         AdvanceLinks(startQueued: true);
 
         if (Finished)
+            Results = Scenario.Goals.Select(Evaluate).ToArray();
+    }
+
+    private Outcome Evaluate(Goal goal)
+    {
+        string reason = "Машина вне области";
+        bool achieved = false;
+        foreach (var u in units)
         {
-            Results = units.Select(u =>
+            if (u.Actor.Side != goal.Side || goal.Vehicles?.Contains(u.Actor.Vehicle) == false ||
+                u.Pose.Position.DistanceTo(goal.Center) > goal.RadiusM) continue;
+            if (u.Unavailable(goal.Function, u.Allocate()) is not { } problem)
             {
-                var goal = Scenario.Goals.Single(g => g.Side == u.Actor.Side);
-                bool inside = u.Pose.Position.DistanceTo(goal.Center) <= goal.RadiusM;
-                string? problem = u.Unavailable(goal.Function, u.Allocate());
-                bool achieved = inside && problem == null;
-                string reason = !inside ? "Машина вне области" :
-                    achieved ? "Машина в области, функция доступна" :
-                    goal.Function == FunctionKind.Payload && u.HasPayload && u.Payload.Durability == 0
-                        ? "Нагрузка повреждена" : problem!;
-                journal.Add(NowUs, "goal", goal.Side, reason);
-                return new Outcome(goal.Side, achieved, reason);
-            }).ToArray();
+                achieved = true;
+                reason = "Машина в области, функция доступна";
+                break;
+            }
+            reason = goal.Function == FunctionKind.Payload && u.HasPayload && u.Payload.Durability == 0
+                ? "Нагрузка повреждена" : problem;
         }
+        journal.Add(NowUs, "goal", goal.Side, reason);
+        return new(goal.Side, achieved, reason);
     }
 
     private void AdvanceLinks(bool startQueued)

@@ -1,0 +1,63 @@
+namespace Nrtk;
+
+static class SupplyChecks
+{
+    static string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
+
+    public static void Run()
+    {
+        var baseline = Scenario.Read<Scenario>(Read("pass.json"));
+        var first = new StockOrder("1", "Склад", "Запас", "Атлас");
+        var second = first with { Id = "2" };
+        var scenario = baseline with
+        {
+            DurationUs = 11_000_000,
+            Actors = [.. baseline.Actors.Select(a => a with { Charter = "Жди" })],
+            Boards = [new("Север", "Склад", [], [])],
+            Terminals = [new("стол", "", "", 4096, Addresses: ["Склад", "Альфа"],
+                Station: new(new(25, 85, 1), "Север", new()))],
+            Permissions = [new(new("Альфа", PermissionKind.IssueStock, "Склад", Scope: "тыл"))],
+            Stock = [new("Запас", "Склад", "тыл", StockKind.Consumable, 2)],
+            SupplyRoutes = [new("Склад", "Атлас", true, 1, 500_000, 2_000_000, 500_000)],
+            Deliveries = [new(0, "Альфа", first), new(0, "Альфа", second),
+                new(0, "Альфа", first with { Id = "3" }), new(1_500_000, "Альфа", first with { Cancel = true })]
+        };
+        using var battle = Episode.Load(Read("catalog.json"), Scenario.Write(scenario));
+        Check.That(battle.Inventory.Balances.Single() is { Free: 0, Reserved: 2 } && battle.Trips.Length == 0,
+            "The closed route must hold only real stock, without overbooking.");
+        battle.Advance(2);
+        Check.That(battle.Trips is [{ Stage: TripStage.Transit, DueUs: 3_000_000 }] &&
+            battle.Inventory.Requests[1] is { Stage: StockStage.Reserved, Reason: not null },
+            "Cancellation cannot teleport a load back to its source or release the route.");
+        using var resumed = Episode.Resume(battle.Snapshot());
+        battle.Advance(2);
+        Check.That(battle.Trips is [{ Stage: TripStage.Returning, DueUs: 5_000_000 }] &&
+            battle.Inventory.Balances.Single().Free == 0, "An issued load remains unavailable until it returns.");
+        battle.RunToEnd();
+        resumed.RunToEnd();
+        Check.That(battle.Inventory.Requests is [{ Stage: StockStage.Returned, ChangedUs: 5_000_000 },
+            { Stage: StockStage.Ready, ChangedUs: 7_500_000 }] && battle.Inventory.Balances.Single().Free == 1 &&
+            battle.Events.SequenceEqual(resumed.Events) && battle.Inventory == resumed.Inventory,
+            "The second load must wait for the return slot. Resume must preserve both timed legs and ledger.");
+        var vehicle = first with { Item = "Резерв" };
+        var backup = baseline.Vehicles[0] with { Vehicle = vehicle.Item, Side = "Север", Start = new(new(25, 85), 0) };
+        var equipment = scenario with
+        {
+            Vehicles = [.. baseline.Vehicles, backup],
+            Goals = [baseline.Goals[0] with { Vehicles = ["Атлас"] }, baseline.Goals[1]],
+            Stock = [new(vehicle.Item, "Склад", "тыл", StockKind.Equipment)],
+            Deliveries = [new(0, "Альфа", vehicle), new(4_000_000, "Альфа", vehicle with { Cancel = true }),
+                new(6_500_000, "Альфа", vehicle with { Id = "2" })]
+        };
+        using var machines = Episode.Load(Read("catalog.json"), Scenario.Write(equipment));
+        Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item), "A stored unit must not be deployed.");
+        machines.Advance(3);
+        long charge = machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj;
+        machines.Advance(1);
+        Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) &&
+            machines.Inventory.Balances.Single().Free == 0, "Departure precedes the return credit.");
+        machines.Advance(5);
+        Check.That(machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
+            "Reissue must keep the same machine and the energy it actually spent.");
+    }
+}

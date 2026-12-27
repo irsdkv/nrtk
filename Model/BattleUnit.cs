@@ -5,6 +5,8 @@ internal sealed partial class BattleUnit
 {
     public readonly string Side;
     public readonly string Vehicle;
+    public bool Present = true;
+    public bool Ready = true;
     public readonly Build Build;
     public readonly AssemblyRuntime Assembly;
     public readonly Equipment Equipment;
@@ -96,7 +98,7 @@ internal sealed partial class BattleUnit
     // Continuous work needs an intact control and supply path. Starting a new
     // action also requires event resources, checked separately on admission.
     public bool Controlled(FunctionKind function, PowerPlan power) =>
-        Design.Owner(function) is { } part && Payload.Operational(Design.Root.Id) && Online(part.Id, power) &&
+        Ready && Design.Owner(function) is { } part && Payload.Operational(Design.Root.Id) && Online(part.Id, power) &&
         ControlProblem(part, power) == null;
 
     private string? ControlProblem(Part part, PowerPlan power)
@@ -109,6 +111,7 @@ internal sealed partial class BattleUnit
     }
 
     public string? Unavailable(FunctionKind function, PowerPlan power) =>
+        !Ready ? "Машина не введена в работу" :
         function != FunctionKind.Radio ? DeviceProblem(function, power) :
         RemoteProblem != null ? RemoteProblem(this) : RadioRates().Problem;
 

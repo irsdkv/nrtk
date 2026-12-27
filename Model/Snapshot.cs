@@ -4,12 +4,13 @@ public sealed partial class Episode
 {
     // The only legal checkpoint is after a complete group, before any next call.
     private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority,
-        Staff.State People, Stock.State Inventory, Scenario Scenario, Catalog Catalog,
+        Staff.State People, Stock.State Inventory, Supply.State Supply,
+        Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
         string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null);
-    private sealed record SavedUnit(Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
+    private sealed record SavedUnit(bool Present, bool Ready, Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Signal> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
@@ -22,19 +23,20 @@ public sealed partial class Episode
     // Retain only installed build versions. A later catalog edit must not be
     // consulted by either a continuation or a fresh start from these inputs.
     private Catalog Installed() =>
-        new(2, units.Select(u => u.Build).DistinctBy(b => (b.Id, b.Version)).ToArray());
+        new(2, roster.Select(u => u.Build).DistinctBy(b => (b.Id, b.Version)).ToArray());
 
     public Episode Restart() => new(Installed(), Scenario, CutReturnUs);
 
     private SavedBattle Capture()
     {
         if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");
-        var states = units.Select(u => new SavedUnit(u.Pose, u.Target, u.Result, u.Control,
+        var states = roster.Select(u => new SavedUnit(u.Present, u.Ready, u.Pose, u.Target, u.Result, u.Control,
             u.SampleProblem, u.Intercepts, u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return new(5, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), Scenario, Installed(), CutReturnUs, NowUs,
+        return new(5, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(),
+            Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
@@ -57,7 +59,7 @@ public sealed partial class Episode
         bool ended = NowUs == Scenario.DurationUs || Scenario.EndWhen != null && saved.Results.Length > 0;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !ended && NowUs % Scenario.IntervalUs != 0 ||
             saved.FeedbackOffsets?.Length != actors.Count || saved.FeedbackOffsets.Any(offset => offset < 0) ||
-            saved.Knowledge.Length != actors.Count || saved.Units.Length != units.Length || saved.Results.Length != (ended ? Scenario.Goals.Length : 0) ||
+            saved.Knowledge.Length != actors.Count || saved.Units.Length != roster.Length || saved.Results.Length != (ended ? Scenario.Goals.Length : 0) ||
             saved.Results.Zip(Scenario.Goals).Any(pair => pair.First?.Side != pair.Second.Side))
             throw new InvalidDataException("Нарушена граница цикла или состав сохранённого боя.");
 
@@ -66,7 +68,7 @@ public sealed partial class Episode
         boundaryUs = NowUs;
         sampleUs = NowUs - NowUs % Second + Second;
         Results = saved.Results;
-        foreach (var (u, state) in units.Zip(saved.Units))
+        foreach (var (u, state) in roster.Zip(saved.Units))
         {
             if (state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||
                 state.Parts.Length != u.Design.Parts.Length || !Terrain.Contains(state.Pose.Position) ||
@@ -83,6 +85,8 @@ public sealed partial class Episode
             }).ToArray();
             u.Assembly.Design = u.Design with { Parts = parts, Connections = state.Connections };
             u.Design.Validate();
+            u.Present = state.Present;
+            u.Ready = state.Ready;
             u.Pose = state.Pose;
             u.Z = state.Z;
             u.Velocity = state.Velocity;
@@ -110,6 +114,7 @@ public sealed partial class Episode
         }
         foreach (var (actor, view) in Scenario.Actors.Zip(saved.Knowledge))
             KnowledgeOf(actor.Actor).Restore(view, NowUs);
+        units = roster.Where(u => u.Present).ToArray();
         Launches.Validate(units, Terrain);
         Fields.Restore(saved.Fields, NowUs);
         if (saved.Transport.NowUs != NowUs)
@@ -120,6 +125,8 @@ public sealed partial class Episode
         controls.Restore(saved.Authority);
         staff.Restore(saved.People, saved.Authority.Preparations, saved.Knowledge, Unit);
         stock.Restore(saved.Inventory);
+        supply.Restore(saved.Supply);
+        ValidatePresence();
         transport.Restore(saved.Transport);
         ValidateWork();
         if (EndedEarly && (!Results.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
@@ -127,7 +134,7 @@ public sealed partial class Episode
             throw new InvalidDataException("Не подтверждена цель досрочно завершённого боя.");
         foreach (var effect in saved.Effects)
         {
-            if (effect.DueUs <= NowUs || !units.Any(u => u.Vehicle == effect.Command.Vehicle &&
+            if (effect.DueUs <= NowUs || !roster.Any(u => u.Vehicle == effect.Command.Vehicle &&
                 actors.GetValueOrDefault(effect.Command.Actor)?.Side == u.Side && u.Build.Effect == effect.Profile))
                 throw new InvalidDataException("Неверный срок или источник ожидающего воздействия.");
             effects.Add(effect);

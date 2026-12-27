@@ -16,7 +16,10 @@ public sealed partial class Episode : IDisposable
     private const long MaxStepUs = Second / 10;
     private readonly Journal journal;
     private readonly EpisodeRandom random;
-    private readonly BattleUnit[] units;
+    // The roster holds the same instances through storage and transport.
+    // World geometry, motion, sensors and goals use only deployed units.
+    private readonly BattleUnit[] roster;
+    private BattleUnit[] units;
     private readonly Dictionary<string, BattleUnit> machines;
     private readonly Dictionary<string, ActorProfile> actors;
     private readonly Dictionary<string, Knowledge> knowledge;
@@ -42,8 +45,16 @@ public sealed partial class Episode : IDisposable
         Terrain = new(scenario.Map);
         var builds = scenario.Resolve(catalog, Terrain);
         Fields = new(scenario.Sites, Terrain, scenario.DurationUs);
-        units = scenario.Vehicles.Select((v, i) => new BattleUnit(scenario.SideOf(v.Vehicle), v, builds[i], Terrain)).ToArray();
-        machines = units.ToDictionary(u => u.Vehicle);
+        roster = scenario.Vehicles.Select((v, i) => new BattleUnit(scenario.SideOf(v.Vehicle), v, builds[i], Terrain)).ToArray();
+        machines = roster.ToDictionary(u => u.Vehicle);
+        foreach (var item in scenario.Stock.Where(i => i.Kind == StockKind.Equipment))
+        {
+            var reserve = Unit(item.Id);
+            if (reserve.Launch.Mount != null)
+                throw new InvalidDataException($"Машина на складе «{item.Id}» не может стоять на носителе.");
+            reserve.Present = reserve.Ready = false;
+        }
+        units = roster.Where(u => u.Present).ToArray();
         actors = scenario.Actors.ToDictionary(a => a.Actor);
         knowledge = scenario.Actors.ToDictionary(a => a.Actor, a => new Knowledge(a));
         PlaceUnits();
@@ -52,10 +63,10 @@ public sealed partial class Episode : IDisposable
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
         cutUs = cutReturnUs ?? long.MaxValue;
         random = saved == null ? new EpisodeRandom(scenario.Seed) : new EpisodeRandom(saved.Random);
-        nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(units, scenario.Actors) : scenario.Terminals;
-        terminals = new(nodes, units, Terrain, journal, OtherBodies);
+        nodes = scenario.Terminals.Length == 0 ? Terminals.Defaults(roster, scenario.Actors) : scenario.Terminals;
+        terminals = new(nodes, roster, Terrain, journal, OtherBodies);
         transport = CreateTransport();
-        foreach (var u in units)
+        foreach (var u in roster)
             if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
             (message, _, result) => board!.Reply(message, result), terminals.SharedStation);
@@ -66,12 +77,14 @@ public sealed partial class Episode : IDisposable
         {
             if (person.Vehicle is not { } id) continue;
             var unit = Unit(id);
-            if (unit.Payload.Destroyed(unit.Design.Root.Id))
-                throw new InvalidDataException($"Нельзя разместить «{person.Id}» на разрушенной машине.");
+            if (!unit.Present || unit.Payload.Destroyed(unit.Design.Root.Id))
+                throw new InvalidDataException($"Нельзя разместить «{person.Id}» на отсутствующей или разрушенной машине.");
         }
-        foreach (var u in units) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
+        foreach (var u in roster) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
-        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation);
+        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs, terminals.SameStation,
+            order => Supply.Check(scenario, order), item => Supply.Recipients(scenario, item));
+        supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
@@ -154,8 +167,8 @@ public sealed partial class Episode : IDisposable
     private long NextBoundaryUs => NowUs != boundaryUs ? boundaryUs :
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
-    public Obstacle[] Footprint(string vehicle) => Unit(vehicle).Bodies();
-    public Obstacle[] Loose(string vehicle) => [.. Unit(vehicle).Mechanics.LooseBodies];
+    public Obstacle[] Footprint(string vehicle) => Unit(vehicle).Present ? Unit(vehicle).Bodies() : [];
+    public Obstacle[] Loose(string vehicle) => Unit(vehicle).Present ? [.. Unit(vehicle).Mechanics.LooseBodies] : [];
 
     private Obstacle[] OtherBodies(BattleUnit u) =>
         [.. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies))];
@@ -166,13 +179,14 @@ public sealed partial class Episode : IDisposable
     {
         long next = Math.Min(Scenario.DurationUs, Math.Min(NextBoundaryUs, sampleUs));
         next = Math.Min(next, Math.Min(Fields.NextUs, NextLinkEvent()));
-        next = Math.Min(next, staff.NextUs);
+        next = Math.Min(next, Math.Min(staff.NextUs, supply.NextUs));
         if (cutUs > NowUs) next = Math.Min(next, cutUs);
         foreach (var effect in effects) next = Math.Min(next, effect.DueUs);
         var obstacles = Obstacles();
-        foreach (var u in units)
+        foreach (var u in roster)
         {
             next = Math.Min(next, u.Payload.NextUs);
+            if (!u.Present) continue;
             u.Power = u.Allocate();
             u.Others = u.Mechanics.Capture().Active == null ? [] : OtherBodies(u);
         }
@@ -227,9 +241,9 @@ public sealed partial class Episode : IDisposable
     private void ProcessEvents()
     {
         if (NowUs == cutUs)
-            journal.Add(NowUs, "cut", units[0].Vehicle, "Обратный канал отключён");
+            journal.Add(NowUs, "cut", roster[0].Vehicle, "Обратный канал отключён");
         Fields.Expire(NowUs, journal);
-        foreach (var u in units) u.Payload.Recover(NowUs, u.Vehicle, journal);
+        foreach (var u in roster) u.Payload.Recover(NowUs, u.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
             effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
                 u.World, u.Payload)), Terrain, random, journal, Fields);

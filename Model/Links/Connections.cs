@@ -29,7 +29,7 @@ public sealed partial class Episode
         if (Scenario.Terminals.Length == 0 && links.Length == 0 && resources.Length == 0)
         {
             var direct = new List<TransportLink>();
-            foreach (var u in units)
+            foreach (var u in roster)
             {
                 var operators = Scenario.Actors.Where(a => !a.Local && a.Vehicle == u.Vehicle).ToArray();
                 if (operators.Length == 0 || terminals.Resolve(u.Vehicle) == null) continue;
@@ -78,7 +78,7 @@ public sealed partial class Episode
                     Scenario.Boards.FirstOrDefault(b => b.Address == address)?.Side;
                 if (side != terminals.Endpoint(node.Id).Side)
                     throw new InvalidDataException($"Проверьте сторону и адрес «{address}» на терминале «{node.Id}».");
-                if (units.FirstOrDefault(u => u.Vehicle == address) is { } owner &&
+                if (machines.GetValueOrDefault(address) is { } owner &&
                     (node.Vehicle != address || node.Part != owner.Design.Owner(FunctionKind.Radio)?.Id &&
                      node.Part != owner.Design.Owner(FunctionKind.Controller)?.Id))
                     throw new InvalidDataException($"Назначьте адрес «{address}» собственной радиостанции или контроллеру.");
@@ -91,7 +91,7 @@ public sealed partial class Episode
 
     private LinkCondition Condition(TransportLink link)
     {
-        if (NowUs >= cutUs && terminals.Resolve(units[0].Vehicle) == link.From ||
+        if (NowUs >= cutUs && terminals.Resolve(roster[0].Vehicle) == link.From ||
             Scenario.Outages.Any(o => o.Link == link.Id && NowUs >= o.FromUs && NowUs < o.UntilUs))
             return default;
         if (link.Line != null) return new(terminals.WiredRate(link), link.Success);
@@ -129,6 +129,7 @@ public sealed partial class Episode
             foreach (var (message, address) in arrivals)
                 if (message.Body.PermissionChange != null) delivery.Receive(message, address);
         }
+        AdvanceSupply();
         controls.Advance();
         if (arrivals.Count > 0)
         {
@@ -138,6 +139,7 @@ public sealed partial class Episode
                 if (message.Body.PermissionChange == null && message.Body.Handover == null)
                     delivery.Receive(message, address);
             arrivals.Clear();
+            AdvanceSupply();
         }
         if (startQueued)
         {

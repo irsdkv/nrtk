@@ -58,13 +58,13 @@ public sealed partial class Episode
     private double Reception(Transform3 at, int band, double resistance, Func<SuppressionProfile, bool> affects,
         bool completing = false)
     {
-        suppressors ??= [.. from u in units from part in u.Build.Design.Parts
+        suppressors ??= [.. from u in roster from part in u.Build.Design.Parts
                             where part.Profile.Suppression != null select (u, part)];
         double strongest = 0;
         foreach (var (u, part) in suppressors)
         {
             var profile = part.Profile.Suppression!;
-            if (profile.Band != band || profile.Strength <= strongest || !affects(profile) ||
+            if (!u.Ready || profile.Band != band || profile.Strength <= strongest || !affects(profile) ||
                 !u.Design.Installed(part.Id) || !u.Payload.Operational(u.Design.Root.Id)) continue;
             if (Distance(at, u.World(part.Id)) > profile.RadiusM) continue;
             // The last paid interval still counts when it exhausts the source.

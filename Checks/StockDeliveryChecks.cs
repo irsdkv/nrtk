@@ -35,6 +35,7 @@ static class StockDeliveryChecks
             Permissions = [new(key), new(key with { Actor = manager })],
             PermissionAdmins = [new(manager, key)],
             Stock = [new("Комплект", depot, "склад", StockKind.Consumable, 2)],
+            SupplyRoutes = [new(depot, "Атлас", true, 1, 1_000_000, 2_000_000)],
             Terminals = [new(actor, "", "", 8192, Addresses: [actor], Station: new(new(30, 80, 1), sender.Side, new())),
                 new(depot, "", "", 8192, Addresses: [depot, manager], Station: new(new(35, 80, 1), sender.Side, new()))],
             Resources = [new("send", 512), new("back", 512)],

@@ -39,6 +39,8 @@ public partial class Workshop
         {
             if (scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == current.Vehicle))
                 Note("Экземпляр в резерве. Координаты задают место поступления на карту.");
+            if (current.Mount is { } mount)
+                Note($"Аппарат на носителе «{mount.Carrier}». Точка и курс здесь действуют без крепления. Смещение задайте в «Старт с носителя».");
             form.AddChild(Act("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
         }
         readPlan = () =>
@@ -64,6 +66,84 @@ public partial class Workshop
             }
             placementId = id;
             UpdatePlan(next);
+        };
+    }
+
+    private void LaunchForm()
+    {
+        if (PickVehicle(false) is not { } craft) return;
+        var builds = ReadyBuilds;
+        Build? Pinned(Placement v) => builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
+        bool Stored(Placement v) => scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == v.Vehicle);
+        var build = Pinned(craft);
+        var mount = craft.Mount;
+        if (mount == null && (Stored(craft) || build?.Launch is not ({ Guide: true } or { Release: true })))
+        {
+            Note("Выберите аппарат на карте. В F2 → «Полёт и запуск» его сборка должна допускать направляющую или отделение.");
+            return;
+        }
+
+        var carriers = (from v in scenario.Vehicles
+                        where v.Side == Side && v != craft && v.Mount == null && !Stored(v)
+                        let source = Pinned(v)
+                        where source is { Flight: null }
+                        select (v.Vehicle, source.Design)).ToArray();
+        var kind = SelectField("Крепление", ["Без крепления", "Направляющая", "Отделение от носителя"],
+            mount == null ? 0 : mount.Guide != null ? 1 : 2);
+        Note("После изменения крепления выберите соответствующий «План полёта» в «Участниках». Управление движением назначается отдельно.");
+        if (carriers.Length == 0)
+            Note("Для крепления нужна наземная машина на карте у той же стороны. Добавьте её в «Состав и размещение».");
+        int mountStart = form.GetChildCount();
+        var carrier = SelectField("Носитель", carriers.Select(c => c.Vehicle),
+            mount == null && carriers.Length > 0 ? 0 : Array.FindIndex(carriers, c => c.Vehicle == mount?.Carrier));
+        Note("Смещение от носителя. X вдоль курса, Y поперёк, Z вверх. Поворот от +X к +Y задаёт курс аппарата и направляющей.");
+        Func<double> Input(string label, double value)
+        {
+            var field = Entry(label, value.ToString());
+            return () => Parse<double>(field.Text, label);
+        }
+        var offset = mount?.Offset ?? new(0, 0, 2);
+        var x = Input("Смещение X, м", offset.X);
+        var y = Input("Смещение Y, м", offset.Y);
+        var z = Input("Смещение Z, м", offset.Z);
+        var yaw = Input("Поворот, рад", offset.Yaw);
+        var mass = Input("Предел массы, кг", mount?.MaxMassKg ?? 35);
+        var size = Input("Предел габарита, м", mount?.MaxSizeM ?? 4);
+        int railStart = form.GetChildCount();
+        Note("Для разгона нужна свободная мощность движителя носителя. Все параметры направляющей положительные.");
+        var run = mount?.Guide ?? new(100, 2, 1, 10);
+        var length = Input("Длина пути, м", mount?.Guide == null ? 4 : mount.LengthM);
+        var watts = Input("Мощность, Вт", run.Watts);
+        var acceleration = Input("Ускорение, м/с²", run.Acceleration);
+        var braking = Input("Торможение, м/с²", run.Deceleration);
+        var limit = Input("Предел скорости, м/с", run.Limit);
+        void ShowFields()
+        {
+            for (int i = mountStart; i < form.GetChildCount(); i++)
+                form.GetChild<Control>(i).Visible = kind.Selected == 1 || kind.Selected == 2 && i < railStart;
+        }
+        ShowFields();
+        kind.ItemSelected += _ => ShowFields();
+
+        LaunchMount? ReadMount()
+        {
+            if (kind.Selected == 0) return null;
+            bool guide = kind.Selected == 1;
+            if (Stored(craft) || (guide ? build?.Launch?.Guide : build?.Launch?.Release) != true)
+                throw new InvalidDataException("Проверьте размещение аппарата на карте и выбранный способ запуска в F2 → «Полёт и запуск».");
+            if (carrier.Selected < 0) throw new InvalidDataException("Выберите наземный носитель на карте.");
+            var source = carriers[carrier.Selected];
+            if (guide && source.Design.Owner(FunctionKind.Drive) == null)
+                throw new InvalidDataException($"Для направляющей нужен движитель на «{source.Vehicle}».");
+            double path = guide ? length() : 0;
+            if (guide && path <= 0) throw new InvalidDataException("Длина направляющей должна быть больше нуля.");
+            return new(source.Vehicle, new(x(), y(), z(), yaw()), mass(), size(),
+                guide ? new(watts(), acceleration(), braking(), limit()) : null, path);
+        }
+        readPlan = () =>
+        {
+            var next = craft with { Mount = ReadMount() };
+            UpdatePlan(scenario with { Vehicles = scenario.Vehicles.Select(v => v == craft ? next : v).ToArray() });
         };
     }
 

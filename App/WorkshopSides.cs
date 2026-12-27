@@ -70,25 +70,38 @@ public partial class Workshop
         string[] vehicles = ["", .. Fleet];
         var primary = SelectField("Основная машина", ["Без машины", .. vehicles.Skip(1)], Array.IndexOf(vehicles, a.Vehicle));
         var plan = SelectField("План полёта", ["Без плана"], 0);
-        FlightOrder? order = null;
-        double altitude = a.CruiseAltitudeM;
+        var flights = new List<(FlightOrder Order, double Altitude)>();
         void ShowFlight(string vehicle)
         {
             var pilot = a.Vehicle == vehicle && a.Flight != null ? a :
                 scenario.Actors.FirstOrDefault(x => x.Vehicle == vehicle && x.Flight != null);
-            (order, altitude) = pilot != null ? (pilot.Flight, pilot.CruiseAltitudeM) : BasicFlight(vehicle);
+            var placement = scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle);
+            flights.Clear();
+            if (pilot?.Flight is { } existing) flights.Add((existing, pilot.CruiseAltitudeM));
+            foreach (var option in BasicFlights(placement))
+                if (!flights.Any(f => f.Order.Launch == option.Order.Launch && f.Order.Mode == option.Order.Mode))
+                    flights.Add(option);
             plan.Clear();
             plan.AddItem("Без плана");
-            plan.Disabled = order == null;
-            if (order == null) return;
-            string launch = order.Launch switch
+            plan.Disabled = flights.Count == 0;
+            foreach (var (order, altitude) in flights)
             {
-                LaunchAction.Vertical => "Вертикальный старт", LaunchAction.Runway => "Разбег",
-                LaunchAction.Guide => "Направляющая", LaunchAction.Release => "Отделение",
-                LaunchAction.Cancel => "Отмена старта", _ => "Без старта"
-            };
-            string mode = order.Mode == AirMode.Wing ? "крыло" : "зависание";
-            plan.AddItem($"{launch} · {mode} · {order.Speed:G3} м/с · высота {altitude:G3} м");
+                string launch = order.Launch switch
+                {
+                    LaunchAction.Vertical => "Вертикальный старт", LaunchAction.Runway => "Разбег",
+                    LaunchAction.Guide => "Направляющая", LaunchAction.Release => "Отделение",
+                    LaunchAction.Cancel => "Отмена старта", _ => "Без старта"
+                };
+                string mode = order.Mode == AirMode.Wing ? "крыло" : "зависание";
+                var warning = order.Launch switch
+                {
+                    LaunchAction.Vertical or LaunchAction.Runway when placement?.Mount != null => "Снимите крепление",
+                    LaunchAction.Guide when placement?.Mount?.Guide == null => "Нужна направляющая",
+                    LaunchAction.Release when placement?.Mount == null => "Нужен носитель",
+                    _ => null
+                };
+                plan.AddItem($"{launch} · {mode} · " + (warning ?? $"{order.Speed:G3} м/с · высота {altitude:G3} м"));
+            }
             plan.Select(pilot != null && (vehicle != a.Vehicle || a.Flight != null) ? 1 : 0);
         }
         ShowFlight(a.Vehicle);
@@ -125,8 +138,8 @@ public partial class Workshop
                 Actor = id, Role = roles[role.Selected], Division = division.Text.Trim(), Human = human.Selected == 1,
                 Superior = chief.Selected == 0 ? null : chiefs[chief.Selected], Vehicle = vehicle,
                 Local = onboard, Destination = target() ?? throw new InvalidDataException("Укажите обе координаты исходной цели."),
-                Flight = plan.Selected == 1 ? order : null,
-                CruiseAltitudeM = plan.Selected == 1 ? altitude : a.CruiseAltitudeM,
+                Flight = plan.Selected > 0 ? flights[plan.Selected - 1].Order : null,
+                CruiseAltitudeM = plan.Selected > 0 ? flights[plan.Selected - 1].Altitude : a.CruiseAltitudeM,
                 CanDrive = false, CanUsePayload = false, CanManageNodes = false
             };
             Operators.Validate(next);
@@ -146,20 +159,28 @@ public partial class Workshop
         };
     }
 
-    private (FlightOrder? Order, double Altitude) BasicFlight(string vehicle)
+    private IEnumerable<(FlightOrder Order, double Altitude)> BasicFlights(Placement? placement)
     {
-        var placement = scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle);
-        if (placement == null || placement.Mount != null) return default;
+        if (placement == null) yield break;
         var build = ReadyBuilds.FirstOrDefault(b => b.Id == placement.BuildId && b.Version == placement.Version);
-        if (build?.Flight is not { } flight || build.Launch is not { } launch) return default;
+        if (build?.Flight is not { } flight || build.Launch is not { } launch) yield break;
         double altitude = Math.Min(5, flight.CeilingM);
+        if (placement.Mount is { } mount)
+        {
+            if (mount.Guide == null ? !launch.Release : !launch.Guide) yield break;
+            var action = mount.Guide == null ? LaunchAction.Release : LaunchAction.Guide;
+            if (flight.Hover is { } stationary)
+                yield return (new(AirMode.Hover, Math.Min(4, stationary.Fast.Speed.Empty), 1, action), altitude);
+            if (flight.Wing is { } forward)
+                yield return (new(AirMode.Wing, forward.Reference.Speed.Empty, 1, action), altitude);
+            yield break;
+        }
         bool transition = launch.Vertical && flight.ToWing != null && flight.ToHover != null;
         if (flight.Wing is { } wing && (transition || launch.Runway != null))
-            return (new(AirMode.Wing, wing.Reference.Speed.Empty, 1,
+            yield return (new(AirMode.Wing, wing.Reference.Speed.Empty, 1,
                 transition ? LaunchAction.Vertical : LaunchAction.Runway), altitude);
-        if (launch.Vertical && flight.Hover is { } hover)
-            return (new(AirMode.Hover, Math.Min(4, hover.Fast.Speed.Empty), 1, LaunchAction.Vertical), altitude);
-        return default;
+        else if (launch.Vertical && flight.Hover is { } hover)
+            yield return (new(AirMode.Hover, Math.Min(4, hover.Fast.Speed.Empty), 1, LaunchAction.Vertical), altitude);
     }
 
     private TerminalProfile[] Stations(string team) => scenario.Terminals.Where(t => t.Station?.Side == team).ToArray();

@@ -34,8 +34,11 @@ public partial class Workshop
             section.AddItem(name);
         if (Current.Profile.Joint != null) section.AddItem("Ход механизма");
         section.AddSeparator("Профили сборки");
-        foreach (string name in new[] { "Движение", "Наблюдение", "Связь", "Игровая нагрузка" })
-            section.AddItem(name);
+        section.AddItem("Движение", 10);
+        section.AddItem("Полёт и запуск", 11);
+        section.AddItem("Наблюдение", 12);
+        section.AddItem("Связь", 13);
+        section.AddItem("Игровая нагрузка", 14);
         ShowPage(index);
     }
 
@@ -51,14 +54,12 @@ public partial class Workshop
             field.QueueFree();
         }
         fields.AddThemeConstantOverride("separation", 7);
-        read = index switch
+        read = section.GetItemId(index) switch
         {
             0 => General(), 1 => Placement(), 2 => Ports(), 3 => Connections(),
             4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(),
-            _ when index == section.ItemCount - 4 => Drive(),
-            _ when index == section.ItemCount - 3 => Camera(),
-            _ when index == section.ItemCount - 2 => Radio(),
-            _ => Payload()
+            10 => Drive(), 11 => Flight(), 12 => Camera(), 13 => Radio(), 14 => Payload(),
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         dirty = false;
         apply.Text = "Применить";
@@ -110,13 +111,19 @@ public partial class Workshop
         var row = wide ? (BoxContainer)new VBoxContainer() : new HBoxContainer();
         var caption = Text(label, 14, Ink);
         caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var control = Field(value);
-        control.CustomMinimumSize = new(103, 32);
-        control.TextChanged += _ => { if (control.IsInsideTree()) Changed(); };
-        control.TextSubmitted += _ => apply.EmitSignal(BaseButton.SignalName.Pressed);
+        var control = Editable(value, 103);
         row.AddChild(caption);
         row.AddChild(control);
         fields.AddChild(row);
+        return control;
+    }
+
+    private LineEdit Editable(string value, int width)
+    {
+        var control = Field(value);
+        control.CustomMinimumSize = new(width, 32);
+        control.TextChanged += _ => { if (control.IsInsideTree()) Changed(); };
+        control.TextSubmitted += _ => apply.EmitSignal(BaseButton.SignalName.Pressed);
         return control;
     }
 
@@ -184,7 +191,7 @@ public partial class Workshop
         var capacity = Current == Design.Root ? Number("Доп. нагрузка, кг ≥ 0", Design.CapacityKg) : null;
         var tow = Current != Design.Root ? Number("Буксировка, Дж/м ≥ 0", p.TowJoulesPerMeter) : null;
         var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", Design.Included.Contains(selected));
-        Hint($"Опорная масса   {Design.ReferenceKg:g} кг. Масса постоянных частей входит в неё один раз.");
+        Hint($"Опорная масса   {Design.ReferenceKg:g6} кг. Масса постоянных частей входит в неё один раз.");
         return () =>
         {
             var next = Update(p with { Name = name.Text.Trim(), MassKg = mass(), LengthM = length(), WidthM = width(),

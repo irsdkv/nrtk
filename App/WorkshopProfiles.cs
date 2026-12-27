@@ -108,6 +108,7 @@ public partial class Workshop
 
     private Func<Build> Camera()
     {
+        Hint("Общие параметры для всех каналов. Задайте отдельные значения в разделе «Каналы наблюдения». Энергия расходуется один раз за снимок.");
         var c = draft.Camera;
         var range = Number("Дальность, м > 0", c.RangeMeters);
         var quality = Number("Качество   0…1", c.Quality);

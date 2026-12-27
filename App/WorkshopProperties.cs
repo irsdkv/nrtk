@@ -37,6 +37,8 @@ public partial class Workshop
         section.AddItem("Движение", 10);
         section.AddItem("Полёт и запуск", 11);
         section.AddItem("Наблюдение", 12);
+        section.AddItem("Каналы наблюдения", 15);
+        section.AddItem("Сигналы и навигация", 16);
         section.AddItem("Связь", 13);
         section.AddItem("Игровая нагрузка", 14);
         ShowPage(index);
@@ -59,6 +61,7 @@ public partial class Workshop
             0 => General(), 1 => Placement(), 2 => Ports(), 3 => Connections(),
             4 => Functions(), 5 => Power(), 6 => Protection(), 7 => Mechanism(),
             10 => Drive(), 11 => Flight(), 12 => Camera(), 13 => Radio(), 14 => Payload(),
+            15 => Sensors(), 16 => Signals(),
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         dirty = false;

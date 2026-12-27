@@ -21,6 +21,8 @@ public partial class Workshop : Control
     private Scenario scenario = null!;
     private long? cutReturnUs;
     private Build draft = null!;
+    private string? personalSeries;
+    private bool confirmOriginal;
     private string selected = "";
     private AssemblyDesign Design => draft.Design;
     private Part Current => Design.Get(selected);
@@ -35,22 +37,41 @@ public partial class Workshop : Control
         supplied = Scenario.Read<Catalog>(catalog);
         scenario = Scenario.Read<Scenario>(pass);
         cutReturnUs = cut;
-        versions = ReadLibrary("versions", true);
-        drafts = ReadLibrary("drafts", false);
+        string? saved = LocalFile.Read("versions-v2");
+        versions = ReadLibrary(saved ?? LocalFile.Read("versions"), true);
+        drafts = ReadLibrary(LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
+        bool renamed = saved == null && SeparateLegacySeries();
         ListBuilds();
         Edit(supplied.Builds[0]);
+        if (renamed) Say("Имена и версии совпали с готовыми сборками. Ваши серии отмечены «моя сборка» в каталоге. Исходный файл сохранён без изменений.");
     }
 
-    private Catalog ReadLibrary(string file, bool ready)
+    private bool SeparateLegacySeries()
     {
-        var json = LocalFile.Read(file);
+        var bundled = supplied.Builds.Select(b => (b.Id, b.Version)).ToHashSet();
+        var used = ReadyBuilds.Concat(drafts.Builds).Select(b => b.Id).ToHashSet();
+        var names = new Dictionary<string, string>();
+        foreach (var b in versions.Builds)
+        {
+            if (!bundled.Contains((b.Id, b.Version)) || names.ContainsKey(b.Id)) continue;
+            string name = $"{b.Id} (моя сборка)";
+            for (int i = 2; !used.Add(name); i++) name = $"{b.Id} (моя сборка {i})";
+            names.Add(b.Id, name);
+        }
+        for (int i = 0; i < versions.Builds.Length; i++)
+        {
+            var b = versions.Builds[i];
+            if (names.TryGetValue(b.Id, out var name)) versions.Builds[i] = b with { Id = name };
+        }
+        return names.Count > 0;
+    }
+
+    private Catalog ReadLibrary(string? json, bool ready)
+    {
         if (json == null) return new(supplied.Format, []);
-        return CheckLibrary(json, ready);
-    }
-
-    private Catalog CheckLibrary(string json, bool ready)
-    {
         var catalog = Scenario.Read<Catalog>(json);
+        if (catalog.Builds.DistinctBy(b => (b.Id, ready ? b.Version : 0)).Count() != catalog.Builds.Length)
+            throw new InvalidDataException("Проверьте повторяющиеся имена черновиков или номера версий в каталоге.");
         foreach (var b in catalog.Builds)
         {
             if (ready) b.Validate();
@@ -66,7 +87,7 @@ public partial class Workshop : Control
         Place(new ColorRect { Color = Ink }, 0, 0, 1160, 76);
         Place(Text("Конструктор", 22, Colors.White, true), 20, 14, 165, 46);
         title = Place(Field(""), 190, 20, 225, 36);
-        title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
+        title.TextChanged += _ => confirmOriginal = false;
         Place(Button("В черновики", () => Save(false), new("34494a")), 428, 19, 125, 38);
         Place(Button("Проверить", Check, new("34494a")), 561, 19, 110, 38);
         Place(Button("Сохранить версию", () => Save(true), Teal), 679, 19, 175, 38);
@@ -139,7 +160,20 @@ public partial class Workshop : Control
     private void Open()
     {
         if (!Clean()) return;
-        Edit(ReadyBuilds.Concat(drafts.Builds).ElementAt(library.Selected));
+        var ready = ReadyBuilds;
+        Edit(ready.Concat(drafts.Builds).ElementAt(library.Selected));
+        if (library.Selected < ready.Length || !supplied.Builds.Any(b => b.Id == draft.Id)) return;
+
+        // Either library may already have been saved separately. Names alone cannot prove lineage.
+        string prefix = $"{draft.Id} (моя сборка";
+        bool Personal(string id) => id == prefix + ")" ||
+            id.StartsWith(prefix + " ", StringComparison.Ordinal) && id.EndsWith(')') &&
+            int.TryParse(id[(prefix.Length + 1)..^1], out int n) && n >= 2 && id == $"{prefix} {n})";
+        var names = versions.Builds.Select(b => b.Id).Where(Personal).Distinct().ToArray();
+        if (names.Length == 0) return;
+        personalSeries = string.Join("», «", names);
+        title.TooltipText = $"Личные серии в каталоге — «{personalSeries}».";
+        Say($"Имя черновика совпадает с готовой сборкой «{draft.Id}». Введите вверху имя нужной личной серии — «{personalSeries}».", true);
     }
 
     private void NewPlatform()
@@ -152,6 +186,8 @@ public partial class Workshop : Control
 
     private void Edit(Build build)
     {
+        personalSeries = null;
+        title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
         title.Text = build.Id;
         Replace(build, build.Design.Root.Id, true);
         Say("Выберите часть в дереве или на модели. Правки сохраняются в новой версии.");
@@ -264,10 +300,16 @@ public partial class Workshop : Control
     {
         if (!Clean()) return;
         var next = Candidate();
+        if (ready && personalSeries != null && next.Id == draft.Id && !confirmOriginal)
+        {
+            Say($"Чтобы продолжить серию «{draft.Id}», нажмите «Сохранить версию» ещё раз. Для личной серии введите её имя вверху — «{personalSeries}».", true);
+            confirmOriginal = true;
+            return;
+        }
         Catalog updated;
         if (ready) updated = versions.Publish(next);
         else updated = drafts with { Builds = [.. drafts.Builds.Where(b => b.Id != next.Id), next] };
-        LocalFile.Write(ready ? "versions" : "drafts", Scenario.Write(updated), json => CheckLibrary(json, ready));
+        LocalFile.Write(ready ? "versions-v2" : "drafts-v2", Scenario.Write(updated), json => ReadLibrary(json, ready));
         if (ready) versions = updated;
         else drafts = updated;
         ListBuilds();
@@ -337,6 +379,7 @@ public partial class Workshop : Control
 
     private void Say(string text, bool error = false)
     {
+        confirmOriginal = false;
         message.AddThemeColorOverride("font_color", error ? Red : Teal);
         message.Text = error ? WorkshopNames.Reason(Design, text) : text;
     }

@@ -17,6 +17,7 @@ public sealed partial record MessageContent
 {
     public StockOrder? Stock { get; init; }
     public string? StockQuery { get; init; }
+    public string? StockAfter { get; init; }
     public StockReport? StockReport { get; init; }
 }
 
@@ -32,8 +33,12 @@ internal sealed partial class Stock
             knowledge[actor] = view with { Last = last with { Answer = result, ReceivedUs = now() } };
     }
 
-    public IEnumerable<StockView> Reports(string actor, string warehouse, string scope) =>
-        items.Values.Where(i => i.Warehouse == warehouse && i.Scope == scope && MayIssue(actor, i)).Select(Report);
+    public IEnumerable<StockView> Reports(string actor, string warehouse, string scope, string? after)
+    {
+        var rows = items.Values.Where(i => i.Warehouse == warehouse && i.Scope == scope && MayIssue(actor, i)).ToArray();
+        int first = Array.FindIndex(rows, i => i.Id == after) + 1;
+        for (int i = 0; i < rows.Length; i++) yield return Report(rows[(first + i) % rows.Length]);
+    }
 
     public StockView? ReportFor(string actor, StockOrder order) =>
         items.TryGetValue(order.Item, out var item) && order.Warehouse == item.Warehouse && MayIssue(actor, item)
@@ -58,7 +63,16 @@ public sealed partial class Episode
         ReserveIntervention(actor, order.Warehouse, order.Id, new() { Stock = order });
 
     public string? ReadStock(string actor, string warehouse, string scope) =>
-        ReserveIntervention(actor, warehouse, scope, new() { StockQuery = scope });
+        ReserveIntervention(actor, warehouse, scope, Query(stock.View(actor), warehouse, scope));
+
+    // A narrow return queue may fit only the first report. Begin the next
+    // explicitly requested pass after the latest item this actor actually saw.
+    private static MessageContent Query(StockView view, string warehouse, string scope) => new()
+    {
+        StockQuery = scope,
+        StockAfter = view.Balances.Where(b => b.Item.Warehouse == warehouse && b.Item.Scope == scope)
+            .MaxBy(b => b.ObservedUs)?.Item.Id
+    };
 
     private string? ReserveIntervention(string actor, string warehouse, string id, MessageContent body)
     {
@@ -122,7 +136,7 @@ public sealed partial class Episode
         if (message.Body.StockQuery is { } scope)
         {
             bool any = false;
-            foreach (var reportItem in stock.Reports(message.Sender, recipient, scope))
+            foreach (var reportItem in stock.Reports(message.Sender, recipient, scope, message.Body.StockAfter))
             {
                 Reply(scope, $"Получены сведения · {reportItem.Balances[0].Item.Id}", reportItem);
                 any = true;

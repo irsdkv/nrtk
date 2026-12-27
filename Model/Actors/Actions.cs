@@ -148,7 +148,8 @@ public sealed partial class Episode
                 input.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor,
                     PermissionKind.IssueStock, query.Warehouse, Scope: query.Scope)))
             {
-                problem = SubmitStock(actor, query.Warehouse, query.Scope, new() { StockQuery = query.Scope });
+                problem = SubmitStock(actor, query.Warehouse, query.Scope,
+                    Query(input.Stock, query.Warehouse, query.Scope));
                 if (problem == null) return;
             }
             else if (action.Stock is { } request)

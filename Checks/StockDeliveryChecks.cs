@@ -123,5 +123,27 @@ static class StockDeliveryChecks
                 "After reconnection a new query leads to one actual issue and report.");
         }
         Check.That(disconnected.Snapshot() == backup.Snapshot(), "Pending requests resume once.");
+
+        var narrow = remote with
+        {
+            Outages = [],
+            Stock = [setup.Stock[0], setup.Stock[0] with { Id = "Запас" }],
+            Terminals = [setup.Terminals[0], setup.Terminals[1] with { QueueBytes = setup.Mail.MessageBytes }]
+        };
+        using var queue = Episode.Load(Read("catalog.json"), Scenario.Write(narrow));
+        Check.That(queue.ReadStock(actor, depot, "соседний") != null && queue.ReadStock(actor, depot, "склад") == null,
+            "An explicit query requires a known permitted scope.");
+        queue.Advance(12);
+        Check.That(queue.View(actor).Stock.Balances is [{ Item.Id: "Комплект" }],
+            "Only the first report fits. A lost row is not delivered for free.");
+        using var retry = Episode.Resume(queue.Snapshot());
+        foreach (var run in new[] { queue, retry })
+        {
+            Check.That(run.ReadStock(actor, depot, "склад") == null, "A second request should use the available link.");
+            run.Advance(12);
+            Check.That(run.View(actor).Stock.Balances is [{ Item.Id: "Комплект" }, { Item.Id: "Запас" }],
+                "Repeated reads on a one-message queue can reach a previously dropped row.");
+        }
+        Check.That(queue.Snapshot() == retry.Snapshot(), "Only the actor's received rows advance its position.");
     }
 }

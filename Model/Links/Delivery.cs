@@ -1,0 +1,264 @@
+using System.Collections.Immutable;
+
+namespace Nrtk;
+
+internal sealed class Delivery(Scenario scenario, Transport transport, Journal journal,
+    Func<long> nowUs, Func<string, string?> node, Func<Message, string, DeliveryResult?> apply,
+    Action<Message, string, DeliveryResult> respond)
+{
+    // Only live sender waits participate in scheduling. Endpoint outcomes survive the whole episode.
+    internal sealed record Pending(Message Message, int Attempt, Dictionary<string, long> RetryAt);
+    internal sealed record Receipt(Message Message, string Recipient, long ReceivedUs,
+        DeliveryResult Result, long? ConfirmedUs = null);
+    internal sealed record State(long LastId, Pending[] Waiting, Receipt[] Received, string[] Blocked);
+
+    private readonly MailProfile profile = scenario.Mail;
+    private readonly Dictionary<string, ActorProfile> actors = scenario.Actors.ToDictionary(a => a.Actor);
+    private readonly Dictionary<string, MailGroup> groups = scenario.Groups.ToDictionary(g => g.Name);
+    private readonly HashSet<string> blocked = [.. scenario.Actors.Where(a => !a.ReceiveMail).Select(a => a.Actor)];
+    private readonly SortedDictionary<long, Pending> waiting = [];
+    private readonly Dictionary<long, Receipt[]> received = [];
+    private long lastId;
+    private long reserved;
+
+    public static void Validate(Scenario scenario)
+    {
+        var p = scenario.Mail;
+        long limit = long.MaxValue - scenario.DurationUs;
+        if (p.MessageBytes <= 0 || p.AckBytes <= 0 || p.MaxPending <= 0 ||
+            p.LifetimeUs <= 0 || p.AckLifetimeUs <= 0 || p.RetryUs <= 0 ||
+            p.LifetimeUs > limit || p.AckLifetimeUs > limit || p.RetryUs > limit)
+            throw new InvalidDataException("Проверьте объёмы, сроки, повторы и предел ожиданий подтверждения.");
+        var names = scenario.Actors.Select(a => a.Actor).ToHashSet();
+        var addresses = new HashSet<string>(names);
+        foreach (var group in scenario.Groups)
+            if (group == null || string.IsNullOrWhiteSpace(group.Name) || !addresses.Add(group.Name) ||
+                scenario.Actors.Any(a => a.Vehicle == group.Name) || group.Members.Length == 0 ||
+                group.Members.Any(m => !names.Contains(m)) || group.Members.Distinct().Count() != group.Members.Length)
+                throw new InvalidDataException("Проверьте имена групп и состав адресатов.");
+        foreach (var actor in scenario.Actors)
+            if (actor.Addresses.Any(a => a == null || !addresses.Contains(a.Address)) ||
+                actor.Addresses.DistinctBy(a => a.Address).Count() != actor.Addresses.Length)
+                throw new InvalidDataException($"Проверьте адресную книгу актора «{actor.Actor}».");
+    }
+
+    public IReadOnlyList<MailAddress> Addresses(string actor) => actors[actor].Addresses;
+
+    public void SetReceiveMail(string actor, bool permitted)
+    {
+        if (!actors.ContainsKey(actor)) throw new ArgumentException("Неизвестный адресат.");
+        if (permitted) blocked.Remove(actor);
+        else blocked.Add(actor);
+    }
+
+    public long NextId() => reserved = checked(++lastId);
+
+    public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
+    {
+        if (!actors.TryGetValue(sender, out var actor) ||
+            !actor.Addresses.Any(a => a.Address == address && a.CanSend) ||
+            string.IsNullOrWhiteSpace(text) && forwarded == null)
+            return null;
+        ImmutableArray<string> recipients = groups.TryGetValue(address, out var group) ? [.. group.Members] : [address];
+        return Submit(sender, recipients, new(Text: text, Forwarded: forwarded), profile.MessageBytes,
+            profile.LifetimeUs, confirm, null, false);
+    }
+
+    public long? Send(string sender, string recipient, MessageContent body, int bytes, long lifetimeUs,
+        bool confirm = false, string? replaceKey = null, bool local = false) =>
+        Submit(sender, [recipient], body, bytes, lifetimeUs, confirm, replaceKey, local);
+
+    private long? Submit(string sender, ImmutableArray<string> recipients, MessageContent body,
+        int bytes, long lifetimeUs, bool confirm, string? replaceKey, bool local)
+    {
+        long now = nowUs();
+        if (bytes <= 0 || lifetimeUs <= 0 || confirm && (replaceKey != null || body.Reading != null || body.Ack != null))
+            throw new ArgumentException("Недопустимые объём, срок или подтверждение сообщения.");
+        if (body.Command is { } command && (command.Actor != sender || command.Vehicle != recipients.Single() ||
+            command.Id <= 0 || command.Id != reserved))
+        {
+            journal.Add(now, "conflict", sender, "Неверный номер или адрес команды", command.Id, sender);
+            return null;
+        }
+        long id = body.Command?.Id ?? checked(++lastId);
+        reserved = 0;
+        var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
+            body, confirm && !local ? profile.RetryUs : null, replaceKey);
+        if (local)
+        {
+            if (body.Command != null)
+                journal.Add(now, "local", sender, $"Команда №{id} передана на борту {recipients.Single()}", id);
+            Receive(message, recipients.Single());
+            return id;
+        }
+        if (confirm)
+        {
+            if (waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
+            {
+                journal.Add(now, "overflow", sender, "Достигнут предел ожиданий подтверждения", body.Command?.Id, sender);
+                return null;
+            }
+            waiting.Add(id, new(message, 0, recipients.ToDictionary(a => a, _ => now)));
+            Attempt(waiting[id], now);
+            return id;
+        }
+        return Transmit(message, 1, recipients).Length == 0 ? null : id;
+    }
+
+    private string[] Transmit(Message message, int attempt, IEnumerable<string> addresses)
+    {
+        if (node(message.Sender) is not { } origin) return [];
+        List<Endpoint> endpoints = [];
+        foreach (var address in addresses)
+            if (node(address) is { } target) endpoints.Add(new(address, target));
+        return endpoints.Count == 0 ? [] : transport.TrySend(message, attempt, origin, [.. endpoints]);
+    }
+
+    // A queued or active first hop has no timer. Transport releases it on completion or interruption.
+    private void Attempt(Pending pending, long now)
+    {
+        var message = pending.Message;
+        var due = pending.RetryAt.Where(p => p.Value <= now).Select(p => p.Key).ToArray();
+        if (due.Length == 0) return;
+        int attempt = checked(pending.Attempt + 1);
+        waiting[message.Id] = pending with { Attempt = attempt };
+        foreach (string address in due) pending.RetryAt[address] = checked(now + message.RetryUs!.Value);
+        foreach (string address in Transmit(message, attempt, due)) pending.RetryAt[address] = long.MaxValue;
+    }
+
+    public void Completed(Message message, string address)
+    {
+        if (waiting.TryGetValue(message.Id, out var pending) && pending.RetryAt.ContainsKey(address))
+            pending.RetryAt[address] = checked(nowUs() + message.RetryUs!.Value);
+    }
+
+    public long NextUs
+    {
+        get
+        {
+            if (waiting.Count == 0) return long.MaxValue;
+            long next = long.MaxValue;
+            foreach (var pending in waiting.Values)
+            {
+                next = Math.Min(next, pending.Message.DeadlineUs);
+                foreach (long at in pending.RetryAt.Values) next = Math.Min(next, at);
+            }
+            return next;
+        }
+    }
+
+    public void Advance()
+    {
+        long now = nowUs();
+        if (NextUs > now) return;
+        foreach (var pending in waiting.Values.ToArray())
+        {
+            var message = pending.Message;
+            if (now < message.DeadlineUs) Attempt(pending, now);
+            else
+            {
+                waiting.Remove(message.Id);
+                journal.Add(now, "unconfirmed", message.Sender, $"№{message.Id} · ожидание подтверждения истекло",
+                    message.Body.Command?.Id, message.Sender);
+            }
+        }
+    }
+
+    public void Receive(Message message, string address)
+    {
+        long now = nowUs();
+        if (now >= message.DeadlineUs || !message.Recipients.Contains(address)) return;
+        if (received.TryGetValue(message.Id, out var receipts) && receipts[0].Message != message ||
+            waiting.TryGetValue(message.Id, out var pending) && pending.Message != message)
+        {
+            journal.Add(now, "conflict", address, $"№{message.Id} · изменённое содержание", message.Body.Command?.Id);
+            return;
+        }
+        if (message.Body.Ack is long original)
+        {
+            Confirm(original, message.Sender, address, now);
+            return;
+        }
+        if ((message.Body.Text != null || message.Body.Forwarded != null) && blocked.Contains(address)) return;
+        var result = receipts == null ? null : Array.Find(receipts, r => r.Recipient == address)?.Result;
+        if (result == null)
+        {
+            result = apply(message, address);
+            if (result == null) return;
+            // Streams, reads and service responses do not retain an episode's worth of snapshots.
+            if (message.RetryUs != null || message.Body.Command != null || message.Body.Text != null ||
+                message.Body.Forwarded != null)
+            {
+                var receipt = new Receipt(message, address, now, result);
+                received[message.Id] = receipts == null ? [receipt] : [.. receipts, receipt];
+            }
+        }
+        if (message.RetryUs != null)
+            Send(address, message.Sender, new(Ack: message.Id), profile.AckBytes, profile.AckLifetimeUs);
+        respond(message, address, result);
+    }
+
+    private void Confirm(long id, string sender, string recipient, long now)
+    {
+        // A late receipt can still be reported. It never restarts a wait or admits an expired command.
+        if (!received.TryGetValue(id, out var receipts)) return;
+        int index = Array.FindIndex(receipts, r => r.Recipient == sender);
+        if (index < 0 || receipts[index] is not { ConfirmedUs: null, Message.RetryUs: not null } receipt ||
+            receipt.Message.Sender != recipient) return;
+        receipts[index] = receipt with { ConfirmedUs = now };
+        if (waiting.TryGetValue(id, out var pending))
+        {
+            pending.RetryAt.Remove(sender);
+            if (pending.RetryAt.Count == 0) waiting.Remove(id);
+            transport.CancelWaiting(id, sender);
+        }
+        string from = actors.TryGetValue(recipient, out var actor) && actor.Addresses.Any(a => a.Address == sender)
+            ? $" · {sender}" : "";
+        journal.Add(now, "ack", recipient, $"№{id} · получено адресатом{from}", receipt.Message.Body.Command?.Id, recipient);
+    }
+
+    public State Capture() => new(lastId,
+        [.. waiting.Values.Select(p => p with { RetryAt = new(p.RetryAt) })],
+        [.. received.Values.SelectMany(r => r)], [.. blocked.Order(StringComparer.Ordinal)]);
+
+    public void Restore(State state)
+    {
+        long now = nowUs();
+        lastId = state.LastId;
+        reserved = 0;
+        blocked.Clear();
+        received.Clear();
+        waiting.Clear();
+        if (lastId < 0 || state.Blocked.Any(a => !actors.ContainsKey(a) || !blocked.Add(a)))
+            throw new InvalidDataException("Повреждены адреса или номер сообщения.");
+        bool Valid(Message m) => m.Id > 0 && m.Id <= lastId && m.CreatedUs >= 0 && m.CreatedUs <= now &&
+            m.CreatedUs < m.DeadlineUs && m.Bytes > 0 && (m.RetryUs == null || m.RetryUs == profile.RetryUs) && !m.Recipients.IsDefaultOrEmpty &&
+            (m.Body.Command is not { } c || c.Id == m.Id && c.Actor == m.Sender &&
+                m.Recipients.Length == 1 && m.Recipients[0] == c.Vehicle);
+        foreach (var p in state.Waiting)
+        {
+            if (!Valid(p.Message) || p.Message.RetryUs == null || p.Message.DeadlineUs <= now ||
+                p.Attempt < 1 || p.RetryAt.Count == 0 ||
+                p.RetryAt.Any(a => a.Value <= now || !p.Message.Recipients.Contains(a.Key)) ||
+                !waiting.TryAdd(p.Message.Id, p with { RetryAt = new(p.RetryAt) }))
+                throw new InvalidDataException("Повреждены ожидания подтверждений.");
+        }
+        if (waiting.Values.GroupBy(w => w.Message.Sender).Any(g => g.Count() > profile.MaxPending))
+            throw new InvalidDataException("Превышен предел ожиданий подтверждения.");
+        foreach (var receipt in state.Received)
+        {
+            var m = receipt.Message;
+            if (!Valid(m) || !m.Recipients.Contains(receipt.Recipient) || receipt.ReceivedUs < m.CreatedUs ||
+                receipt.ReceivedUs > now || receipt.ReceivedUs >= m.DeadlineUs ||
+                m.RetryUs == null && receipt.ConfirmedUs != null ||
+                receipt.ConfirmedUs < receipt.ReceivedUs || receipt.ConfirmedUs > now ||
+                receipt.Result.Action is { } action && action.CommandId != m.Id ||
+                waiting.TryGetValue(m.Id, out var p) && (p.Message != m ||
+                    p.RetryAt.ContainsKey(receipt.Recipient) != (receipt.ConfirmedUs == null)) ||
+                received.TryGetValue(m.Id, out var previous) &&
+                    (previous[0].Message != m || previous.Any(r => r.Recipient == receipt.Recipient)))
+                throw new InvalidDataException("Повреждён результат получения сообщения.");
+            received[m.Id] = previous == null ? [receipt] : [.. previous, receipt];
+        }
+    }
+}

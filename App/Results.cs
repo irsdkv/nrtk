@@ -320,6 +320,22 @@ public partial class Battle
             foreach (var w in episode.Fields.Capture().Work)
                 Line($"{w.Vehicle} · работы на участке {w.Site} · команда №{Message.Number(w.CommandId)}" +
                     (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Seconds(w.DueUs)}");
+            var starts = report.Highlights.Where(h => h.Kind is "work-start" or "work-handover").ToLookup(h => h.Source);
+            if (starts.Count > 0)
+            {
+                Title("\nЖурнал работ   ·   первые и последние записи по объектам");
+                Line("Нажмите номер события, чтобы открыть подробности назначения.");
+                foreach (var group in starts)
+                {
+                    text.AddText(group.Key);
+                    foreach (var h in group)
+                    {
+                        text.AddText("   ·   ");
+                        EventLink(h.Order, $"{(h.Kind == "work-start" ? "начало" : "передача")} {Seconds(h.TimeUs)}   №{h.Order}");
+                    }
+                    Line("");
+                }
+            }
             Title($"\nНезавершённые воздействия   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
             foreach (var e in report.Effects)
             {
@@ -410,6 +426,14 @@ public partial class Battle
             text.Clear();
             text.ScrollToLine(0);
         }
+        void EventLink(int order, string label)
+        {
+            text.PushColor(Teal);
+            text.PushMeta(order);
+            text.AddText(label);
+            text.Pop();
+            text.Pop();
+        }
         void Highlights()
         {
             Reset();
@@ -421,11 +445,7 @@ public partial class Battle
             Line("Сверьте записи с одним ключом. После приёма команды машина может ждать питания, а действие — прерваться.\n");
             foreach (var h in report.Highlights)
             {
-                text.PushColor(Teal);
-                text.PushMeta(h.Order);
-                text.AddText($"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {h.Source}");
-                text.Pop();
-                text.Pop();
+                EventLink(h.Order, $"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {h.Source}");
                 Line($"   {JournalDetail(h.Kind, h.Detail)}");
             }
         }
@@ -473,7 +493,6 @@ public partial class Battle
                 Line("");
             }
         }
-        text.MetaClicked += number => BrowseJournal(number.AsInt32());
         void Find(string number) => BrowseJournal(int.TryParse(number, out int n) ? n : 0);
         browse.TextSubmitted += Find;
         go.Pressed += () => Find(browse.Text);
@@ -488,7 +507,7 @@ public partial class Battle
             int tab = i;
             buttons[i] = SheetButton(tabs[i].Label, 24 + i * 140, 96, 132, () => SelectTab(tab));
         }
-        void SelectTab(int i)
+        void SelectTab(int i, int? eventNumber = null)
         {
             bool journal = i == tabs.Length - 1;
             foreach (var c in new Control[] { browse, go, back, next, index, status }) c.Visible = journal;
@@ -497,8 +516,10 @@ public partial class Battle
             text.Size = new(map.Visible ? 546 : 1100, journal ? 444 : 508);
             for (int n = 0; n < buttons.Length; n++) Paint(buttons[n], n == i ? Teal : new("e0ebe5"), n == i ? Colors.White : Ink);
             Reset();
-            tabs[i].Render();
+            if (eventNumber is int number) BrowseJournal(number);
+            else tabs[i].Render();
         }
+        text.MetaClicked += number => SelectTab(tabs.Length - 1, number.AsInt32());
         SelectTab(0);
     }
 

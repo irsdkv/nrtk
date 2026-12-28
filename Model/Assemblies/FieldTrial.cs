@@ -14,7 +14,8 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         bool north = ally.Side == pass.Goals[0].Side;
         Point At(double x, double y) => north ? new(x, y) : new(160 - x, 160 - y);
         bool Mounted(Part p) => build.Design.Installed(p.Id);
-        var load = build.PayloadOptions().FirstOrDefault(p => build.Design.Installed(p.Part));
+        var loads = build.PayloadOptions();
+        var load = loads.FirstOrDefault(p => build.Design.Installed(p.Part));
         bool work = load?.Effect.Impact.WorkReachM > 0;
         bool mobile = build.Design.Owner(FunctionKind.Drive) is { } drive && Mounted(drive);
         var suppressors = build.Design.Parts.Where(p => p.Profile.Suppression != null && Mounted(p));
@@ -76,8 +77,11 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         if (helper.FieldTarget is { } target)
         {
             purpose = $"Расчистите проезд для машины «{ally.Vehicle}».";
-            action = "На старте запланирована автоматическая расчистка. Через 30 с проверьте журнал. " +
-                $"Если работа прервана, повторите «Работай {target.X} {target.Y} {target.Z:0.#}».";
+            string duration = loads is [var tool] ? $" ({tool.Effect.Delivery.DelayUs / 1e6:0.######} с)" : "";
+            action = "На старте запланирована автоматическая расчистка. Откройте «Детали» и проверьте время снимка, ответ, состояние инструмента и заряды. " +
+                "«Обработка начата» подтверждает только старт. " +
+                $"Повтор «Работай {target.X} {target.Y} {target.Z:0.#}» возможен, если инструмент исправен, свободен и достаёт до завала. " +
+                $"Нужны ещё один заряд и время на полный цикл{duration}.";
             lead = $"На пути завал. Машине «{Vehicle}» поручено расчистить проезд. Следите за движением своей машины.";
         }
         else if (jammer)

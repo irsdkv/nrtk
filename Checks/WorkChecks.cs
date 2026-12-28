@@ -327,6 +327,26 @@ static class WorkChecks
             catch (InvalidDataException) { }
         }
 
+        // The installed controller must provide the number of decisions its source was priced for.
+        const string cpu = "controller";
+        var design = build.Design;
+        var root = design.Root.Profile;
+        var unlocked = root with { Ports = [.. root.Ports.Select(p => p.Id == cpu ? p with { Releasable = true } : p)] };
+        var removable = build with { ComputeSlots = 4, Design = design with
+        {
+            Included = [.. design.Included.Where(id => id != cpu)],
+            ReferenceKg = design.ReferenceKg - design.Get(cpu).Profile.MassKg,
+            Parts = [.. design.Parts.Select(p => p == design.Root ? p with { Profile = unlocked } : p)]
+        } };
+        var slower = removable with { Version = 2, ComputeSlots = 1 };
+        var same = removable with { Version = 3 };
+        var computers = new Catalog(2, [removable, slower, same]);
+        string Controller(Build b) => WorkOrder.Model(b, cpu);
+        Check.That(computers.Interchangeable(Controller(removable), Controller(same)) &&
+            !computers.Interchangeable(Controller(removable), Controller(slower)) &&
+            computers.Interchangeable(WorkOrder.Model(removable, battery), WorkOrder.Model(slower, battery)),
+            "Different controller limits block controller exchanges only.");
+
         // Equal dimensions alone do not imply equal power or data limits.
         var restricted = build with
         {

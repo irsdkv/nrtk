@@ -67,7 +67,8 @@ public sealed partial record Catalog
             FunctionKind.Radio => a.Build.Radio == b.Build.Radio && Radio(a.Build.Signature) == Radio(b.Build.Signature) &&
                 a.Build.Assembly.TransmitWatts == b.Build.Assembly.TransmitWatts,
             FunctionKind.Drive => a.Build.Drive == b.Build.Drive && a.Build.Flight == b.Build.Flight,
-            FunctionKind.Controller => a.Build.Navigation == b.Build.Navigation &&
+            FunctionKind.Controller => a.Build.ComputeSlots == b.Build.ComputeSlots &&
+                a.Build.Navigation == b.Build.Navigation &&
                 a.Build.Camera.NavigationErrorMeters == b.Build.Camera.NavigationErrorMeters,
             _ => false
         });

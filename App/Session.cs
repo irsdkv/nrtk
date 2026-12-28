@@ -92,12 +92,12 @@ public partial class Battle
             }
             saveRequested = false;
             RemoveSheet();
-            DisposePrograms();
+            bool stopFailed = DisposePrograms();
             ShowHome();
             active.Dispose();
-            home!.Explain(MissingSave() == null
-                ? "Бой прерван из-за сбоя программы. Откройте последнее сохранение клавишей F9."
-                : "Бой прерван из-за сбоя программы. Нет доступного сохранения.");
+            string saved = MissingSave() == null ? "Загрузить бой · F9." : "Нет доступного сохранения.";
+            home!.Explain($"Сбой программы. {saved}" +
+                (stopFailed ? $"\n{LocalProgram.StopWarning}" : ""));
         };
         dialog.PopupCentered();
     }
@@ -233,6 +233,11 @@ public partial class Battle
                 result.Text = cycle.TechnicalPause
                     ? "Программа подключена. Повторите вызов."
                     : "Программа подключена. Бой остаётся на паузе.";
+                if (previous?.StopFailed == true)
+                {
+                    result.AddThemeColorOverride("font_color", Red);
+                    result.Text += $"\n{LocalProgram.StopWarning}";
+                }
             }
             catch (Exception error)
             {

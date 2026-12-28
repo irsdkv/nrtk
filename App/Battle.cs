@@ -144,17 +144,26 @@ public partial class Battle : Control
             foreach (var (actor, program) in prepared)
                 next.Bind(actor, program);
         episode?.Dispose();
-        DisposePrograms();
+        DisposePrograms(notify: true);
         episode = next;
         archiveView = false;
         programs = prepared ?? [];
         saveRequested = false;
     }
 
-    private void DisposePrograms()
+    private bool DisposePrograms(bool notify = false)
     {
-        foreach (var program in programs.Values) program.Dispose();
+        bool failed = false;
+        foreach (var program in programs.Values)
+        {
+            program.Dispose();
+            failed |= program.StopFailed;
+        }
         programs.Clear();
+        // On replacement, show the warning after the new map clears old notices.
+        if (failed && notify && !auto && DisplayServer.GetName() != "headless")
+            Callable.From(() => Notify(LocalProgram.StopWarning, true)).CallDeferred();
+        return failed;
     }
 
     public override void _ExitTree()
@@ -274,7 +283,7 @@ public partial class Battle : Control
 
     private void Finish()
     {
-        DisposePrograms();
+        DisposePrograms(notify: true);
         foreach (var result in episode.Results.Where(r => episode.PlayerSide == null || r.Side == episode.PlayerSide))
             GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (summary != null)

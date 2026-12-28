@@ -17,6 +17,9 @@ public sealed class LocalProgram : IActorProgram, IDisposable
     private readonly SemaphoreSlim gate = new(1);
     private Connection? connection;
     public string? FileSha256 { get; private set; }
+    public const string StopWarning = "Не удалось остановить локальный процесс.";
+    private volatile bool stopFailed;
+    public bool StopFailed => stopFailed;
 
     private LocalProgram(string executable, ActorProfile actor, CancellationToken token)
     {
@@ -101,7 +104,7 @@ public sealed class LocalProgram : IActorProgram, IDisposable
                     throw new InvalidDataException("Выберите исходный файл программы без изменений.");
                 FileSha256 = actual;
             }
-            pipe = new Connection(executable, closed.Token);
+            pipe = new Connection(executable, closed.Token, this);
             await pipe.Initialize(actor.Role, token, actor.Program, memory);
             return pipe;
         }
@@ -146,9 +149,12 @@ public sealed class LocalProgram : IActorProgram, IDisposable
     private async Task CloseAsync()
     {
         await gate.WaitAsync().ConfigureAwait(false);
-        connection?.Dispose();
-        connection = null;
-        gate.Release();
+        try { connection?.Dispose(); }
+        finally
+        {
+            connection = null;
+            gate.Release();
+        }
     }
 
     private sealed class Connection : IDisposable
@@ -161,14 +167,17 @@ public sealed class LocalProgram : IActorProgram, IDisposable
         private const int MaxReplyBytes = 1024 * 1024;
         private static readonly UTF8Encoding Utf8 = new(false, true);
         private readonly Lock launch = new();
+        private readonly LocalProgram? agent;
+        private bool stopRequested;
         private readonly Process process;
         private readonly CancellationTokenRegistration shutdown;
         private readonly byte[] buffer = new byte[4096];
         private int start, end;
         private string? knownMap;
 
-        public Connection(string executable, CancellationToken closed)
+        public Connection(string executable, CancellationToken closed, LocalProgram? agent = null)
         {
+            this.agent = agent;
             if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
                 throw new InvalidDataException("Укажите полный путь к исполняемому файлу программы.");
             // On scene exit the host may stop before an awaited read unwinds.
@@ -321,8 +330,17 @@ public sealed class LocalProgram : IActorProgram, IDisposable
         {
             lock (launch)
             {
+                // Cancellation and pipe disposal can both reach this process.
+                if (stopRequested) return;
+                stopRequested = true;
                 try { process?.Kill(); }
                 catch (InvalidOperationException) { } // already exited
+                catch (Win32Exception)
+                {
+                    // Never let native failure escape a cancellation callback or expose the command.
+                    if (agent != null) agent.stopFailed = true;
+                    Console.Error.WriteLine(StopWarning);
+                }
             }
         }
 

@@ -8,6 +8,8 @@ public partial class Battle
     private readonly (Button Open, Label Title, Label Detail)[] rows = new (Button, Label, Label)[3];
     private Label eventSource = null!, eventStamp = null!;
     private Button backToEvents = null!;
+    private Label newerEvent = null!;
+    private int openedOrder;
     private readonly List<RecentEvent> recent = [];
     private sealed record RecentEvent(int Order, string? Replace, string Title, string Detail, string Tooltip, Color Color);
     private readonly Dictionary<string, (long Charter, long Directive, string Reason)> idle = [];
@@ -29,9 +31,10 @@ public partial class Battle
             AtlasUi.Place(button, AtlasUi.Text("›", 20, Teal, true), 386, 0, 12, 44);
         }
         eventSource = Line(this, 345, true, 742, 280);
-        eventStamp = Line(this, 381, false, 742);
+        newerEvent = AtlasUi.Place(eventSource, AtlasUi.Text("В сводке есть события новее", 13, Teal), 0, 20, 280, 16);
+        eventStamp = Line(this, 382, false, 742);
         backToEvents = MakeButton("К сводке", 1028, 345, 112, 32, () => ShowPage(Page.Guide));
-        backToEvents.TooltipText = "Вернуться к сводке · Esc";
+        UpdateNewerEvent();
         Paint(backToEvents, Teal, Colors.White);
 
         Label Line(Control parent, int y, bool heading, int x = 0, int width = 398)
@@ -56,6 +59,8 @@ public partial class Battle
         // Order is local to the selected timeline. Read once, before later events move the row.
         var item = Entries[recent[^(index + 1)].Order - 1];
         ShowPage(Page.Event);
+        openedOrder = item.Order;
+        UpdateNewerEvent();
         string source = EventSource(item);
         eventSource.Text = source.ReplaceLineEndings(" ");
         if (eventSource.Text != source || AtlasUi.Bold.GetStringSize(source, fontSize: 14).X > eventSource.Size.X)
@@ -74,6 +79,14 @@ public partial class Battle
         }
         panel.ScrollToLine(0);
         backToEvents.GrabFocus();
+    }
+
+    private void UpdateNewerEvent()
+    {
+        bool newer = page == Page.Event && recent.Count > 0 && recent[^1].Order > openedOrder;
+        newerEvent.Visible = newer;
+        backToEvents.Text = newer ? "К сводке •" : "К сводке";
+        backToEvents.TooltipText = newer ? "В сводке есть более свежие события · Esc" : "Вернуться к сводке · Esc";
     }
 
     private void ClearRecent()
@@ -140,6 +153,7 @@ public partial class Battle
             changed = true;
         }
         if (!changed) return;
+        if (page == Page.Event) UpdateNewerEvent();
         for (int i = 0; i < recent.Count; i++)
         {
             var line = recent[^(i + 1)];

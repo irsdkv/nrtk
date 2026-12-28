@@ -23,9 +23,14 @@ internal static partial class Contacts
             double d = radius * radius * length2 - cross * cross;
             if (trigger ? d < 0 : d <= 0) return null;
             double projection = -from.X * dx - from.Y * dy;
-            // A swept stop can leave a roundoff overlap. For a separating
-            // chord the closest point is the start. Later chords still sweep.
-            if (!trigger && projection <= 0 && double.Hypot(from.X, from.Y) - radius >= -Precision) return null;
+            // Only a chord ending no closer may slide past a roundoff overlap.
+            // The displacement along the initial normal is projection / distance.
+            // Allow endpoint subtraction noise (~1e-13 m at map scale), not Precision.
+            if (!trigger && 2 * projection <= length2)
+            {
+                double distance = double.Hypot(from.X, from.Y);
+                if (distance - radius >= -Precision && projection <= distance * 1e-13) return null;
+            }
             double root = Math.Sqrt(d);
             enter = Math.Max(enter, (projection - root) / length2);
             leave = (projection + root) / length2;

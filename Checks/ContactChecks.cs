@@ -220,5 +220,22 @@ static class ContactChecks
                 other.Contact.Blocked && Math.Abs(Health(other) - (before - loss)) < 1e-9,
                 "Use post-release assembly mass and stop only bodies still attached at the instant of impact.");
         }
+
+        // (-4, -3) is tangent to the initial offset (1.2, -1.6).
+        foreach (long us in new long[] { 100_000, 1 })
+        foreach (double radial in new[] { 0, 1e-6, -1e-6 })
+        {
+            Point at = new(44.2, 68.4), goal = new(40.2 + .6 * radial, 65.4 - .8 * radial);
+            var start = new Pose(at, Math.Atan2(goal.Y - at.Y, goal.X - at.X));
+            var mover = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0] with { Start = start },
+                build, terrain) { Target = goal };
+            var neighbour = new BattleUnit(scenario.Actors[1].Side,
+                scenario.Vehicles[1] with { Start = new(new(43, 70), 0) }, build, terrain);
+            Step([mover, neighbour], us, []);
+            Check.That(radial < 0
+                ? mover.Contact.Blocked && mover.Pose.Position == at && Health(neighbour) < before
+                : !mover.Contact.Blocked && mover.Pose.Position != at && Health(neighbour) == before,
+                $"Only inward motion at an oblique touch should stop and damage the pair ({us} µs, {radial} m).");
+        }
     }
 }

@@ -1,4 +1,5 @@
 using Godot;
+using System.Globalization;
 
 namespace Nrtk;
 
@@ -100,17 +101,47 @@ public partial class Workshop
             people.Select(p => p.Id == next.Id ? next : p).ToArray() : [.. people, next] });
     }
 
+    private static string RestTime(long us) =>
+        $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
+
+    private static long RestMicros(LineEdit field, string label)
+    {
+        var text = field.Text.Trim().Replace(',', '.');
+        int colon = text.IndexOf(':');
+        if (colon < 0)
+        {
+            // Decimal parsing can round very long inputs before Micros checks precision.
+            int dot = text.IndexOf('.');
+            if (dot >= 0 && text.Length > dot + 7 && text.AsSpan(dot + 7).ContainsAnyInRange('1', '9'))
+                throw new InvalidDataException($"В поле «{label}» допустимо до шести знаков после запятой.");
+            return Micros(field, label);
+        }
+        if (!long.TryParse(text[..colon], NumberStyles.None, CultureInfo.InvariantCulture, out long hours) ||
+            text.EndsWith('.') || !TimeSpan.TryParseExact(text[(colon + 1)..], [@"mm\:ss", @"mm\:ss\.FFFFFF"],
+                CultureInfo.InvariantCulture, out var tail))
+            throw new InvalidDataException($"В поле «{label}» укажите чч:мм:сс. Минуты и секунды от 00 до 59, до шести знаков после запятой.");
+        try
+        {
+            return checked(hours * 3_600_000_000 + tail.Ticks / TimeSpan.TicksPerMicrosecond);
+        }
+        catch (OverflowException error)
+        {
+            throw new ArgumentException($"Слишком большое время в поле «{label}».", error);
+        }
+    }
+
     private void RestForm(PersonProfile p)
     {
         var current = restStart == null ? p.Rest.FirstOrDefault() : p.Rest.FirstOrDefault(r => r.StartUs == restStart);
-        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {Seconds(r.StartUs)}–{Seconds(r.EndUs)} с";
+        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {RestTime(r.StartUs)}–{RestTime(r.EndUs)}";
         Labeled("Интервал", Navigate("StaffRest", [.. p.Rest.Select(Label), "+ Новый интервал"],
             current == null ? p.Rest.Length : Array.IndexOf(p.Rest, current),
             i => restStart = i == p.Rest.Length ? -1 : p.Rest[i].StartUs));
         var kind = SelectField("Отдых", ["Перерыв", "Сон"], current?.Sleep == true ? 1 : 0);
-        var start = Entry("Начало, с", current == null ? "" : Seconds(current.StartUs));
-        var end = Entry("Конец, с", current == null ? "" : Seconds(current.EndUs));
-        Note("Время от начала боя. Интервалы могут идти подряд. На отдыхе человек не работает, утомление снижается. Сон также уменьшает недосып.");
+        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : RestTime(current.StartUs));
+        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : RestTime(current.EndUs));
+        Note("Считайте часы от начала боя. Например, 60:00:00 — это 2 суток и 12 часов. Можно ввести 216000 секунд.");
+        Note("Интервалы могут идти подряд. На отдыхе человек не работает, утомление снижается. Сон также уменьшает недосып.");
         var others = p.Rest.Where(r => r != current);
         if (current != null) form.AddChild(Act("Удалить интервал", () =>
         {
@@ -119,7 +150,7 @@ public partial class Workshop
         }));
         readPlan = () =>
         {
-            var next = new RestPeriod(Micros(start, "Начало"), Micros(end, "Конец"), kind.Selected == 1);
+            var next = new RestPeriod(RestMicros(start, "Начало"), RestMicros(end, "Конец"), kind.Selected == 1);
             if (next.StartUs < 0 || next.EndUs <= next.StartUs)
                 throw new InvalidDataException("Начало должно быть не меньше нуля, конец — позже начала.");
             if (others.FirstOrDefault(r => next.StartUs < r.EndUs && next.EndUs > r.StartUs) is { } conflict)

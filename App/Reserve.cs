@@ -489,13 +489,18 @@ public partial class Battle
                     (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
             }
         }
-        foreach (var people in episode.People.GroupBy(p => p.Side))
+        var staff = episode.People;
+        if (staff.Length > 0) Line("\n" + WorkloadNote);
+        foreach (var people in staff.GroupBy(p => p.Side))
         {
             Heading("\nЛюди   /   " + people.Key);
             foreach (var p in people)
+            {
                 Line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
                     (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
                     $" · утомление {p.Fatigue:P0}");
+                if (Workload(p) is { } workload) Line(workload);
+            }
         }
     }
 }

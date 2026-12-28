@@ -5,7 +5,16 @@ namespace Nrtk;
 public partial class Battle
 {
     private static string Seconds(long us) => $"{us / 1e6:0.######} с";
-    private static string Hours(long us) => us < 3_600_000_000 ? Seconds(us) : $"{us / 3.6e9:0.###} ч";
+    private static string Hours(double us) => us < 3_600_000_000 ? $"{us / 1e6:0.#########} с" : $"{us / 3.6e9:0.###} ч";
+
+    private const string WorkloadNote = "При совмещении обязанностей время работы считается один раз. Нагрузка зависит от обязанностей и действий.";
+
+    private static string? Workload(PersonState p)
+    {
+        long elapsed = p.OnMapWorkUs + p.OffMapWorkUs;
+        return elapsed == 0 ? null : $"Всего работы · {Hours(elapsed)}     Эквивалент при полной нагрузке · {Hours(p.EffortUs)}";
+    }
+
     private static string Device(FunctionKind f) => f switch
     {
         FunctionKind.Drive => "Движение", FunctionKind.Camera => "Датчики",
@@ -141,7 +150,8 @@ public partial class Battle
         }
         void Staff()
         {
-            Line("Работа учитывается по назначенным обязанностям. Ожидание вызова, перерыв и сон считаются отдельно.");
+            Line(WorkloadNote);
+            Line("Ожидание вызова, перерыв и сон считаются отдельно.");
             Line("Игровые потери учитываются при разрушении машины с людьми на карте. Вне карты потери не оцениваются.\n");
             if (people.Length == 0) Line("В этом сценарии людей нет.");
             foreach (var p in people.OrderBy(p => p.Side))
@@ -149,6 +159,7 @@ public partial class Battle
                 Title($"{p.Side}   /   {p.Id}   ·   {PersonProfile.Label(p.Duty)}" +
                     (p.LostUs is long lost ? $" в {Seconds(lost)}" : "") + $"   ·   {p.Vehicle ?? "вне карты"}");
                 if (p.Job != null || p.Reservation != null) Line(p.Job ?? $"Резерв · {p.Reservation}");
+                if (Workload(p) is { } workload) Line(workload);
                 Line($"Работа на карте · {Hours(p.OnMapWorkUs)}     Вне карты · {Hours(p.OffMapWorkUs)}     Ожидание · {Hours(p.WaitUs)}");
                 Line($"Перерыв · {Hours(p.BreakUs)}     Сон · {Hours(p.SleepUs)}     Утомление · {p.Fatigue:P1}     Дефицит сна · {p.SleepDebt:P1}\n");
             }

@@ -70,8 +70,10 @@ public partial class Battle
         if (episode.Finished)
         {
             var outcome = episode.Results.Single(o => o.Side == goal.Side);
-            title = $"{roleName}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}   ·   {Seconds(episode.NowUs)}";
+            title = $"{roleName}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}";
+            if (episode.EndedEarly) title += "   ·   досрочно";
             detail = outcome.Reason;
+            hint = $"Время боя   ·   {Seconds(episode.NowUs)} из {Seconds(durationUs)}";
         }
         else
         {

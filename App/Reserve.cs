@@ -545,21 +545,47 @@ public partial class Battle
 
     private void ReserveJobs(Action<string> heading, Action<string> line)
     {
-        var all = episode.Jobs;
-        if (all.Length == 0) heading("Работ нет");
-        foreach (var jobs in all.GroupBy(j => episode.Scenario.WorkSites.Single(s => s.Id == j.Order.Site).Side))
+        var jobs = episode.Jobs.ToLookup(j => (j.Stage, j.HandoverUntilUs != null));
+        if (jobs.Count == 0) heading("Работ нет");
+        Group("В очереди", WorkStage.Waiting);
+        Group("Передача работы", WorkStage.Working, transfer: true);
+        Group("В работе", WorkStage.Working);
+        Group("Завершено", WorkStage.Completed);
+        Group("Отменено", WorkStage.Cancelled);
+
+        void Group(string title, WorkStage stage, bool transfer = false)
         {
-            heading("\nОбслуживание стороны   /   " + jobs.Key);
-            foreach (var j in jobs)
+            var rows = jobs[(stage, transfer)];
+            if (!rows.Any()) return;
+            heading($"{title}   ·   {rows.Count()}");
+            foreach (var j in rows)
             {
-                string state = j.Stage switch
+                var w = j.Order;
+                var side = episode.Scenario.WorkSites.Single(s => s.Id == w.Site).Side;
+                string kind = WorkOrder.Label(w.Kind);
+                line($"{side} · {w.Vehicle} · {w.Id}" + (w.Id == kind ? "" : $" · {kind}"));
+                if (stage is WorkStage.Completed or WorkStage.Cancelled)
                 {
-                    WorkStage.Waiting => "в очереди", WorkStage.Working => "в работе",
-                    WorkStage.Completed => "завершено", _ => "отменено"
-                };
-                line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
-                    (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
+                    line($"{title} в {Seconds(j.EndUs!.Value)}" + (j.Worker == null ? "" : $" · {j.Worker}"));
+                    if (j.Reason != null) line(j.Reason);
+                    continue;
+                }
+
+                string age = $"С постановки прошло {Hours(episode.NowUs - j.QueuedUs)}";
+                if (stage == WorkStage.Waiting)
+                {
+                    line(age + (j.RequestedWorker == null ? " · автовыбор" : $" · запрошен техник {j.RequestedWorker}"));
+                    if (j.Reason != null) line(j.Reason);
+                }
+                else
+                {
+                    line($"{age} · по плану до {Seconds(j.EndUs!.Value)}");
+                    line(j.HandoverUntilUs is long until
+                        ? $"{j.PreviousWorker} → {j.Worker} · передача до {Seconds(until)}"
+                        : $"Исполнитель · {j.Worker}");
+                }
             }
+            line("");
         }
     }
 

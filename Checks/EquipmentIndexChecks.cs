@@ -70,6 +70,24 @@ static class EquipmentIndexChecks
             FirstCard("RF-360").SequenceEqual(["RF-360", "RF-360T"]),
             "Broad or tied searches keep all matching variants in authored order.");
 
+        Check.That(FirstCard("Reliant РАЗВЕДКА", "Германия").SequenceEqual(["ISR"]) &&
+            FirstCard("Reliant развед").SequenceEqual(["ISR", "AUSA 2025"]) &&
+            FirstCard("Reliant разведчик тепловизор").SequenceEqual(["ISR"]) &&
+            !catalog.Find(EquipmentSource.Field, query: "AUSA тепловизор").Any() &&
+            catalog.Find(EquipmentSource.Field, FieldDomain.Air, "разведчик").Any(f => f.Variants[0].Origin!.SourceId != "air-reliant") &&
+            FirstCard("PackBot наблюдение").Length == 1 &&
+            !catalog.Find(EquipmentSource.Field, query: "MAARS наблюдение").Any(),
+            "Match scout and observation roles without classifying every driving camera as a scout. A shared title keeps its literal matches.");
+
+        var warm = copy with { Sensors = [new(SensorChannel.Heat, Part: copy.Design.Owner(FunctionKind.Camera)!.Id)] };
+        var missing = warm with { Sensors = [new(SensorChannel.Heat, Part: "missing")] };
+        var edited = new EquipmentIndex(supplied, new(2, [warm]), new(2, [missing]));
+        Check.That(edited.Find(EquipmentSource.Published, query: "мавик тепловизор").Single().Variants.Single() == warm &&
+            !edited.Find(EquipmentSource.Published, query: "наблюдение").Any() &&
+            !edited.Find(EquipmentSource.Draft, query: "тепловизор").Any() &&
+            edited.Find(EquipmentSource.Draft, query: missing.Id).Single().Variants.Single() == missing,
+            "Search the current sensor binding, not the source kit or incomplete channels in a same-key draft.");
+
         var originals = catalog.Find(EquipmentSource.Field).ToArray();
         Check.That(originals.Length == FieldCatalog.All.DistinctBy(p => p.SourceId).Count() &&
             originals.SelectMany(f => f.Variants).Select(b => (b.Id, b.Version)).ToHashSet()

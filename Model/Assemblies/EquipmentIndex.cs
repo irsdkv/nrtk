@@ -46,7 +46,16 @@ public sealed class EquipmentIndex
                 _ => ""
             };
             string text = Normalize($"{build.Id} {origin?.SourceId} {origin?.Caption} {origin?.Country} {origin?.Role} {frame} {alias}");
-            return terms.All(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
+            // A saved copy can keep the original appearance after its role has changed.
+            var kit = source == EquipmentSource.Field ? build.Appearance?.Kit : null;
+            bool MatchesRoleOrSensor(string term) => term.ToLowerInvariant() switch
+            {
+                "развед" or "разведка" or "разведчик" => kit == KitKind.Scout,
+                "наблюдение" => kit is KitKind.Scout or KitKind.Detector or KitKind.Combined,
+                "тепловизор" => HasHeatSensor(build),
+                _ => false
+            };
+            return terms.All(term => text.Contains(term, StringComparison.OrdinalIgnoreCase) || MatchesRoleOrSensor(term));
         }
 
         // Shared titles such as "Wingman 103 / 105" match both siblings. Order by
@@ -66,6 +75,15 @@ public sealed class EquipmentIndex
                 if (matches.Length > 0) yield return family with { Variants = matches };
             }
         }
+    }
+
+    private static bool HasHeatSensor(Build build)
+    {
+        // Drafts may have an unbound channel. The implicit binding needs a sole provider.
+        var cameras = build.Design.Providers(FunctionKind.Camera).ToArray();
+        return build.Sensors.Any(s => s?.Channel == SensorChannel.Heat &&
+            (s.Part != null || cameras.Length == 1) &&
+            cameras.Any(c => c.Id == build.SensorPart(s) && build.Design.SensorPosition(c.Id)));
     }
 
     private static string Normalize(string text) => text.Replace('ё', 'е').Replace('Ё', 'Е');

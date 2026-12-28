@@ -59,6 +59,11 @@ static class PriceChecks
         Check.That(exact is { Remaining: 0, Affordable: true } && copy.Scenario.Budget == capped.Budget &&
             Prices.Quote(capped, catalog, scenario.Goals[1].Side).Limit == null,
             "Only the selected side pays, independent of point of view. An exact fit survives a checkpoint.");
+        var manual = starter with { Sensors = [starter.Sensors[0] with { Automatic = new(1, 0, 1) }] };
+        var classified = starter with { Sensors = [starter.Sensors[0] with { Automatic = new(Classify: 1) }] };
+        Check.That(Prices.Quote(manual).Delta(quote) == 0 && Prices.Quote(classified).Delta(quote) == 2,
+            "Only non-default processing changes the channel price.");
+        Reject(capped, new(2, [classified]), "Не хватает 2 ед.");
         var over = capped with { Budget = new(side, quote.Total - 1), PlayerSide = scenario.Goals[1].Side };
         Check.That(Prices.Quote(over, catalog, side) is { Remaining: -1, Affordable: false }, "Preview the shortfall.");
         Reject(over, catalog, "Не хватает 1 ед.");

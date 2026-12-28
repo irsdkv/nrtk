@@ -118,7 +118,7 @@ public sealed partial class Episode
                 if (signal == null) return;
                 if (sensor == u.Build.Sensors[0]) raw = Math.Max(raw, signal.Raw);
                 if (!sensor.Active && Scenario.Actors.Any(a => a.Vehicle == u.Vehicle && a.Interpretation != null)) signals.Add(signal);
-                if (signal.Process(u.Vehicle, measurement++, false, sensor.Automatic ?? new(), random)
+                if (signal.Process(u.Vehicle, measurement++, false, sensor.EffectiveProcessing, random)
                     is { } report) detections.Add(report);
             }
 

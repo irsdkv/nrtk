@@ -16,6 +16,8 @@ public enum SensorChannel { Visual, Heat, Sound, Vibration, Radio, Radar, Rangef
 
 public sealed record Processing(double Detect = 1, double Classify = 0, double Locate = 1)
 {
+    internal static readonly Processing Default = new();
+
     public void Validate()
     {
         if (Detect is not (>= 0 and <= 1) || Classify is not (>= 0 and <= 1) || Locate is not (>= 0 and <= 1))
@@ -27,6 +29,7 @@ public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null,
     double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false, double Resistance = 0,
     string? Part = null, RadioFix? RadioFix = null)
 {
+    internal Processing EffectiveProcessing => Automatic ?? Processing.Default;
     internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
 
     // A detached channel needs its own measurements. Navigation belongs to the vehicle.

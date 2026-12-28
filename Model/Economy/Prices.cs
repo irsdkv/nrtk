@@ -59,7 +59,7 @@ public static class Prices
         if (p.Functions.Contains(FunctionKind.Camera))
             foreach (var s in build.Sensors.Where(s => build.SensorPart(s) == part.Id))
                 price += 8 + 2 * Tier((s.RangeM ?? build.Camera.RangeMeters) / 25) + Quality(s.Quality ?? build.Camera.Quality)
-                    + Quality(s.Resistance) + (s.Automatic == null ? 0 : 2);
+                    + Quality(s.Resistance) + (s.EffectiveProcessing == Processing.Default ? 0 : 2);
         if (p.Functions.Contains(FunctionKind.Payload))
         {
             price += 10;

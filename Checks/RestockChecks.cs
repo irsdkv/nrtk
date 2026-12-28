@@ -417,6 +417,8 @@ static class RestockChecks
             Version = 3, Camera = truck.Camera with { RangeMeters = 90 },
             Design = design with { Parts = [.. design.Parts, copy], Connections = [.. design.Connections, .. wires] }
         }, id);
+        // The spare leaves automatic processing blank. The second camera spells out the same defaults.
+        pair.Sensors[1] = pair.Sensors[1] with { Automatic = new(1, 0, 1) };
         string post = swap.Order.Recipient;
         var test = setup with
         {
@@ -436,8 +438,12 @@ static class RestockChecks
             resumed.Inventory.Balances.Single(b => b.Item.Id == swap.Order.Item).Item.Spare == removed,
             "The catalog camera accepts the original spare without replacing its neighbor.");
         var inaccurate = pair with { Sensors = [pair.Sensors[0], pair.Sensors[1] with { ErrorM = 2 }] };
-        var changed = builds with { Builds = [.. builds.Builds, inaccurate] };
-        Check.That(!changed.Interchangeable(WorkOrder.Model(truck, "camera"), WorkOrder.Model(inaccurate, id)),
-            "A real change to the selected sensor's error prevents replacement.");
+        var filtered = pair with { Sensors = [pair.Sensors[0], pair.Sensors[1] with { Automatic = new(Detect: .9) }] };
+        foreach (var variant in new[] { inaccurate, filtered })
+        {
+            var changed = builds with { Builds = [.. builds.Builds, variant] };
+            Check.That(!changed.Interchangeable(WorkOrder.Model(truck, "camera"), WorkOrder.Model(variant, id)),
+                "Different measurement error or automatic processing prevents replacement.");
+        }
     }
 }

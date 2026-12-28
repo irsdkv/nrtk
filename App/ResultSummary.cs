@@ -114,6 +114,27 @@ public partial class Battle
                     e.Charges is int count ? $"{count}   (минимум 1)" : "нет данных");
         }
 
+        void LastInstruction()
+        {
+            if (view?.Brief is not { DirectiveRevision: > 0 } brief || brief.Directive?.Author == TextAuthor.Scenario) return;
+            if (brief.Directive is not { } order)
+            {
+                Heading("Указание снято");
+                return;
+            }
+            Heading($"Указание №{brief.DirectiveRevision}   ·   {Seconds(order.ChangedUs)}   ·   {order.Text}");
+            ReadAnswers();
+            if (AnswerFor(brief) is not { Decision.Reply: { } reply } answer)
+            {
+                text.AddText($"В последних {PageSize} записях ответ на эту редакцию не найден.\n");
+                return;
+            }
+            string requests = reply.Actions.Length == 0 ? "Нет новых запросов" : $"Новых запросов — {reply.Actions.Length}";
+            text.AddText($"Ответ программы в {Seconds(answer.TimeUs)}   ·   {requests}\n");
+            if (!string.IsNullOrWhiteSpace(reply.Reason)) text.AddText($"«{reply.Reason}»\n");
+            text.AddText("Ответ подтверждает получение указания. Исполнение проверьте в журнале.\n");
+        }
+
         string suggestion;
         if (report.Objective is { } goal)
         {
@@ -131,13 +152,13 @@ public partial class Battle
             else
             {
                 text.AddText(GoalCondition(goal.Function) + "\n");
+                text.AddText($"Игра проверила цель по состоянию на финише ({Seconds(episode.NowUs)}). Ниже — только сведения участника.\n");
                 suggestion = ActorExperiment(report, actor, goal);
             }
             if (contest != null && report.Evidence.Length > 0)
                 Heading("\nСостояние на момент последнего замера");
             foreach (var e in report.Evidence) Reading(e, goal.Function);
-            if (contest == null && !achieved)
-                text.AddText($"Состояние на финише ({Seconds(episode.NowUs)}) не подтверждено.\n");
+            LastInstruction();
             if (report.Changes.Length > 0)
             {
                 Heading("\nИзменения   ·   замер → получение");
@@ -158,6 +179,7 @@ public partial class Battle
                 ContestFacts(BattleKind.Endurance, report.Outcome.Reason, episode.View(actor.Actor).Map!.DurationUs,
                     Heading, s => text.AddText(s + "\n"));
             else text.AddText(report.Outcome.Reason + ".\n");
+            LastInstruction();
             suggestion = "В подготовке выберите режим исследователя. Сравните общие итоги со сведениями участника.";
         }
         text.AddText("\n" + (episode.PlayerSide != null

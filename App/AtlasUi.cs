@@ -2,7 +2,7 @@ using Godot;
 
 namespace Nrtk;
 
-internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session }
+internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session, Modes }
 
 internal static class AtlasUi
 {
@@ -116,6 +116,7 @@ internal static class AtlasUi
             left += width + 4;
         }
         Tab(AtlasPage.Home, "Первый бой");
+        if (current != AtlasPage.Session) Tab(AtlasPage.Modes, "Типы боя");
         Tab(AtlasPage.Setup, "Подготовка");
         Tab(AtlasPage.Catalog, "Каталог");
         Tab(AtlasPage.Constructor, "Конструктор");

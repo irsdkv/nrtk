@@ -19,7 +19,7 @@ public partial class Workshop
         string caller = route.Count < 2 ? "" : route[^2] switch
         {
             AtlasPage.Catalog => "Каталог", AtlasPage.Setup => "Подготовка",
-            AtlasPage.Session => "Текущий бой", _ => "Первый бой"
+            AtlasPage.Session => "Текущий бой", AtlasPage.Modes => "Типы боя", _ => "Первый бой"
         };
         address.Text = address.TooltipText = TargetCaption is { } target
             ? $"Для машины   ·   {target}        /        Назад   ·   {caller}" : $"Назад   ·   {caller}";

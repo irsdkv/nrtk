@@ -1,0 +1,86 @@
+using Godot;
+using A = Nrtk.AtlasUi;
+
+namespace Nrtk;
+
+public partial class Battle
+{
+    internal static Control MissionMap(Scenario plan)
+    {
+        var map = new MapBrief(plan.Map, plan.Environment.StartSecond, plan.DurationUs);
+        List<SummaryMark> marks = [];
+        foreach (var g in plan.Goals.Where(plan.UsesGoalArea))
+        {
+            if (g.Side == plan.EndWhen) marks.Add(HomeZone(g.Center, g.RadiusM));
+            else marks.AddRange(Site(g.Center, g.RadiusM, plan.Contest!.Kind, new(0, FlagState.AtBase)));
+        }
+        foreach (var v in plan.Vehicles.Where(v => v.Side == plan.PlayerSide))
+        {
+            var icon = new MapIcon(v.Start.Heading, true, "", null, Colors.White);
+            marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, Teal, Icon: icon));
+        }
+        return SummaryMap(new(576, 576), map, 0, marks, left: 0);
+    }
+
+    internal static Control ModeStamp(Scenario plan, Catalog catalog)
+    {
+        var art = new TextureRect
+        {
+            Texture = Relief.Preview(new Terrain(plan.Map)), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered, MouseFilter = MouseFilterEnum.Ignore
+        };
+        var kind = plan.Contest!.Kind;
+        if (kind == BattleKind.Elimination)
+        {
+            var target = plan.Vehicles.First(v => v.Side != plan.EndWhen);
+            var build = catalog.Builds.First(b => b.Id == target.BuildId && b.Version == target.Version);
+            A.Place(art, MachinePortrait.Create(build), 8, 50, 180, 132);
+        }
+        art.Draw += () =>
+        {
+            var c = new Vector2(98, 117);
+            art.DrawRect(new Rect2(Vector2.Zero, art.Size), new Color("f5f1e53c"));
+            switch (kind)
+            {
+                case BattleKind.Position:
+                    art.DrawCircle(c, 69, new Color("e4ad486e"));
+                    for (int i = 0; i < 28; i++)
+                        art.DrawArc(c, 69, Mathf.Tau * i / 28, Mathf.Tau * (i + .65f) / 28, 5, Bronze, 3, true);
+                    art.DrawDashedLine(new(57, 152), new(129, 94), Teal, 4, 9);
+                    Unit(new(57, 152), Teal);
+                    Unit(new(129, 94), Red);
+                    break;
+                case BattleKind.Elimination:
+                    foreach (int dx in new[] { -1, 1 })
+                    foreach (int dy in new[] { -1, 1 })
+                    {
+                        var corner = c + new Vector2(dx * 66, dy * 65);
+                        art.DrawPolyline([corner - new Vector2(dx * 29, 0), corner, corner - new Vector2(0, dy * 29)], Red, 5, true);
+                    }
+                    break;
+                case BattleKind.Flag:
+                    art.DrawDashedLine(new(40, 183), new(84, 141), Teal, 4, 9);
+                    art.DrawCircle(new(40, 183), 16, Teal, true, -1, true);
+                    art.DrawCircle(new(40, 183), 12, A.White, true, -1, true);
+                    art.DrawLine(new(84, 145), new(84, 43), Ink, 6, true);
+                    Vector2[] cloth = [new(86, 50), new(111, 44), new(146, 54), new(173, 49),
+                        new(173, 101), new(146, 106), new(111, 96), new(86, 102)];
+                    art.DrawColoredPolygon(cloth, Red);
+                    art.DrawPolyline([.. cloth, cloth[0]], A.White, 3, true);
+                    art.DrawCircle(new(84, 43), 7, Ink, true, -1, true);
+                    art.DrawCircle(new(84, 43), 5, A.Gold, true, -1, true);
+                    break;
+            }
+        };
+        return art;
+
+        void Unit(Vector2 center, Color tint)
+        {
+            art.DrawCircle(center, 23, A.White, true, -1, true);
+            art.DrawCircle(center, 20, tint, true, -1, true);
+            art.DrawRect(new Rect2(center - new Vector2(8, 4), new Vector2(16, 8)), A.White);
+            foreach (int y in new[] { -8, 8 })
+                art.DrawLine(center + new Vector2(-11, y), center + new Vector2(11, y), A.White, 3);
+        }
+    }
+}

@@ -21,7 +21,8 @@ public partial class Workshop
         firstMap = map;
         if (benchHeader == null || hasSession != session)
         {
-            if (benchHeader != null)
+            if (benchHeader == null) AddChild(modes);
+            else
             {
                 RemoveChild(benchHeader);
                 benchHeader.QueueFree();
@@ -41,7 +42,7 @@ public partial class Workshop
     {
         if (preflight != null || destination == route[^1]) return;
         if (route[^1] == AtlasPage.Setup && selection == null && !FieldsReady()) return;
-        if (destination is AtlasPage.Home or AtlasPage.Session)
+        if (destination is AtlasPage.Home or AtlasPage.Session or AtlasPage.Modes)
         {
             if (selection != null && pendingFields)
             {
@@ -50,9 +51,12 @@ public partial class Workshop
                 return;
             }
             selection = null;
-            trusted.Clear();
-            Closed!.Invoke(destination);
-            return;
+            if (destination != AtlasPage.Modes)
+            {
+                trusted.Clear();
+                Closed!.Invoke(destination);
+                return;
+            }
         }
 
         // Returning to a page collapses the detour. Alternating tabs never builds a loop.
@@ -61,12 +65,16 @@ public partial class Workshop
         if (selection != null && index < route.IndexOf(AtlasPage.Setup)) index = -1;
         if (index < 0) route.Add(destination);
         else route.RemoveRange(index + 1, route.Count - index - 1);
+        modes.Visible = destination == AtlasPage.Modes;
         setup.Visible = destination == AtlasPage.Setup;
         bench.Visible = destination == AtlasPage.Constructor;
         catalogPage.Visible = destination == AtlasPage.Catalog;
         benchHeader!.Visible = bench.Visible;
         switch (destination)
         {
+            case AtlasPage.Modes:
+                ShowModes();
+                break;
             case AtlasPage.Constructor:
                 openedConstructor = true;
                 RefreshCopy();
@@ -118,6 +126,7 @@ public partial class Workshop
     {
         if (!Visible || input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
         if (preflight != null) preflight.Cancel();
+        else if (modes.Visible && modeBack != null) modeBack();
         else if (setup.Visible && planEditor.Visible)
         {
             if (FieldsReady()) ShowPlanOverview();

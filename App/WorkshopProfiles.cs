@@ -270,6 +270,15 @@ public partial class Workshop
             var impact = Impact(e.Impact);
             return () => Save((current ?? new("", e, draft.Assembly.Charges)) with { Effect = e with { Impact = impact() } });
         }
+        bool newFromConditional = providers.Length > 0 && index == options.Length && e.Delivery.Mode != DeliveryMode.Timed;
+        if (newFromConditional)
+        {
+            e = e with { Delivery = e.Delivery with
+            {
+                Method = "С задержкой", Mode = DeliveryMode.Timed, ReachM = 0, ReleaseMount = null
+            } };
+            Hint("Новая нагрузка начинается без зарядов. В режиме «По истечении задержки» оператор может автоматически применить её по свежей отметке, если задан запас.");
+        }
         var mount = Choice([]);
         string[] mounts = [];
         int Loads(string id, string port)
@@ -291,7 +300,7 @@ public partial class Workshop
         var device = options.Length == 0 ? null : DevicePicker(providers, current?.Part, ShowMounts);
         if (device == null) ShowMounts(null);
         var load = InputField("Название нагрузки", current == null && !single ? "" : e.Load.Name, true);
-        var count = Number("Число зарядов ≥ 0", current?.Charges ?? draft.Assembly.Charges);
+        var count = Number("Число зарядов ≥ 0", newFromConditional ? 0 : current?.Charges ?? draft.Assembly.Charges);
         var shot = Micro("На применение, Дж > 0", current?.ShotUj ?? draft.Assembly.ShotUj);
         var method = InputField("Название способа доставки", e.Delivery.Method, true);
         var mode = Pick(["По истечении задержки", "Одноразовый носитель", "Сброс груза"], (int)e.Delivery.Mode);

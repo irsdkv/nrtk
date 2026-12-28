@@ -46,8 +46,20 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         bool relayTrial = build.Origin is { } origin && FieldCatalog.All.Any(p =>
             p.SourceId == origin.SourceId && p.Version == origin.Version && p.Variant == origin.Variant &&
             p.Kit is KitKind.Relay or KitKind.Carrier);
-        bool relay = build.RemoteNodes?.Selected != null || command > 0 && reading > 0 && (relayTrial ||
+        bool relay = command > 0 && reading > 0 && (relayTrial ||
             !mobile && !jammer && !camera && load == null);
+        if (build.RemoteNodes?.Selected is { } selected)
+        {
+            // This bridge forwards over the air. Its local data cable may be one-way.
+            using var journal = new Journal();
+            var nodes = Terminals.Defaults([unit], []);
+            var preview = new Terminals(nodes, [unit], terrain, journal, _ => []);
+            string id = nodes.Single(n => n.Part == selected).Id;
+            relay = preview.Start(id);
+            if (relay) preview.Stop(id);
+            else radioProblem = preview.State(id) == TerminalState.Ready
+                ? "Не хватает мощности передатчику" : "Выносной узел недоступен";
+        }
         var site = At(41, 82);
         var helper = new ActorProfile(side, Support, Vehicle, destination, mobile && !work,
             load != null, ally.MaxAgeUs, true)
@@ -127,7 +139,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             action += " В этой пробе носитель без второго аппарата.";
         if (radioProblem != null)
         {
-            action += $" Радиостанция на старте · {radioProblem}.";
+            action += $" Радиостанция на старте · {radioProblem}. Оператор «{ally.Actor}» связывается с машиной «{ally.Vehicle}» напрямую.";
             lead += $" Радиостанция напарника на старте · {radioProblem}. Связь с вашей машиной прямая.";
         }
         if (reading > 0 && camera) lead += " Проверяйте время получения наблюдений.";

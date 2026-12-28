@@ -298,6 +298,7 @@ public partial class Battle
     private void Select(int index, Page next = Page.Guide)
     {
         if ((uint)index >= (uint)roster.Length) return;
+        if (index != selected) ResetHover();
         selected = index;
         ShowPage(next);
     }

@@ -49,6 +49,11 @@ static class FieldAirChecks
             Pick("air-saka", "Дневной").Channels.SequenceEqual([Visual]) &&
             Pick("air-saka", "Тепловизионный").Channels.SequenceEqual([Heat]),
             "Do not merge mutually exclusive optics or grant thermal imaging to every family member.");
+        var day = FieldCatalog.Create(Pick("air-vt40", "Дневной"));
+        var night = FieldCatalog.Create(Pick("air-vt40", "Ночной"));
+        Check.That(day is { Assembly.Charges: 1, Effect.Delivery.Mode: DeliveryMode.SingleUse, Sensors: [{ Channel: Visual }] } &&
+            night is { Assembly.Charges: 1, Effect.Delivery.Mode: DeliveryMode.Timed, Sensors: [{ Channel: Heat }] },
+            "Only the daytime VT-40 game variant spends the carrier when using its single charge.");
         var trainer = FieldCatalog.Create(Pick("air-malloy-t600"));
         var transport = FieldCatalog.Create(Pick("air-malloy-t150", "T-150"));
         Check.That(trainer.Assembly.Charges == 0 && trainer.Design.Owner(FunctionKind.Payload) == null &&

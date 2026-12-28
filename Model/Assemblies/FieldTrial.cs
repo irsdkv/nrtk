@@ -131,7 +131,15 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         else if (camera)
         {
             purpose = "Наблюдайте за подходом к зоне." + (reading > 0 ? $" Получатель наблюдений — оператор «{ally.Actor}»." : "");
-            action = "Проверяйте время отметки. Иногда известно только направление, без точных координат.";
+            action = "Проверяйте время отметки.";
+            var channels = build.Sensors.Where(s => build.SensorPart(s) is { } id && build.Design.SensorPosition(id)).ToArray();
+            if (channels.Length > 0)
+            {
+                if (channels.All(s => s.Channel == SensorChannel.Radio && s.RadioFix == RadioFix.None))
+                    action += " Радиоприёмник не определяет ни направление, ни координаты.";
+                else if (channels.All(s => s.RadioFix != RadioFix.None && (s.BearingOnly || s.RadioFix == RadioFix.Bearing)))
+                    action += " Иногда известно только направление, без точных координат.";
+            }
             lead = $"Задача машины «{Vehicle}» — наблюдать за подходом к зоне.";
         }
         else

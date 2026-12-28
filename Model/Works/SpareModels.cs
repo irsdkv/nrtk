@@ -36,7 +36,12 @@ public sealed partial record Catalog
         {
             Name = "", Skin = "", Version = 1, Ports = Array.Empty<Port>(), Functions = Array.Empty<FunctionKind>(),
             Maintenance = "", InstallOnIntake = false, ChargeOnIntake = false, InspectOnIntake = false,
-            Power = p.Power ?? PowerProfile.Standard(p.Kind, build.Assembly)
+            Power = p.Power ?? PowerProfile.Standard(p.Kind, build.Assembly),
+            Resistance = p.Resistance with
+            {
+                PulseArmor = p.Resistance.ArmorFor(MaterialClass.Pulse),
+                FragmentArmor = p.Resistance.ArmorFor(MaterialClass.Fragment)
+            }
         };
         var x = a.Part.Profile;
         var y = b.Part.Profile;

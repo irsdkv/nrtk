@@ -177,7 +177,11 @@ public sealed partial class Episode
             // Boundary operations can occupy the final power grant of an
             // ongoing job even if transmission ends before the next step.
             CheckWork();
+            bool disconnect = terminals.ReleasingWire;
             ResolveSupport();
+            // A direct release can open a cable after the transmitter was granted
+            // power. Settle the unfinished transfer before moving either end.
+            if (disconnect) transport.Settle(delivery.Completed, delivery.Receive);
             // Manual interventions also settle here. Capture must reflect a
             // changed supply or control path before the next save or decision.
             if (Scenario.Contest != null && (NowUs < Scenario.DurationUs || !Cycle.Opened))

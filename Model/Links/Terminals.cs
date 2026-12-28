@@ -142,6 +142,9 @@ internal sealed partial class Terminals
         profile.Kind == PartKind.Controller || profile.Functions.Contains(FunctionKind.Controller) &&
             !profile.Functions.Contains(FunctionKind.Radio);
 
+    private Dictionary<TransportLink, MountWire> mountWires = [];
+    public bool ReleasingWire => mountWires.Values.Any(w => carriers[w.Child].Launch.Action == LaunchAction.Release);
+
     public void ValidateLinks(TransportLink[] links)
     {
         bool WiredOnly(TerminalProfile node) =>
@@ -152,17 +155,25 @@ internal sealed partial class Terminals
                 throw new InvalidDataException($"Нет терминала для соединения «{link.Id}».");
             if (link.Line == null && (WiredOnly(source) || WiredOnly(target)))
                 throw new InvalidDataException($"Для контроллера нужна проводная линия данных «{link.Id}».");
-            if (link.Line != null && WiredRate(link) <= 0)
+            if (link.Line != null && source.Vehicle == target.Vehicle && WiredRate(link) <= 0)
                 throw new InvalidDataException($"Нет линии данных «{link.Line}» для соединения «{link.Id}».");
         }
+        mountWires = MountWire.Bind(links, profiles, v => carriers[v].Design, v => carriers[v].Launch.Mount);
     }
 
     public double WiredRate(TransportLink link, List<DataPort>? ports = null)
     {
         var a = profiles[link.From];
         var b = profiles[link.To];
-        if (a.Station != null || a.Vehicle != b.Vehicle || link.Line == null) return 0;
-        return WiredRate(carriers[a.Vehicle].Design, a, b, link.Line, ports);
+        if (a.Station != null || b.Station != null || link.Line == null) return 0;
+        if (a.Vehicle == b.Vehicle) return WiredRate(carriers[a.Vehicle].Design, a, b, link.Line, ports);
+        if (!mountWires.TryGetValue(link, out var wire) ||
+            carriers[wire.Child].Launch.Mount is not { } mount ||
+            mount.Cradle is { } cradle && !carriers[mount.Carrier].CradleReady(cradle) ||
+            !carriers[a.Vehicle].Design.Installed(a.Part) || !carriers[b.Vehicle].Design.Installed(b.Part)) return 0;
+        ports?.Add(wire.From);
+        ports?.Add(wire.To);
+        return Math.Min(wire.Rate, Math.Min(DataRate(link.From, true, ports), DataRate(link.To, false, ports)));
     }
 
     internal static double WiredRate(AssemblyDesign d, TerminalProfile a, TerminalProfile b, string line,

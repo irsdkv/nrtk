@@ -59,6 +59,7 @@ static class AirCarrierChecks
 
         var seat = mother.Design.AirMounts(id).Single();
         using var loaded = Start(mother, seat);
+        MountedData(loaded.Scenario, mother, saka);
         using var empty = Start(mother, null);
         Check.That(loaded.RequestMechanical(id, new(seat.Cradle!, MechanicalAction.Release)) != null,
             "An occupied release module cannot be dropped with its aircraft still attached.");
@@ -145,5 +146,99 @@ static class AirCarrierChecks
             Vehicles = [s.Vehicles[0], s.Vehicles[1] with { Mount = seat with { Carrier = Small } }, s.Vehicles[2]]
         });
         Reject(saka with { Id = "Наблюдатель" }, seat);
+    }
+
+    private static void MountedData(Scenario input, Build parent, Build child)
+    {
+        string carrier = input.Vehicles[1].Vehicle;
+        var read = input.Actors[1];
+        var setup = input with
+        {
+            Actors = [input.Actors[0], read with { Feeds = [.. read.Feeds, new(Small)] }, input.Actors[2]],
+            Resources = [new("линия", 1024)]
+        };
+
+        // Two local data edges occupy two of the three radio socket slots.
+        // The controller's own bus still participates in a wired transfer.
+        var radio = child.Design.Owner(FunctionKind.Radio)!;
+        var ports = radio.Profile.Ports.Select(p => p.Services.Contains(Service.Data)
+            ? p with { BytesPerSecond = 80, Slots = 3 } : p);
+        var bounded = radio with { Profile = radio.Profile with { Ports = [.. ports] } };
+        child = child with { Design = child.Design with
+            { Parts = [.. child.Design.Parts.Select(p => p == radio ? bounded : p)] } };
+        Build[] ready = [parent, child];
+        setup = setup.ExplicitNetwork(ready);
+        var from = setup.Terminals.Single(t => t.Vehicle == Small);
+        var to = setup.Terminals.Single(t => t.Vehicle == carrier);
+        var wire = setup.LinkMedia(from, to, ready).Single(m => m.Line != null);
+        var link = new TransportLink("с борта", from.Id, to.Id, ["линия"], 1024, 0, Line: wire.Line);
+        var wired = setup.PutLink(null, link, ready);
+        Episode Start(Scenario plan) => Episode.Load(Scenario.Write(new Catalog(2, ready)), Scenario.Write(plan));
+        using var unplugged = Start(setup);
+        using var run = Start(wired);
+        Check.That(!unplugged.Connection(Small, carrier) && run.Connection(Small, carrier) &&
+            !run.Connection(carrier, Small) && wire.Limit == 80, "A mount confers no link. Use the declared direction and port rate.");
+        run.Advance(3);
+        using var replay = Episode.Resume(run.Snapshot());
+        GiveOrder(run);
+        GiveOrder(replay);
+        run.Advance(1);
+        using var after = Episode.Resume(run.Snapshot());
+        after.RunToEnd();
+        run.RunToEnd();
+        replay.RunToEnd();
+        Check.That(!run.Connection(Small, carrier) && run.View(read.Actor).Peers.Single().ReceivedUs == 3_200_000 &&
+            run.Events.Single(e => e.Kind == "interrupted").TimeUs == 4_000_000 &&
+            run.Snapshot() == replay.Snapshot() && run.Snapshot() == after.Snapshot(),
+            "At 80 B/s two 128-byte readings arrive before separation. Interrupt the third exactly at release.");
+
+        using var delayed = Start(wired with { Links = [link with { LatencyUs = 1_000_000 }] });
+        delayed.Advance(3);
+        GiveOrder(delayed);
+        delayed.RunToEnd();
+        Check.That(delayed.View(read.Actor).Peers.Single().ReceivedUs == 4_200_000,
+            "A completed transmission retains its declared latency after release.");
+        var backup = link with { Id = "эфир", Line = null };
+        using var alternate = Start(wired.PutLink(null, backup, ready));
+        alternate.Advance(3);
+        GiveOrder(alternate);
+        alternate.RunToEnd();
+        Check.That(alternate.Connection(Small, carrier) && alternate.View(read.Actor).Peers.Single().ReceivedUs > 4_000_000,
+            "Fresh reports can use a separately declared radio path after release.");
+
+        // A reverse radio link has a different sender and independent air
+        // resource but uses the same radio bus as the occupied mount cable.
+        var both = wired with
+        {
+            Resources = [.. wired.Resources, new("радио", 1024)],
+            Actors = [wired.Actors[0] with { Feeds = [.. wired.Actors[0].Feeds, new(carrier)] }, wired.Actors[1], wired.Actors[2]]
+        };
+        var back = new TransportLink("обратно", to.Id, from.Id, ["радио"], 1024, 0);
+        using var shared = Start(both.PutLink(null, back, ready));
+        shared.Advance(2);
+        Check.That(shared.Connection(carrier, Small) && shared.Connection(Small, carrier) &&
+            shared.View(read.Actor).Peers.Length + shared.View(input.Actors[0].Actor).Peers.Length == 1,
+            "Two distinct transport resources cannot double the physical port rate.");
+
+        var seat = setup.Vehicles[0].Mount!;
+        var offline = setup.Vehicles[1] with { Conditions = [new(seat.Cradle!, OutageUntilUs: 2_000_000)] };
+        using var failure = Start(wired with { Vehicles = [setup.Vehicles[0], offline, setup.Vehicles[2]] });
+        Check.That(!failure.Connection(Small, carrier), "Disabled release hardware also disconnects its cable.");
+        failure.Advance(2);
+        Check.That(failure.Connection(Small, carrier), "The existing attached cable works again after repair.");
+
+        void Reject(TransportLink invalid)
+        {
+            try { wired.PutLink(null, invalid, ready); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("An unavailable cable was offered twice.");
+        }
+        Reject(link with { Id = "дубликат" });
+        Reject(link with { Id = "назад", From = to.Id, To = from.Id,
+            Line = setup.LinkMedia(to, from, ready).Single(m => m.Line != null).Line });
+        var detached = wired with { Vehicles = [setup.Vehicles[0] with { Mount = null }, .. setup.Vehicles.Skip(1)] };
+        try { using var invalid = Start(detached); }
+        catch (InvalidDataException e) when (e.Message.Contains(link.Id)) { return; }
+        throw new InvalidOperationException("A stale cable requires its actual carrier and craft.");
     }
 }

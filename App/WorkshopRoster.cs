@@ -83,7 +83,18 @@ public partial class Workshop
             var title = CaptionAt($"{Side} · {current.Vehicle}", 820, 223, 300, 36, 24);
             title.AddThemeFontOverride("font", A.Display);
             title.Name = "SelectedVehicle";
-            if (build != null) A.Place(planOverview, MachinePortrait.Create(build), 820, 259, 300, 112);
+            if (build != null)
+            {
+                var check = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
+                A.Place(planOverview, MachinePortrait.Create(build), 820, 259, 109, 83);
+                var goal = CaptionAt(check.GoalHint ?? "Оценка недоступна. Проверьте настройки.", 935, 259, 187, 83, 14, true);
+                goal.Name = "MachineGoal";
+                goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                goal.TooltipText = check.Rejection ?? string.Join("\n", [goal.Text, LocalPreview, .. check.Warnings]);
+                var status = CaptionAt(check.Startup ?? "На старте нет оценки функций.", 820, 342, 302, 26, 14);
+                status.Name = "MachineStartup";
+                status.TooltipText += "\n" + goal.TooltipText;
+            }
             else CaptionAt("Версия не найдена. Выберите другую.", 820, 282, 300, 55);
             var start = current.Start.Position;
             string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :

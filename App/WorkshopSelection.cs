@@ -91,6 +91,8 @@ public partial class Workshop
             new(null, "Нужна сохранённая версия сборки.", []);
     }
 
+    private const string LocalPreview = "Оцениваем только технику на старте. Назначение оператора, связь с ним и исход боя не проверяем.";
+
     private void Assign(Selection? request, Build build)
     {
         var plan = scenario;
@@ -150,11 +152,18 @@ public partial class Workshop
             else if (same) text += "Эта версия уже назначена.";
             else
             {
-                if (current == null) text += "Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
+                if (current == null)
+                    text += "Состояние до размещения неизвестно. Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
                 else text += $"Заменит «{AssignmentCaption(current)}» только у этой машины. Назначения и цели сохранятся.";
                 if (request == null || plan.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
                 if (request == null)
                     text += "\n\nНазначение перезапишет черновик подготовки. Если нужен прежний, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";
+                if (check.GoalHint != null)
+                {
+                    text += "\n\n" + check.GoalHint;
+                    if (check.Startup != null) text += "\n" + check.Startup;
+                    text += "\n" + LocalPreview;
+                }
                 if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
                 if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
                 text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";

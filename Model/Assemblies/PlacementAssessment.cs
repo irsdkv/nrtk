@@ -4,6 +4,9 @@ namespace Nrtk;
 // checked together by Episode.Load when the player opens the battle.
 public sealed record PlacementAssessment(Scenario? Result, string? Rejection, string[] Warnings)
 {
+    public string? GoalHint { get; init; }
+    public string? Startup { get; init; }
+
     public static PlacementAssessment Inspect(Scenario plan, Placement target, Build build, Build[] ready)
     {
         int index = Array.FindIndex(plan.Vehicles, v => ReferenceEquals(v, target));
@@ -21,7 +24,8 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             var warnings = new List<string>();
             section = "Старт с носителя";
             string carrier = target.Mount?.Carrier ?? target.Vehicle;
-            if (plan.Vehicles.Any(v => v.Mount?.Carrier == carrier))
+            bool mountedGroup = plan.Vehicles.Any(v => v.Mount?.Carrier == carrier);
+            if (mountedGroup)
             {
                 var group = new List<BattleUnit> { unit };
                 foreach (var other in plan.Vehicles.Where(v => v.Vehicle == carrier || v.Mount?.Carrier == carrier))
@@ -63,11 +67,26 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             }
 
             var power = unit.Allocate();
-            foreach (var goal in plan.Goals.Where(g => g.Side == unit.Side && g.Vehicles?.Contains(unit.Vehicle) != false))
+            // Local power does not model shared feeds or a reserve entering play later.
+            string? limit = plan.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == target.Vehicle)
+                ? "Машина в резерве." : mountedGroup ? "Старт с носителя не оценён." : null;
+            string goalHint = "Машина не указана в цели стороны.";
+            FunctionKind? required = null;
+            foreach (var goal in plan.Goals.Where(g => g.Side == unit.Side))
             {
-                if (plan.GoalArea(goal) is not { } area) continue;
-                if (unit.Unavailable(goal.Function, power) is { } problem)
-                    warnings.Add($"Цель стороны требует «{FunctionName(goal.Function)}». На старте недоступно · {problem}.");
+                if (plan.GoalArea(goal) is not { } area)
+                {
+                    goalHint = "В этом режиме нет обязательной функции.";
+                    continue;
+                }
+                if (goal.Vehicles?.Contains(unit.Vehicle) == false) continue;
+                required = goal.Function;
+                string? problem = unit.Unavailable(goal.Function, power);
+                string name = FunctionName(goal.Function);
+                goalHint = $"Для цели нужна функция «{name}». " +
+                    (limit ?? (problem == null ? "На борту при старте доступна." : "На борту при старте недоступна."));
+                if (problem != null)
+                    warnings.Add($"Цель стороны требует «{name}». На старте недоступно · {problem}.");
                 if (build.Design.Owner(FunctionKind.Drive) == null && unit.Pose.Position.DistanceTo(area.Center) > area.RadiusM)
                     warnings.Add("Машина вне целевой зоны и не сможет добраться туда своим ходом.");
             }
@@ -90,10 +109,20 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             if (build.Flight != null && actors.All(a => a.Flight == null))
                 warnings.Add("Нет плана полёта. Задайте его в «Участниках» и назначьте управление движением.");
 
-            if (replacement == target) return new(plan, null, [.. warnings]);
-            var vehicles = plan.Vehicles.ToArray();
-            vehicles[index] = replacement;
-            return new(plan with { Vehicles = vehicles }, null, [.. warnings]);
+            if (replacement != target)
+            {
+                var vehicles = plan.Vehicles.ToArray();
+                vehicles[index] = replacement;
+                plan = plan with { Vehicles = vehicles };
+            }
+            string Status(FunctionKind function, string label) => required == function ? "" :
+                $"{label} {(unit.Unavailable(function, power) == null ? "+" : "−")}   ";
+            return new(plan, null, [.. warnings])
+            {
+                GoalHint = goalHint,
+                Startup = limit == null ? Status(FunctionKind.Drive, "Ход") + Status(FunctionKind.Camera, "Обзор") +
+                    Status(FunctionKind.Payload, "Нагрузка") + $"Зарядов {unit.InitialCharges}" : null
+            };
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException)
         {

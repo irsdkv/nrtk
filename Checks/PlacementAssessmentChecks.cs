@@ -24,6 +24,7 @@ static class PlacementAssessmentChecks
         var staticRole = PlacementAssessment.Inspect(pass, atlas, device, ready);
         Check.That(staticRole.Result != null && staticRole.Warnings.Any(w => w.Contains("Цель стороны")) &&
             staticRole.Warnings.Any(w => w.Contains("Альфа")), "A legal stationary conversion warns about objectives and commands.");
+        CheckGoalHint(pass, ready);
         var mixed = Scenario.Read<Scenario>(Read("mixed.json")).ExplicitControl();
         var plane = mixed.Vehicles.Single(v => v.Vehicle == "Стриж");
         var air = ready.Single(b => b.Id == plane.BuildId);
@@ -44,6 +45,34 @@ static class PlacementAssessmentChecks
         Check.That(PlacementAssessment.Inspect(pair, pair.Vehicles[^1], second, ready).Rejection?.Contains("Старт с носителя") == true &&
             PlacementAssessment.Inspect(pair, atlas, air, ready).Rejection?.Contains("Старт с носителя") == true,
             "Check both directions of the mount without validating unrelated machines.");
+    }
+
+    private static void CheckGoalHint(Scenario pass, Build[] ready)
+    {
+        var maars = FieldCatalog.Create(FieldCatalog.All.Single(p => p.SourceId == "maars"));
+        var target = pass.Vehicles[0];
+        ready = [.. ready, maars];
+        PlacementAssessment Inspect(Placement at, Goal goal) => PlacementAssessment.Inspect(
+            pass with { Vehicles = [at, pass.Vehicles[1]], Goals = [goal, pass.Goals[1]] }, at, maars, ready);
+        var goal = pass.Goals[0];
+        var normal = Inspect(target, goal);
+        var empty = Inspect(target with { Charges = 0 }, goal);
+        Check.That(normal.GoalHint!.Contains("«Нагрузка»") && normal.GoalHint.Contains(" доступна") &&
+            normal.Startup!.Contains("Зарядов 10") && empty.GoalHint!.Contains("недоступна") &&
+            empty.Startup!.Contains("Зарядов 0") && empty.Warnings.Any(w => w.Contains("Заряды закончились")),
+            "Preview the fitted machine's initial stock. An exhausted payload is advice, not a launch veto.");
+        using var battle = Episode.Load(Scenario.Write(new Catalog(2, ready).ForScenario(empty.Result!)), Scenario.Write(empty.Result!));
+        var radio = goal with { Function = FunctionKind.Radio };
+        var outage = target with { Conditions = [new(maars.Design.Owner(FunctionKind.Radio)!.Id, OutageUntilUs: 1000)] };
+        var link = Inspect(target, radio);
+        Check.That(link.GoalHint!.Contains("«Связь»") && link.GoalHint.Contains(" доступна") &&
+            Inspect(outage, radio).GoalHint!.Contains("недоступна"), "Check the required radio on this machine at start.");
+        var reserve = pass with { Stock = [new(target.Vehicle, "Склад", "тыл", StockKind.Equipment)] };
+        var elimination = pass with { EndWhen = goal.Side, Contest = new(BattleKind.Elimination) };
+        Check.That(Inspect(target, goal with { Vehicles = ["Другая"] }).GoalHint!.Contains("не указана") &&
+            PlacementAssessment.Inspect(elimination, target, maars, ready).GoalHint!.Contains("нет обязательной") &&
+            PlacementAssessment.Inspect(reserve, target, maars, ready).Startup == null,
+            "Match the active goal and named participants. Do not claim readiness for a reserve.");
     }
 
     private static void CheckMechanisms(Scenario pass, Build[] ready)

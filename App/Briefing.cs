@@ -192,8 +192,10 @@ public partial class Battle
         give.Name = "GiveDirective";
 
         var charterTitle = CaptionAt("", x, 496, width, 46, Ink, 17);
-        directiveTitle.TooltipText = charterTitle.TooltipText =
-            $"Ответ подтверждает получение этой редакции, но не исполнение. При смене роли проверяем последние {PageSize} записей. Вся история доступна в журнале.";
+        directiveTitle.Name = "DirectiveStatus";
+        charterTitle.Name = "CharterStatus";
+        directiveTitle.MouseFilter = charterTitle.MouseFilter = MouseFilterEnum.Pass;
+        string receiptHint = $"Ответ подтверждает получение этой редакции, но не исполнение. При смене роли проверяем последние {PageSize} записей. Вся история доступна в журнале.";
         var charter = Editor("Charter", 544, 80, brief.Charter.Text);
         var apply = SheetButton("Изменить устав", x, 635, 189);
         apply.Name = "ApplyCharter";
@@ -206,24 +208,24 @@ public partial class Battle
         var status = CaptionAt("", x, 686, width, 62, Teal, 16);
         status.Name = "EditStatus";
 
+        string? TaskId() => binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;
+        void Edited() => Update();
+
+        directive.TextChanged += Edited;
+        directive.TextSet += Edited;
+        charter.TextChanged += Edited;
+        charter.TextSet += Edited;
+        binding.ItemSelected += _ => Edited();
         apply.Pressed += () => Change(() => episode.SetCharter(actor.Actor, charter.Text), "Устав изменён");
-        give.Pressed += () =>
+        give.Pressed += () => Change(() => episode.SetDirective(actor.Actor, new(directive.Text, TaskId())), "Указание записано");
+        clear.Pressed += () => Change(() =>
         {
-            string? id = binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;
-            Change(() => episode.SetDirective(actor.Actor, new(directive.Text, id)), "Указание записано");
-        };
-        clear.Pressed += () =>
-        {
-            if (!Change(() => episode.SetDirective(actor.Actor, null), "Указание снято")) return;
-            directive.Text = "";
+            episode.SetDirective(actor.Actor, null);
             binding.Select(0);
-        };
+            directive.Text = "";
+        }, "Указание снято");
         apply.Disabled = give.Disabled = binding.Disabled = !writable;
-        if (!writable) cancel.Text = "К карте";
-        Update(brief);
-        status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
-            : !writable ? "Программа не принимает текст."
-            : "Примените каждую правку отдельно. Вернитесь к карте и запустите бой, чтобы увидеть ответ.";
+        Update();
 
         TextEdit Editor(string name, int y, int height, string text)
         {
@@ -246,34 +248,47 @@ public partial class Battle
             return edit;
         }
 
-        void Update(ActorBrief current)
+        void Update(string? confirmation = null)
         {
-            var rule = current.Charter;
-            charterTitle.Text = $"Личный устав · №{rule.Revision} · {Author(rule.Author)} · {At(rule.ChangedUs)} · {Receipt(current, true)}";
-            directiveTitle.Text = current.Directive is { } active
-                ? $"№{current.DirectiveRevision}   ·   {Author(active.Author)}   ·   {At(active.ChangedUs)}   ·   {Receipt(current)}"
-                : current.DirectiveRevision == 0 ? "Действующего указания нет"
-                : $"Снято   ·   №{current.DirectiveRevision}   ·   {Receipt(current)}";
-            clear.Disabled = !writable || current.Directive == null;
-            give.Text = current.Directive == null ? "Дать указание" : "Заменить указание";
+            var rule = brief.Charter;
+            var saved = brief.Directive;
+            bool draft = writable && (directive.Text != (saved?.Text ?? "") || TaskId() != saved?.TaskId);
+            bool draftCharter = writable && charter.Text != rule.Text;
+            string charterReceipt = $"Личный устав · №{rule.Revision} · {Author(rule.Author)} · {At(rule.ChangedUs)} · {Receipt(brief, true)}";
+            string orderReceipt = saved != null
+                ? $"№{brief.DirectiveRevision}   ·   {Author(saved.Author)}   ·   {At(saved.ChangedUs)}   ·   {Receipt(brief)}"
+                : brief.DirectiveRevision == 0 ? "Действующего указания нет"
+                : $"Снято   ·   №{brief.DirectiveRevision}   ·   {Receipt(brief)}";
+            charterTitle.Text = draftCharter ? $"Личный устав · черновик не записан · сохранён №{rule.Revision}" : charterReceipt;
+            charterTitle.TooltipText = draftCharter ? $"{charterReceipt}\n{rule.Text}" : receiptHint;
+            directiveTitle.Text = !draft ? orderReceipt : saved == null ? "Черновик · указание не передано"
+                : $"Черновик не передан · сохранено указание №{brief.DirectiveRevision}";
+            directiveTitle.TooltipText = !draft ? receiptHint : saved == null ? orderReceipt :
+                $"Сохранено указание {orderReceipt}\n{saved.Text}\n" +
+                (saved.TaskId == null ? "Без привязки к задаче" : $"Задача · {saved.TaskId}");
+            clear.Disabled = !writable || saved == null;
+            give.Text = saved == null ? "Дать указание" : "Заменить указание";
+            cancel.Text = draft || draftCharter ? "Отмена" : "К карте";
+            status.AddThemeColorOverride("font_color", Teal);
+            string next = draft || draftCharter ? "При выходе несохранённые правки будут потеряны."
+                : "Вернитесь к карте и продолжите бой. Проверьте ответ программы в событиях.";
+            status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
+                : !writable ? "Программа не принимает текст."
+                : (confirmation ?? "Примените каждую правку отдельно.") + " " + next;
         }
 
-        bool Change(Action action, string message)
+        void Change(Action action, string message)
         {
             try
             {
                 action();
-                Update(episode.View(actor.Actor).Brief);
-                status.AddThemeColorOverride("font_color", Teal);
-                cancel.Text = "К карте";
-                status.Text = $"{message} в {At(episode.NowUs)}. Вернитесь к карте и продолжите бой. Проверьте ответ программы в событиях.";
-                return true;
+                brief = episode.View(actor.Actor).Brief;
+                Update($"{message} в {At(episode.NowUs)}.");
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)
             {
                 status.AddThemeColorOverride("font_color", Red);
                 status.Text = error.Message;
-                return false;
             }
         }
     }

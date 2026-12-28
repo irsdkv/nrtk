@@ -23,6 +23,7 @@ internal partial class EquipmentCatalog : Control
     private bool preferred;
     private EquipmentFamily[][] pages = [];
     private int page;
+    private Build? explicitChoice;
 
     public void Present(Catalog supplied, Catalog versions, Catalog drafts, Action<AtlasPage> go,
         bool hasSession, Action<Build, bool> edit, Action back, CatalogTarget? target = null,
@@ -35,6 +36,7 @@ internal partial class EquipmentCatalog : Control
         this.edit = edit;
         this.prepare = prepare;
         this.components = components;
+        explicitChoice = null;
         index = new(supplied, versions, drafts);
         // A draft and a published version can share both identifiers. Only the
         // library's actual object identifies the entry requested by the opener.
@@ -219,14 +221,16 @@ internal partial class EquipmentCatalog : Control
 
         pages = entries[source].Where(f => domain == null || f.Domain == domain)
             .GroupBy(f => f.Domain).SelectMany(group => group.Chunk(PageSize)).ToArray();
-        int found = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, focus))));
+        // The opener requires an exact build. A click survives only while it matches the filters.
+        int found = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, focus ?? explicitChoice))));
+        if (found < 0) explicitChoice = null;
         page = Math.Max(0, found);
         if (pages.Length == 0 || focus != null && found < 0)
         {
             EmptySection(entries, focus != null);
             return;
         }
-        Cards(focus ?? pages[page][0].Variants[0]);
+        Cards(focus ?? explicitChoice ?? pages[page][0].Variants[0]);
     }
 
     private void EmptySection(Dictionary<EquipmentSource, EquipmentFamily[]> entries, bool missingVersion)

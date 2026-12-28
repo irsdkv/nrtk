@@ -37,8 +37,16 @@ internal partial class EquipmentCatalog
             bool multiple = family.Variants.Length > 1;
             var card = ActionButton("", () =>
             {
-                if (multiple) Compare(family, build);
-                else Cards(build);
+                if (multiple)
+                {
+                    if (selected == null) explicitChoice = null;
+                    Compare(family, build);
+                }
+                else
+                {
+                    explicitChoice = build;
+                    Cards(build);
+                }
             }, selected != null ? Teal : Rule, White);
             card.Name = $"Family{i}";
             Place(grid, card, i % 2 * 272, 36 + i / 2 * (height + 10), 260, height);
@@ -158,7 +166,11 @@ internal partial class EquipmentCatalog
             bool active = ReferenceEquals(variant, selection);
             long price = Prices.Quote(variant).Total;
             var color = active ? White : Ink;
-            var button = ActionButton("", () => Compare(family, variant, number, Scroll(), returnToMatches), active ? Deep : White, color);
+            var button = ActionButton("", () =>
+            {
+                explicitChoice = variant;
+                Compare(family, variant, number, Scroll(), returnToMatches);
+            }, active ? Deep : White, color);
             button.Name = $"Variant{row}";
             button.TooltipText = $"{origin.Caption}\n{origin.Role} · {variant.Id} · в. {variant.Version}";
             Place(grid, button, 0, 78 + row++ * 76, 532, 70);

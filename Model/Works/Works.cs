@@ -53,7 +53,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         Update(index, job with { Stage = WorkStage.Completed, EndUs = now(), RemainingUs = 0 }, "work-end", detail);
     }
 
-    private void Update(int index, WorkJob job, string kind, string detail)
+    private void Update(int index, WorkJob job, string kind, string detail, string? calculation = null)
     {
         jobs[index] = job with { Reason = detail,
             RequestedWorker = job.Stage == WorkStage.Waiting ? job.RequestedWorker : null };
@@ -61,7 +61,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         string part = w.Kind == WorkKind.RepairStock ? $"{w.Part} · {stock.Find(job.Request!.Value)!.RepairSerial}" :
             unit(w.Vehicle).Design.Get(w.Part).Profile.Name;
         string message = $"{w.Id} · {WorkOrder.Label(w.Kind)} · {part} · {detail}";
-        journal.Add(now(), kind, w.Vehicle, message);
+        // The admission calculation belongs only to the research journal, never to the warehouse report.
+        journal.Add(now(), kind, w.Vehicle, calculation == null ? message : $"{message}\n{calculation}");
         if (job.Request is { } key && job.Stage is WorkStage.Working or WorkStage.Waiting)
             stock.ReportWork(key, job, message);
     }
@@ -89,12 +90,12 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         return null;
     }
 
-    private void StartWork(int index, WorkJob job, long at)
+    private void StartWork(int index, WorkJob job, long at, string? calculation = null)
     {
         var active = job with { PreviousWorker = null, HandoverUntilUs = null, StartedUs = at };
         var w = active.Order;
         if (w.Kind == WorkKind.Charge) Charger(unit(w.Vehicle), w.Part, true);
-        Update(index, active, "work-start", Invariant($"{active.Worker} · до {active.EndUs / 1e6:0.######} с"));
+        Update(index, active, "work-start", Invariant($"{active.Worker} · до {active.EndUs / 1e6:0.######} с"), calculation);
         NextUs = Math.Min(NextUs, active.EndUs!.Value);
     }
 
@@ -195,13 +196,14 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         var site = sites[w.Site];
         long handover = j.PreviousWorker != null && j.PreviousWorker != worker ? site.HandoverUs : 0;
         long start = t + handover;
-        long end = checked(start + staff.BeginWork(worker, ServiceJob + w.Id, j.RemainingUs));
+        var (duration, calculation) = staff.BeginWork(worker, ServiceJob + w.Id, j.RemainingUs);
+        long end = checked(start + duration);
         var assigned = j with { Stage = WorkStage.Working, Worker = worker, StartedUs = t, EndUs = end };
-        if (handover == 0) StartWork(i, assigned, t);
+        if (handover == 0) StartWork(i, assigned, t, calculation);
         else
         {
             Update(i, assigned with { HandoverUntilUs = start }, "work-handover",
-                Invariant($"Передача · {j.PreviousWorker} → {worker} · до {start / 1e6:0.######} с"));
+                Invariant($"Передача · {j.PreviousWorker} → {worker} · до {start / 1e6:0.######} с"), calculation);
             NextUs = Math.Min(NextUs, start);
         }
     }

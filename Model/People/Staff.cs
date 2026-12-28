@@ -179,16 +179,17 @@ internal sealed partial class Staff
             }
     }
 
-    private double Multiplier(Person p)
+    private (double Factor, double Fatigue, double Debt, bool Night) Multiplier(Person p)
     {
         var (fatigue, debt) = p.Load(now());
         int second = scenario.Environment.At(now()).SecondOfDay;
-        return 1 + .5 * fatigue + .25 * debt + (second is < 21_600 or >= 64_800 ? .25 : 0);
+        bool night = second is < 21_600 or >= 64_800;
+        return (1 + .5 * fatigue + .25 * debt + (night ? .25 : 0), fatigue, debt, night);
     }
 
     public bool CanDecide(string actor)
     {
-        var multiplier = Multiplier(people[actor]);
+        var multiplier = Multiplier(people[actor]).Factor;
         int cycles = multiplier < 1.25 ? 1 : multiplier < 1.75 ? 2 : 3;
         return now() / scenario.IntervalUs % cycles == 0;
     }

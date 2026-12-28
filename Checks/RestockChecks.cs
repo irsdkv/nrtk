@@ -273,6 +273,11 @@ static class RestockChecks
                 RemainingUs: 2_000_000 }] && split.People.Single(p => p.Id == "Мастер С") is
                 { Duty: Duty.Sleeping, Job: null, EffortUs: 3_500_000 },
             "Rest releases the first technician. A qualified replacement takes over only the unfinished work.");
+        var handover = split.Events.Single(e => e.Kind == "work-handover");
+        Check.That(handover.Audience == null && handover.Detail.Contains("осталось базовой работы 2 с") &&
+            handover.Detail.Contains("без передачи 3.5 с") && handover.Detail.Contains("×1.75") &&
+            split.Inventory.Requests[0].Reason == handover.Detail.Split('\n')[0],
+            "Only the research journal explains the duration of the unfinished work at admission.");
         using var takingOver = Episode.Resume(split.Snapshot());
         var energy = split.PartState(reserve, "battery").EnergyUj;
         split.Advance(1);
@@ -285,6 +290,7 @@ static class RestockChecks
         takingOver.Advance(5);
         Check.That(split.Jobs is [{ Stage: WorkStage.Completed, EndUs: 33_000_000, RemainingUs: 0 }] &&
             split.People.Single(p => p.Id == "Смена") is { Duty: Duty.Break, EffortUs: 5_500_000, Job: null } &&
+            split.Events.Where(e => e.Kind == "work-start").Select(e => e.Detail.Contains("×1.75")).SequenceEqual([true, false]) &&
             split.Events.Count(e => e.Kind == "work-end") == 1 && split.PartState(reserve, "battery").EnergyUj > energy &&
             split.Snapshot() == takingOver.Snapshot() && split.Snapshot() == charging.Snapshot(),
             "The paid handover and remaining charge finish once, exactly when the second worker goes on break.");

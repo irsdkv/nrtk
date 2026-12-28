@@ -23,7 +23,7 @@ static class StaffChecks
         staff.Activate(tech.Id, "1", a.Vehicle);
         Check.That(Worker(null) == null && Worker(a.Vehicle, 10_000_001) == null && Worker(a.Vehicle) == tech.Id,
             "Check physical site and actual duration against the remaining shift.");
-        long duration = staff.BeginWork(tech.Id, "Осмотр", 10_000_000);
+        var (duration, _) = staff.BeginWork(tech.Id, "Осмотр", 10_000_000);
         Check.That(duration == 13_750_000 && Worker(a.Vehicle) == null && !staff.CanReturn(tech.Id),
             "Initial fatigue and debt change work time and prevent simultaneous reassignment.");
         t = duration;

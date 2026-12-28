@@ -141,7 +141,7 @@ public partial class Battle
     private void BuildList()
     {
         states.Clear();
-        foreach (string state in new[] { "Вся техника", "Нет привода или он недоступен", "Нет нагрузки или она недоступна" })
+        foreach (string state in new[] { "Вся техника", "Нет привода или он недоступен", "Нет модуля нагрузки или он недоступен" })
             states.AddItem(state);
         if (view == null) states.AddItem("Нет пути в одном из направлений");
         else
@@ -225,6 +225,7 @@ public partial class Battle
         {
             Line(SupplyDesk ? view!.Actor : $"{Organization.RoleName(view!.Brief.Role)}   /   {view.Actor}", Teal, true);
             Line("Нет источников телеметрии. Сообщения и задачи доступны отдельно.", Muted);
+            KnownAssignments(view, null);
             foreach (var task in view.Brief.Tasks) Line(TaskDescription(task));
         }
         else if (page == Page.Card) Card(Selected);
@@ -315,7 +316,7 @@ public partial class Battle
             {
                 FunctionKind.Drive => "привод работает",
                 FunctionKind.Camera => "датчик работает",
-                FunctionKind.Payload => "нагрузка исправна, есть питание, управление и хотя бы один заряд",
+                FunctionKind.Payload => "модуль нагрузки исправен, есть питание, управление и заряд",
                 FunctionKind.Controller => "контроллер работает",
                 FunctionKind.Radio => "связь доступна",
                 _ => throw new InvalidOperationException()
@@ -472,8 +473,7 @@ public partial class Battle
             {
                 bool installed = row.HasPayload == true;
                 int charges = row.World?.Charges ?? row.Sample!.Charges;
-                var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
-                Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Нагрузка не установлена") + $"    {row.Energy}");
+                Line($"{PayloadLine(installed, row.Payload == true, charges, row.World?.Durability)}  {row.Energy}");
                 if (row.GroundMode is { } mode)
                 {
                     if (!row.CurrentFix)
@@ -539,6 +539,15 @@ public partial class Battle
             string choice = perspectives.Count(p => p?.Role == ActorRole.Supply) == 1
                 ? $"«{supplier.Actor}»" : "выберите снабженца";
             Line($"Снабжение · «{RoleSelector}» → {choice} → «Резерв» (R).", Teal);
+        }
+        else if (roster.Length > 0 && view.Controls.FirstOrDefault(c => c.Vehicle == Selected.Vehicle &&
+            c.Function == FunctionKind.Payload && c.Number > 1) is { } grant)
+        {
+            Line($"Известно · {AssignmentText(grant.Function, grant.Number, grant.Actor)}", Muted);
+            if (Selected.Sample is { HasPayload: true, Payload: false } sample &&
+                sample.Devices.Count(d => d.Function == FunctionKind.Payload) == 1 &&
+                sample.Devices.First(d => d.Function == FunctionKind.Payload).Problem is { } reason)
+                Line($"По снимку · {reason}", Red);
         }
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
@@ -618,8 +627,8 @@ public partial class Battle
             };
             if (!button.Visible) continue;
             any = true;
-            string payload = row.HasPayload == null ? "" : row.HasPayload == false ? " · нагрузка не установлена" :
-                row.Payload == true ? " · нагрузка доступна" : " · нагрузка недоступна";
+            string payload = row.HasPayload == null ? "" : row.HasPayload == false ? " · без модуля нагрузки" :
+                row.Payload == true ? " · модуль нагрузки доступен" : " · модуль нагрузки недоступен";
             string ground = row.GroundCue is { } cue ? cue + "\n" : "";
             string control = row.Control is { } detail ? $"    ·    {detail}" : "";
             button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}{control}\n" +
@@ -644,9 +653,9 @@ public partial class Battle
 
     private static string PayloadLine(bool installed, bool available, int charges, double? durability = null)
     {
-        if (!installed) return "Нагрузка не установлена";
+        if (!installed) return "Модуль нагрузки не установлен";
         var state = PayloadState(true, available, charges, durability);
-        return $"Нагрузка   {state.Title}   ·   Заряды {charges}";
+        return $"Модуль нагрузки · {state.Title} · заряды {charges}";
     }
 
     private void CompareSnapshot(VehicleRow row)
@@ -710,6 +719,7 @@ public partial class Battle
             Line($"Замер {At(row.Sample.SampleUs)}   ·   Получено {At(receipt)}", Muted);
         if (view != null && !row.Local && (old || row.Sample == null))
             Line("Текущее состояние канала неизвестно", Muted);
+        if (view != null) KnownAssignments(view, row.Vehicle);
         if (row.Control is { } control) Line(control);
         Line(row.Task);
         if (row.World is { } world)
@@ -740,9 +750,11 @@ public partial class Battle
                 Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5} Вт·ч"
                     : "По снимку   ·   без батареи", Ink, true);
                 Line(PayloadLine(snapshot.HasPayload, snapshot.Payload, snapshot.Charges), Ink, true);
+                if (snapshot.HasPayload && !snapshot.Payload)
+                    Line("Модуль может быть недоступен и при действующем назначении.", Muted);
             }
             Line(Functions(row));
-            if (row.World is { HasPayload: true } armed) Line($"Прочность нагрузки   {armed.Durability:0.0}", Muted);
+            if (row.World is { HasPayload: true } armed) Line($"Прочность модуля нагрузки   {armed.Durability:0.0}", Muted);
             if (row.Sample?.LastResult is { } result)
                 Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
             if (row.Sample != null)
@@ -765,14 +777,13 @@ public partial class Battle
                 var grant = assignments.For(kind);
                 Line(AssignmentText(kind, grant.Number, grant.Actor));
             }
+            WorkloadHint();
             foreach (var change in episode.Preparations.Where(p => p.Request.Vehicle == row.Vehicle))
-                Line($"Смена · {FunctionProfile.Label(change.Request.Function)} → {change.Request.Candidate} · до {At(change.DueUs)}", Teal);
+                Line($"Смена · {FunctionTitle(change.Request.Function)} → {change.Request.Candidate} · до {At(change.DueUs)}", Teal);
             Goal(row.Side);
         }
         else
         {
-            foreach (var known in view.Controls.Where(c => c.Vehicle == row.Vehicle))
-                Line(AssignmentText(known.Function, known.Number, known.Actor));
             if (view.Contact is { } c && c.Source == row.Vehicle) Estimate(c, view.ContactReceivedUs!.Value);
             var stream = view.Streams.FirstOrDefault(s => s.Slice.Source == row.Vehicle);
             if (stream?.LastContact is { } mark && mark != view.Contact) Estimate(mark, stream.ContactReceivedUs!.Value);
@@ -819,8 +830,33 @@ public partial class Battle
         }
     }
 
+    private void KnownAssignments(ActorView actor, string? vehicle)
+    {
+        bool any = false;
+        foreach (var known in actor.Controls)
+        {
+            if (vehicle != null && known.Vehicle != vehicle) continue;
+            if (!any) Line("Известные назначения", Ink, true);
+            any = true;
+            string machine = vehicle == null ? known.Vehicle + " · " : "";
+            Line(machine + AssignmentText(known.Function, known.Number, known.Actor));
+            if (known.Actor == actor.Actor && !ControlsFunction(actor, known.Vehicle, known.Function))
+                Line("Право управления не подтверждено.", Red);
+        }
+        if (any) WorkloadHint();
+    }
+
+    private void WorkloadHint()
+    {
+        string route = episode.PlayerSide == null ? "в представлении" : "в отдельном бою в роли";
+        Line($"Занятость людей смотрите {route} «Исследователь» → «Резерв» → «Люди».", Muted);
+    }
+
+    private static string FunctionTitle(FunctionKind kind) =>
+        kind == FunctionKind.Payload ? "Модуль нагрузки" : FunctionProfile.Label(kind);
+
     private static string AssignmentText(FunctionKind kind, long number, string? actor) =>
-        $"{FunctionProfile.Label(kind)} · №{number} · {actor ?? "не назначен"}";
+        $"{FunctionTitle(kind)} · №{number} · {actor ?? "не назначен"}";
 
     private static string TaskDescription(KnownTask task, bool compact = false)
     {
@@ -868,7 +904,7 @@ public partial class Battle
         {
             FunctionKind.Drive => "рабочим приводом",
             FunctionKind.Camera => "рабочим датчиком",
-            FunctionKind.Payload => "доступной нагрузкой",
+            FunctionKind.Payload => "доступным модулем нагрузки",
             FunctionKind.Controller => "рабочим контроллером",
             FunctionKind.Radio => "доступной связью",
             _ => throw new InvalidOperationException()

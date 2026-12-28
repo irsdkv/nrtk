@@ -7,7 +7,8 @@ static class FieldTrialChecks
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
         var ready = FieldCatalog.Extend(Scenario.Read<Catalog>(Read("catalog.json")));
         var pass = Scenario.Read<Scenario>(Read("pass.json"));
-        var copy = ready.Builds.First(b => b.Origin != null) with { Id = "Личная проба", Version = 7 };
+        var copy = ready.Builds.Single(b => b.Origin?.SourceId == "air-pchelka-carrier") with
+            { Id = "Личная проба", Version = 7, Appearance = null };
         var remote = ready.Builds.Single(b => b.Id == "Выносные узлы");
         var spare = remote with { Version = 2, RemoteNodes = remote.RemoteNodes! with { Selected = null } };
         ready = ready.Publish(copy).Publish(spare);

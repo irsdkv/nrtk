@@ -20,7 +20,11 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         bool jammer = build.Design.Parts.Any(p => p.Profile.Suppression != null && Mounted(p));
         bool camera = build.Design.Providers(FunctionKind.Camera).Any(p => build.Design.SensorPosition(p.Id));
         bool radio = build.RemoteNodes == null && build.Design.Owner(FunctionKind.Radio) is { } aerial && Mounted(aerial);
-        bool relay = build.RemoteNodes?.Selected != null || radio && (build.Appearance?.Kit is KitKind.Relay or KitKind.Carrier ||
+        // The original edition suggests the trial role, even for a renamed copy without a skin.
+        bool relayTrial = build.Origin is { } origin && FieldCatalog.All.Any(p =>
+            p.SourceId == origin.SourceId && p.Version == origin.Version && p.Variant == origin.Variant &&
+            p.Kit is KitKind.Relay or KitKind.Carrier);
+        bool relay = build.RemoteNodes?.Selected != null || radio && (relayTrial ||
             !mobile && !jammer && !camera && load == null);
         bool cargo = build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Cargo && p.Parent != null);
         FlightOrder? flight = null;
@@ -114,7 +118,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             if (!cargo) action += $" Маршрут к точке ({destination.X}, {destination.Y}).";
             action += $" Чтобы изменить маршрут, введите «К точке {destination.X} {destination.Y + 2}».";
         }
-        if (build.Appearance?.Kit == KitKind.Carrier) action += " В этой пробе носитель без второго аппарата.";
+        if (build.Design.HasLaunchCradle()) action += " В этой пробе носитель без второго аппарата.";
         if (radio && camera) lead += " Проверяйте время получения наблюдений.";
         ally = ally with { InitialInfo = $"Машина «{Vehicle}» · роль «{Support}».\n{lead}" };
         helper = helper with { InitialInfo = $"{purpose}\n{action}" };

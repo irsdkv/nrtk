@@ -136,8 +136,12 @@ public partial class Workshop
             var requests = schedule.Where(d => !d.Order.Cancel).ToArray();
             if (requests.Length == 0) { Note("Сначала запланируйте поставку."); return; }
             var request = SelectField("Исходная заявка", requests.Select(Label),
-                order == null ? 0 : Array.FindIndex(requests, d => d.Order.Key == order.Key));
-            readOrder = () => requests[request.Selected].Order with { Cancel = true };
+                order == null ? 0 : Array.FindIndex(requests, d => d.Order with { Cancel = true } == order));
+            if (request.Selected < 0)
+                Note("В расписании нет заявки с такими же условиями. Без выбора сохранятся условия отмены. " +
+                    "Если они не совпадут с заявкой на складе, склад отклонит запрос.");
+            readOrder = () => request.Selected < 0 && order != null
+                ? order : requests[request.Selected].Order with { Cancel = true };
             Note("До выдачи отмена освобождает запас. После выдачи требуется обратный путь.");
         }
         else

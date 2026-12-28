@@ -131,7 +131,7 @@ internal partial class EquipmentCatalog : Control
     private OptionButton FilterList(string id, string title, IEnumerable<string> options, int y)
     {
         var choice = new OptionButton { Name = id, FitToLongestItem = false, ClipText = true };
-        StyleChoice(choice, 0);
+        StyleChoice(choice);
         choice.AddItem(title);
         foreach (var option in options) choice.AddItem(option);
         choice.ItemSelected += _ => Filter();

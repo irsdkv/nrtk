@@ -183,13 +183,27 @@ internal static partial class AtlasUi
         field.AddThemeColorOverride("clear_button_color_pressed", Teal);
     }
 
-    public static void StyleChoice(OptionButton choice, int inset = 8)
+    private static readonly DpiTexture CheckedOption = DpiTexture.CreateFromString("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+          <circle cx="8" cy="8" r="7.5" fill="#006b61"/>
+          <path d="M4 8l3 3 5-6" fill="none" stroke="#fffdf4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        """);
+    private static readonly DpiTexture UncheckedOption = DpiTexture.CreateFromString("""
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="#50655b" stroke-width="2"/>
+        </svg>
+        """);
+
+    public static void StyleChoice(OptionButton choice)
     {
-        Paint(choice, AtlasAction.Secondary, inset);
+        Paint(choice, AtlasAction.Secondary, 8);
         choice.AddThemeFontOverride("font", Body);
         choice.AddThemeFontSizeOverride("font_size", 15);
         choice.AddThemeConstantOverride("modulate_arrow", 1);
         var popup = choice.GetPopup();
+        popup.AddThemeIconOverride("radio_checked", CheckedOption);
+        popup.AddThemeIconOverride("radio_unchecked", UncheckedOption);
         popup.AddThemeStyleboxOverride("panel", Frame(White, 8, Edge));
         popup.AddThemeStyleboxOverride("hover", Frame(Sage, 8, Teal));
         popup.AddThemeColorOverride("font_color", Ink);

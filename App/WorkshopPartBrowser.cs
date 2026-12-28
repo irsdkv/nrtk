@@ -6,7 +6,41 @@ namespace Nrtk;
 public partial class Workshop
 {
     private enum PartShelf { Templates, Assembly, Personal }
-    private sealed record PartEntry(PartProfile Profile, string? Slot = null, PartSnapshot? Saved = null);
+    private sealed record PartEntry(PartProfile Profile, string? Slot = null, PartSnapshot? Saved = null)
+    {
+        public PartSnapshot? Snapshot(Build? donor) =>
+            Slot == null ? Saved?.Copy() : PartSnapshot.Capture(donor!, Slot);
+    }
+
+    private Build PartCandidate(PartEntry entry, PartSnapshot? snapshot)
+    {
+        var next = WithLoosePart(snapshot?.Profile ?? entry.Profile);
+        next.Design.Validate(false);
+        return snapshot?.Bind(draft, next, next.Design.Parts[^1].Id) ?? next;
+    }
+
+    private int PreferredPart(PartEntry[] entries, Build? donor, bool mountFiltered)
+    {
+        int? loose = null;
+        for (int i = 0; i < entries.Length; i++)
+        {
+            try
+            {
+                var entry = entries[i];
+                var next = PartCandidate(entry, entry.Snapshot(donor));
+                next.Validate();
+                _ = Prices.Quote(next).Total;
+                if (mountFiltered || MountChoices(next.Design, next.Design.Parts[^1], out _).Count > 0)
+                    return i;
+                loose ??= i;
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidDataException or ArithmeticException)
+            {
+                // Keep repairable entries in the list. Inspect explains the actual problem on selection.
+            }
+        }
+        return loose ?? 0;
+    }
 
     private void BrowseParts(Build? focus)
     {
@@ -86,7 +120,9 @@ public partial class Workshop
 
         var index = new EquipmentIndex(supplied, versions, drafts);
         Build[] builds = [];
+        var templates = kinds.Select(k => new PartEntry(PartTemplates.Create(k))).ToArray();
         PartEntry[] entries = [];
+        PartEntry? picked = null;
         var saved = new PartCatalog([]);
         string? readError = null;
         try { saved = ReadParts(); }
@@ -102,13 +138,14 @@ public partial class Workshop
         donor.ItemSelected += _ => Populate();
         mount.ItemSelected += _ => Populate();
         search.TextChanged += _ => Filter();
-        list.ItemSelected += i => Inspect(entries[i]);
+        list.ItemSelected += i => Inspect(picked = entries[i]);
         ChangeShelf(shelf);
         dialog.PopupCentered();
         cancel.GrabFocus();
 
         void ChangeShelf(PartShelf next)
         {
+            if (shelf != next) picked = null;
             shelf = next;
             for (int i = 0; i < tabs.Length; i++)
                 A.Paint(tabs[i], i == (int)shelf ? A.Deep : A.Pale, i == (int)shelf ? A.White : A.Ink);
@@ -135,7 +172,8 @@ public partial class Workshop
                 foreach (var build in builds)
                     donor.AddItem(build.Origin is { } origin ? $"{Caption(build)} · {origin.Variant ?? origin.Original}" : Caption(build));
                 if (builds.Length > 0)
-                    donor.Select(search.Text.Length > 0 ? 0 : Math.Max(0, Array.FindIndex(builds, b => ReferenceEquals(b, focus))));
+                    donor.Select(search.Text.Length > 0 && picked == null ? 0 :
+                        Math.Max(0, Array.FindIndex(builds, b => ReferenceEquals(b, focus))));
                 donor.Disabled = builds.Length == 0;
             }
             Populate();
@@ -144,7 +182,7 @@ public partial class Workshop
         bool Fits(PartEntry entry)
         {
             if (mount.Selected == 0) return true;
-            // Mount fit depends on hardware. Local settings are bound only for the selected copy.
+            // Physical fit is independent of local settings and publication requirements.
             var design = WithLoosePart(entry.Profile).Design;
             return MountChoices(design, design.Parts[^1], out _).Count > 0;
         }
@@ -156,10 +194,11 @@ public partial class Workshop
         {
             list.Clear();
             Build? source = shelf == PartShelf.Assembly ? builds.ElementAtOrDefault(donor.Selected) : null;
+            if (source != null && !ReferenceEquals(source, focus)) picked = null;
             if (source != null) focus = source;
             IEnumerable<PartEntry> all = shelf switch
             {
-                PartShelf.Templates => kinds.Select(k => new PartEntry(PartTemplates.Create(k))),
+                PartShelf.Templates => templates,
                 PartShelf.Personal => saved.Parts.Select(s => new PartEntry(s.Profile, Saved: s)),
                 _ => source?.Design.Parts.Where(p => p != source.Design.Root).Select(p => new PartEntry(p.Profile, p.Id)) ?? []
             };
@@ -175,8 +214,19 @@ public partial class Workshop
                 int row = list.AddItem(label);
                 list.SetItemTooltip(row, label);
             }
-            if (entries.Length > 0) list.Select(0);
-            Inspect(entries.FirstOrDefault());
+            int choice = picked == null ? -1 : Array.IndexOf(entries, picked);
+            if (choice < 0)
+            {
+                picked = null;
+                choice = canAdd && report.Problem == null && entries.Length > 1
+                    ? PreferredPart(entries, source, mount.Selected == 1) : 0;
+            }
+            if (entries.Length > 0)
+            {
+                list.Select(choice);
+                list.EnsureCurrentIsVisible();
+            }
+            Inspect(entries.ElementAtOrDefault(choice));
         }
 
         void Inspect(PartEntry? entry)
@@ -203,7 +253,7 @@ public partial class Workshop
             }
             try
             {
-                var snapshot = entry.Slot == null ? entry.Saved?.Copy() : PartSnapshot.Capture(focus!, entry.Slot);
+                var snapshot = entry.Snapshot(focus);
                 var profile = snapshot?.Profile ?? entry.Profile;
                 Note($"{EntryName(entry)}  ·  {Kg(profile.MassKg)}", A.Ink, true);
                 if (entry.Slot != null)
@@ -213,11 +263,9 @@ public partial class Workshop
                 }
                 if (canAdd)
                 {
-                    var next = WithLoosePart(profile);
-                    next.Design.Validate(false);
-                    candidate = snapshot?.Bind(draft, next, next.Design.Parts[^1].Id) ?? next;
+                    candidate = PartCandidate(entry, snapshot);
                     DescribeFit(candidate, Note);
-                    hint.Text = "Узел появится рядом с машиной и войдёт в цену со штатным запасом. Установка, подключение и назначение — отдельные действия.";
+                    hint.Text = "Узел появится рядом с машиной. Установка, подключение и назначение — отдельные действия.";
                     accept.Disabled = false;
                 }
                 else hint.Text = openedConstructor

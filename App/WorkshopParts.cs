@@ -41,6 +41,11 @@ public partial class Workshop
             ? "Нет расчёта цены. Исправьте ошибки в рабочей копии."
             : "Нет расчёта цены. Сборка с новым узлом не проходит проверку.", AtlasUi.Muted, false);
 
+        if (state.Problem != null)
+            note($"До сохранения версии · {WorkshopNames.Reason(design, state.Problem)}", AtlasUi.Rust, false);
+        foreach (var device in state.Functions.Where(f => f.Part == part.Id && f.Problem != null))
+            note($"Без подключения · {device.Problem}", AtlasUi.Rust, false);
+
         var choices = MountChoices(design, part, out var blocked);
         if (choices.Count == 0)
             note("Нет свободного совместимого крепления. " + (blocked == null
@@ -55,11 +60,6 @@ public partial class Workshop
                 note($"{choice.Name}  ·  {load}", AtlasUi.Ink, false);
             }
         }
-        if (state.Problem != null)
-            note($"До сохранения версии · {WorkshopNames.Reason(design, state.Problem)}", AtlasUi.Rust, false);
-        else
-            foreach (var device in state.Functions.Where(f => f.Part == part.Id && f.Problem != null))
-                note($"Без подключения · {device.Problem}", AtlasUi.Rust, false);
     }
 
     private static void DescribePart(PartProfile profile, PartSnapshot? snapshot, Action<string, Color, bool> note)

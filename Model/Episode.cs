@@ -298,6 +298,16 @@ public sealed partial class Episode : IDisposable
         }
         if (Cycle.Opened && NowUs == boundaryUs)
         {
+            // An earlier group's release can arrive at the exact verdict time.
+            // Detach its power and data lines before scoring, without starting
+            // queued traffic or committing the open group.
+            if (Scenario.EndWhen != null && NowUs < Scenario.DurationUs &&
+                units.Any(u => u.Launch.Action == LaunchAction.Release))
+            {
+                ResolveSupport();
+                transport.Settle(delivery.Completed, delivery.Receive);
+                CheckWork();
+            }
             if (Scenario.Contest != null && NowUs < Scenario.DurationUs) UpdateContest();
             if (EndOnGoal()) return;
             Cycle.ReachBoundary();

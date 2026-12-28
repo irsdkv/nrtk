@@ -20,6 +20,7 @@ static class EndingChecks
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
         var scenario = Scenario.Read<Scenario>(Read("pass.json"));
         var catalog = Read("catalog.json");
+        CheckRelease(scenario, Scenario.Read<Catalog>(catalog).Builds[0]);
         var north = scenario.Vehicles[0];
         foreach (long until in new long[] { 0, 400_001, 1_000_000, 1_200_000 })
         {
@@ -47,6 +48,37 @@ static class EndingChecks
             restored.RunToEnd();
             Check.That(restored.Snapshot() == battle.Snapshot(), "A finished checkpoint is read-only.");
         }
+    }
+
+    private static void CheckRelease(Scenario s, Build ground)
+    {
+        var craft = FieldCatalog.Create(FieldCatalog.All.Single(p => p.SourceId == "air-saka" && p.Variant == "Дневной"));
+        var carrier = s.Vehicles[0];
+        var target = s.Vehicles[1] with { Conditions = [new("camera", OutageUntilUs: 4_000_000)] };
+        var pilot = s.Actors[0] with { Actor = "Пилот", Vehicle = "Малый", CanUsePayload = false,
+            Feeds = [new("Малый", Live: true)], Flight = new(AirMode.Hover, 1, 1, LaunchAction.Release) };
+        var setup = s with
+        {
+            EndWhen = s.Goals[1].Side,
+            Actors = [.. s.Actors.Select(a => a with { Local = true, CanDrive = false, CanUsePayload = false }), pilot],
+            Vehicles = [carrier, target, new(pilot.Vehicle, craft.Id, craft.Version, new(new(20, 83), 0))
+                { Mount = new(carrier.Vehicle, new(0, 0, 2), 35, 3) }],
+            Goals = [s.Goals[0] with { Vehicles = [carrier.Vehicle, pilot.Vehicle] },
+                s.Goals[1] with { Center = target.Start.Position, Function = FunctionKind.Camera }]
+        };
+        // The 3 s order needs 62.5 ms to transmit and 937.5 ms to arrive.
+        setup = setup.ExplicitNetwork([ground, craft]);
+        setup = setup with { Links = [.. setup.Links.Select(l => l with { LatencyUs = 937_500 })] };
+        using var run = Episode.Load(Scenario.Write(new Catalog(2, [ground, craft])), Scenario.Write(setup));
+        run.RunToEnd();
+        Check.That(run.CanSave && run.EndedEarly && run.NowUs == 4_000_000 &&
+            run.Events.Single(e => e.Kind == "release").TimeUs == run.NowUs &&
+            run.Events.Single(e => e.Kind == "launch").TimeUs == run.NowUs &&
+            run.Events.Count(e => e.Kind == "decision") == 9 &&
+            run.Machines[2].Flight is { Active: LaunchAction.None, Carrier: null, Mode: AirMode.Hover },
+            "Settle the delivered release before the simultaneous goal without accepting another group.");
+        using var restored = Episode.Resume(run.Snapshot());
+        Check.That(restored.Snapshot() == run.Snapshot(), "An early verdict must retain the completed release.");
     }
 
     private static void CheckDiscard(Scenario s, string catalog)

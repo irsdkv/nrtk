@@ -22,6 +22,11 @@ public partial class Battle : Control
         MouseFilter = MouseFilterEnum.Ignore;
         try
         {
+            if (DisplayServer.GetName() != "headless")
+            {
+                GetWindow().SizeChanged += UpdateTextSampling;
+                UpdateTextSampling();
+            }
             var selected = new Dictionary<string, string>();
             string? preset = null, archive = null;
             string? map = null, player = null;
@@ -169,8 +174,23 @@ public partial class Battle : Control
         return failed;
     }
 
+    private void UpdateTextSampling()
+    {
+        var window = GetWindow();
+        var scale = window.GetStretchTransform().Scale;
+        // Render fractional enlargements from sharper glyphs. Zero restores automatic sampling.
+        float sampling = Math.Min(scale.X, scale.Y) is > 1 and < 2 ? 2 : 0;
+        if (window.OversamplingOverride != sampling) window.OversamplingOverride = sampling;
+    }
+
     public override void _ExitTree()
     {
+        if (DisplayServer.GetName() != "headless")
+        {
+            var window = GetWindow();
+            window.SizeChanged -= UpdateTextSampling;
+            window.OversamplingOverride = 0;
+        }
         lifetime.Cancel();
         episode?.Dispose();
         DisposePrograms();

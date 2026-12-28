@@ -49,9 +49,30 @@ internal static class ReferenceHints
         return $"{count} Выполнение зависит от условий и прав.";
     }
 
-    internal static void Bind(TextEdit editor, Label hint, Terrain terrain)
+    // Offer an edit only alongside compatible phrases. Never replace a route or switch machines in a draft.
+    internal static string? Example(string text, string phrase, string vehicle, bool nameVehicle)
+    {
+        string scope = $"Машина {vehicle}";
+        foreach (var (command, syntax) in ReferenceProgram.Preview(text))
+        {
+            if (syntax == ReferenceSyntax.Text) continue;
+            if (syntax != ReferenceSyntax.Command) return null;
+            if (command == scope) { nameVehicle = false; continue; }
+            string lower = command.ToLowerInvariant();
+            if (lower == "действуй") continue;
+            if (nameVehicle) return null;
+            bool compatible = phrase == "Остановись" ? lower == "без воздействия" :
+                lower is "остановись" or "выключи привод" or "к отметке" ||
+                lower.StartsWith("к точке ") || lower.StartsWith("задним ходом к точке ");
+            if (!compatible) return null;
+        }
+        return nameVehicle ? $"{scope}; {phrase}" : phrase;
+    }
+
+    internal static void Bind(TextEdit editor, Label hint, Terrain terrain, bool live = false)
     {
         string empty = hint.Text;
+        var normal = hint.GetThemeColor("font_color");
         hint.MouseFilter = Control.MouseFilterEnum.Pass;
         editor.TextChanged += Update;
         editor.TextSet += Update;
@@ -61,6 +82,14 @@ internal static class ReferenceHints
         {
             var phrases = ReferenceProgram.Preview(editor.Text, terrain);
             hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain);
+            if (live)
+            {
+                bool warning = phrases.Any(p => p.Syntax != ReferenceSyntax.Command);
+                if (warning && phrases.All(p => p.Syntax == ReferenceSyntax.Text))
+                    hint.Text = "Команд не распознано. Встроенная программа продолжит действовать по своим правилам.";
+                hint.AddThemeColorOverride("font_color", warning ? AtlasUi.Rust : normal);
+                hint.AddThemeFontOverride("font", warning ? AtlasUi.Bold : AtlasUi.Body);
+            }
             hint.TooltipText = string.Join("\n", phrases.Select(p => p.Syntax switch
             {
                 ReferenceSyntax.OutsideMap => $"Распознано, точка вне карты · {p.Phrase}",

@@ -141,45 +141,69 @@ public partial class Battle
         const int x = 467, width = 646;
         Put(new ColorRect { Color = AtlasUi.White }, 443, 96, 694, 395);
         Put(new ColorRect { Color = AtlasUi.Gold }, 443, 96, 4, 395);
-        var heading = CaptionAt("Временное указание", x, 109, width, 38, Ink, 26);
+        var heading = CaptionAt("Временное указание", x, 100, width, 36, Ink, 26);
         heading.AddThemeFontOverride("font", AtlasUi.Display);
-        var directiveTitle = CaptionAt("", x, 147, width, 29, Teal, 15);
-        var directive = Editor("Directive", 182, 90, brief.Directive?.Text ?? "");
+        var directiveTitle = CaptionAt("", x, 135, width, 26, Teal, 15);
+        var directive = Editor("Directive", 164, 80, brief.Directive?.Text ?? "");
         var tasks = brief.Tasks.Where(t => t.State == TaskState.Active).ToArray();
         var binding = Put(new OptionButton
         {
             Name = "TaskBinding", FitToLongestItem = false, ClipText = true,
             TooltipText = "Связанное указание снимается, когда адресат узнаёт о завершении или отмене задачи."
-        }, x, 281, width, 36);
+        }, x, 248, width, 36);
         binding.AddItem("Без привязки к задаче");
         foreach (var task in tasks) binding.AddItem($"{task.Id}   /   {task.Text.ReplaceLineEndings(" ")}");
         binding.Select(1 + Array.FindIndex(tasks, t => t.Id == brief.Directive?.TaskId));
         Paint(binding, AtlasUi.Deep, AtlasUi.White);
 
-        Label? hint = null;
-        if (writable && program == ProgramSpec.Reference && controlsPayload)
+        var status = CaptionAt("", x, 686, width, 62, Teal, 16);
+        status.Name = "EditStatus";
+        bool reference = writable && program == ProgramSpec.Reference;
+        bool stop = reference && roster.Length > 0 && CanSuggestStop(actor, Selected);
+        if (reference && (controlsPayload || stop))
         {
-            string phrase = roster.Length == 1 && Selected.Vehicle == actor.Assignment?.Vehicle
-                ? "Без воздействия" : $"Машина {Selected.Vehicle}; Без воздействия";
-            var insert = SheetButton("Без воздействия", x, 328, 184, () =>
+            CaptionAt("Вставить в текст", x, 290, 149, 40, Ink);
+            if (controlsPayload) Example("Example", "Без воздействия", 618, 184);
+            if (stop)
             {
-                directive.Text = string.IsNullOrWhiteSpace(directive.Text) ? phrase : directive.Text + "\n" + phrase;
-                directive.SetCaretLine(directive.GetLineCount() - 1);
-                directive.SetCaretColumn(phrase.Length);
-                directive.GrabFocus();
-            });
-            insert.Name = "Example";
-            Paint(insert, AtlasUi.Pale, Ink);
-            insert.TooltipText = $"Добавить в текст без передачи программе\n{phrase}";
-            hint = CaptionAt("Вставить просьбу не применять нагрузку. Движение по маршруту может продолжаться.",
-                665, 320, 448, 54, Muted, 15);
+                int left = controlsPayload ? 812 : 618;
+                Example("StopExample", "Остановись", left, 138);
+                CaptionAt("Только для наземной машины", left + 148, 286, 153, 48, Muted, 15);
+            }
         }
-        else if (writable)
-            hint = CaptionAt("Текст меняет вводные этого участника. Решение принимает его программа.",
-                x, 320, width, 54, Muted, 15);
+
+        void Example(string name, string phrase, int left, int size)
+        {
+            string vehicle = Selected.Vehicle;
+            bool nameVehicle = roster.Length > 1 || vehicle != actor.Assignment?.Vehicle;
+            var insert = SheetButton(phrase, left, 290, size, () =>
+            {
+                directive.GrabFocus();
+                string? line = ReferenceHints.Example(directive.Text, phrase, vehicle, nameVehicle);
+                if (line == null)
+                {
+                    status.AddThemeColorOverride("font_color", Red);
+                    status.Text = "В тексте уже есть команда. Проверьте её или очистите поле перед вставкой другой фразы.";
+                    return;
+                }
+                directive.Text += (directive.Text.Length == 0 ? "" : "\n") + line;
+                directive.SetCaretLine(directive.GetLineCount() - 1);
+                directive.SetCaretColumn(line.Length);
+            });
+            insert.Name = name;
+            Paint(insert, AtlasUi.Pale, Ink);
+            insert.Disabled = nameVehicle && (vehicle.Trim() != vehicle || vehicle.IndexOfAny([';', '\n', '\r']) >= 0);
+            insert.TooltipText = insert.Disabled ? "Имя машины нельзя вставить в команду." :
+                $"Вставить «{phrase}» для «{vehicle}» без передачи программе";
+        }
+
+        string hintText = stop ? "«Остановись» запрашивает остановку. «Жди» оставляет принятый маршрут в силе." :
+            reference && controlsPayload ? "«Без воздействия» запрещает применение нагрузки. Движение может продолжаться." :
+            "Текст меняет вводные этого участника. Решение принимает его программа.";
+        var hint = writable ? CaptionAt(hintText, x, 332, width, 46, Muted, 15) : null;
         CaptionAt(writable ? "Правка попадёт в следующее решение, если останется в силе. Уже принятые команды продолжат действовать."
             : "В журнале на карте видны вводные каждого решения и ответы программы.",
-            x, 375, width, 58, Ink, 15);
+            x, 380, width, 51, Ink, 15);
         var cancel = SheetButton("Отмена", x, 436, 116, CloseSheet);
         cancel.Name = "CancelEdit";
         cancel.TooltipText = "Вернуться к карте без неприменённых правок. Записанные изменения сохранятся.";
@@ -199,14 +223,11 @@ public partial class Battle
         var apply = SheetButton("Изменить устав", x, 635, 189);
         apply.Name = "ApplyCharter";
         var charterHint = CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
-        if (program == ProgramSpec.Reference && hint != null)
+        if (reference && hint != null)
         {
-            ReferenceHints.Bind(directive, hint, episode.Terrain);
-            ReferenceHints.Bind(charter, charterHint, episode.Terrain);
+            ReferenceHints.Bind(directive, hint, episode.Terrain, live: true);
+            ReferenceHints.Bind(charter, charterHint, episode.Terrain, live: true);
         }
-        var status = CaptionAt("", x, 686, width, 62, Teal, 16);
-        status.Name = "EditStatus";
-
         string? TaskId() => binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;
         void Edited() => Update();
 
@@ -362,6 +383,11 @@ public partial class Battle
                 "Подставьте доступные имена и адреса.");
     }
 
+    private static bool CanSuggestStop(ActorView actor, VehicleRow row) =>
+        ControlsFunction(actor, row.Vehicle, FunctionKind.Drive) &&
+        (row.Sample != null ? row.Sample.Ground != null :
+            row.Vehicle != actor.Assignment?.Vehicle || actor.Settings?.Flight == null);
+
     private void MachineExamples(RichTextLabel info, ActorView actor, VehicleRow row)
     {
         string vehicle = row.Vehicle;
@@ -388,6 +414,13 @@ public partial class Battle
             Example("Без воздействия");
             Example("Воздействуй");
         }
+        if (CanSuggestStop(actor, row))
+        {
+            Example("Остановись");
+            info.AddText("Только на земле, по свежему снимку. На каждую редакцию указания — не больше одного запроса. " +
+                "Проверьте ответ машины. После снятия указания движение может возобновиться.\n" +
+                "«Жди» не останавливает машину. Чтобы выйти из ожидания, напишите «Действуй» отдельной строкой перед командой.\n");
+        }
         if (row.Sample is not { } sample || row.ReceivedUs == null || Stale(sample.SampleUs))
         {
             info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
@@ -395,12 +428,11 @@ public partial class Battle
         }
         if (Controls(FunctionKind.Drive) && row.GroundCue is { } cue)
         {
-            info.AddText($"{cue} «Жди» приостанавливает решения. Принятый маршрут остаётся в силе.\n");
+            info.AddText(cue + "\n");
             Example("Задним ходом к точке X Y");
-            Example("Остановись");
             Example("Выключи привод");
-            info.AddText("При остановке привод остаётся включённым. Выключенный привод не расходует энергию. " +
-                "Обе команды отменяют маршрут. Чтобы снова поехать, укажите точку.\n");
+            info.AddText("Остановка и выключение привода отменяют маршрут. При остановке привод остаётся включённым. " +
+                "Выключенный привод не расходует энергию. Чтобы снова поехать, укажите точку.\n");
         }
         bool conditional = Controls(FunctionKind.Payload) && sample.Devices.Any(d => d.Use != null);
         if (conditional)

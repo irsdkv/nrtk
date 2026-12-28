@@ -150,6 +150,7 @@ public partial class Battle : Control
         archiveView = false;
         programs = prepared ?? [];
         saveRequested = false;
+        ShowSaveStatus();
     }
 
     private bool DisposePrograms(bool notify = false)
@@ -201,9 +202,11 @@ public partial class Battle : Control
             if (episode.Finished || NeedsProgram || episode.Paused && !episode.Cycle.Waiting) return;
             int count = episode.Events.Count;
             long previous = episode.NowUs;
+            bool recovering = episode.Cycle.TechnicalPause;
             episode.Advance(delta, saveRequested);
             if (auto) RequireProgress();
             if (saveRequested && episode.CanSave) Save();
+            else if (saveRequested && !recovering && episode.Cycle.TechnicalPause) SavePending();
             if (previous != episode.NowUs || count != episode.Events.Count) Refresh();
             if (episode.Finished) Finish();
         }
@@ -214,6 +217,25 @@ public partial class Battle : Control
     }
 
     private const string SaveFile = "user://battle-v6.nrtk";
+
+    // Only a completed write or a successful load identifies the personal slot's time.
+    private string? savedTime;
+    private Label? saveStatus;
+
+    private void ConfirmSaveTime()
+    {
+        savedTime = $"{episode.NowUs / 1_000_000m:0.######} с";
+        ShowSaveStatus();
+    }
+
+    private void ShowSaveStatus(bool failed = false)
+    {
+        if (saveStatus == null) return;
+        string? progress = failed ? "Ошибка записи" : saveRequested ? "Запись ожидается" : null;
+        saveStatus.Text = archiveView ? "Просмотр архива" :
+            progress != null ? progress + (savedTime == null ? "" : $"\nВ файле · {savedTime}") :
+            savedTime == null ? "F5 · Сохранить    F9 · Загрузить" : $"Сохранено · {savedTime}";
+    }
 
     private void Save()
     {
@@ -231,19 +253,24 @@ public partial class Battle : Control
         try
         {
             episode.Save(ProjectSettings.GlobalizePath(SaveFile));
-            Notify($"Бой сохранён   ·   {episode.NowUs / 1e6:0.######} с");
+            ConfirmSaveTime();
+            Notify($"Бой сохранён · {savedTime}");
         }
         catch (Exception error)
         {
+            ShowSaveStatus(failed: true);
             Notify($"Не удалось сохранить бой. {LocalFile.Explain(error)}", true);
         }
     }
 
-    private void SavePending() => Notify(episode.Cycle.TechnicalPause
-        ? "Бой ещё не сохранён. Откройте «Сеанс» и восстановите программы."
-        : episode.Paused
-        ? "Сохранение ждёт продолжения боя. Нажмите «Продолжить»."
-        : "Бой ещё не сохранён. Ждём завершения текущего цикла.");
+    private void SavePending()
+    {
+        ShowSaveStatus();
+        Notify(episode.Cycle.TechnicalPause
+            ? "Запись ждёт восстановления программ. Откройте «Сеанс»."
+            : episode.Paused ? "Чтобы завершить запись, нажмите «Продолжить»."
+            : "Запись после завершения цикла или боя.\nДождитесь сообщения «Бой сохранён».");
+    }
 
     private static string? MissingSave()
     {
@@ -255,19 +282,31 @@ public partial class Battle : Control
             : "Сохраните бой на карте клавишей F5.";
     }
 
+    private void ForgetSaveTime(string? missing)
+    {
+        savedTime = null;
+        ShowSaveStatus();
+        home?.ShowSave(missing, null);
+    }
+
     private void LoadBattle()
     {
         if (MissingSave() is { } reason)
         {
+            ForgetSaveTime(reason);
             ExplainNavigation(reason);
             return;
         }
         ConfirmReplacement(() =>
         {
+            ForgetSaveTime(null);
             try
             {
                 if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
-                Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
+                ConfirmSaveTime();
+                string next = episode.Finished ? "Бой завершён. Нажмите «К итогам»." :
+                    $"Пауза. Нажмите «{play.Text}».";
+                Notify($"Бой загружен · {savedTime}\n{next}");
             }
             catch (Exception error)
             {
@@ -276,7 +315,7 @@ public partial class Battle : Control
                     : LocalFile.Explain(error);
                 ExplainNavigation($"Не удалось загрузить бой. {detail}");
             }
-        });
+        }, savedTime);
     }
 
     private Stream ReportFile(string path) =>

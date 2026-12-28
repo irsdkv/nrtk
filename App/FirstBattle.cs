@@ -97,7 +97,7 @@ internal partial class FirstBattle : Control
         Explain("");
     }
 
-    public void Present(Action<AtlasPage> go, bool hasSession, string? missingSave)
+    public void Present(Action<AtlasPage> go, bool hasSession)
     {
         if (hasSession != header.HasNode(nameof(AtlasPage.Session)))
         {
@@ -106,11 +106,15 @@ internal partial class FirstBattle : Control
             header = Place(this, Header(AtlasPage.Home, go, hasSession), 0, 0, 1160, 64);
             MoveChild(header, 1);
         }
+        Explain("");
+    }
+
+    public void ShowSave(string? missingSave, string? savedTime)
+    {
         resume.Disabled = missingSave != null;
         resume.Modulate = resume.Disabled ? new Color(1, 1, 1, .72f) : Colors.White;
-        saved.Text = missingSave ?? "Откройте сохранённый бой на паузе.";
+        saved.Text = missingSave ?? (savedTime == null ? "Откройте сохранённый бой на паузе." : $"Сохранено · {savedTime}");
         resume.TooltipText = saved.Text;
-        Explain("");
     }
 
     public void Explain(string message)

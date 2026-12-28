@@ -26,7 +26,9 @@ public partial class Battle
             home.Build(Navigate, () => ConfirmReplacement(StartFirst), LoadBattle);
         }
         ShowPageOnly(home);
-        home.Present(Navigate, HasSession, MissingSave());
+        home.Present(Navigate, HasSession);
+        if (MissingSave() is { } reason) ForgetSaveTime(reason);
+        else home.ShowSave(null, savedTime);
     }
 
     private void StartFirst()
@@ -55,7 +57,7 @@ public partial class Battle
         else Notify(message, true);
     }
 
-    private void ConfirmReplacement(Action proceed)
+    private void ConfirmReplacement(Action proceed, string? loadTime = null)
     {
         if (!HasSession || episode.Finished)
         {
@@ -64,10 +66,15 @@ public partial class Battle
         }
 
         episode.Paused = true;
-        if (workshop?.Visible != true && home?.Visible != true) RefreshControls();
+        if (workshop?.Visible != true && home?.Visible != true)
+        {
+            RefreshControls();
+            if (saveRequested) SavePending();
+        }
         var dialog = new ConfirmationDialog
         {
-            Title = "Заменить текущий бой?", OkButtonText = "Заменить бой", CancelButtonText = "Отмена",
+            Title = loadTime == null ? "Заменить текущий бой?" : $"Загрузить бой с отметки {loadTime}?",
+            OkButtonText = "Заменить бой", CancelButtonText = "Отмена",
             DialogText = saveRequested
                 ? "Сохранение ещё не завершено. При замене запрос будет отменён.\nЧтобы сохранить бой, вернитесь на карту и продолжите его."
                 : "Несохранённый ход боя будет потерян.\nСохранение на диске не изменится."
@@ -85,7 +92,7 @@ public partial class Battle
     {
         if (workshop == null)
         {
-            var panel = new Workshop { ConfirmStart = ConfirmReplacement, Visible = false };
+            var panel = new Workshop { ConfirmStart = start => ConfirmReplacement(start), Visible = false };
             AddChild(panel);
             try
             {

@@ -95,7 +95,7 @@ internal static class AtlasUi
         return button;
     }
 
-    public static Control Header(AtlasPage current, Action<AtlasPage> go, bool hasSession)
+    public static Control Header(AtlasPage current, Action<AtlasPage> go, bool hasSession, Label? caption = null)
     {
         var header = new ColorRect { Color = Ink, Size = new(1160, 64), Name = "AtlasHeader" };
         Place(header, Brand(() => go(AtlasPage.Home)), 20, 5, 128, 54);
@@ -124,7 +124,7 @@ internal static class AtlasUi
             Place(header, ActionButton("К текущему бою  ›", () => go(AtlasPage.Session), Deep, White), 942, 12, 194, 40)
                 .Name = nameof(AtlasPage.Session);
         else
-            Place(header, Text("ДОЛИНА    /    СИМУЛЯТОР", 13, new("d0ded2"), true), 886, 0, 250, 64)
+            Place(header, caption ?? Text("ДОЛИНА    /    СИМУЛЯТОР", 13, new("d0ded2"), true), 886, 0, 250, 64)
                 .HorizontalAlignment = HorizontalAlignment.Right;
         return header;
     }

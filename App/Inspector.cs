@@ -36,7 +36,11 @@ public partial class Battle
         GetWindow().MinSize = new(928, 608);
         bold = AtlasUi.Bold;
         relief = Relief.Render(episode.Terrain, MapSize);
-        AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, false));
+        saveStatus = AtlasUi.Text("", 14, Mint, true);
+        saveStatus.Name = "SaveStatus";
+        saveStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, false, saveStatus));
+        ShowSaveStatus();
         sideOverview = MakeButton("Обзор стороны", 723, 12, 154, 40, ShowSideOverview);
         sideOverview.Name = "SideOverview";
         sideOverview.TooltipText = "Общая карта, публикации и складской учёт · Пауза";

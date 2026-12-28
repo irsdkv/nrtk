@@ -147,8 +147,18 @@ public partial class Battle
         PopulateUnits(null);
     }
 
+    // Godot keeps the previous tooltip open under a stationary pointer.
+    private void ResetHover()
+    {
+        var viewport = GetViewport();
+        if (viewport.GuiGetHoveredControl() == null) return;
+        viewport.NotifyMouseExited();
+        viewport.NotifyMouseEntered();
+    }
+
     private void PopulateUnits(string? vehicle)
     {
+        ResetHover();
         checkedThrough = 0;
         shift = null;
         answered = null;

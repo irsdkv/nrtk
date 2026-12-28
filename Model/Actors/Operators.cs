@@ -25,9 +25,9 @@ public static class Operators
         Decide(profile, view, workOnly, null);
 
     internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder = null)
+        GroundOrder? groundOrder = null, (string? Part, long SentUs)? previous = null)
     {
-        var decision = Choose(profile, view, workOnly, device, groundOrder);
+        var decision = Choose(profile, view, workOnly, device, groundOrder, previous);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
@@ -35,7 +35,7 @@ public static class Operators
     }
 
     private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder)
+        GroundOrder? groundOrder, (string? Part, long SentUs)? previous)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -137,6 +137,22 @@ public static class Operators
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
+        bool Ready(DeviceStatus part)
+        {
+            bool available = part.BusyUntilUs <= view.NowUs;
+            if (profile.FieldTarget != null || previous is not { } sent || sent.Part != null && sent.Part != part.Part)
+                return available;
+
+            // SentUs is the frozen input time. The action only leaves at the end of the decision.
+            long elapsed = view.NowUs - sent.SentUs;
+            if (self.LastResult is not { } result || result.Part != part.Part || result.AtUs <= sent.SentUs ||
+                result.AtUs - sent.SentUs < view.DecisionIntervalUs)
+                return available && elapsed >= profile.MaxAgeUs;
+
+            // Space decisions by the observed recovery. The controller still checks actual arrival.
+            return result.Accepted ? elapsed >= part.BusyUntilUs - result.AtUs : available;
+        }
+
         // A configured point identifies a conditional load only when it is the sole
         // declared option. Running out of another load cannot grant that choice.
         if (payload?.Request is { } request && (work || hasTool ||
@@ -145,7 +161,7 @@ public static class Operators
         {
             var selected = self.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
                 d.Use == null && (d.WorkReachM > 0) == work &&
-                d.Charges > 0 && d.Problem == null && d.BusyUntilUs <= view.NowUs);
+                d.Charges > 0 && d.Problem == null && Ready(d));
             if (selected != null)
                 payload = payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
             else if (work) payload = new(null, "Нет доступного инструмента");
@@ -154,7 +170,12 @@ public static class Operators
             else payload = new(null, "Нет свободной нагрузки для воздействия");
         }
 
-        if (Flight.Decide(profile, view, payload) is { } flight) return flight;
+        if (Flight.Decide(profile, view, payload) is { } flight && flight.Request?.Function != FunctionKind.Payload)
+            return flight;
+        // Waiting on the sole implicit device must not turn an action into a new drive command.
+        if (payload?.Request is { Part: null } && profile.FieldTarget == null &&
+            self.Devices.Any(d => d.Function == FunctionKind.Payload && !Ready(d)))
+            return new(null, "Ожидание готовности нагрузки");
         if (payload?.Request != null) return payload;
         if (drive)
             return self.Guidance == profile.Destination ? new(null, "Маршрут уже принят") :

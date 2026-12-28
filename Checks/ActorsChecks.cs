@@ -92,7 +92,8 @@ static class ActorsChecks
     {
         const string other = "Другая машина";
         var agent = new ReferenceProgram();
-        var state = view.Self! with { Vehicle = other };
+        var load = new DeviceStatus("tool", FunctionKind.Payload, "Свет", 2, 0, null);
+        var state = view.Self! with { Vehicle = other, Devices = [load] };
         var mark = view.Contact! with { Source = other, Estimate = new(31, 35) };
         var input = view with
         {
@@ -123,11 +124,21 @@ static class ActorsChecks
             "Commands, retries and grants belong to a vehicle. A selector alone never copies the primary route or site.");
         var stream = new ReceivedSlice(new(other, 1, mark.SampleUs, []), 1_900_000, mark, 1_900_000);
         var live = input with { Streams = [stream] };
-        Check.That(Run(live, select).Actions is [{ Vehicle: other, Command.Function: FunctionKind.Payload } action] &&
+        var use = Run(live, select);
+        Check.That(use.Actions is [{ Vehicle: other, Command.Function: FunctionKind.Payload } action] &&
             action.Command.Target == mark.Estimate &&
             Run(live with { NowUs = 4_000_000, Peers = [new(state with { SampleUs = 3_000_000 }, 3_900_000)] },
                 select).Actions.Length == 0 && Run(live with { NowUs = 4_000_000 }, route).Actions.Length == 0,
             "A peer uses only its own fresh delivered measurement and telemetry.");
+        var moved = live with
+        {
+            NowUs = 3_000_000, Peers = [new(state with { SampleUs = 2_000_000 }, 2_900_000)],
+            Streams = [stream with { LastContact = mark with { Estimate = new(33, 36) } }]
+        };
+        Check.That(Run(moved, select, use.Memory).Actions.Length == 0 &&
+            Run(moved with { Peers = [new(state with { Devices = [load with { BusyUntilUs = 4_000_000 }] }, 2_900_000)] },
+                select).Actions.Length == 0 && Run(moved, select).Actions.Length == 1,
+            "A new estimate cannot bypass a pending receipt or known recovery on the selected device.");
     }
 
     private static void Reports()

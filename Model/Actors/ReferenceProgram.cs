@@ -90,16 +90,20 @@ public sealed partial class ReferenceProgram : IActorProgram
             c.Vehicle == vehicle && c.Function == kind && c.Actor == view.Actor &&
             Allowed(view, new(view.Actor, PermissionKind.Candidate, vehicle, kind)));
 
+        var previous = primary ? memory.Last : memory.Peers?.GetValueOrDefault(vehicle);
+        var payload = intent.UsePayload ? Control(FunctionKind.Payload) : null;
         var settings = view.Settings!;
         var profile = new ActorProfile(assignment.Side, view.Actor, vehicle, intent.Destination,
-            intent.HasRoute && Control(FunctionKind.Drive) != null, intent.UsePayload && Control(FunctionKind.Payload) != null,
+            intent.HasRoute && Control(FunctionKind.Drive) != null, payload != null,
             assignment.MaxAgeUs, primary && assignment.Local)
         {
             CanManageNodes = Control(FunctionKind.Controller) != null, Briefing = settings.Briefing,
             Flight = primary ? settings.Flight : null, CruiseAltitudeM = settings.CruiseAltitudeM,
             FieldTarget = intent.Work ?? (primary ? settings.FieldTarget : null)
         };
-        var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device, intent.Ground);
+        var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device, intent.Ground,
+            previous is { Request.Function: FunctionKind.Payload } && previous.Assignment == payload?.Number
+                ? (previous.Request.Part, previous.SentUs) : null);
         if (decision.Briefing is { } note)
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });
@@ -136,7 +140,6 @@ public sealed partial class ReferenceProgram : IActorProgram
         // A new assignment, destination, flight correction or observation can change the next action.
         bool adjust = request.Flight is { Launch: LaunchAction.None };
         bool observed = request.Function == FunctionKind.Payload && profile.FieldTarget == null;
-        var previous = primary ? memory.Last : memory.Peers?.GetValueOrDefault(vehicle);
         if (previous is { } last && last.Assignment == stamp && last.Request == request &&
             (self.SampleUs == last.SampleUs || !adjust && !observed && view.NowUs - last.SentUs < assignment.MaxAgeUs))
             return "Ожидание результата команды";

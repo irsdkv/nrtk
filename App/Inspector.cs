@@ -25,8 +25,8 @@ public partial class Battle
     private VehicleRow Selected => roster[selected];
     private static (string Title, string Marker) PayloadState(bool present, bool available, int charges, double? durability = null) =>
         !present ? ("Нет на борту", " · без нагрузки") : available ? ("Доступна", "") :
-        durability == 0 ? ("Повреждена", " · урон") :
-        charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · отказ");
+        durability == 0 ? ("Повреждена", " · нагрузка повреждена") :
+        charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · нагрузка недоступна");
 
     private bool Stale(long sample) => episode.NowUs - sample >= (view?.Assignment?.MaxAgeUs ??
         episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == Selected.Vehicle)?.MaxAgeUs ?? long.MaxValue);

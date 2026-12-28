@@ -158,11 +158,13 @@ public partial class Battle
         string info = $"{surface}   ·   X {p.X:0.0}   Y {p.Y:0.0}   Z {ground.HeightAt(p):0.0} м";
         var landmark = ground.Landmarks.FirstOrDefault(l => p.DistanceTo(l.Body.Center) <= l.Body.Radius);
         if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
+        foreach (var row in roster)
+            if (row.Position is { } at && ground.Contains(at) && p.DistanceTo(at) * ScaleM <= 18)
+                info += $"\n{MachineLabel(row).Text}";
         if (view == null)
-            foreach (var machine in episode.Scenario.Vehicles)
-            foreach (var part in episode.Detached(machine.Vehicle))
+            foreach (var (part, label) in DetachedLabels())
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
-                    info += $"\n{machine.Vehicle} · {part.Name} · {part.Id} · {PositionText(part.Body.Center)}";
+                    info += $"\n{label} · {PositionText(part.Body.Center)}";
         return info;
     }
 

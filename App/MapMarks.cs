@@ -22,6 +22,21 @@ public partial class Battle
         return stationSigns[machine.Vehicle] = sign;
     }
 
+    private IEnumerable<(DetachedPart Part, string Label)> DetachedLabels()
+    {
+        foreach (var machine in episode.Scenario.Vehicles)
+        foreach (var group in episode.Detached(machine.Vehicle).GroupBy(part => part.Name))
+        {
+            int number = 0;
+            bool multiple = group.Count() > 1;
+            foreach (var part in group)
+            {
+                string name = multiple ? $"{part.Name} №{++number}" : part.Name;
+                yield return (part, $"{name} · {machine.Vehicle}");
+            }
+        }
+    }
+
     private void DrawWorld(IReadOnlyList<Machine> machines)
     {
         foreach (var site in episode.Fields.ActiveSites)
@@ -39,26 +54,23 @@ public partial class Battle
             Caption(MapPoint(zone.Center), $"{(lit ? "Свет" : "Завеса")} · {(zone.UntilUs - episode.NowUs) / 1e6:0.0} с", lit ? Bronze : Muted);
         }
 
-        foreach (var machine in episode.Scenario.Vehicles)
+        foreach (var (part, label) in DetachedLabels())
         {
-            foreach (var part in episode.Detached(machine.Vehicle))
+            Vector2 at = MapPoint(part.Body.Center);
+            float radius = (float)part.Body.Radius * ScaleM;
+            if (contours)
             {
-                Vector2 at = MapPoint(part.Body.Center);
-                float radius = (float)part.Body.Radius * ScaleM;
-                if (contours)
-                {
-                    mapCanvas.DrawCircle(at, radius, Ink, false, 1, true);
-                    continue;
-                }
-                var square = new Rect2(at - Vector2.One * 9, Vector2.One * 18);
-                mapCanvas.DrawRect(square, Ink);
-                mapCanvas.DrawRect(square.Grow(-2), Color.FromString(part.Skin, Ink));
-                if (part.Kind == PartKind.Generator)
-                    mapCanvas.DrawPolyline([at + new Vector2(2,-6), at + new Vector2(-3,0),
-                        at + new Vector2(3,0), at + new Vector2(-2,6)], Colors.White, 2, true);
-                else mapCanvas.DrawCircle(at, 3, Colors.White);
-                Caption(at, $"{part.Name} · {machine.Vehicle} · {part.Id}", Ink);
+                mapCanvas.DrawCircle(at, radius, Ink, false, 1, true);
+                continue;
             }
+            var square = new Rect2(at - Vector2.One * 9, Vector2.One * 18);
+            mapCanvas.DrawRect(square, Ink);
+            mapCanvas.DrawRect(square.Grow(-2), Color.FromString(part.Skin, Ink));
+            if (part.Kind == PartKind.Generator)
+                mapCanvas.DrawPolyline([at + new Vector2(2,-6), at + new Vector2(-3,0),
+                    at + new Vector2(3,0), at + new Vector2(-2,6)], Colors.White, 2, true);
+            else mapCanvas.DrawCircle(at, 3, Colors.White);
+            Caption(at, label, Ink);
         }
         // Draw the selection last, including when several vehicles share a map point.
         foreach (var machine in machines.OrderBy(m => m.Vehicle == Selected.Vehicle))
@@ -74,10 +86,9 @@ public partial class Battle
                     mapCanvas.DrawCircle(p, radius, Team(index), false, 1, true);
                 }
             }
-            string status = PayloadState(machine.HasPayload, machine.Payload, machine.Charges, machine.Durability).Marker;
             bool close = machines.Any(other => other.Vehicle != machine.Vehicle &&
                 other.Pose.Position.DistanceTo(machine.Pose.Position) * ScaleM < 32);
-            MarkMachine(index, machine.Pose, machine.Z, machine.Flight, status, false, machine, close);
+            MarkMachine(index, machine.Pose, machine.Flight, MachineLabel(roster[index]).Text, false, machine, close);
         }
     }
 
@@ -142,7 +153,7 @@ public partial class Battle
             bool visible = row.Position is { } p && episode.Terrain.Contains(p);
             unanchored.AddRange(bearings.Where(o => !visible || o.SampleUs != time));
             if (row.Sample is not { } sample || time == null) continue;
-            bool stale = !sample.NavigationAvailable || Stale(time.Value);
+            var (label, stale) = MachineLabel(row);
             Plane.Region(sample.Pose.Position, sample.ErrorM, new Color(stale ? Muted : Team(index), .25f));
             if (!visible) continue;
             foreach (int sector in bearings.Where(o => o.SampleUs == time).Select(o => o.Sector!.Value).Distinct())
@@ -155,8 +166,7 @@ public partial class Battle
                     mapCanvas.DrawLine(at, end, stale ? Muted : Bronze, i == 0 ? 2 : 1, true);
                 }
             }
-            MarkMachine(index, sample.Pose, sample.AltitudeM, sample.Flight,
-                PayloadState(sample.HasPayload, sample.Payload, sample.Charges).Marker, stale);
+            MarkMachine(index, sample.Pose, sample.Flight, label, stale);
         }
         if (unanchored.Count == 0) return;
         const string arrows = "→↘↓↙←↖↑↗";
@@ -177,7 +187,22 @@ public partial class Battle
 
     private static string HeightText(double? z) => z is { } h ? $" · Z {Measure(h)} м" : "";
 
-    private void MarkMachine(int index, Pose pose, double? z, FlightStatus? flight, string status,
+    private (string Text, bool Stale) MachineLabel(VehicleRow row)
+    {
+        if (row.Sample is { } sample && PositionTime(sample) is { } time &&
+            (!sample.NavigationAvailable || Stale(time)))
+            return ($"{row.Vehicle} · архив · {Age(time)}", true);
+
+        string title = row.Vehicle;
+        if ((row.World?.Ground ?? row.Sample?.Ground) == GroundOrder.Off) title += " · привод выключен";
+        if ((row.World?.Flight ?? row.Sample?.Flight) != null)
+            return (title + HeightText(row.World?.Z ?? row.Sample?.AltitudeM), false);
+        var state = PayloadState(row.World?.HasPayload ?? row.Sample!.HasPayload, row.Payload == true,
+            row.World?.Charges ?? row.Sample!.Charges, row.World?.Durability);
+        return (title + state.Marker, false);
+    }
+
+    private void MarkMachine(int index, Pose pose, FlightStatus? flight, string label,
         bool stale, Machine? actual = null, bool close = false)
     {
         var point = MapPoint(pose.Position);
@@ -201,11 +226,7 @@ public partial class Battle
                 flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
             DrawIcon(mapCanvas, point, tint, icon, close);
         }
-        string suffix = stale && roster[index].Sample is { } sample && PositionTime(sample) is { } time
-            ? $" · архив · {Age(time)}" : flight == null ? status : HeightText(z);
-        if (!stale && (actual?.Ground ?? roster[index].Sample?.Ground) == GroundOrder.Off)
-            suffix = " · привод выключен" + suffix;
-        Caption(point, roster[index].Vehicle + suffix, tint, selected == index ? 3 : 1);
+        Caption(point, label, tint, selected == index ? 3 : 1);
     }
 
     private readonly record struct MapIcon(double Heading, bool First, string Station, bool? Wing, Color Skin);
@@ -267,21 +288,26 @@ public partial class Battle
         {
             int fontSize = priority > 0 ? 14 : 13;
             var font = AtlasUi.Bold;
+            const TextServer.LineBreakFlag wrap = TextServer.LineBreakFlag.WordBound |
+                TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
+                TextServer.LineBreakFlag.TrimEndEdgeSpaces;
             float width = Math.Clamp(font.GetStringSize(text, fontSize: fontSize).X + 18, 68, 260);
+            float height = width < 260 ? 23 : font.GetMultilineStringSize(text, HorizontalAlignment.Center,
+                width - 14, fontSize, 3, wrap).Y + 6;
             float x = Math.Clamp(at.X - width / 2, 34, bounds.Size.X - width - 4);
             for (int i = 0; i < 16; i++)
             {
                 bool below = (i % 2 == 0) != (priority == 2);
                 float dy = 26 + i / 2 * 27;
-                var box = new Rect2(x, below ? at.Y + dy : at.Y - dy - 23, width, 23);
+                var box = new Rect2(x, below ? at.Y + dy : at.Y - dy - height, width, height);
                 if (!bounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
                 labels.Add(box.Grow(2));
                 var edge = new Vector2(box.GetCenter().X, below ? box.Position.Y : box.End.Y);
                 if (at.DistanceTo(edge) > 34 || priority == 0)
                     mapCanvas.DrawLine(at.MoveToward(edge, priority == 0 ? 8 : 17), edge, color, 1, true);
                 mapCanvas.DrawRect(box, color);
-                mapCanvas.DrawString(font, box.Position + new Vector2(7, 16), text,
-                    HorizontalAlignment.Center, width - 14, fontSize, AtlasUi.White);
+                mapCanvas.DrawMultilineString(font, box.Position + new Vector2(7, 16), text,
+                    HorizontalAlignment.Center, width - 14, fontSize, 3, AtlasUi.White, wrap);
                 break;
             }
         }

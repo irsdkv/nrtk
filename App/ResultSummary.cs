@@ -140,6 +140,7 @@ public partial class Battle
             text.AddText($"Программа получила указание. {ExecutionHint}\n");
         }
 
+        string hintTitle = "Что проверить в следующем бою";
         string suggestion;
         if (report.Objective is { } goal)
         {
@@ -192,6 +193,30 @@ public partial class Battle
                 }
             }
         }
+        else if (actor.Role == ActorRole.Supply && episode.Scenario.Contest == null)
+        {
+            text.AddText($"Это итог стороны. Условия цели участнику «{report.Actor}» неизвестны.\n");
+            var stock = episode.View(actor.Actor).Stock;
+            var recent = stock.Requests.Where(r => r.Author == actor.Actor)
+                .OrderByDescending(r => r.ChangedUs).Take(2).ToArray();
+            Heading("\nСвои заявки   ·   последние известные изменения");
+            if (recent.Length == 0) text.AddText("Нет сведений о состоянии своих заявок.\n");
+            foreach (var r in recent)
+            {
+                var order = r.Order;
+                var kind = stock.Balances.First(b => b.Item.Id == order.Item).Item.Kind;
+                string work = r.Service?.WorkId ?? order.WorkId ?? order.Item;
+                text.AddText($"{At(r.ChangedUs)}   ·   {work}   ·   {RequestStage(r, kind)}\n");
+                text.AddText($"{order.Warehouse}   ·   заявка «{order.Id}»\n");
+                if (r.RepairSerial != null) text.AddText($"Экземпляр для ремонта   ·   {r.RepairSerial}\n");
+            }
+            text.AddText("\nПо данным склада нельзя подтвердить готовность машины на финише. Подробности заявок — «К карте» → «Резерв».\n");
+            LastInstruction();
+            hintTitle = "Как проверить цель стороны";
+            suggestion = perspectives.Any(p => p?.Side == actor.Side && p.Actor != actor.Actor)
+                ? "В меню «Чьи сведения» выберите другого участника своей стороны. Если ему известна цель, сравните её условия с последним замером."
+                : "При подготовке нового боя выберите режим исследователя. Сравните результат стороны с данными склада.";
+        }
         else
         {
             text.AddText($"Условия цели участнику «{report.Actor}» неизвестны.\n");
@@ -209,7 +234,7 @@ public partial class Battle
         text.AddText($"\n{episode.RunDescription}");
         Put(new ColorRect { Color = new("f6e6c7") }, left, 552, width, 106);
         Put(new ColorRect { Color = new("bb7b1e") }, left, 552, 3, 106);
-        Put(AtlasUi.Text("Что проверить в следующем бою", 16, new("784511"), true), left + 15, 560, width - 30, 25);
+        Put(AtlasUi.Text(hintTitle, 16, new("784511"), true), left + 15, 560, width - 30, 25);
         var hint = AtlasUi.Text(suggestion, 16, new("784511"));
         hint.ClipText = true;
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;

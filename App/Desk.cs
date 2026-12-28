@@ -288,13 +288,15 @@ public partial class Battle
         if (episode.Finished) Line("Нажмите «К итогам», чтобы разобрать бой.", Teal, true);
         else if (view == null)
             Line("Вы видите весь бой. Выберите участника, чтобы узнать, что он видит, и изменить его вводные.", Muted);
+        else if (view.Brief.DirectiveRevision > 0)
+            Line($"Указание №{view.Brief.DirectiveRevision} · {Receipt(view.Brief)}\n{view.Brief.Directive?.Text ?? "Снято"}", Teal, true);
+        else if (view.Brief.Charter.Revision > 1)
+            Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
         else if (view.Feeds.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference &&
-            view.Brief.Role is ActorRole.Operator or ActorRole.Onboard && view.Brief.Directive == null)
+            view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
             Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
         else if (!perspectives[role]!.Program.AcceptsText)
             Line("Программа не принимает текст. Откройте вводные, чтобы изучить задачи и права.", Muted);
-        else if (view.Brief.Directive is { } directive)
-            Line($"Указание №{view.Brief.DirectiveRevision}   ·   {directive.Text}", Teal, true);
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
     }

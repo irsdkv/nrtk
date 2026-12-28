@@ -136,6 +136,8 @@ public partial class Battle
 
     private void PopulateUnits(string? vehicle)
     {
+        checkedThrough = 0;
+        answered = null;
         ReadDesk();
         FillUnits(vehicle);
     }
@@ -383,6 +385,7 @@ public partial class Battle
             states.Select(filterIndex);
             RefreshControls();
         }
+        ReadAnswers();
         UpdatePage();
         UpdateFeed();
         if (episode.Finished || brief?.DirectiveRevision != view?.Brief.DirectiveRevision ||
@@ -425,6 +428,11 @@ public partial class Battle
                 "refused" => "Отклонено · " + item.Detail,
                 _ => item.Detail
             };
+            if (!detailed && item is { Kind: "decision", Input: { } known, Decision.Reply: not null } &&
+                (known.Brief.DirectiveRevision > 0 || known.Brief.Charter.Revision > 1))
+                detail += $" · вводные на {At(known.NowUs)} · устав №{known.Brief.Charter.Revision}" +
+                    (known.Brief.DirectiveRevision > 0 ? $" · указание №{known.Brief.DirectiveRevision}" +
+                        (known.Brief.Directive == null ? " снято" : "") : "");
             if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
             feed.AddText(detail + "\n");
             if (item.Request is { } request)

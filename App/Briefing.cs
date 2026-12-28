@@ -71,6 +71,33 @@ public partial class Battle
         TextAuthor.Scenario => "сценарий", TextAuthor.Player => "игрок", _ => "исследователь"
     };
 
+    // A written revision can still be newer than the inputs of the open decision.
+    // Use the actor’s own answered calls only, independently of the journal page on screen.
+    private int checkedThrough;
+    private (long Charter, long Directive, long Time)? answered;
+
+    private void ReadAnswers()
+    {
+        if (view == null) return;
+        var events = episode.EventsFor(view.Actor);
+        int first = Math.Max(checkedThrough, events.Count - PageSize);
+        for (int i = events.Count - 1; i >= first; i--)
+        {
+            if (events[i] is not { Kind: "decision", Decision.Reply: not null, Input: { } input }) continue;
+            answered = (input.Brief.Charter.Revision, input.Brief.DirectiveRevision, input.NowUs);
+            break;
+        }
+        checkedThrough = events.Count;
+    }
+
+    private string Receipt(ActorBrief brief, bool charter = false)
+    {
+        if (answered is { } decision && (charter
+            ? decision.Charter == brief.Charter.Revision : decision.Directive == brief.DirectiveRevision))
+            return $"во вводных на {At(decision.Time)}";
+        return "нет подтверждения";
+    }
+
     private void ShowBriefing()
     {
         if (view is not { } actor || perspectives[role] is not { } profile) return;
@@ -78,45 +105,90 @@ public partial class Battle
         var program = profile.Program;
         bool writable = !episode.Finished && program.AcceptsText;
         ShowSheet($"Вводные   /   {actor.Actor}   ·   {profile.Side}");
-        Put(new ColorRect { Color = new("edf1ec") }, 0, 76, 476, 684);
-        CaptionAt("Сведения актора", 26, 90, 420, 38, Teal, 20);
+        sheet!.Color = AtlasUi.Paper;
+        Put(new ColorRect { Color = AtlasUi.Pale }, 0, 76, 420, 684);
+        CaptionAt("Что известно участнику", 24, 97, 372, 34, Teal, 20);
         var info = Put(new RichTextLabel
         {
             Name = "ActorInfo", SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
-        }, 26, 140, 430, 596);
+        }, 24, 146, 377, 584);
+        info.AddThemeFontOverride("normal_font", AtlasUi.Body);
         info.AddThemeFontSizeOverride("normal_font_size", 16);
         info.AddThemeColorOverride("default_color", Ink);
         StyleTextSelection(info);
         info.AddThemeConstantOverride("line_separation", 4);
         WriteInfo(info, actor, program);
 
-        const int x = 504, width = 630;
-        var charterTitle = CaptionAt("", x, 90, width, 38, Ink, 18);
-        var charter = Editor("Charter", 137, brief.Charter.Text);
-        var apply = SheetButton("Изменить устав", x, 278, 189);
-        CaptionAt(program == ProgramSpec.Reference
-            ? "Примеры фраз внизу списка слева"
-            : "Постоянная инструкция только этому актору", 708, 271, 426, 53, Muted);
-
-        var directiveTitle = CaptionAt("", x, 341, width, 38, Ink, 18);
-        var directive = Editor("Directive", 387, brief.Directive?.Text ?? "");
+        const int x = 467, width = 646;
+        Put(new ColorRect { Color = AtlasUi.White }, 443, 96, 694, 395);
+        Put(new ColorRect { Color = AtlasUi.Gold }, 443, 96, 4, 395);
+        var heading = CaptionAt("Временное указание", x, 109, width, 38, Ink, 26);
+        heading.AddThemeFontOverride("font", AtlasUi.Display);
+        var directiveTitle = CaptionAt("", x, 147, width, 29, Teal, 15);
+        var directive = Editor("Directive", 182, 90, brief.Directive?.Text ?? "");
         var tasks = brief.Tasks.Where(t => t.State == TaskState.Active).ToArray();
         var binding = Put(new OptionButton
         {
-            Name = "TaskBinding", FitToLongestItem = false, ClipText = true
-        }, x, 529, width, 38);
+            Name = "TaskBinding", FitToLongestItem = false, ClipText = true,
+            TooltipText = "Связанное указание снимается, когда адресат узнаёт о завершении или отмене задачи."
+        }, x, 281, width, 36);
         binding.AddItem("Без привязки к задаче");
         foreach (var task in tasks) binding.AddItem($"{task.Id}   /   {task.Text.ReplaceLineEndings(" ")}");
         binding.Select(1 + Array.FindIndex(tasks, t => t.Id == brief.Directive?.TaskId));
-        Paint(binding, Ink, Colors.White);
-        var give = SheetButton("Дать указание", x, 581, 189);
-        var clear = SheetButton("Снять", 705, 581, 112);
-        var status = CaptionAt("", x, 634, width, 52, Teal, 17);
+        Paint(binding, AtlasUi.Deep, AtlasUi.White);
+
+        bool example = writable && program == ProgramSpec.Reference &&
+            brief.Role is ActorRole.Operator or ActorRole.Onboard &&
+            actor.Controls.Any(c => c.Actor == actor.Actor && c.Function == FunctionKind.Payload &&
+                actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
+                    PermissionKind.Candidate, c.Vehicle, FunctionKind.Payload)));
+        if (example)
+        {
+            var insert = SheetButton("Без воздействия", x, 328, 184, () =>
+            {
+                directive.Text = string.IsNullOrWhiteSpace(directive.Text)
+                    ? "Без воздействия" : directive.Text + "\nБез воздействия";
+                directive.SetCaretLine(directive.GetLineCount() - 1);
+                directive.SetCaretColumn("Без воздействия".Length);
+                directive.GrabFocus();
+            });
+            insert.Name = "Example";
+            Paint(insert, AtlasUi.Pale, Ink);
+            insert.TooltipText = "Добавить пример в текст без передачи программе.";
+            CaptionAt("Добавить пример в текст. Программа воздержится от применения нагрузки.",
+                665, 320, 448, 54, Muted, 15);
+        }
+        else if (writable)
+            CaptionAt("Текст меняет вводные этого участника. Решение принимает его программа.",
+                x, 320, width, 54, Muted, 15);
+        CaptionAt(writable ? "Правка попадёт в следующее решение, если останется в силе. Уже принятые команды продолжат действовать."
+            : "В журнале на карте видны вводные каждого решения и ответы программы.",
+            x, 375, width, 58, Ink, 15);
+        var cancel = SheetButton("Отмена", x, 436, 116, CloseSheet);
+        cancel.Name = "CancelEdit";
+        cancel.TooltipText = "Вернуться к карте без неприменённых правок. Записанные изменения сохранятся.";
+        Paint(cancel, AtlasUi.Pale, Ink);
+        var clear = SheetButton("Снять указание", 595, 436, 178);
+        clear.Name = "ClearDirective";
+        Paint(clear, AtlasUi.Pale, Ink);
+        var give = SheetButton("Дать указание", 893, 436, 220);
+        give.Name = "GiveDirective";
+
+        var charterTitle = CaptionAt("", x, 496, width, 46, Ink, 17);
+        directiveTitle.TooltipText = charterTitle.TooltipText =
+            $"Время вводных последнего подтверждённого решения. При выборе участника проверяем последние {PageSize} записей. Вся история доступна в журнале.";
+        var charter = Editor("Charter", 544, 80, brief.Charter.Text);
+        var apply = SheetButton("Изменить устав", x, 635, 189);
+        apply.Name = "ApplyCharter";
+        CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
+        var status = CaptionAt("", x, 686, width, 62, Teal, 16);
+        status.Name = "EditStatus";
+
         apply.Pressed += () => Change(() => episode.SetCharter(actor.Actor, charter.Text), "Устав изменён");
         give.Pressed += () =>
         {
             string? id = binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;
-            Change(() => episode.SetDirective(actor.Actor, new(directive.Text, id)), "Указание принято");
+            Change(() => episode.SetDirective(actor.Actor, new(directive.Text, id)), "Указание записано");
         };
         clear.Pressed += () =>
         {
@@ -124,21 +196,19 @@ public partial class Battle
             directive.Text = "";
             binding.Select(0);
         };
-        Paint(clear, new("e0ebe5"), Ink);
         apply.Disabled = give.Disabled = binding.Disabled = !writable;
-        CaptionAt("Агент увидит правку при следующем решении. Принятые команды продолжают действовать.",
-            x, 689, width, 57, Muted);
+        if (!writable) cancel.Text = "К карте";
         Update(brief);
         status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
             : !writable ? "Программа не принимает текст."
-            : "Примените каждую правку отдельно до возврата к карте.";
+            : "Примените каждую правку отдельно. Вернитесь к карте и запустите бой, чтобы увидеть ответ.";
 
-        TextEdit Editor(string name, int y, string text)
+        TextEdit Editor(string name, int y, int height, string text)
         {
             var edit = Put(new TextEdit
             {
                 Name = name, Text = text, Editable = writable, WrapMode = TextEdit.LineWrappingMode.Boundary
-            }, x, y, width, 128);
+            }, x, y, width, height);
             var box = new StyleBoxFlat { BgColor = Colors.White, BorderColor = Rule };
             box.SetBorderWidthAll(1);
             box.SetCornerRadiusAll(6);
@@ -149,17 +219,21 @@ public partial class Battle
             edit.AddThemeColorOverride("font_readonly_color", Muted);
             StyleTextSelection(edit);
             edit.AddThemeColorOverride("caret_color", Teal);
+            edit.AddThemeFontOverride("font", AtlasUi.Body);
             edit.AddThemeFontSizeOverride("font_size", 17);
             return edit;
         }
 
         void Update(ActorBrief current)
         {
-            charterTitle.Text = $"Личный устав   ·   №{current.Charter.Revision}   /   {Author(current.Charter.Author)}   /   {At(current.Charter.ChangedUs)}";
-            directiveTitle.Text = "Временное указание   ·   " + (current.Directive is { } active
-                ? $"№{current.DirectiveRevision}   /   {Author(active.Author)}   /   {At(active.ChangedUs)}"
-                : "нет");
+            var rule = current.Charter;
+            charterTitle.Text = $"Личный устав · №{rule.Revision} · {Author(rule.Author)} · {At(rule.ChangedUs)} · {Receipt(current, true)}";
+            directiveTitle.Text = current.Directive is { } active
+                ? $"№{current.DirectiveRevision}   ·   {Author(active.Author)}   ·   {At(active.ChangedUs)}   ·   {Receipt(current)}"
+                : current.DirectiveRevision == 0 ? "Действующего указания нет"
+                : $"Снято   ·   №{current.DirectiveRevision}   ·   {Receipt(current)}";
             clear.Disabled = !writable || current.Directive == null;
+            give.Text = current.Directive == null ? "Дать указание" : "Заменить указание";
         }
 
         bool Change(Action action, string message)
@@ -169,7 +243,8 @@ public partial class Battle
                 action();
                 Update(episode.View(actor.Actor).Brief);
                 status.AddThemeColorOverride("font_color", Teal);
-                status.Text = $"{message}   ·   {At(episode.NowUs)}";
+                cancel.Text = "К карте";
+                status.Text = $"{message}   ·   {At(episode.NowUs)}. Вернитесь к карте и продолжите бой. Проверьте ответ в событиях.";
                 return true;
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)
@@ -220,8 +295,19 @@ public partial class Battle
             info.AddText($"{address.Address}" + (address.Group ? " · группа" : "") + (address.CanSend ? "" : " · нет отправки") + "\n");
         Heading($"Программа · {program.Id} / {program.Version}");
         if (program == ProgramSpec.Reference)
+        {
             info.AddText("Примеры фраз, по одной на строку\nЖди\nДействуй\nЖди задачи\nК точке 45 82\nК отметке\n" +
-                "Без воздействия\nВоздействуй\nПоручи Альфа\nОтмени поручение\nДоложи Штаб\nЗапроси Склад\n" +
-                "Передай движение Атлас / Альфа\nПодставьте доступные имена и адреса.");
+                "Без воздействия\nВоздействуй\nПоручи <адресат>\nОтмени поручение\nДоложи <адрес>\nЗапроси <адрес>\n" +
+                "Передай движение <машина> / <кандидат>\nПодставьте доступные имена и адреса.");
+            if (brief.Role is ActorRole.Operator or ActorRole.Onboard)
+            {
+                Heading("Выбор машины");
+                info.AddText("Машина <имя>; К точке 45 82\nУкажите точное имя перед действием. " +
+                    "Смена машины на карте меняет только просмотр. Нужны назначение, права и свежий снимок.\n");
+                Heading("Инженерная работа");
+                info.AddText("Работай 43 80 1\nКоординаты X, Y и высота Z в метрах. Сначала подведите машину с инструментом к месту работы. " +
+                    "Программа запрашивает работу один раз на редакцию. Повторная выдача того же текста создаёт новую редакцию.");
+            }
+        }
     }
 }

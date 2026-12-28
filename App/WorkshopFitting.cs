@@ -1,0 +1,305 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private WorkshopAssessment report = null!;
+    private sealed record Fitting(Build Build, WorkshopAssessment Report, bool FromFields);
+    private Fitting? trial;
+
+    private void Preview(Build candidate)
+    {
+        trial = new(candidate, WorkshopAssessment.Inspect(candidate), editor.Visible);
+        editor.Hide();
+        DisplayBuild(candidate, trial.Report, true);
+        Guide();
+    }
+
+    private void CancelTrial()
+    {
+        editor.Visible = trial!.FromFields;
+        trial = null;
+        DisplayBuild(draft, report, true);
+        Say(dirty ? "Примерка отменена. Правки остались в полях." : "Примерка отменена. Рабочая копия не изменилась.");
+    }
+
+    private void AcceptTrial()
+    {
+        var accepted = trial!.Build;
+        trial = null;
+        Replace(accepted, selected);
+        Say(report.Problem ?? "Изменение принято в рабочей копии. Его можно отменить. Для нового боя сохраните версию.",
+            report.Problem != null);
+    }
+
+    private void Guide()
+    {
+        Say(trial != null ? "Показана примерка. Сравните параметры и связи. Подтвердите изменение или отмените его клавишей Esc." :
+            view.Layer switch
+            {
+                Service.Mount => "Перетащите модуль к свободной точке или выберите место в настройках размещения. Проверьте, какие линии разорвутся.",
+                Service.Power => "Энергия идёт от источника к потребителю. Для зарядки батареи нужен отдельный выход генератора.",
+                Service.Data => "Стрелка показывает направление передачи. Камера отправляет данные контроллеру. Для двустороннего обмена нужны две линии.",
+                Service.Control => "Команда идёт от контроллера к устройству. Питание и обратная передача данных проверяются отдельно.",
+                _ => "Выберите узел на модели или в списке. Примерка покажет, как изменятся масса, соединения и работа машины."
+            });
+    }
+
+    private void CardText(string text, bool warning = false)
+    {
+        var label = AtlasUi.Text(text, 15, warning ? new("853f1c") : AtlasUi.Ink);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (warning)
+        {
+            var style = Box(new("f8e7c5"));
+            style.BorderWidthLeft = 3;
+            style.BorderColor = new("bc7922");
+            style.ContentMarginTop = style.ContentMarginBottom = 10;
+            label.AddThemeStyleboxOverride("normal", style);
+        }
+        overview.AddChild(label);
+    }
+
+    private void MetricRow(string name, string value, string? previous = null)
+    {
+        overview.AddChild(new ColorRect { Color = AtlasUi.Rule, CustomMinimumSize = new(0, 1) });
+        var row = new HBoxContainer();
+        var caption = AtlasUi.Text(name, 14, AtlasUi.Ink);
+        caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        row.AddChild(caption);
+        if (previous != null) row.AddChild(AtlasUi.Text(previous + "   →   ", 14, AtlasUi.Muted));
+        row.AddChild(AtlasUi.Text(value, 15, AtlasUi.Deep, true));
+        overview.AddChild(row);
+    }
+
+    private void Offer(string name, Action action)
+    {
+        var button = BenchButton(name, action, true);
+        button.ClipText = true;
+        button.TooltipText = name;
+        button.CustomMinimumSize = new(0, 47);
+        button.AddThemeFontSizeOverride("font_size", 16);
+        actions.AddChild(button);
+    }
+
+    private static string Location(AssemblyDesign design, Part part) =>
+        part == design.Root ? "ПЛАТФОРМА" : design.Towed(part.Id) ? "НА БУКСИРЕ" :
+        design.InCargo(part.Id) ? "ГРУЗ" : design.OnBoard(part.Id) ? "НА БОРТУ" : "ВНЕ МАШИНЫ";
+
+    private static string LinkText(AssemblyDesign design, Connection link) =>
+        $"{WorkshopNames.Part(design, link.From)} / {link.FromPort} → {WorkshopNames.Part(design, link.To)} / {link.ToPort}";
+
+    private void Overview()
+    {
+        subtitle.Text = (drafts.Builds.Contains(baseline) ? "Черновик" : $"Версия {baseline.Version}") +
+            (trial == null ? "    /    Рабочая копия" : "    /    Примерка · ещё не применено");
+        actions.Visible = card.Visible = !editor.Visible;
+        if (editor.Visible) return;
+        foreach (var parent in new Container[] { overview, actions })
+            foreach (Node child in parent.GetChildren())
+            {
+                parent.RemoveChild(child);
+                child.QueueFree();
+            }
+        card.ScrollVertical = 0;
+        var state = trial?.Report ?? report;
+        var design = state.Design;
+        var part = design.Get(selected);
+        var label = Location(design, part);
+        overview.AddChild(AtlasUi.Text(trial == null ? label : $"ПРИМЕРКА    /    {label}", 13, AtlasUi.Muted, true));
+        var name = AtlasUi.Text(WorkshopNames.Part(design, selected), 27, Ink);
+        name.AddThemeFontOverride("font", AtlasUi.Display);
+        name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        overview.AddChild(name);
+
+        if (part == design.Root) CardText("Несёт оборудование. Груз и съёмные модули расходуют запас по массе.");
+        else if (part.Parent == null) CardText("Стоит отдельно. Масса узла не входит в массу машины.");
+        else
+        {
+            string place = $"{WorkshopNames.Part(design, part.Parent)} / {WorkshopNames.Mount(part.Mount!)}";
+            CardText($"{place}. " + (design.Towed(selected) ? "Машина тянет узел за собой." :
+                design.InCargo(selected) ? "Перевозится как груз и не даёт машине функций." :
+                design.OnBoard(selected) ? "Перемещается вместе с машиной." : "Закреплён на выносном узле."));
+        }
+
+        if (trial == null) MetricRow("Масса узла", Kg(part.Profile.MassKg));
+        else MetricRow("Параметр", "Будет", "Сейчас");
+        MetricRow("Масса машины", Kg(state.MassKg), trial == null ? null : Kg(report.MassKg));
+        MetricRow("Запас по массе", Kg(state.FreeKg), trial == null ? null : Kg(report.FreeKg));
+        if (trial != null && part.Profile.Ports.Any(p => p.Services.Contains(Service.Power)))
+        {
+            string Supply(WorkshopAssessment s) => s.Problem != null ? "—" : s.Supplied.Contains(selected) ? "Есть" : "Нет";
+            MetricRow(part.Profile.Kind == PartKind.Generator ? "Выдача питания" : "Питание", Supply(state), Supply(report));
+        }
+        if (state.Problem != null) CardText(WorkshopNames.Reason(design, state.Problem), true);
+
+        if (trial != null)
+        {
+            foreach (var lost in state.LostFrom(Design)) CardText($"Разрыв · {NameOf(lost.Service)}\n{LinkText(Design, lost)}", true);
+            foreach (var link in design.Connections.Except(Design.Connections))
+                CardText($"{NameOf(link.Service)} · {LinkText(design, link)}");
+        }
+        DescribeFunctions(state, part);
+        if (trial != null)
+        {
+            Offer(part.Mount == "deck" && Current.Parent == null ? "Установить на площадку" : "Применить изменение", AcceptTrial);
+            actions.AddChild(BenchButton("Отменить примерку", CancelTrial));
+            return;
+        }
+
+        if (view.Layer is { } layer && layer != Service.Mount) LinkActions(layer);
+        else MountActions();
+        var row = new HBoxContainer();
+        var edit = BenchButton("Настроить узел", () => Details());
+        edit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(edit);
+        if (Current != Design.Root) row.AddChild(BenchButton("Удалить", RemovePart));
+        actions.AddChild(row);
+    }
+
+    private void DescribeFunctions(WorkshopAssessment state, Part part)
+    {
+        if (state.Problem != null) return;
+        if (part.Profile.Kind == PartKind.Generator)
+        {
+            var source = state.Sources.Single(s => s.Id == selected);
+            var feed = state.Design.Connections.FirstOrDefault(c => c.Service == Service.Power && c.From == selected);
+            if (feed == null) CardText("Нет подключения. Крепление не передаёт ток. Соедините выход генератора со входом потребителя.", true);
+            else CardText(source.Running ? $"Подключено · {WorkshopNames.Part(state.Design, feed.To)}. Для работы нужно топливо." :
+                "Провод подключён, но генератор не работает. Проверьте запас топлива.", !source.Running);
+        }
+        if (part == state.Design.Root || part.Profile.Functions.Length != 0)
+            CardText("Функции при штатных запасах и без повреждений");
+        foreach (var function in state.Functions)
+        {
+            var old = report.Functions.FirstOrDefault(f => f.Part == function.Part &&
+                f.Function == function.Function && f.Load == function.Load);
+            bool changed = trial != null && old?.Problem != function.Problem;
+            if (selected != function.Part && selected != state.Design.Root.Id && !changed) continue;
+            string name = function.Function switch
+            {
+                FunctionKind.Camera => "Наблюдение", FunctionKind.Controller => "Контроллер",
+                FunctionKind.Drive => "Движение", FunctionKind.Radio => "Связь",
+                _ => function.Load ?? "Нагрузка"
+            };
+            if (selected != function.Part)
+            {
+                var owner = WorkshopNames.Part(state.Design, function.Part);
+                if (owner != name) name = $"{owner} · {name}";
+            }
+            string was = changed ? (old?.Problem ?? "доступно") + " → " : "";
+            CardText($"{name} · {was}{function.Problem ?? "доступно"}", function.Problem != null);
+        }
+    }
+
+    private void MountActions()
+    {
+        if (Current == Design.Root)
+        {
+            Offer(view.Layer == Service.Mount ? "Настроить крепления" : "Показать крепления",
+                () => { if (view.Layer == Service.Mount) Details(2); else view.ShowLayer(Service.Mount); });
+            return;
+        }
+
+        bool removable = Current.Parent == null ||
+            !Design.Included.Contains(selected) && Design.PortOf(Current.Parent, Current.Mount!).Releasable;
+        if (removable && (Current.Parent == null || view.Layer == Service.Mount))
+        {
+            var choices = new List<(string Name, AssemblyDesign Design)>();
+            string? blocked = null;
+            foreach (var parent in Design.Parts.Where(p => p.Id != selected))
+                foreach (var port in parent.Profile.Ports)
+                {
+                    if (port.Direction == PortDirection.In || !port.Services.Contains(Service.Mount) ||
+                        parent.Id == Current.Parent && port.Id == Current.Mount ||
+                        !Current.Profile.Ports.Any(p => p.Direction != PortDirection.Out &&
+                            p.Mode == port.Mode && p.Services.Contains(Service.Mount))) continue;
+                    try
+                    {
+                        var moved = Design.Move(selected, parent.Id, port.Id, default, Current.Cargo);
+                        choices.Add(($"{PartName(parent.Id)} / {WorkshopNames.Mount(port.Id)}", moved));
+                    }
+                    catch (ArgumentException error) { blocked ??= error.Message; }
+                }
+            if (choices.Count != 0)
+            {
+                var where = Choice(choices.Select(c => c.Name));
+                overview.AddChild(where);
+                string caption = choices.Count == 1 && choices[0].Design.Get(selected).Mount == "deck"
+                    ? "Примерить на площадку" : "Примерить на крепление";
+                Offer(caption, () => Preview(draft with { Design = choices[where.Selected].Design }));
+            }
+            else CardText(blocked == null ? "Нет другого совместимого крепления. Проверьте точки и типы стыковки." :
+                WorkshopNames.Reason(Design, blocked), true);
+        }
+        if (Current.Parent != null && removable)
+            overview.AddChild(BenchButton("Снять с крепления", () =>
+                Preview(draft with { Design = Design.Move(selected, null, null, LoosePosition(Current.Profile)) })));
+        if (actions.GetChildCount() > 0) return;
+        if (view.Layer == Service.Mount)
+        {
+            if (!removable) CardText("Постоянная часть. Проверьте опорную комплектацию и разъёмность крепления.");
+            Offer("Задать положение", () => Details(1));
+            return;
+        }
+        var controller = Design.Owner(FunctionKind.Controller);
+        if (report.Problem != null) Offer("Проверить параметры", () => Details());
+        else if (Current.Profile.Ports.Any(p => p.Services.Contains(Service.Power)) && !report.Supplied.Contains(selected))
+            Offer("Проверить питание", () => view.ShowLayer(Service.Power));
+        else if (controller != null && Current.Profile.Functions.Length > 0 &&
+            !Design.Linked(controller.Id, selected, Service.Control))
+            Offer("Проверить управление", () => view.ShowLayer(Service.Control));
+        else if (Current.Profile.Functions.Any(f => f is FunctionKind.Camera or FunctionKind.Radio))
+            Offer("Проверить данные", () => view.ShowLayer(Service.Data));
+        else Offer("Показать крепления", () => view.ShowLayer(Service.Mount));
+    }
+
+    private void LinkActions(Service service)
+    {
+        string? blocked = null;
+        var links = Design.Connections.Where(c => c.Service == service && (c.From == selected || c.To == selected)).ToArray();
+        foreach (var link in links) CardText(LinkText(Design, link));
+        var controller = Design.Owner(FunctionKind.Controller);
+        if (service == Service.Power && Current.Profile.Kind == PartKind.Generator)
+        {
+            if (links.Length == 0)
+                foreach (var battery in Design.Parts.Where(p => p.Profile.Kind == PartKind.Battery))
+                    if (OfferLink(selected, battery.Id, "Подключить к батарее")) return;
+        }
+        else if (service == Service.Power && !report.Supplied.Contains(selected) && !links.Any(c => c.To == selected))
+        {
+            foreach (var source in Design.Parts.Where(p => p.Profile.Kind is PartKind.Battery or PartKind.Generator))
+                if (source.Id != selected && OfferLink(source.Id, selected, $"Подключить · {PartName(source.Id)}")) return;
+        }
+        else if (controller != null && controller.Id != selected && Current.Profile.Functions.Length != 0)
+        {
+            if (service == Service.Control && !Design.Linked(controller.Id, selected, service) &&
+                OfferLink(controller.Id, selected, "Подключить управление")) return;
+            if (service == Service.Data)
+            {
+                if (!Design.Linked(selected, controller.Id, service) &&
+                    OfferLink(selected, controller.Id, "Передавать на контроллер")) return;
+                if (Current.Profile.Functions.Contains(FunctionKind.Radio) && !Design.Linked(controller.Id, selected, service) &&
+                    OfferLink(controller.Id, selected, "Подключить телеметрию")) return;
+            }
+        }
+        if (links.Length == 0) CardText(blocked ?? "У этого узла нет соединений на выбранном слое.", blocked != null);
+        Offer("Настроить соединения", () => Details(3));
+
+        bool OfferLink(string source, string target, string label)
+        {
+            Build next;
+            try { next = WorkshopAssessment.ProposeLink(draft, source, target, service); }
+            catch (ArgumentException error)
+            {
+                blocked ??= WorkshopNames.Reason(Design, error.Message);
+                return false;
+            }
+            CardText($"Можно соединить · {LinkText(Design, next.Design.Connections[^1])}");
+            Offer(label, () => Preview(next));
+            return true;
+        }
+    }
+}

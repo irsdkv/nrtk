@@ -67,18 +67,23 @@ public partial class Workshop
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         dirty = false;
-        apply.Text = "Применить";
+        apply.Text = section.GetItemId(page) is 1 or 3 ? "Примерить" : "Применить";
     }
 
     private bool Clean()
     {
-        if (dirty) Say("Есть правки в полях. Нажмите «Применить» или «Сбросить поля».", true);
+        if (trial != null)
+        {
+            Say("Сначала подтвердите или отмените примерку.", true);
+            return false;
+        }
+        if (dirty) Say("Есть правки в полях. Завершите правку или нажмите «Сбросить поля».", true);
         return !dirty;
     }
 
     private void Changed()
     {
-        apply.Text = "Применить   •";
+        if (!dirty) apply.Text += "   •";
         dirty = true;
     }
 
@@ -86,10 +91,13 @@ public partial class Workshop
     {
         var next = read();
         next.Design.Validate(false);
-        int dropped = Design.Connections.Length - next.Design.Connections.Length;
+        if (section.GetItemId(page) is 1 or 3)
+        {
+            Preview(next);
+            return;
+        }
         Replace(next, selected);
-        Say(dropped > 0 ? $"Изменения применены. Отключено связей — {dropped}." :
-            "Изменения применены к рабочей копии. Сохраните её в каталоге.");
+        Say(report.Problem ?? "Изменения применены к рабочей копии. Сохраните её в каталоге.", report.Problem != null);
     }
 
     private Build Update(PartProfile p, bool? included = null, double? offset = null)
@@ -202,7 +210,7 @@ public partial class Workshop
         var capacity = Current == Design.Root ? Number("Доп. нагрузка, кг ≥ 0", Design.CapacityKg) : null;
         var tow = Current != Design.Root ? Number("Буксировка, Дж/м ≥ 0", p.TowJoulesPerMeter) : null;
         var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", Design.Included.Contains(selected));
-        Hint($"Опорная масса   {Design.ReferenceKg:g6} кг. Масса постоянных частей входит в неё один раз.");
+        Hint($"Опорная масса   {Kg(Design.ReferenceKg)}. Масса постоянных частей входит в неё один раз.");
         return () =>
         {
             var next = Update(p with { Name = name.Text.Trim(), MassKg = mass(), LengthM = length(), WidthM = width(),
@@ -292,9 +300,14 @@ public partial class Workshop
 
     private void Delete(Build next)
     {
+        if (!Clean()) return;
         next.Design.Validate(false);
-        Replace(next, selected);
-        Say("Удалено из рабочей копии.");
+        if (page == 3) Preview(next);
+        else
+        {
+            Replace(next, selected);
+            Say("Удалено из рабочей копии.");
+        }
     }
 
     private Func<Build> Connections()
@@ -303,7 +316,7 @@ public partial class Workshop
         var local = links.Where(c => c.From == selected || c.To == selected).ToArray();
         Browse(local.Select(c => $"{NameOf(c.Service)}   ·   {PartName(c.From)} → {PartName(c.To)}").Append("+ Новое соединение"));
         var link = local.ElementAtOrDefault(item);
-        var service = Pick(["Питание", "Данные", "Управление"], (int)(link?.Service ?? Service.Power) - 1);
+        var service = Pick(["Питание", "Данные", "Управление"], (int)(link?.Service ?? (view.Layer is Service.Data or Service.Control ? view.Layer.Value : Service.Power)) - 1);
         var ports = (from part in Design.Parts from p in part.Profile.Ports where p.Services.Any(s => s != Service.Mount)
                      select (part.Id, p)).ToArray();
         var source = ports.Where(t => t.p.Direction != PortDirection.In).ToArray();

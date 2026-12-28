@@ -14,8 +14,8 @@ public partial class Workshop : Control
     private readonly AssemblyView view = new();
     private readonly Dictionary<string, TreeItem> rows = [];
     private LineEdit title = null!;
-    private OptionButton kind = null!, section = null!;
-    private Label message = null!, total = null!, heading = null!;
+    private OptionButton section = null!;
+    private Label message = null!, heading = null!;
     private Catalog supplied = null!, versions = null!, drafts = null!;
     private long? cutReturnUs;
     private Build draft = null!, baseline = null!;
@@ -83,79 +83,15 @@ public partial class Workshop : Control
         return catalog;
     }
 
-    private void Layout()
+    private bool HasWorkshopChanges => trial != null || dirty || !ReferenceEquals(draft, baseline) || title.Text != baseline.Id;
+
+    private bool CancelWorkshopStep()
     {
-        Place(new ColorRect { Color = Paper }, 0, 64, 1160, 696);
-        Place(new ColorRect { Color = Pale }, 0, 64, 1160, 60);
-        Place(Text("Конструктор", 22, Ink, true), 20, 72, 165, 44);
-        title = Place(Field(""), 190, 76, 225, 36);
-        title.TextChanged += _ => confirmOriginal = false;
-        Place(Button("В черновики", () => Save(false), new("34494a")), 428, 75, 125, 38);
-        Place(Button("Проверить", Check, new("34494a")), 561, 75, 110, 38);
-        Place(Button("Сохранить версию", () => Save(true), Teal), 679, 75, 175, 38);
-        Place(Button("Подготовка", () => Go(AtlasPage.Setup), Mint), 875, 75, 124, 38);
-        Place(Button("←  Назад", Back, new("34494a")), 1007, 75, 133, 38);
-
-        Place(Button("Каталог техники", () => Go(AtlasPage.Catalog), Teal), 20, 132, 217, 34);
-        Place(Button("+ Платформа", NewPlatform), 20, 172, 217, 34);
-        Place(Text("СОСТАВ", 13, Muted, true), 20, 211, 212, 24);
-        tree.AddThemeStyleboxOverride("panel", Box(new("edf1eb")));
-        StylePartRows(tree, Box(Teal));
-        foreach (var name in new[] { "arrow", "arrow_collapsed", "arrow_collapsed_mirrored" })
-        {
-            // Tree uses translucent icons for folding, without a theme color for the arrow.
-            using var icon = tree.GetThemeIcon(name).GetImage();
-            for (int y = 0; y < icon.GetHeight(); y++)
-                for (int x = 0; x < icon.GetWidth(); x++)
-                    icon.SetPixel(x, y, new Color(Ink, Math.Min(1, 2 * icon.GetPixel(x, y).A)));
-            tree.AddThemeIconOverride(name, ImageTexture.CreateFromImage(icon));
-        }
-        tree.AddThemeFontSizeOverride("font_size", 14);
-        tree.AddThemeConstantOverride("v_separation", 7);
-        tree.AddThemeConstantOverride("item_margin", 14);
-        Place(tree, 20, 241, 217, 339);
-        tree.ItemSelected += () =>
-        {
-            if (tree.GetSelected() is { } row) Select(row.GetMetadata(0).AsString());
-        };
-        kind = Place(Choice(Enum.GetValues<PartKind>().Skip(1).Select(NameOf)), 20, 593, 217, 34);
-        kind.Select((int)PartKind.Module - 1);
-        Place(Button("+ Добавить", AddPart), 20, 635, 109, 34);
-        Place(Button("Удалить", RemovePart), 136, 635, 101, 34);
-
-        Place(view, 256, 132, 529, 544);
-        view.Selected += Select;
-        view.Moved += (value, id) =>
-        {
-            if (!Clean()) { view.Present(draft, selected); return; }
-            Replace(value, id);
-            Say("Модуль перемещён. Проверьте соединения перед сохранением.");
-        };
-        heading = Place(Text("", 20, Ink, true), 805, 130, 335, 34);
-        heading.ClipText = true;
-        section = Place(Choice([]), 805, 171, 335, 34);
-        section.ItemSelected += i =>
-        {
-            if (!Clean()) { section.Select(page); return; }
-            ShowPage((int)i);
-        };
-        Place(scroll, 805, 213, 335, 406);
-        scroll.AddChild(fields);
-        apply = Place(Button("Применить", Apply, Teal), 805, 632, 175, 37);
-        Place(Button("Сбросить поля", () =>
-        {
-            ShowPage(page, item);
-            Say("Поля восстановлены из рабочей копии.");
-        }), 988, 632, 152, 37);
-
-        Place(new ColorRect { Color = Pale }, 0, 686, 1160, 74);
-        total = Place(Text("", 15, Ink, true), 20, 695, 220, 53);
-        message = Place(Text("", 15, Teal, true), 256, 690, 885, 65);
-        message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (trial != null) CancelTrial();
+        else if (editor.Visible) CloseDetails();
+        else return false;
+        return true;
     }
-
-    private bool HasWorkshopChanges => dirty || !ReferenceEquals(draft, baseline) || title.Text != baseline.Id;
-    private bool CancelWorkshopStep() => false;
 
     private void NewPlatform() => ConfirmDiscard(() =>
     {
@@ -170,8 +106,14 @@ public partial class Workshop : Control
         personalSeries = null;
         title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
         title.Text = build.Id;
-        Replace(build, build.Design.Root.Id, true);
-        Say("Выберите часть в дереве или на модели. Правки сохраняются в новой версии.");
+        history.Clear();
+        trial = null;
+        editor.Hide();
+        string id = build.Design.Parts.FirstOrDefault(p => p.Parent == null && p != build.Design.Root)?.Id
+            ?? build.Design.Root.Id;
+        ShowBuild(build, id, true);
+        view.ShowLayer(null);
+        Guide();
         if (!isDraft || !supplied.Builds.Any(b => b.Id == draft.Id)) return;
 
         // Either library may already have been saved separately. Names alone cannot prove lineage.
@@ -186,33 +128,64 @@ public partial class Workshop : Control
         Say($"Имя черновика совпадает с готовой сборкой «{draft.Id}». Введите вверху имя нужной личной серии — «{personalSeries}».", true);
     }
 
+    private readonly Stack<(Build Build, string Part)> history = [];
+
     private void Replace(Build value, string id, bool fit = false)
     {
-        bool same = selected == id && !fit;
+        history.Push((draft, selected));
+        ShowBuild(value, id, fit);
+    }
+
+    private void UndoBuild()
+    {
+        if (!Clean() || !history.TryPop(out var last)) return;
+        editor.Hide();
+        ShowBuild(last.Build, last.Part, true);
+        Say("Последнее изменение отменено. Состав, параметры и соединения восстановлены.");
+    }
+
+    private void ShowBuild(Build value, string id, bool fit)
+    {
         draft = value;
         selected = id;
         dirty = false;
+        report = WorkshopAssessment.Inspect(value);
+        if (editor.Visible) Properties(page);
+        DisplayBuild(value, report, fit);
+    }
+
+    private void DisplayBuild(Build value, WorkshopAssessment assessment, bool fit)
+    {
+        var design = value.Design;
         rows.Clear();
         tree.Clear();
         void Branch(TreeItem root, string? parent)
         {
-            foreach (var part in Design.Parts.Where(p => p.Parent == parent))
+            foreach (var part in design.Parts.Where(p => p.Parent == parent))
             {
                 var row = tree.CreateItem(root);
                 rows.Add(part.Id, row);
                 row.SetMetadata(0, part.Id);
-                string mark = part.Cargo ? " · груз" : parent == null && part != Design.Root ? " · вне" : "";
-                row.SetText(0, PartName(part.Id) + mark);
-                row.SetTooltipText(0, $"{PartName(part.Id)}  ·  {WorkshopNames.Mount(part.Mount ?? "без крепления")}  ·  {part.Profile.MassKg:g} кг");
+                string name = WorkshopNames.Part(design, part.Id);
+                string mark = part.Cargo ? " · груз" : parent == null && part != design.Root ? " · вне" : "";
+                row.SetText(0, name + mark);
+                row.SetText(1, Kg(part.Profile.MassKg));
+                row.SetTextAlignment(1, HorizontalAlignment.Right);
+                row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(part.Mount ?? "без крепления")}  ·  {Kg(part.Profile.MassKg)}");
                 Branch(row, part.Id);
             }
         }
         Branch(tree.CreateItem(), null);
-        rows[id].Select(0);
-        tree.ScrollToItem(rows[id]);
-        total.Text = $"На борту   {Design.MassKg(Design.Root.Id):0.##} кг\nЧастей   {rows.Count}   ·   Связей   {Design.Connections.Length}";
-        view.Present(draft, id, fit);
-        Properties(same ? page : 0);
+        rows[selected].Select(0);
+        tree.ScrollToItem(rows[selected]);
+        composition.Text = $"СОСТАВ  ·  {rows.Count}";
+        total.Text = Kg(assessment.MassKg);
+        load.Text = $"{Amount(design.LoadKg)} из {Kg(design.CapacityKg)}";
+        capacity.Text = trial == null ? "НА БОРТУ" : "ПРИМЕРКА";
+        undoBuild.Disabled = history.Count == 0 || trial != null;
+        title.Editable = trial == null;
+        view.Present(value, selected, fit, trial != null);
+        Overview();
     }
 
     private void Select(string id)
@@ -221,7 +194,6 @@ public partial class Workshop : Control
         if (!Clean())
         {
             rows[selected].Select(0);
-            view.Present(draft, selected);
             return;
         }
         selected = id;
@@ -229,25 +201,31 @@ public partial class Workshop : Control
         rows[id].Select(0);
         tree.ScrollToItem(rows[id]);
         view.Present(draft, id);
-        Properties(0);
-        Say($"{PartName(selected)}   ·   {Current.Profile.MassKg:g} кг");
+        editor.Hide();
+        Overview();
+        Guide();
     }
 
-    private void AddPart()
+    private Transform3 LoosePosition(PartProfile profile)
+    {
+        double y = Design.Parts.Where(x => x.Parent == null).Max(x => x.Local.Y + x.Profile.WidthM / 2);
+        return new(0, y + .5 + profile.WidthM / 2, profile.HeightM / 2);
+    }
+
+    private void AddPart(PartProfile profile, Func<Build, string, Build>? adapt = null)
     {
         if (!Clean()) return;
-        var type = (PartKind)(kind.Selected + 1);
         int number = 1;
         string id;
-        do id = $"{type.ToString().ToLowerInvariant()}{number++}"; while (rows.ContainsKey(id));
-        var p = PartTemplates.Create(type);
-        double y = Design.Parts.Where(x => x.Parent == null).Max(x => x.Local.Y + x.Profile.WidthM / 2);
-        var part = new Part(id, p, null, null, new(0, y + 0.5 + p.WidthM / 2, p.HeightM / 2));
-        var design = Design with { Parts = [.. Design.Parts, part] };
-        design.Validate(false);
-        Replace(draft with { Design = design }, id, true);
-        ShowPage(1);
-        Say("Часть размещена рядом. Выберите крепление и примените привязку.");
+        do id = $"{profile.Kind.ToString().ToLowerInvariant()}{number++}"; while (rows.ContainsKey(id));
+        var part = new Part(id, profile, null, null, LoosePosition(profile));
+        var next = draft with { Design = Design with { Parts = [.. Design.Parts, part] } };
+        if (adapt != null) next = adapt(next, id);
+        next.Design.Validate(false);
+        editor.Hide();
+        Replace(next, id, true);
+        view.ShowLayer(null);
+        Say("Модуль размещён рядом. Примерьте его на крепление или задайте точное положение в настройках.");
     }
 
     private void RemovePart()
@@ -264,7 +242,8 @@ public partial class Workshop : Control
             Connections = Design.Connections.Where(c => c.From != selected && c.To != selected).ToArray()
         };
         design.Validate(false);
-        Replace(draft with { Design = design }, design.Root.Id);
+        editor.Hide();
+        Replace(draft with { Design = design }, design.Root.Id, true);
         Say("Часть и её соединения удалены из рабочей копии.");
     }
 
@@ -313,6 +292,7 @@ public partial class Workshop : Control
         // Publish stores a deep copy. Keep the library's exact object for the catalog.
         catalogFocus = baseline = draft = updated.Builds[^1];
         title.Text = draft.Id;
+        Overview();
         view.Present(draft, selected);
         Say(ready ? $"Сохранена версия «{Caption(next)}». Она доступна в новом бою." :
             $"Сохранён черновик «{next.Id}». Чтобы взять его в бой, сохраните версию.");
@@ -323,6 +303,7 @@ public partial class Workshop : Control
         confirmOriginal = false;
         message.AddThemeColorOverride("font_color", error ? Red : Teal);
         message.Text = error ? WorkshopNames.Reason(Design, text) : text;
+        message.TooltipText = message.Text;
     }
 
     private T Place<T>(T control, int x, int y, int w, int h) where T : Control

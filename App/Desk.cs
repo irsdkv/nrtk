@@ -527,6 +527,11 @@ public partial class Battle
 
     private void Guide()
     {
+        bool reference = !episode.Finished && view?.Brief is
+            { Role: ActorRole.Operator or ActorRole.Onboard, Directive: not null } &&
+            perspectives[role]!.Program == ProgramSpec.Reference;
+        var hint = reference ? DirectiveHint(view!) : null;
+        var shownRequest = reference && hint == null ? directiveRequest?.Request : null;
         if (roster.Length > 0)
         {
             var row = Selected;
@@ -544,7 +549,7 @@ public partial class Battle
                 Line("Запустите бой. Данные появятся после доставки первого снимка.", Muted);
             if (row.Known)
             {
-                bool compact = view?.Brief is { Role: ActorRole.Operator or ActorRole.Onboard, Directive: not null };
+                bool compact = view?.Brief is { Role: ActorRole.Operator or ActorRole.Onboard, DirectiveRevision: > 0 };
                 if (row.Access || !compact || row.GroundMode == null)
                 {
                     int charges = row.World?.Charges ?? row.Sample!.Charges;
@@ -559,7 +564,7 @@ public partial class Battle
                 }
                 if (row.Sample?.LastResult is { } result)
                 {
-                    bool different = directiveRequest is { Request: var command } &&
+                    bool different = shownRequest is { } command &&
                         (command.Vehicle != row.Vehicle || command.Id != result.CommandId);
                     string status = compact ? CommandStatus(result, different) : CommandAnswer(row.Sample, result);
                     Line(status, result.Accepted ? Teal : Red);
@@ -578,11 +583,18 @@ public partial class Battle
         else if (view.Brief.DirectiveRevision > 0)
         {
             var brief = view.Brief;
-            Line($"Указание №{brief.DirectiveRevision} · {Receipt(brief)}", Teal, true);
-            if (brief.Directive == null) Line("Снято", Teal, true);
-            else if (brief.Role is ActorRole.Operator or ActorRole.Onboard &&
-                perspectives[role]!.Program == ProgramSpec.Reference) DirectiveHint(view, brief.Directive);
-            else Line($"«{brief.Directive.Text}»", Teal, true);
+            string receipt = AnswerFor(brief) is { } decision
+                ? $"последний ответ программы в {At(decision.TimeUs)}" : Receipt(brief);
+            string suffix = brief.Directive == null ? " · Снято\n" : " · ";
+            Line($"Указание №{brief.DirectiveRevision}{suffix}{receipt}", Teal, true);
+            if (hint is { } cue) Line(cue.Text, cue.Color, cue.Strong);
+            else if (shownRequest is { } request)
+            {
+                string target = roster.Length == 0 || request.Vehicle != Selected.Vehicle ? request.Vehicle :
+                    request.Ground == GroundOrder.Stop ? "стоп" : FunctionTitle(request.Function);
+                Line($"Во вводных №{brief.DirectiveRevision} · запрос №{request.Id} в {At(request.IssuedUs)} · {target}", Teal, true);
+            }
+            else if (brief.Directive != null) Line($"«{brief.Directive.Text}»", Teal, true);
         }
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
@@ -688,35 +700,29 @@ public partial class Battle
             $"В снимке ответ на другую команду №{result.CommandId}.", Muted);
     }
 
-    private void DirectiveHint(ActorView actor, ActiveDirective order)
+    private (string Text, Color Color, bool Strong)? DirectiveHint(ActorView actor)
     {
         var phrases = directivePhrases;
         int recognized = phrases.Count(p => p.Syntax == ReferenceSyntax.Command);
         if (phrases.Any(p => p.Syntax == ReferenceSyntax.OutsideMap))
-            Line("Точка вне карты. Текст в «Деталях».", Red, true);
-        else if (phrases.Any(p => p.Syntax == ReferenceSyntax.Invalid))
-            Line("Ошибка формата. Текст в «Деталях».", Red, true);
-        else if (recognized == 0)
-            Line(roster.Length > 0 && Selected.Sample?.Ground != null && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive)
+            return ("Точка вне карты. Текст в «Деталях».", Red, true);
+        if (phrases.Any(p => p.Syntax == ReferenceSyntax.Invalid))
+            return ("Ошибка формата. Текст в «Деталях».", Red, true);
+        if (recognized == 0)
+            return (roster.Length > 0 && Selected.Sample?.Ground != null && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive)
                 ? "В тексте нет команд. Стоп — «Остановись»."
                 : "В тексте нет команд. См. «Детали».", Red, true);
-        else if (recognized < phrases.Count)
-            Line($"Фраз с командами · {recognized} из {phrases.Count}. См. «Детали».", Red, true);
-        else if (phrases.Count == 1 && phrases[0].Phrase.Equals("Жди", StringComparison.OrdinalIgnoreCase))
-            Line("«Жди» · движение может продолжаться.", Muted);
-        else if (phrases.Any(p => p.Phrase.Equals("Без воздействия", StringComparison.OrdinalIgnoreCase)) &&
+        if (recognized < phrases.Count)
+            return ($"Фраз с командами · {recognized} из {phrases.Count}. См. «Детали».", Red, true);
+        if (phrases.Count == 1 && phrases[0].Phrase.Equals("Жди", StringComparison.OrdinalIgnoreCase))
+            return ("«Жди» · движение может продолжаться.", Muted, false);
+        if (phrases.Any(p => p.Phrase.Equals("Без воздействия", StringComparison.OrdinalIgnoreCase)) &&
             AnswerFor(actor.Brief) is { Decision.Reply: { } reply })
-            Line(reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload)
+            return (reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload)
                 ? "В ответе есть запрос на нагрузку."
                 : phrases.Count == 1 ? "«Без воздействия» · нет запроса на нагрузку."
                 : "В ответе нет запроса на нагрузку.", Teal, true);
-        else if (directiveRequest is { Request: var command })
-        {
-            string target = roster.Length == 0 || command.Vehicle != Selected.Vehicle ? command.Vehicle :
-                command.Ground == GroundOrder.Stop ? "стоп" : FunctionTitle(command.Function);
-            Line($"Во вводных №{actor.Brief.DirectiveRevision} · запрос №{command.Id} в {At(command.IssuedUs)} · {target}", Teal, true);
-        }
-        else Line($"«{order.Text}»", Teal, true);
+        return null;
     }
 
     private void SupplyGuide(ActorView recipient, bool showTask)

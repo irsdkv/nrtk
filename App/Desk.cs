@@ -68,6 +68,7 @@ public partial class Battle
             {
                 var actual = episode.AssignmentsFor(machine.Vehicle);
                 var contact = actual.Drive.Actor ?? actual.Payload.Actor ?? actual.Nodes.Actor ??
+                    actual.Camera.Actor ?? actual.Mechanics.Actor ??
                     episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == machine.Vehicle)?.Actor;
                 var profile = episode.Scenario.Actors.FirstOrDefault(a => a.Actor == contact && a.Vehicle == machine.Vehicle);
                 return new VehicleRow(machine.Vehicle, machine.Side, contact, profile?.Local == true,

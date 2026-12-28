@@ -103,6 +103,18 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
     [JsonIgnore] internal bool HoldsSpare => RepairSerial != null &&
         Stage is StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Arrived;
 
+    public string StageLabel(StockKind? kind) => this switch
+    {
+        { Stage: StockStage.Arrived, Service.Handover: true } => "Передача работы",
+        { Stage: StockStage.Arrived, Service.Working: true } => "В работе",
+        { Stage: StockStage.Arrived, Service.Working: false } => "В очереди",
+        { Stage: StockStage.Arrived } when kind is not (StockKind.Light or StockKind.Fuel) => "Доставлено",
+        { Stage: StockStage.Returning, Exchange: not null } => "Возврат снятой детали",
+        { Stage: StockStage.Returned, Exchange: not null } => "Снятая деталь принята",
+        { Stage: StockStage.Used, RepairSerial: not null } => "Ремонт завершён",
+        _ => Label(Stage, kind)
+    };
+
     public static string Label(StockStage stage, StockKind? kind = null) => stage switch
     {
         StockStage.Arrived when kind is StockKind.Light or StockKind.Fuel => "Ожидает загрузки",

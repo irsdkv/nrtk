@@ -4,18 +4,6 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    private static string RequestStage(StockRequest request, StockKind? kind) => request switch
-    {
-        { Stage: StockStage.Arrived, Service.Handover: true } => "Передача работы",
-        { Stage: StockStage.Arrived, Service.Working: true } => "В работе",
-        { Stage: StockStage.Arrived, Service.Working: false } => "В очереди",
-        { Stage: StockStage.Arrived } when kind is not (StockKind.Light or StockKind.Fuel) => "Доставлено",
-        { Stage: StockStage.Returning, Exchange: not null } => "Возврат снятой детали",
-        { Stage: StockStage.Returned, Exchange: not null } => "Снятая деталь принята",
-        { Stage: StockStage.Used, RepairSerial: not null } => "Ремонт завершён",
-        _ => StockRequest.Label(request.Stage, kind)
-    };
-
     private static string SpareStatus(StockView ledger, StockBalance balance)
     {
         var item = balance.Item;
@@ -260,7 +248,7 @@ public partial class Battle
             count.Text = "1";
             id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
             requests = [.. ledger.Requests.Where(r => r.Order.Item == item?.Id).Reverse()];
-            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {RequestStage(r, item?.Kind)}"),
+            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {r.StageLabel(item?.Kind)}"),
                 "Заявок нет", Array.FindIndex(requests, r => r.Order.Id == orderId));
             Render();
         }
@@ -420,7 +408,7 @@ public partial class Battle
             if (request != null)
             {
                 var o = request.Order;
-                Heading($"\n{RequestStage(request, item.Kind)}   ·   {At(request.ChangedUs)}");
+                Heading($"\n{request.StageLabel(item.Kind)}   ·   {At(request.ChangedUs)}");
                 Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
                 if (request.ReturnFrom != null)
                     Line("Машина ещё не выехала. Если склад получит отмену до отправки, она останется на месте.");

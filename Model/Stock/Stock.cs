@@ -142,7 +142,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
         var o = r.Order;
         requests[o.Key] = r;
         journal.Add(r.ChangedUs, "stock", o.Warehouse,
-            $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {StockRequest.Label(r.Stage, Item(o.Item).Kind)} · " +
+            $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {r.StageLabel(Item(o.Item).Kind)} · " +
             $"{r.Remaining}/{o.Quantity} {Item(o.Item).Unit}" + (r.Reason == null ? "" : $" · {r.Reason}"));
         Publish(Item(o.Item));
         if (r.RepairSerial != null) Publish(BenchSlot(o)!);

@@ -206,7 +206,7 @@ public partial class Battle
                 var order = r.Order;
                 var kind = stock.Balances.First(b => b.Item.Id == order.Item).Item.Kind;
                 string work = r.Service?.WorkId ?? order.WorkId ?? order.Item;
-                text.AddText($"{At(r.ChangedUs)}   ·   {work}   ·   {RequestStage(r, kind)}\n");
+                text.AddText($"{At(r.ChangedUs)}   ·   {work}   ·   {r.StageLabel(kind)}\n");
                 text.AddText($"{order.Warehouse}   ·   заявка «{order.Id}»\n");
                 if (r.RepairSerial != null) text.AddText($"Экземпляр для ремонта   ·   {r.RepairSerial}\n");
             }

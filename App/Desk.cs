@@ -427,7 +427,7 @@ public partial class Battle
                 var order = request.Order;
                 var item = side.Stock.Balances.First(b => b.Item.Id == order.Item).Item;
                 records.AddText($"{order.Id}   ·   {request.Author} → {order.Recipient}\n" +
-                    $"{order.Item}   ·   {order.Quantity} {item.Unit}   ·   {RequestStage(request, item.Kind)}\n" +
+                    $"{order.Item}   ·   {order.Quantity} {item.Unit}   ·   {request.StageLabel(item.Kind)}\n" +
                     $"Изменено {At(request.ChangedUs)}" + (request.Reason == null ? "" : $"   ·   {request.Reason}") + "\n\n");
             }
             objective.ScrollToLine(0);
@@ -635,7 +635,7 @@ public partial class Battle
             Line($"Учёт на {At(balance.ObservedUs)} · {order.Warehouse}", Muted);
             Line(request.RepairSerial is { } serial ? $"{order.Item} · ремонт {serial}" :
                 $"{order.Item} · получатель {order.Recipient}");
-            Line($"{RequestStage(request, balance.Item.Kind)} · {At(request.ChangedUs)}", Teal, true);
+            Line($"{request.StageLabel(balance.Item.Kind)} · {At(request.ChangedUs)}", Teal, true);
             if (request.ReturnFrom != null) Line("По отчёту машина ещё не выехала.");
         }
         if (stock.Last is { } last)

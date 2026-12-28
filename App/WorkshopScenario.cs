@@ -230,7 +230,6 @@ public partial class Workshop
         row.AddChild(caption);
         row.AddChild(Text("СБОРКА  /  ВЕРСИЯ", 14, Muted, true));
         row.AddChild(Act("Каталог техники", () => Go(AtlasPage.Catalog)));
-        var builds = ReadyBuilds;
         int number = 0;
         foreach (var v in scenario.Vehicles)
         {
@@ -240,17 +239,8 @@ public partial class Workshop
             label.ClipText = true;
             label.TooltipText = label.Text;
             row.AddChild(label);
-            var pick = Choice(builds.Select(Caption));
-            pick.Name = $"Version{number++}";
+            var pick = BuildPicker($"Version{number++}", v);
             pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            pick.Select(Array.FindIndex(builds, b => b.Id == v.BuildId && b.Version == v.Version));
-            if (pick.Selected < 0) pick.Text = $"Не найдена · {v.BuildId} · в. {v.Version}";
-            pick.TooltipText = pick.Text;
-            pick.ItemSelected += i => UpdatePlan(scenario with
-            {
-                Vehicles = scenario.Vehicles.Select(x => x == v
-                    ? x with { BuildId = builds[i].Id, Version = builds[i].Version } : x).ToArray()
-            });
             row.AddChild(pick);
         }
     }

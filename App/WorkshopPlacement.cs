@@ -26,9 +26,8 @@ public partial class Workshop
     {
         var current = PickVehicle(true);
         var name = current == null ? Entry("Имя экземпляра", "") : null;
-        var builds = ReadyBuilds;
-        var version = SelectField("Сборка и версия", builds.Select(Caption), current == null ? 0 :
-            Array.FindIndex(builds, b => b.Id == current.BuildId && b.Version == current.Version));
+        Build? selectedBuild = null;
+        Labeled("Сборка и версия", BuildPicker("PlacementVersion", current, name, b => selectedBuild = b));
         var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
         var point = Coordinates(current?.Start.Position);
         var heading = Entry("Курс, рад", current?.Start.Heading.ToString() ?? "0");
@@ -47,13 +46,12 @@ public partial class Workshop
         {
             string id = current?.Vehicle ?? name!.Text.Trim();
             if (current == null) CheckAddress(id);
-            if (version.Selected < 0) throw new InvalidDataException("Выберите версию сборки.");
-            var build = builds[version.Selected];
+            if (current == null && selectedBuild == null) throw new InvalidDataException("Выберите версию сборки.");
             if (point() is not { } at || !terrain.Contains(at))
                 throw new InvalidDataException("Укажите обе координаты в пределах карты.");
             var start = new Pose(at, Parse<double>(heading.Text, "Курс"));
-            var vehicle = current == null ? new Placement(id, build.Id, build.Version, start) { Side = Side }
-                : current with { BuildId = build.Id, Version = build.Version, Start = start };
+            var vehicle = current == null ? new Placement(id, selectedBuild!.Id, selectedBuild.Version, start) { Side = Side }
+                : current with { Start = start };
             var next = scenario with { Vehicles = current == null ? [.. scenario.Vehicles, vehicle] :
                 scenario.Vehicles.Select(v => v == current ? vehicle : v).ToArray() };
             if (current == null)
@@ -61,7 +59,7 @@ public partial class Workshop
                 // The compact one-machine goal continues to name only the original machine.
                 next = next with { Goals = scenario.Goals.Select(g => g.Side == Side && g.Vehicles == null
                     ? g with { Vehicles = Fleet } : g).ToArray() };
-                if (radio != null) next = radio(next, vehicle, build);
+                if (radio != null) next = radio(next, vehicle, selectedBuild!);
                 next = next.ExplicitControl();
             }
             placementId = id;

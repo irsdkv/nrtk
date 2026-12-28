@@ -13,6 +13,7 @@ public partial class Workshop
     private string? firstSide;
     private string firstMap = Terrain.Id;
     private Build? catalogFocus;
+    private bool catalogForPlacement;
 
     internal void Enter(AtlasPage destination, AtlasPage origin, bool session, string? side, string map)
     {
@@ -39,16 +40,25 @@ public partial class Workshop
     private void Go(AtlasPage destination)
     {
         if (preflight != null || destination == route[^1]) return;
-        if (route[^1] == AtlasPage.Setup && !FieldsReady()) return;
+        if (route[^1] == AtlasPage.Setup && selection == null && !FieldsReady()) return;
         if (destination is AtlasPage.Home or AtlasPage.Session)
         {
+            if (selection != null && pendingFields)
+            {
+                Go(AtlasPage.Setup);
+                FieldsReady();
+                return;
+            }
+            selection = null;
             trusted.Clear();
             Closed!.Invoke(destination);
             return;
         }
 
         // Returning to a page collapses the detour. Alternating tabs never builds a loop.
-        int index = route.IndexOf(destination);
+        int index = route.LastIndexOf(destination);
+        // A picker returns to this form even when setup itself was opened from the catalog.
+        if (selection != null && index < route.IndexOf(AtlasPage.Setup)) index = -1;
         if (index < 0) route.Add(destination);
         else route.RemoveRange(index + 1, route.Count - index - 1);
         setup.Visible = destination == AtlasPage.Setup;
@@ -58,13 +68,23 @@ public partial class Workshop
         switch (destination)
         {
             case AtlasPage.Setup:
-                Prepare();
+                if (selection == null) Prepare();
+                else
+                {
+                    // Keep the live form, including the name, location and radio of a new placement.
+                    form.FindChild(selection.ButtonName, true, false)?.CallDeferred(Control.MethodName.GrabFocus);
+                    selection = null;
+                }
                 break;
             case AtlasPage.Catalog:
                 // Keep filters, page and compared variant when the user just looked at a build.
-                if (index < 0 || catalogFocus != null)
-                    catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back, focus: catalogFocus);
-                catalogFocus = null;
+                if (index < 0 || catalogFocus != null || catalogForPlacement != (selection != null))
+                {
+                    catalogForPlacement = selection != null;
+                    catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back,
+                        SelectionTarget(), catalogFocus);
+                    catalogFocus = null;
+                }
                 break;
         }
     }
@@ -73,7 +93,7 @@ public partial class Workshop
     {
         Edit(build, isDraft);
         // The catalog is the return address even if it was opened from an older working copy.
-        route.Remove(AtlasPage.Constructor);
+        if (selection == null) route.Remove(AtlasPage.Constructor);
         Go(AtlasPage.Constructor);
     });
 

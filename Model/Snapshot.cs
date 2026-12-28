@@ -178,6 +178,9 @@ public sealed partial class Episode
         ValidatePresence();
         works.Restore(saved.Works);
         RestoreLosses(saved);
+        // An active release keeps the payload unavailable even before a charge is spent.
+        // Restore it before checking flag possession, capture and the final verdict.
+        RestoreEffects(saved);
         SetResults(saved.Results);
         transport.Restore(saved.Transport);
         ValidateWork();
@@ -186,6 +189,10 @@ public sealed partial class Episode
         if (EndedEarly && !actualResults.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
             Finished && !actualResults.SequenceEqual(Scenario.Goals.Select(Evaluate)))
             throw new InvalidDataException("Итоги не соответствуют состоянию завершённого боя.");
+    }
+
+    private void RestoreEffects(SavedBattle saved)
+    {
         // A receipt proves admission. A timed delivery has already spent its load,
         // whereas a prepared operation still needs its device and stock.
         var pending = new HashSet<long>();

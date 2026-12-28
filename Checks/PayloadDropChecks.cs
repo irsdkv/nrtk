@@ -21,6 +21,8 @@ static class PayloadDropChecks
         Episode Start(int charges = 1) => Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])),
             Scenario.Write(scenario with { Vehicles = [scenario.Vehicles[0] with { Charges = charges }, scenario.Vehicles[1]] }));
 
+        SaveDuringRelease(scenario, new(2, [carrier, basis]));
+
         const string order = "Сбрось payload / Метка";
         var operatorProfile = actor with { FieldTarget = null, Directive = new(order) };
         Episode Directed(ActorProfile profile) => Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])),
@@ -126,6 +128,48 @@ static class PayloadDropChecks
         empty.RunToEnd();
         Check.That(empty.Loose(id).Length == 0 && empty.Fields.Zones.Count == 0 &&
             empty.Inspect(id).Design.LoadKg == initial.Design.LoadKg, "Empty stock cannot create a free effect or mass change.");
+    }
+
+    private static void SaveDuringRelease(Scenario scenario, Catalog catalog)
+    {
+        var carrier = scenario.Vehicles[0] with { Charges = 1 };
+        var area = scenario.Goals[0] with { Center = carrier.Start.Position, RadiusM = 2 };
+        var defense = scenario.Goals[1] with { Center = area.Center, RadiusM = 2 };
+        var plan = scenario with { Vehicles = [carrier, scenario.Vehicles[1]] };
+        var contest = plan with { EndWhen = area.Side, Goals = [scenario.Goals[0], defense] };
+        foreach (var setup in new[]
+        {
+            plan with { DurationUs = 3_000_000, Goals = [area, scenario.Goals[1]] },
+            contest with { Contest = new(BattleKind.Position, 6) },
+            contest with { Contest = new(BattleKind.Flag) }
+        })
+        {
+            using var run = Episode.Load(Scenario.Write(catalog), Scenario.Write(setup));
+            run.Advance(3);
+            Check.That(run.Inspect(carrier.Vehicle).Mechanics.Active is { PartId: "first" } &&
+                run.Machines[0].Charges == 1 && !run.Machines[0].Payload, "Still attached, but unavailable during release.");
+            if (setup.Contest == null)
+                Check.That(run.Finished && !run.Results[0].Achieved && run.Results[0].Reason.Contains("Сброс занят"),
+                    "The deadline falls inside the slide travel.");
+            else
+                Check.That(!run.Finished && run.Contest is { HeldUs: 0, Flag: null or FlagState.Dropped },
+                    "The releasing carrier cannot hold the position or keep the flag.");
+
+            string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.nrtk");
+            try
+            {
+                run.Save(path);
+                using var restored = Episode.LoadSave(path);
+                Check.That(run.Snapshot() == restored.Snapshot(), "Restore the exact mid-release objective state.");
+                if (!run.Finished)
+                {
+                    run.RunToEnd();
+                    restored.RunToEnd();
+                    Check.That(run.Snapshot() == restored.Snapshot(), "Resume capture or flag play without replaying a release.");
+                }
+            }
+            finally { File.Delete(path); }
+        }
     }
 
     // Use the same moving support and clearance as the mechanical drop checks.

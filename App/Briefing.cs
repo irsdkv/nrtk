@@ -160,7 +160,9 @@ public partial class Battle
         status.Name = "EditStatus";
         bool reference = writable && program == ProgramSpec.Reference;
         bool stop = reference && roster.Length > 0 && CanSuggestStop(actor, Selected);
-        if (reference && (controlsPayload || stop))
+        bool examples = reference && (controlsPayload || stop);
+        bool canInsert = examples && ReferenceHints.CanName(Selected.Vehicle);
+        if (examples)
         {
             CaptionAt("Вставить в текст", x, 290, 149, 40, Ink);
             if (controlsPayload) Example("Example", "Без воздействия", 618, 184);
@@ -193,12 +195,13 @@ public partial class Battle
             });
             insert.Name = name;
             Paint(insert, AtlasUi.Pale, Ink);
-            insert.Disabled = !ReferenceHints.CanName(vehicle);
-            insert.TooltipText = insert.Disabled ? "Имя машины нельзя вставить в команду." :
+            insert.Disabled = !canInsert;
+            insert.TooltipText = insert.Disabled ? ReferenceHints.VehicleNameWarning :
                 $"Вставить «{phrase}» для «{vehicle}» без передачи программе";
         }
 
-        string hintText = stop ? "«Остановись» запрашивает остановку. «Жди» оставляет принятый маршрут в силе." :
+        string hintText = examples && !canInsert ? ReferenceHints.VehicleNameWarning :
+            stop ? "«Остановись» запрашивает остановку. «Жди» оставляет принятый маршрут в силе." :
             reference && controlsPayload ? "«Без воздействия» запрещает применение нагрузки. Движение может продолжаться." :
             "Текст меняет вводные этого участника. Решение принимает его программа.";
         var hint = writable ? CaptionAt(hintText, x, 332, width, 46, Muted, 15) : null;
@@ -435,7 +438,7 @@ public partial class Battle
         }
         if (!ReferenceHints.CanName(vehicle))
         {
-            info.AddText("Имя машины нельзя вставить в команду.\n");
+            info.AddText(ReferenceHints.VehicleNameWarning + "\n");
             return;
         }
         if (actor.Feeds.Length > 1)

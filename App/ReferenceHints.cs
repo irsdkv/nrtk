@@ -59,6 +59,8 @@ internal static class ReferenceHints
         return $"{count} Выполнение зависит от условий и прав.";
     }
 
+    internal const string VehicleNameWarning = "Имя машины не подходит для команд.";
+
     internal static bool CanName(string name) =>
         name.Trim() == name && name.IndexOfAny([';', '\n', '\r']) < 0;
 

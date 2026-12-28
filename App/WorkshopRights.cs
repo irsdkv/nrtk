@@ -54,7 +54,9 @@ public partial class Workshop
                 if (holder.Role is not (ActorRole.Operator or ActorRole.Onboard))
                     Note("Контрольная программа подаёт команды машине только в роли оператора или бортового актора.");
                 else if (holder.Vehicle != vehicle)
-                    Note($"Для выбора этой машины укажите контрольной программе «Машина {vehicle}» и подключите телеметрию.");
+                    Note(ReferenceHints.CanName(vehicle)
+                        ? $"Для выбора этой машины укажите контрольной программе «Машина {vehicle}» и подключите телеметрию."
+                        : ReferenceHints.VehicleNameWarning);
             }
         }
         readPlan = () =>

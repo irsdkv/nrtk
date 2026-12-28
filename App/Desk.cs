@@ -628,7 +628,9 @@ public partial class Battle
             if (perspectives.Length > 1) Line(NextRoleHint(), Teal);
         }
         else if (controls && roster.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference)
-            Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
+            Line("Выбор меняет только просмотр. " + (ReferenceHints.CanName(Selected.Vehicle)
+                ? $"В указании задайте «Машина {Selected.Vehicle}» и действие."
+                : ReferenceHints.VehicleNameWarning), Muted);
         else if (view.Brief.InitialInfo.Length > 0)
             Line(perspectives[role]!.Program.AcceptsText
                 ? "Откройте «Дать указание», чтобы прочитать вводные целиком."
@@ -721,9 +723,14 @@ public partial class Battle
         if (phrases.Any(p => p.Syntax == ReferenceSyntax.Invalid))
             return ("Ошибка формата. " + (wait ?? "Текст в «Деталях»."), Red, true);
         if (recognized == 0)
-            return (roster.Length > 0 && Selected.Sample?.Ground != null && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive)
-                ? "В тексте нет команд. Стоп — «Остановись»."
-                : "В тексте нет команд. См. «Детали».", Red, true);
+        {
+            if (roster.Length == 0 || Selected.Sample?.Ground == null || !ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive))
+                return ("В тексте нет команд. См. «Детали».", Red, true);
+            if (!ReferenceHints.CanName(Selected.Vehicle))
+                return ("Нет команд. " + ReferenceHints.VehicleNameWarning, Red, true);
+            return (roster.Length > 1 ? "Нет команд. Вставьте «Остановись» кнопкой."
+                : "В тексте нет команд. Стоп — «Остановись».", Red, true);
+        }
         if (recognized < phrases.Count)
             return ($"Распознано {recognized} из {phrases.Count}. " + (wait ?? "См. «Детали»."), Red, true);
         if (wait != null && directiveRequest == null)

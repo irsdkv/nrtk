@@ -48,6 +48,7 @@ public partial class Workshop
         {
             var hits = GetChildren().OfType<Button>().Reverse()
                 .Where(b => b.GetRect().HasPoint(atPosition)).Select(b => b.TooltipText).ToList();
+            hits.InsertRange(Math.Min(2, hits.Count), FeatureHints(atPosition));
             var lines = hits.Take(6).ToList();
             if (hits.Count > lines.Count) lines.Add($"Ещё отметок · {hits.Count - lines.Count}");
             if (Proposal is { } point && MapPixel(Terrain, Size, point).DistanceTo(atPosition) <= 19)

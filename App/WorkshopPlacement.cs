@@ -51,6 +51,8 @@ public partial class Workshop
             sides.AddChild(sideLabel);
         }
         Hint("Квадрат — резерв." + (scenario.Goals.Any(scenario.UsesGoalArea) ? " Пунктир — зона цели." : ""));
+        var legend = map.ShowFeatures(scenario);
+        if (legend != "") Hint(legend);
         if (current?.Mount is { } mount)
             Hint($"✓ Носитель «{mount.Carrier}». Точка и курс действуют без крепления. Смещение — в «Старт с носителя».");
         else if (current != null)

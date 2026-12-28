@@ -160,8 +160,13 @@ public partial class Battle
             {
                 var known = episode.View(actor.Actor);
                 void Line(string value) => text.AddText(value + "\n");
-                string reason = survival ? SurvivalVerdict(goal, report.Outcome) : report.Outcome.Reason;
-                ContestFacts(contest.Kind, reason, known.Map!.DurationUs, Heading, Line);
+                if (workshop?.QuickDefenseStart(episode) is { } start)
+                    QuickDefenseFacts(goal, report.Outcome, start, Heading, Line);
+                else
+                {
+                    string reason = survival ? SurvivalVerdict(goal, report.Outcome) : report.Outcome.Reason;
+                    ContestFacts(contest.Kind, reason, known.Map!.DurationUs, Heading, Line);
+                }
                 if (survival)
                 {
                     Line("Значок машины на карте не подтверждает, что она уцелела.");

@@ -53,6 +53,22 @@ public partial class Battle
         line("Каждая деталь учитывается один раз, если её впервые вывел из строя противник. Людей и их труд в кредитах не оценивают. Стоимость потерь не определяет победу.");
     }
 
+    private void QuickDefenseFacts(GoalBrief goal, Outcome outcome, (long Cost, string Roster) start,
+        Action<string> title, Action<string> line)
+    {
+        var plan = episode.Scenario;
+        var score = episode.PlayerScore!;
+        line(outcome.Achieved
+            ? $"Судья   ·   Уцелела хотя бы одна защищаемая платформа. Атака не удержала круг {goal.Contest!.CaptureSeconds} с подряд без защитников."
+            : SurvivalVerdict(goal, outcome));
+        title($"Время сопротивления   ·   {Seconds(episode.NowUs)} из {Seconds(plan.DurationUs)}");
+        title($"Смета обороны на старте   ·   {start.Cost} из {plan.Budget!.Limit} кр.");
+        line($"Потери атаки   ·   {score.Destroyed} кр.      Потери обороны   ·   {score.Lost} кр.");
+        line(start.Roster);
+        line("В круге на земле нужен рабочий привод. Оружие не требуется.");
+        line("Заряды и топливо входят только в смету. Потери — стоимость деталей, которые впервые вывел из строя противник. Каждую считаем один раз. Людей и труд не оцениваем. Стоимость потерь не определяет победителя.");
+    }
+
     private void CaptureTimeline(BattleKind kind, string? actor, Action<string> title, Action<string> line)
     {
         if (kind is not (BattleKind.Position or BattleKind.Endurance)) return;
@@ -96,5 +112,22 @@ public partial class Battle
         bool old = actor.NowUs - sample.SampleUs >= actor.Assignment!.MaxAgeUs;
         return $"{sample.Vehicle}   ·   замер {Seconds(sample.SampleUs)}   ·   получено {Seconds(received.Value)}" +
             (old ? "   ·   устарел" : "");
+    }
+}
+
+public partial class Workshop
+{
+    internal (long Cost, string Roster)? QuickDefenseStart(Episode played)
+    {
+        if (!IsQuickDefense(played)) return null;
+        // The draft may already be different. Use the lineup and catalog that launched the match.
+        var plan = played.Scenario;
+        string side = plan.Budget!.Side;
+        var roster = plan.Vehicles.Where(v => v.Side == side).Select(v =>
+        {
+            var model = supplied.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version);
+            return $"{v.Vehicle} — {model.Origin!.Name}";
+        });
+        return (Prices.Quote(plan, supplied, side).Total, string.Join(" · ", roster));
     }
 }

@@ -55,7 +55,7 @@ public partial class Battle
         if (episode.Finished)
         {
             var outcome = episode.Results.Single(o => o.Side == goal.Side);
-            title = $"{roleName}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}   ·   {At(episode.NowUs)}";
+            title = $"{roleName}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}   ·   {Seconds(episode.NowUs)}";
             detail = outcome.Reason;
         }
         else

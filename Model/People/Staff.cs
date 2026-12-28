@@ -96,8 +96,12 @@ internal sealed partial class Staff
             }
         }
         foreach (var f in functions)
+        {
+            if (f.Actor != null && s.Stock.Any(i => i?.Kind == StockKind.Person && i.Id == f.Actor))
+                throw new InvalidDataException($"«{f.Actor}» в резерве. Сначала освободите начальные назначения.");
             if (f.Actor != null && s.People.Any(p => p.Id == f.Actor && !p.Operator))
                 throw new InvalidDataException($"Для управления требуется квалификация оператора у «{f.Actor}».");
+        }
     }
 
     public Staff(Scenario scenario, Journal journal, Func<long> now, IEnumerable<string>? reserved = null)
@@ -189,7 +193,7 @@ internal sealed partial class Staff
         return now() / scenario.IntervalUs % cycles == 0;
     }
 
-    public bool CanAct(string actor) => people[actor].Data is
+    public bool CanAct(string actor) => !Absent(actor) && people[actor].Data is
         { Duty: Duty.Waiting or Duty.Working, Job: null };
 
     public void Assigned(string? actor, int delta, bool initial = false)
@@ -225,7 +229,8 @@ internal sealed partial class Staff
     {
         var p = people[actor];
         if (!p.Profile.Operator) return "Нет квалификации оператора";
-        if (p.Duties != 0 || p.Data.Duty != Duty.Waiting || p.Rest != null && now() + durationUs >= p.Rest.StartUs)
+        if (Absent(actor) || p.Duties != 0 || p.Data.Duty != Duty.Waiting ||
+            p.Rest != null && now() + durationUs >= p.Rest.StartUs)
             return "Кандидат занят, отдыхает или недоступен";
         p.Data = p.Data with { Job = Shift };
         Refresh(p);

@@ -2,10 +2,13 @@ namespace Nrtk;
 
 internal sealed partial class Staff
 {
+    public bool Absent(string id) => people.TryGetValue(id, out var p) &&
+        (p.Data.InStock || p.Data.Reservation != null);
+
     public bool Available(string id) => people[id].Data is
         { Duty: Duty.Waiting, InStock: true, Reservation: null };
 
-    public bool CanReturn(string id) => people[id].Data is
+    public bool CanReturn(string id) => people[id].Duties == 0 && people[id].Data is
         { Duty: Duty.Waiting, InStock: false, Reservation: null };
 
     public bool Lost(string id) => people[id].Data.LostUs != null;
@@ -20,7 +23,7 @@ internal sealed partial class Staff
     public void Depart(string id)
     {
         var p = people[id];
-        if (p.Data.Vehicle == null) return; // Recalled before handover.
+        if (p.Data.Vehicle == null) return; // Off-map post or recalled before boarding.
         p.Data = p.Data with { Vehicle = null };
         Refresh(p, force: true);
     }

@@ -28,6 +28,11 @@ public sealed partial record Scenario
             if (route.Warehouse != item.Warehouse || item.Kind != StockKind.Equipment &&
                 WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != to)) continue;
             if (route.Carrier != null && catalog.CargoKg(item) <= 0) continue;
+            if (OperatorPost(item))
+            {
+                if (to == item.Id) yield return to;
+                continue;
+            }
             if (item.Kind is StockKind.Person or StockKind.Fuel or StockKind.Light)
             {
                 if (Vehicles.FirstOrDefault(v => v.Vehicle == to) is not { } v) continue;

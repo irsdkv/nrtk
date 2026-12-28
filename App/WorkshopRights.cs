@@ -32,6 +32,8 @@ public partial class Workshop
         {
             var updated = ReadGrants(edits);
             var target = assigned.Selected == 0 ? null : people[assigned.Selected - 1];
+            if (target != null && InStaffReserve(target))
+                throw new InvalidDataException("Оператор в резерве. Передайте ему управление после прибытия.");
             if (target != null && !updated.Permissions.Any(p => p.Allowed &&
                 p.Key == new PermissionKey(target, PermissionKind.Candidate, vehicle, kind)))
                 throw new InvalidDataException($"Разрешите допуск к назначению для «{target}» или смените управляющего.");

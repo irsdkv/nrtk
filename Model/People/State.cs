@@ -40,6 +40,7 @@ internal sealed partial class Staff
                     if (!p.Profile.Operator) throw Invalid();
                     p.Controls++;
                 }
+            if (Absent(s.Id) && (p.Duties != 0 || p.AttentionUntilUs != 0)) throw Invalid();
             bool preparing = shifts.Any(q => q.Request.Candidate == s.Id) && s.LostUs == null;
             if (preparing && (s.Job != Shift || !p.Profile.Operator) ||
                 !preparing && s.Job != null && (!p.Profile.Technician || s.Job == Shift) ||

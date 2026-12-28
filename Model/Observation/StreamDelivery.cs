@@ -42,7 +42,7 @@ public sealed partial class Episode
         ObservationSlice? live = null;
         foreach (var receiver in Scenario.Actors)
         {
-            if (KnowledgeOf(receiver.Actor).Access(source) is not { } access) continue;
+            if (staff.Absent(receiver.Actor) || KnowledgeOf(receiver.Actor).Access(source) is not { } access) continue;
             bool local = Local(receiver.Actor, source);
             string actor = receiver.Actor;
             if (access.Telemetry)

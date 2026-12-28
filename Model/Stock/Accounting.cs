@@ -48,7 +48,8 @@ internal sealed partial class Stock
     {
         foreach (var p in scenario.Permissions)
             if (p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == item.Warehouse && p.Key.Scope == item.Scope &&
-                (actor == null || p.Key.Actor == actor) && allowed(p.Key) && local(p.Key.Actor, item.Warehouse))
+                (actor == null || p.Key.Actor == actor) && !staff.Absent(p.Key.Actor) &&
+                allowed(p.Key) && local(p.Key.Actor, item.Warehouse))
                 Learn(p.Key.Actor, Report(item));
     }
 
@@ -70,13 +71,13 @@ internal sealed partial class Stock
             {
                 StockKind.Equipment => item.Quantity == 1 && s.Vehicles.Any(v => v.Vehicle == item.Id &&
                     s.SideOf(v.Vehicle) == board.Side),
-                StockKind.Person => item.Quantity == 1 && s.ReserveTechnicians(board.Side).Contains(item.Id),
+                StockKind.Person => item.Quantity == 1 && s.ReservePersonnel(board.Side).Contains(item.Id),
                 StockKind.Module or StockKind.Battery => item.Quantity == 1 && item.Spare is { } spare &&
                     Valid(spare) && serials.Add(spare.Serial),
                 _ => true
             };
             if (!valid && item.Kind == StockKind.Person)
-                throw new InvalidDataException($"«{item.Id}» · для резерва нужен один техник своей стороны вне карты без актора.");
+                throw new InvalidDataException($"«{item.Id}» · для резерва нужен сотрудник своей стороны вне карты — техник без актора или свободный удалённый оператор.");
             if (!valid || (item.Kind is StockKind.Module or StockKind.Battery) != (item.Spare != null))
                 throw new InvalidDataException($"Проверьте экземпляр в резерве «{item.Id}», его состояние и принадлежность.");
         }
@@ -126,7 +127,8 @@ internal sealed partial class Stock
             if (person.Reservation != (delivered ? null : order?.Order.Id) ||
                 (order?.Stage != StockStage.Returning && person.InStock == delivered) ||
                 (person.LostUs != null) != (order?.Stage == StockStage.Used) ||
-                person.Vehicle != (delivered || waiting ? order!.Order.Recipient : null))
+                person.Vehicle != ((delivered || waiting) && !scenario.OperatorPost(items[person.Id])
+                    ? order!.Order.Recipient : null))
                 throw Damage();
         }
         foreach (var (actor, view) in state.Knowledge)

@@ -7,9 +7,21 @@ public sealed partial record Scenario
 {
     public StockItem[] Stock { get; init; } = [];
 
-    public IEnumerable<string> ReserveTechnicians(string side) =>
-        People.Where(p => p.Side == side && p.Technician && p.Vehicle == null &&
-            !Actors.Any(a => a.Actor == p.Id)).Select(p => p.Id);
+    public IEnumerable<string> ReservePersonnel(string side)
+    {
+        foreach (var p in Personnel())
+        {
+            if (p.Side != side || p.Vehicle != null) continue;
+            var actor = Actors.FirstOrDefault(a => a.Actor == p.Id);
+            if (actor == null ? p.Technician : p.Operator && actor.Human && !actor.Local &&
+                actor.InitialTasks.Length == 0 && !Functions.Any(f => f.Actor == p.Id))
+                yield return p.Id;
+        }
+    }
+
+    // A remote operator reports to their own post. Only a technician boards a vehicle.
+    internal bool OperatorPost(StockItem item) =>
+        item.Kind == StockKind.Person && Actors.Any(a => a.Actor == item.Id);
 }
 
 public enum StockKind { Equipment, Module, Battery, Light, Consumable, Fuel, Person }
@@ -37,7 +49,7 @@ public sealed record StockItem(string Id, string Warehouse, string Scope, StockK
         StockKind.Light => "Освещение",
         StockKind.Consumable => "Материалы",
         StockKind.Fuel => "Топливо",
-        StockKind.Person => "Техник",
+        StockKind.Person => "Сотрудник",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }

@@ -73,6 +73,11 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             if (item.Kind == StockKind.Person && stock.RecordLoss(request)) continue;
             if (item.Kind == StockKind.Person && request.Stage == StockStage.Arrived)
             {
+                if (scenario.OperatorPost(item))
+                {
+                    stock.Ready(o.Key);
+                    continue;
+                }
                 var recipient = unit(o.Recipient);
                 if (recipient.Present && !recipient.Payload.Destroyed(recipient.Design.Root.Id))
                     stock.Ready(o.Key);

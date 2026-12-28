@@ -182,7 +182,7 @@ public sealed partial class Episode
         else
         {
             delivery.Advance();
-            board.RunDue(NowUs);
+            board.RunDue(NowUs, staff.Absent);
         }
     }
 
@@ -201,6 +201,9 @@ public sealed partial class Episode
             if (body.PermissionChange?.Key.Kind == PermissionKind.IssueStock) stock.Refresh(body.PermissionChange.Key);
             return result;
         }
+        // A named inbox can still receive mail. Do not feed a vacant post in-flight readings or reports.
+        if (staff.Absent(recipient) && (body.Reading != null || body.Live != null ||
+            body.Revision != null || body.StockReport != null)) return null;
         if (body.Stock != null || body.StockQuery != null || body.StockReport != null) return ReceiveStock(message, recipient);
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)

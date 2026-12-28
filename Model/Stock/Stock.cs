@@ -46,6 +46,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     {
         string? side = scenario.Boards.FirstOrDefault(b => b.Address == order.Warehouse)?.Side;
         if (side == null) return false;
+        if (scenario.OperatorPost(item)) return order.Recipient == item.Id;
         if (scenario.Vehicles.Any(v => v.Vehicle == order.Recipient && scenario.SideOf(v.Vehicle) == side)) return true;
         return item.Kind != StockKind.Person && (order.Recipient == order.Warehouse ||
             scenario.Actors.Any(a => a.Actor == order.Recipient && a.Side == side));
@@ -134,9 +135,14 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     public void Ready(StockRef key)
     {
         var r = At(key, StockStage.Arrived);
-        if (Item(r.Order.Item).Kind == StockKind.Person)
-            staff.Activate(r.Order.Item, r.Order.Id, r.Order.Recipient);
+        var item = Item(r.Order.Item);
+        bool remote = scenario.OperatorPost(item);
+        if (item.Kind == StockKind.Person)
+            staff.Activate(item.Id, r.Order.Id, remote ? null : r.Order.Recipient);
         Move(r, StockStage.Ready);
+        if (remote)
+            foreach (var other in items.Values)
+                if (other != item) Publish(other, item.Id);
     }
 
     public bool RecordLoss(StockRequest request)

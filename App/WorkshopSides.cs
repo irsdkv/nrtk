@@ -142,6 +142,8 @@ public partial class Workshop
                 CruiseAltitudeM = plan.Selected > 0 ? flights[plan.Selected - 1].Altitude : a.CruiseAltitudeM,
                 CanDrive = false, CanUsePayload = false, CanManageNodes = false
             };
+            if (InStaffReserve(id) && (!next.Human || next.Local))
+                throw new InvalidDataException("Для смены исполнителя сначала исключите оператора из запасов.");
             Operators.Validate(next);
             var port = onboard ? scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(vehicle) == true)
                 : terminal is { Selected: > 0 } ? stations[terminal.Selected - 1] : null;
@@ -209,6 +211,7 @@ public partial class Workshop
     private void RemoveActor(ActorProfile actor)
     {
         string id = actor.Actor;
+        if (InStaffReserve(id)) throw new InvalidDataException("Сначала исключите оператора из запасов.");
         if (scenario.Actors.Any(a => a != actor && a.InitialTasks.Any(t => t.Author == id)))
             throw new InvalidDataException("Сначала измените автора задач, выданных этим актором.");
         if (scenario.Deliveries.FirstOrDefault(d => d.Author == id || d.Order.Recipient == id) is { } delivery)
@@ -245,6 +248,11 @@ public partial class Workshop
 
     private void Tasks(ActorProfile a)
     {
+        if (InStaffReserve(a.Actor))
+        {
+            Note("Оператор в резерве. Поручить ему задачу можно после прибытия.");
+            return;
+        }
         var all = a.InitialTasks;
         var task = all.FirstOrDefault(t => t.Id == taskId) ?? (taskId == "" ? null : all.FirstOrDefault());
         form.AddChild(Navigate("Task", [.. all.Select(t => $"{t.Id}  ·  {t.Text}"), "+ Новая задача"],

@@ -108,11 +108,11 @@ internal sealed class Board
             NextUs = Math.Min(NextUs, nowUs - nowUs % sub.IntervalUs + sub.IntervalUs);
     }
 
-    public void RunDue(long nowUs)
+    public void RunDue(long nowUs, Func<string, bool>? absent = null)
     {
         if (nowUs < NextUs) return;
         foreach (var sub in subscriptions)
-            if (nowUs % sub.IntervalUs == 0) Read(sub.Actor, sub.Scope);
+            if (nowUs % sub.IntervalUs == 0 && absent?.Invoke(sub.Actor) != true) Read(sub.Actor, sub.Scope);
         Schedule(nowUs);
     }
 

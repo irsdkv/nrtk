@@ -77,6 +77,7 @@ public sealed partial class Episode
         bool Can(PermissionKind kind) => Allowed(new(sender, kind, order.Recipient));
         var reason = order.Operation != TaskOperation.Complete && !Can(PermissionKind.AssignTask)
             ? "Нет права ставить задачи"
+            : staff.Absent(order.Recipient) ? "Сотрудник в резерве или в пути"
             : KnowledgeOf(order.Recipient).ApplyTask(sender, order, NowUs, Can(PermissionKind.AmendOthers));
         if (reason == null) staff.TaskChanged(order.Recipient, order.Operation);
         string operation = order.Operation switch

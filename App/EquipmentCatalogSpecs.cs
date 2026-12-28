@@ -5,6 +5,16 @@ namespace Nrtk;
 
 internal partial class EquipmentCatalog
 {
+    // Fitted and fully loaded limits before terrain and power constraints.
+    internal static (double Fitted, double Full) SpeedLimits(Build build)
+    {
+        var limit = (build.Flight?.Wing ?? build.Flight?.Hover)?.Fast.Speed ??
+            new AirValue(build.Drive.SpeedMps, build.Drive.FullSpeedMps ?? build.Drive.SpeedMps);
+        var design = build.Design;
+        double load = design.CapacityKg > 0 ? design.LoadKg / design.CapacityKg : 0;
+        return (limit.At(load), limit.Full);
+    }
+
     // Only original field presets have an authored cargo allowance and reference duty.
     // Mounted equipment is already included in their mass, but still loads the drive.
     private sealed class Specs(Build build)
@@ -20,16 +30,13 @@ internal partial class EquipmentCatalog
         public string? Trailer => design.Parts.FirstOrDefault(p => p.Parent == design.Root.Id && design.Towed(p.Id))
             is { } tow ? $"{design.MassKg(tow.Id):0.###}" : null;
 
-        // Speed envelope at the fitted load and at full load, before terrain and power limits.
         public string? Speed
         {
             get
             {
                 if (design.Owner(FunctionKind.Drive) == null) return null;
-                var limit = (build.Flight?.Wing ?? build.Flight?.Hover)?.Fast.Speed ??
-                    new AirValue(build.Drive.SpeedMps, build.Drive.FullSpeedMps ?? build.Drive.SpeedMps);
-                double load = design.CapacityKg > 0 ? design.LoadKg / design.CapacityKg : 0;
-                return Preset.CapacityKg > 0 ? $"{limit.At(load):0.##} → {limit.Full:0.##}" : $"{limit.At(load):0.##}";
+                var (fitted, full) = SpeedLimits(build);
+                return Preset.CapacityKg > 0 ? $"{fitted:0.##} → {full:0.##}" : $"{fitted:0.##}";
             }
         }
     }

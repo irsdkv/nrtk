@@ -99,8 +99,35 @@ public partial class Workshop
             Preview(next);
             return;
         }
+        var previous = draft;
+        var before = report;
         Replace(next, selected, page == 0 ? PropertiesUndo(next) : new("настройки", SettingsSubject()));
-        Say(report.Problem ?? "Изменения применены к рабочей копии. Сохраните её в каталоге.", report.Problem != null);
+        if (report.Problem != null) Say(report.Problem, true);
+        else if (page == 0 && MassChange(previous, before) is { } change) Say(change, untilEdit: true);
+        else Say("Изменения применены к рабочей копии. Сохраните её в каталоге.");
+    }
+
+    private string? MassChange(Build previous, WorkshopAssessment before)
+    {
+        static string Change(double from, double to) => Amount(from) == Amount(to)
+            ? Kg(to) : $"{Amount(from)} → {Kg(to)}";
+
+        if (before.MassKg == report.MassKg && before.FreeKg == report.FreeKg)
+        {
+            double old = previous.Design.Get(selected).Profile.MassKg;
+            if (old == Current.Profile.MassKg) return null;
+            return $"Масса узла {Change(old, Current.Profile.MassKg)}. Масса машины и запас по массе не изменились.";
+        }
+
+        string result = $"Масса машины {Change(before.MassKg, report.MassKg)} · запас {Change(before.FreeKg, report.FreeKg)}";
+        static bool CanDrive(WorkshopAssessment state) =>
+            state.Functions.Any(f => f.Function == FunctionKind.Drive && f.Problem == null);
+        if (draft.Flight != null || !CanDrive(before) || !CanDrive(report)) return result;
+
+        string was = Amount(EquipmentCatalog.SpeedLimits(previous).Fitted);
+        string now = Amount(EquipmentCatalog.SpeedLimits(draft).Fitted);
+        return was == now ? result : result +
+            $"\nПредел скорости по загрузке {was} → {now} м/с.\nВ бою влияют также грунт и доступная мощность.";
     }
 
     private string SettingsSubject()
@@ -235,17 +262,24 @@ public partial class Workshop
         id.AddThemeColorOverride("font_uneditable_color", Ink);
         fields.AddChild(id);
         var mass = Number("Масса, кг > 0", p.MassKg);
+        Hint(p.Functions.Contains(FunctionKind.Camera)
+            ? "От массы не зависят дальность камеры, защита и цена. Загрузка может влиять на скорость и расход энергии."
+            : "От массы не зависят защита и цена. Загрузка может влиять на скорость и расход энергии.");
         var length = Number("Длина, м > 0", p.LengthM);
         var width = Number("Ширина, м > 0", p.WidthM);
         var height = Number("Высота, м > 0", p.HeightM);
+        Hint("Габариты влияют на выбор крепления и столкновения.");
         var color = new ColorPickerButton { Color = Color.FromString(p.Skin, Teal), EditAlpha = false, CustomMinimumSize = new(0, 30) };
         color.ColorChanged += _ => Changed();
         Hint("Цвет скина не влияет на свойства");
         fields.AddChild(color);
         var capacity = Current == Design.Root ? Number("Доп. нагрузка, кг ≥ 0", Design.CapacityKg) : null;
         var tow = Current != Design.Root ? Number("Буксировка, Дж/м ≥ 0", p.TowJoulesPerMeter) : null;
+        Hint(Current == Design.Root
+            ? "Лимит массы съёмных узлов и груза влияет на цену платформы."
+            : "Расход энергии на метр пути, когда этот узел буксируют.");
         var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", Design.Included.Contains(selected));
-        Hint($"Опорная масса   {Kg(Design.ReferenceKg)}. Масса постоянных частей входит в неё один раз.");
+        Hint($"Опорная масса · {Kg(Design.ReferenceKg)}. Постоянные узлы входят в массу машины и не расходуют запас для груза.");
         return () =>
         {
             var next = Update(p with { Name = name.Text.Trim(), MassKg = mass(), LengthM = length(), WidthM = width(),

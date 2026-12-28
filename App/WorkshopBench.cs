@@ -160,6 +160,7 @@ public partial class Workshop
         {
             if (!Clean()) { section.Select(page); return; }
             ShowPage((int)i);
+            SettingsGuide();
         };
         AtlasUi.Place(editor, scroll, 0, 93, 336, 440);
         scroll.AddChild(fields);
@@ -178,7 +179,14 @@ public partial class Workshop
         editor.Show();
         card.Hide();
         actions.Hide();
-        Say("Выберите раздел настройки. Правки относятся только к рабочей копии.");
+        SettingsGuide();
+    }
+
+    private void SettingsGuide()
+    {
+        Say(page == 0
+            ? "Вы задаёте игровые свойства этого узла в рабочей копии. Чтобы добавить другой узел из каталога, выберите «+ Модуль»."
+            : "Выберите раздел настройки. Правки относятся только к рабочей копии.");
     }
 
     private void CloseDetails()

@@ -49,6 +49,12 @@ static class ActorsChecks
             [(_, ReferenceSyntax.Text), (_, ReferenceSyntax.Command), (_, ReferenceSyntax.Invalid)],
             "The built-in program recognizes whole instructions, keeps free text and flags an invalid route.");
 
+        const string route = "К точке 200 80; Задним ходом к точке 160 0; К точке X Y; заметка";
+        Check.That(ReferenceProgram.Preview(route, new Terrain(Terrain.City)) is
+            [(_, ReferenceSyntax.OutsideMap), (_, ReferenceSyntax.Command), (_, ReferenceSyntax.Invalid), (_, ReferenceSyntax.Text)] &&
+            ReferenceProgram.Preview(route)[0].Syntax == ReferenceSyntax.Command,
+            "An out-of-map waypoint is recognized separately from malformed coordinates and free text.");
+
         var program = new ReferenceProgram();
         ProgramReply Run(ActorView input, string? previous = "{}") =>
             program.DecideAsync(new(default, input, previous), default).Result;

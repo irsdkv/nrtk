@@ -202,8 +202,8 @@ public partial class Battle
         var charterHint = CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
         if (program == ProgramSpec.Reference && hint != null)
         {
-            ReferenceHints.Bind(directive, hint);
-            ReferenceHints.Bind(charter, charterHint);
+            ReferenceHints.Bind(directive, hint, episode.Terrain);
+            ReferenceHints.Bind(charter, charterHint, episode.Terrain);
         }
         var status = CaptionAt("", x, 686, width, 62, Teal, 16);
         status.Name = "EditStatus";
@@ -315,7 +315,7 @@ public partial class Battle
         {
             info.AddText(TaskDescription(task) + "\n");
             if (program == ProgramSpec.Reference && task.State == TaskState.Active)
-                info.AddText(ReferenceHints.Summary(ReferenceProgram.Preview(task.Text)) + "\n");
+                info.AddText(ReferenceHints.Summary(task.Text, episode.Terrain) + "\n");
         }
         if (program == ProgramSpec.Reference && !episode.Finished)
         {

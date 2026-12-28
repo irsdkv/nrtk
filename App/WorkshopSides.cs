@@ -416,7 +416,7 @@ public partial class Workshop
             var hint = Text("Встроенная программа · одна команда в строке или через «;».", 15, Muted);
             hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             form.AddChild(hint);
-            ReferenceHints.Bind(editor, hint);
+            ReferenceHints.Bind(editor, hint, new Terrain(scenario.Map));
         }
         return editor;
     }

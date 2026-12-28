@@ -2,13 +2,16 @@ using System.Globalization;
 
 namespace Nrtk;
 
-public enum ReferenceSyntax { Command, Text, Invalid }
+public enum ReferenceSyntax { Command, Text, Invalid, OutsideMap }
 
 public sealed partial class ReferenceProgram
 {
     // This is a syntax preview, independent of the actor's role, task and permissions.
     public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text) =>
         ReferenceIntent.Preview(text);
+
+    public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text, Terrain terrain) =>
+        ReferenceIntent.Preview(text, terrain);
 }
 
 // Only the program interprets the three sources. Free text remains part of the actor's input.
@@ -78,15 +81,15 @@ internal sealed class ReferenceIntent
 
     private ReferenceIntent() { }
 
-    internal static IReadOnlyList<(string, ReferenceSyntax)> Preview(string text)
+    internal static IReadOnlyList<(string, ReferenceSyntax)> Preview(string text, Terrain? terrain = null)
     {
         List<(string, ReferenceSyntax)> phrases = [];
-        new ReferenceIntent().Read(text, "", "", 0, phrases);
+        new ReferenceIntent().Read(text, "", "", 0, phrases, terrain);
         return phrases;
     }
 
     private void Read(string text, string primary, string slot, long revision,
-        List<(string, ReferenceSyntax)>? preview = null)
+        List<(string, ReferenceSyntax)>? preview = null, Terrain? terrain = null)
     {
         void Route(GroundOrder mode, bool report = false)
         {
@@ -146,6 +149,7 @@ internal sealed class ReferenceIntent
                             break;
                         }
                         Destination = new(a, b);
+                        if (terrain != null && !terrain.Contains(Destination)) syntax = ReferenceSyntax.OutsideMap;
                         Route(phrase.StartsWith("Задним", StringComparison.OrdinalIgnoreCase)
                             ? GroundOrder.Reverse : GroundOrder.Go);
                     }

@@ -4,23 +4,33 @@ namespace Nrtk;
 
 internal static class ReferenceHints
 {
-    internal static string Summary(IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> phrases)
+    internal static string Summary(string text, Terrain terrain) =>
+        Summary(ReferenceProgram.Preview(text, terrain), terrain);
+
+    private static string Summary(IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> phrases, Terrain terrain)
     {
         if (phrases.Count == 0) return "В тексте нет команд.";
-        int recognized = 0, freeText = 0, invalid = 0;
+        int recognized = 0, freeText = 0, invalid = 0, outside = 0;
         for (int i = 0; i < phrases.Count; i++)
         {
-            if (phrases[i].Syntax == ReferenceSyntax.Command) recognized++;
+            if (phrases[i].Syntax is ReferenceSyntax.Command or ReferenceSyntax.OutsideMap) recognized++;
+            if (phrases[i].Syntax == ReferenceSyntax.OutsideMap && outside == 0) outside = i + 1;
             else if (phrases[i].Syntax == ReferenceSyntax.Invalid && invalid == 0) invalid = i + 1;
             else if (phrases[i].Syntax == ReferenceSyntax.Text && freeText == 0) freeText = i + 1;
         }
         string count = $"Распознано фраз · {recognized} из {phrases.Count}.";
+        if (outside > 0)
+        {
+            string detail = invalid > 0 ? $"№{invalid} — ошибка формата, ожидание." :
+                freeText > 0 ? $"№{freeText} — текст без команды." : count;
+            return $"№{outside} — точка вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.\n{detail}";
+        }
         if (invalid > 0) return $"{count} №{invalid} — ошибка формата.\nТакая фраза включает ожидание.";
         if (freeText > 0) return $"{count} №{freeText} — текст без команды.\nПример отдельной строки — «Без воздействия».";
         return $"{count} Выполнение зависит от условий и прав.";
     }
 
-    internal static void Bind(TextEdit editor, Label hint)
+    internal static void Bind(TextEdit editor, Label hint, Terrain terrain)
     {
         string empty = hint.Text;
         hint.MouseFilter = Control.MouseFilterEnum.Pass;
@@ -30,10 +40,11 @@ internal static class ReferenceHints
 
         void Update()
         {
-            var phrases = ReferenceProgram.Preview(editor.Text);
-            hint.Text = phrases.Count == 0 ? empty : Summary(phrases);
+            var phrases = ReferenceProgram.Preview(editor.Text, terrain);
+            hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain);
             hint.TooltipText = string.Join("\n", phrases.Select(p => p.Syntax switch
             {
+                ReferenceSyntax.OutsideMap => $"Распознано, точка вне карты · {p.Phrase}",
                 ReferenceSyntax.Command => $"Распознано · {p.Phrase}",
                 ReferenceSyntax.Invalid => $"Ошибка формата, ожидание · {p.Phrase}",
                 _ => $"Свободный текст без команды · {p.Phrase}"

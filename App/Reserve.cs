@@ -453,7 +453,7 @@ public partial class Battle
                     if (ledger.Balances.FirstOrDefault(b => b.Item.Id == slot) is { Item.Spare: { } part } current &&
                         part.Serial == serial && current.ObservedUs >= request.ChangedUs)
                         Line($"{SpareStatus(ledger, current)} · прочность {part.Durability:0.##}");
-                    else Line($"«{serial}» · Нет свежих данных о детали после ремонта.");
+                    else Line($"«{serial}» · Состояние этой детали на складе не подтверждено.");
                 }
                 string action = item.Kind switch
                 {

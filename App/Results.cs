@@ -174,14 +174,18 @@ public partial class Battle
                 Line($"Заряды · {m.InitialCharges} → {m.Charges}     Батареи · {m.InitialEnergyUj / 1e6m:0.##} → {m.Sources.Sum(x => x.EnergyUj) / 1e6m:0.##} Дж" +
                     $"     Топливо · {m.InitialFuelMl:0.###} → {m.Sources.Sum(x => x.FuelMl):0.###} мл");
                 foreach (var (kind, reason) in m.Problems) Line($"{Device(kind)} · {reason}");
-                foreach (var (id, state) in m.Damage.Parts)
-                    if (state.Durability == 0 || state.OutageUntilUs > 0)
-                        Line($"{id} · " + (state.Durability == 0 ? "выведен из строя" : $"временный отказ до {Seconds(state.OutageUntilUs)}"));
+                var faults = m.Damage.Parts.Where(p => p.Value.Durability == 0 || p.Value.OutageUntilUs > 0).ToArray();
+                var info = m.Present && (faults.Length > 0 || m.Mechanics.Active != null) ? episode.Inspect(m.Vehicle) : null;
+                foreach (var (id, state) in faults)
+                {
+                    string name = info == null ? id : WorkshopNames.Part(info.Design, id);
+                    string label = name == id ? id : $"{name} ({id})";
+                    Line($"{label} · " + (state.Durability == 0 ? "узел выведен из строя" : $"временный отказ до {Seconds(state.OutageUntilUs)}"));
+                }
                 if (m.Target is { } target) Line($"Движение к {PositionText(target)}");
                 if (m.Damage.CarrierSpent) Line("Одноразовый носитель израсходован.");
                 if (m.Mechanics.Active is { } active)
                 {
-                    var info = m.Present ? episode.Inspect(m.Vehicle) : null;
                     var part = info?.Design.Get(active.PartId);
                     string operation = part is { Parent: null } && active.Action == MechanicalAction.Release
                         ? $"падение груза «{active.PartId}»" : MechanicalText(active, part?.Profile.Joint);

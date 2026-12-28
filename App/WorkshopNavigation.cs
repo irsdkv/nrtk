@@ -1,0 +1,105 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private readonly Control bench = new() { Name = "Workbench", Size = new(1160, 760) };
+    private readonly ColorRect setup = new() { Name = "Setup", Color = AtlasUi.Ink, Size = new(1160, 760) };
+    private readonly EquipmentCatalog catalogPage = new();
+    private Control? benchHeader;
+    private readonly List<AtlasPage> route = [];
+    private bool hasSession;
+    private string? firstSide;
+    private string firstMap = Terrain.Id;
+    private Build? catalogFocus;
+
+    internal void Enter(AtlasPage destination, AtlasPage origin, bool session, string? side, string map)
+    {
+        firstSide = side;
+        firstMap = map;
+        if (benchHeader == null || hasSession != session)
+        {
+            if (benchHeader != null)
+            {
+                RemoveChild(benchHeader);
+                benchHeader.QueueFree();
+            }
+            hasSession = session;
+            benchHeader = AtlasUi.Header(AtlasPage.Constructor, Go, hasSession);
+            AddChild(benchHeader);
+        }
+        route.Clear();
+        route.Add(origin);
+        Go(destination);
+    }
+
+    private void Back() => Go(route[^2]);
+
+    private void Go(AtlasPage destination)
+    {
+        if (preflight != null || destination == route[^1]) return;
+        if (route[^1] == AtlasPage.Setup && !FieldsReady()) return;
+        if (destination is AtlasPage.Home or AtlasPage.Session)
+        {
+            trusted.Clear();
+            Closed!.Invoke(destination);
+            return;
+        }
+
+        // Returning to a page collapses the detour. Alternating tabs never builds a loop.
+        int index = route.IndexOf(destination);
+        if (index < 0) route.Add(destination);
+        else route.RemoveRange(index + 1, route.Count - index - 1);
+        setup.Visible = destination == AtlasPage.Setup;
+        bench.Visible = destination == AtlasPage.Constructor;
+        catalogPage.Visible = destination == AtlasPage.Catalog;
+        benchHeader!.Visible = bench.Visible;
+        switch (destination)
+        {
+            case AtlasPage.Setup:
+                Prepare();
+                break;
+            case AtlasPage.Catalog:
+                // Keep filters, page and compared variant when the user just looked at a build.
+                if (index < 0 || catalogFocus != null)
+                    catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back, focus: catalogFocus);
+                catalogFocus = null;
+                break;
+        }
+    }
+
+    private void OpenBuild(Build build, bool isDraft) => ConfirmDiscard(() =>
+    {
+        Edit(build, isDraft);
+        // The catalog is the return address even if it was opened from an older working copy.
+        route.Remove(AtlasPage.Constructor);
+        Go(AtlasPage.Constructor);
+    });
+
+    private void ConfirmDiscard(Action replace)
+    {
+        if (!HasWorkshopChanges)
+        {
+            replace();
+            return;
+        }
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Заменить рабочую копию?", OkButtonText = "Заменить", CancelButtonText = "Отмена",
+            DialogText = "Несохранённые правки в конструкторе будут потеряны.\nЧтобы оставить их, отмените замену и сохраните черновик."
+        };
+        AddChild(dialog);
+        dialog.Confirmed += () => { dialog.QueueFree(); replace(); };
+        dialog.Canceled += dialog.QueueFree;
+        dialog.PopupCentered();
+    }
+
+    public override void _UnhandledKeyInput(InputEvent input)
+    {
+        if (!Visible || input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
+        if (preflight != null) preflight.Cancel();
+        else if (!bench.Visible || !CancelWorkshopStep()) Back();
+        GetViewport().SetInputAsHandled();
+    }
+}

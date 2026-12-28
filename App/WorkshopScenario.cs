@@ -22,13 +22,8 @@ public partial class Workshop
     private Plan[] savedPlans = [];
     private string? currentName;
 
-    public string? FirstSide { get; set; }
-
-    public void Prepare(string? currentMap = null)
+    private void Prepare()
     {
-        fromMap = currentMap != null;
-        if (!fromMap && !Clean()) return;
-        foreach (var c in GetChildren().OfType<Control>()) c.Visible = c == setup;
         if (scenario != null)
         {
             // Rebuild file pickers after leaving the editor cleared the launch approvals.
@@ -52,7 +47,7 @@ public partial class Workshop
         Put(Act("Сохранить", () => SavePlan(false)), 438, 19, 116, 36);
         Put(Act("Копия", () => SavePlan(true)), 563, 19, 85, 36);
         back = Put(Act("Отменить правку", Undo), 657, 19, 161, 36);
-        Put(Act("Закрыть", () => CloseSetup()), 827, 19, 99, 36);
+        Put(Button("← Назад", Back), 827, 19, 99, 36);
         Put(Act("Открыть на паузе", StartPlan, Mint), 942, 19, 196, 36);
 
         Put(new ColorRect { Color = Paper }, 0, 74, 1160, 686);
@@ -84,7 +79,7 @@ public partial class Workshop
         body.AddChild(form);
 
         ListPlans(0);
-        LoadPlan(Preset(0, currentMap, FirstSide), initial: true);
+        LoadPlan(Preset(0, firstMap, firstSide), initial: true);
         try
         {
             savedPlans = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
@@ -234,6 +229,7 @@ public partial class Workshop
         caption.CustomMinimumSize = new(394, 22);
         row.AddChild(caption);
         row.AddChild(Text("СБОРКА  /  ВЕРСИЯ", 14, Muted, true));
+        row.AddChild(Act("Каталог техники", () => Go(AtlasPage.Catalog)));
         var builds = ReadyBuilds;
         int number = 0;
         foreach (var v in scenario.Vehicles)

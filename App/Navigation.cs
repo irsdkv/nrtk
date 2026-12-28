@@ -5,7 +5,6 @@ namespace Nrtk;
 public partial class Battle
 {
     private FirstBattle? home;
-    private bool workshopFromHome;
     private bool HasSession => episode is { TechnicallyStopped: false };
 
     private void Navigate(AtlasPage destination)
@@ -13,10 +12,8 @@ public partial class Battle
         switch (destination)
         {
             case AtlasPage.Home: ShowHome(); break;
-            case AtlasPage.Setup: ShowWorkshop(true); break;
-            case AtlasPage.Catalog:
-            case AtlasPage.Constructor: ShowWorkshop(); break;
             case AtlasPage.Session: ReturnToMap(); break;
+            default: EnterWorkshop(destination); break;
         }
     }
 
@@ -81,7 +78,10 @@ public partial class Battle
         dialog.PopupCentered();
     }
 
-    private void ShowWorkshop(bool prepare = false)
+    private void ShowWorkshop(bool prepare = false) =>
+        EnterWorkshop(prepare ? AtlasPage.Setup : AtlasPage.Constructor);
+
+    private void EnterWorkshop(AtlasPage destination)
     {
         if (workshop == null)
         {
@@ -97,11 +97,7 @@ public partial class Battle
                 ExplainNavigation($"Не удалось открыть каталог. {LocalFile.Explain(error)}");
                 return;
             }
-            panel.Closed += () =>
-            {
-                if (workshopFromHome) ShowHome();
-                else ReturnToMap();
-            };
+            panel.Closed += Navigate;
             panel.Started += (next, prepared) =>
             {
                 Open(next, prepared);
@@ -112,10 +108,10 @@ public partial class Battle
             workshop = panel;
         }
 
-        workshopFromHome = home?.Visible == true;
-        workshop.FirstSide = workshopFromHome ? home!.Side : episode.PlayerSide;
+        bool fromHome = home?.Visible == true;
         ShowPageOnly(workshop);
-        if (prepare) workshop.Prepare(workshopFromHome ? Terrain.Id : episode.Terrain.MapId);
+        workshop.Enter(destination, fromHome ? AtlasPage.Home : AtlasPage.Session, HasSession,
+            fromHome ? home!.Side : episode.PlayerSide, fromHome ? Terrain.Id : episode.Terrain.MapId);
     }
 
     private void ReturnToMap()

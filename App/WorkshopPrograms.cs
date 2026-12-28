@@ -90,7 +90,7 @@ public partial class Workshop
             prepared = next.Finished ? [] : await LocalProgram.PrepareAsync(next.Scenario.Actors,
                 trusted.ToDictionary(p => p.Key, p => p.Value.Path), next.Cycle.Memory, token);
             token.ThrowIfCancellationRequested();
-            CloseSetup(true);
+            trusted.Clear();
             Started!.Invoke(next, prepared);
         }
         catch

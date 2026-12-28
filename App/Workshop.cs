@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public partial class Workshop : Control
 {
-    public event Action? Closed;
+    internal event Action<AtlasPage>? Closed;
     public event Action<Episode, Dictionary<string, LocalProgram>>? Started;
 
     private static readonly Color Ink = new("182c2d"), Muted = new("586a68"), Paper = new("fbfaf6"),
@@ -14,13 +14,11 @@ public partial class Workshop : Control
     private readonly AssemblyView view = new();
     private readonly Dictionary<string, TreeItem> rows = [];
     private LineEdit title = null!;
-    private OptionButton library = null!, kind = null!, section = null!;
+    private OptionButton kind = null!, section = null!;
     private Label message = null!, total = null!, heading = null!;
-    private ColorRect setup = null!;
     private Catalog supplied = null!, versions = null!, drafts = null!;
-    private bool fromMap;
     private long? cutReturnUs;
-    private Build draft = null!;
+    private Build draft = null!, baseline = null!;
     private string? personalSeries;
     private bool confirmOriginal;
     private string selected = "";
@@ -33,6 +31,10 @@ public partial class Workshop : Control
     public void Initialize(string catalog, long? cut)
     {
         // Parent the controls before reading files so a rejected catalog frees the whole panel.
+        Size = new(1160, 760);
+        AddChild(bench);
+        AddChild(setup);
+        AddChild(catalogPage);
         Layout();
         supplied = Scenario.Read<Catalog>(catalog);
         cutReturnUs = cut;
@@ -40,7 +42,7 @@ public partial class Workshop : Control
         versions = ReadLibrary(saved ?? LocalFile.Read("versions-v2") ?? LocalFile.Read("versions"), true);
         drafts = ReadLibrary(LocalFile.Read("drafts-v3") ?? LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
         bool renamed = saved == null && SeparateLegacySeries();
-        ListBuilds();
+        supplied = FieldCatalog.Extend(supplied, versions);
         Edit(supplied.Builds[0]);
         if (renamed) Say("Имена и версии совпали с готовыми сборками. Ваши серии отмечены «моя сборка» в каталоге. Исходный файл сохранён без изменений.");
     }
@@ -83,23 +85,19 @@ public partial class Workshop : Control
 
     private void Layout()
     {
-        Size = new(1160, 760);
-        Place(new ColorRect { Color = Paper }, 0, 0, 1160, 760);
-        Place(new ColorRect { Color = Ink }, 0, 0, 1160, 76);
-        Place(Text("Конструктор", 22, Colors.White, true), 20, 14, 165, 46);
-        title = Place(Field(""), 190, 20, 225, 36);
+        Place(new ColorRect { Color = Paper }, 0, 64, 1160, 696);
+        Place(new ColorRect { Color = Pale }, 0, 64, 1160, 60);
+        Place(Text("Конструктор", 22, Ink, true), 20, 72, 165, 44);
+        title = Place(Field(""), 190, 76, 225, 36);
         title.TextChanged += _ => confirmOriginal = false;
-        Place(Button("В черновики", () => Save(false), new("34494a")), 428, 19, 125, 38);
-        Place(Button("Проверить", Check, new("34494a")), 561, 19, 110, 38);
-        Place(Button("Сохранить версию", () => Save(true), Teal), 679, 19, 175, 38);
-        Place(Button("Новый бой", () => Prepare(), Mint), 875, 19, 124, 38);
-        Place(Button("К карте  ›", () => Closed?.Invoke(), new("34494a")), 1007, 19, 133, 38);
+        Place(Button("В черновики", () => Save(false), new("34494a")), 428, 75, 125, 38);
+        Place(Button("Проверить", Check, new("34494a")), 561, 75, 110, 38);
+        Place(Button("Сохранить версию", () => Save(true), Teal), 679, 75, 175, 38);
+        Place(Button("Подготовка", () => Go(AtlasPage.Setup), Mint), 875, 75, 124, 38);
+        Place(Button("←  Назад", Back, new("34494a")), 1007, 75, 133, 38);
 
-        Place(Text("КАТАЛОГ", 13, Muted, true), 20, 90, 210, 24);
-        library = Place(Choice([]), 20, 118, 217, 34);
-        library.MouseEntered += () => library.TooltipText = library.Text;
-        Place(Button("Открыть", Open), 20, 160, 94, 34);
-        Place(Button("+ Платформа", NewPlatform), 121, 160, 116, 34);
+        Place(Button("Каталог техники", () => Go(AtlasPage.Catalog), Teal), 20, 132, 217, 34);
+        Place(Button("+ Платформа", NewPlatform), 20, 172, 217, 34);
         Place(Text("СОСТАВ", 13, Muted, true), 20, 211, 212, 24);
         tree.AddThemeStyleboxOverride("panel", Box(new("edf1eb")));
         StylePartRows(tree, Box(Teal));
@@ -125,7 +123,7 @@ public partial class Workshop : Control
         Place(Button("+ Добавить", AddPart), 20, 635, 109, 34);
         Place(Button("Удалить", RemovePart), 136, 635, 101, 34);
 
-        Place(view, 256, 96, 529, 580);
+        Place(view, 256, 132, 529, 544);
         view.Selected += Select;
         view.Moved += (value, id) =>
         {
@@ -133,15 +131,15 @@ public partial class Workshop : Control
             Replace(value, id);
             Say("Модуль перемещён. Проверьте соединения перед сохранением.");
         };
-        heading = Place(Text("", 20, Ink, true), 805, 88, 335, 34);
+        heading = Place(Text("", 20, Ink, true), 805, 130, 335, 34);
         heading.ClipText = true;
-        section = Place(Choice([]), 805, 129, 335, 34);
+        section = Place(Choice([]), 805, 171, 335, 34);
         section.ItemSelected += i =>
         {
             if (!Clean()) { section.Select(page); return; }
             ShowPage((int)i);
         };
-        Place(scroll, 805, 176, 335, 443);
+        Place(scroll, 805, 213, 335, 406);
         scroll.AddChild(fields);
         apply = Place(Button("Применить", Apply, Teal), 805, 632, 175, 37);
         Place(Button("Сбросить поля", () =>
@@ -154,22 +152,27 @@ public partial class Workshop : Control
         total = Place(Text("", 15, Ink, true), 20, 695, 220, 53);
         message = Place(Text("", 15, Teal, true), 256, 690, 885, 65);
         message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        setup = Place(new ColorRect { Color = Ink, Visible = false }, 0, 0, 1160, 760);
     }
 
-    private void ListBuilds()
-    {
-        library.Clear();
-        foreach (var b in ReadyBuilds) library.AddItem($"В. {b.Version}  ·  {b.Id}");
-        foreach (var b in drafts.Builds) library.AddItem($"Черновик  ·  {b.Id}");
-    }
+    private bool HasWorkshopChanges => dirty || !ReferenceEquals(draft, baseline) || title.Text != baseline.Id;
+    private bool CancelWorkshopStep() => false;
 
-    private void Open()
+    private void NewPlatform() => ConfirmDiscard(() =>
     {
-        if (!Clean()) return;
-        var ready = ReadyBuilds;
-        Edit(ready.Concat(drafts.Builds).ElementAt(library.Selected));
-        if (library.Selected < ready.Length || !supplied.Builds.Any(b => b.Id == draft.Id)) return;
+        Edit(supplied.Builds[0] with { Id = "Новая платформа", Design = AssemblyDesign.Standard() });
+        title.GrabFocus();
+        title.SelectAll();
+    });
+
+    private void Edit(Build build, bool isDraft = false)
+    {
+        baseline = build;
+        personalSeries = null;
+        title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
+        title.Text = build.Id;
+        Replace(build, build.Design.Root.Id, true);
+        Say("Выберите часть в дереве или на модели. Правки сохраняются в новой версии.");
+        if (!isDraft || !supplied.Builds.Any(b => b.Id == draft.Id)) return;
 
         // Either library may already have been saved separately. Names alone cannot prove lineage.
         string prefix = $"{draft.Id} (моя сборка";
@@ -181,23 +184,6 @@ public partial class Workshop : Control
         personalSeries = string.Join("», «", names);
         title.TooltipText = $"Личные серии в каталоге — «{personalSeries}».";
         Say($"Имя черновика совпадает с готовой сборкой «{draft.Id}». Введите вверху имя нужной личной серии — «{personalSeries}».", true);
-    }
-
-    private void NewPlatform()
-    {
-        if (!Clean()) return;
-        Edit(supplied.Builds[0] with { Id = "Новая платформа", Design = AssemblyDesign.Standard() });
-        title.GrabFocus();
-        title.SelectAll();
-    }
-
-    private void Edit(Build build)
-    {
-        personalSeries = null;
-        title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
-        title.Text = build.Id;
-        Replace(build, build.Design.Root.Id, true);
-        Say("Выберите часть в дереве или на модели. Правки сохраняются в новой версии.");
     }
 
     private void Replace(Build value, string id, bool fit = false)
@@ -319,27 +305,17 @@ public partial class Workshop : Control
         LocalFile.Write(ready ? "versions-v3" : "drafts-v3", Scenario.Write(updated), json => ReadLibrary(json, ready));
         if (ready) versions = updated;
         else drafts = updated;
-        ListBuilds();
-        library.Select(ready ? ReadyBuilds.Length - 1 : library.ItemCount - 1);
+        if (ready || next.Id != draft.Id)
+        {
+            personalSeries = null;
+            title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
+        }
+        // Publish stores a deep copy. Keep the library's exact object for the catalog.
+        catalogFocus = baseline = draft = updated.Builds[^1];
+        title.Text = draft.Id;
+        view.Present(draft, selected);
         Say(ready ? $"Сохранена версия «{Caption(next)}». Она доступна в новом бою." :
             $"Сохранён черновик «{next.Id}». Чтобы взять его в бой, сохраните версию.");
-    }
-
-    private void CloseSetup(bool launched = false)
-    {
-        if (!FieldsReady()) return;
-        trusted.Clear();
-        foreach (var c in GetChildren().OfType<Control>()) c.Visible = c != setup;
-        if (fromMap && !launched) Closed?.Invoke();
-    }
-
-    public override void _UnhandledKeyInput(InputEvent input)
-    {
-        if (!Visible || input is not InputEventKey { Pressed: true, Keycode: Key.Escape }) return;
-        if (preflight != null) preflight.Cancel();
-        else if (setup.Visible) CloseSetup();
-        else Closed?.Invoke();
-        GetViewport().SetInputAsHandled();
     }
 
     private void Say(string text, bool error = false)
@@ -353,7 +329,7 @@ public partial class Workshop : Control
     {
         control.Position = new(x, y);
         control.Size = new(w, h);
-        AddChild(control);
+        bench.AddChild(control);
         return control;
     }
 

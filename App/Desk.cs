@@ -226,15 +226,16 @@ public partial class Battle
     {
         if (view?.Objective is { Contest: not null } known)
         {
-            ContestObjective(objective, known, view.Map!.DurationUs);
+            ContestObjective(objective, known, view.Map!.DurationUs, view.Actor);
             return;
         }
         if (view == null && episode.Scenario.Contest != null)
         {
             var side = roster.Length == 0 ? episode.Scenario.Goals[0].Side : Selected.Side;
-            ContestObjective(objective, episode.ResearchSide(side).Objective, episode.Scenario.DurationUs);
+            ContestObjective(objective, episode.ResearchSide(side).Objective, episode.Scenario.DurationUs, null);
             return;
         }
+        objective.TooltipText = "";
         objective.Clear();
         void Title(string title)
         {
@@ -350,7 +351,7 @@ public partial class Battle
             var goal = side.Objective;
             if (goal.Contest != null)
             {
-                ContestObjective(objective, goal, side.Map.DurationUs);
+                ContestObjective(objective, goal, side.Map.DurationUs, null);
                 objective.AddText($"\nУчастники задачи · {string.Join(", ", goal.Vehicles)}");
             }
             else
@@ -696,7 +697,8 @@ public partial class Battle
             var known = episode.ResearchSide(side).Objective;
             Line($"{side}   ·   {ContestRole(known.Contest!)}   ·   {string.Join(", ", known.Vehicles)}", Teal, true);
             Line(ContestTask(known.Contest!));
-            Line(ContestStatus(known));
+            if (known.Contest!.Kind is BattleKind.Position or BattleKind.Endurance) Line(GoalCondition(known.Function));
+            Line(ContestStatus(known, null));
             return;
         }
         var goal = episode.Scenario.Goals.Single(g => g.Side == side);

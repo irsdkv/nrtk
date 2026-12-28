@@ -147,6 +147,19 @@ static class StockDeliveryChecks
         }
         Check.That(timely.Snapshot() == inFlight.Snapshot(), "Both deliveries match across a save in the return leg.");
 
+        // Both requests share the same warehouse, number and instant. Only the second reply answers Last.
+        using var overlap = Episode.Load(Read("catalog.json"), Scenario.Write(fast with { Mail = new() }));
+        Check.That(overlap.RequestStock(actor, manual) == null &&
+            overlap.RequestStock(actor, manual with { Quantity = 2 }) == null &&
+            overlap.SendMail(actor, manager, "Проверка связи") != null, "Send conflicting requests followed by unrelated mail.");
+        overlap.Advance(3);
+        Check.That(overlap.View(actor).Stock is { Last.ReceivedUs: null, Requests: [{ Order.Quantity: 1 }] },
+            "The first approval updates the ledger while the second request remains unanswered.");
+        using var resumedOverlap = Episode.Resume(overlap.Snapshot());
+        resumedOverlap.Advance(3);
+        Check.That(resumedOverlap.View(actor).Stock.Last?.Answer == "Этот номер занят другой заявкой" &&
+            resumedOverlap.Inventory.Requests.Length == 1, "The later refusal must reach its own request after resume.");
+
         var narrow = remote with
         {
             Outages = [],

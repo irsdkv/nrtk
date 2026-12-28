@@ -126,7 +126,8 @@ public sealed partial class Episode
                     $"{recipient} · {report.Id} · нет права получить сведения о запасе", report.OperationId);
                 return null;
             }
-            stock.Answer(recipient, message.Sender, report.Id, report.SentUs, report.Result);
+            if (delivery.IsLatestStock(recipient, report.OperationId))
+                stock.Answer(recipient, message.Sender, report.Id, report.SentUs, report.Result);
             journal.Add(NowUs, "stock-reply", message.Sender, $"{report.Id} · {report.Result}", report.OperationId, recipient);
             return null;
         }

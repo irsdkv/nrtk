@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
@@ -10,7 +11,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     internal sealed record Pending(Message Message, int Attempt, Dictionary<string, long> RetryAt);
     internal sealed record Receipt(Message Message, string Recipient, long ReceivedUs,
         DeliveryResult Result, long? ConfirmedUs = null, bool ReplyDelivered = false);
-    internal sealed record State(uint[] Sequences, Pending[] Waiting, Receipt[] Received, string[] Blocked);
+    internal sealed record State(uint[] Sequences, Pending[] Waiting, Receipt[] Received, string[] Blocked,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, long>? LatestStock = null);
 
     private readonly MailProfile profile = scenario.Mail;
     private readonly Dictionary<string, ActorProfile> actors = scenario.Actors.ToDictionary(a => a.Actor);
@@ -18,6 +20,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     private readonly HashSet<string> blocked = [.. scenario.Actors.Where(a => !a.ReceiveMail).Select(a => a.Actor)];
     private readonly SortedDictionary<long, Pending> waiting = [];
     private readonly Dictionary<long, Receipt[]> received = [];
+    private readonly Dictionary<string, long> latestStock = [];
     // Slot zero is reserved for automatic confirmations, which must not advance any actor's counter.
     private readonly Dictionary<string, int> slots = scenario.Actors.Select(a => a.Actor)
         .Concat(scenario.Vehicles.Select(a => a.Vehicle)).Concat(scenario.Boards.Select(b => b.Address))
@@ -67,6 +70,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public long NextId(string sender) => reserved = Allocate(slots[sender]);
 
+    public bool IsLatestStock(string actor, long operationId) =>
+        latestStock.TryGetValue(actor, out long latest) && latest == operationId;
+
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
     {
         if (!actors.TryGetValue(sender, out var actor) ||
@@ -106,6 +112,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         }
         long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
+        // Local replies can arrive inside Send. Even a rejected send supersedes older replies.
+        if (body.Stock != null || body.StockQuery != null) latestStock[sender] = id;
         // Freeze the whole group in one operation. Only off-board copies compete for the sender's queue.
         var remote = local ? ImmutableArray<string>.Empty : recipients.RemoveAll(a => !Remote(sender, a));
         var message = new Message(id, sender, recipients, now, checked(now + lifetimeUs), bytes,
@@ -269,7 +277,8 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public State Capture() => new([.. sequences],
         [.. waiting.Values.Select(p => p with { RetryAt = new(p.RetryAt) })],
-        [.. received.Values.SelectMany(r => r)], [.. blocked.Order(StringComparer.Ordinal)]);
+        [.. received.Values.SelectMany(r => r)], [.. blocked.Order(StringComparer.Ordinal)],
+        latestStock.Count == 0 ? null : new(latestStock));
 
     public void Restore(State state)
     {
@@ -283,8 +292,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         waiting.Clear();
         if (state.Blocked.Any(a => !actors.ContainsKey(a) || !blocked.Add(a)))
             throw new InvalidDataException("Повреждены адреса или номер сообщения.");
-        bool Valid(Message m) => slots.TryGetValue(m.Sender, out int slot) && m.Id >> 32 == slot &&
-            Message.Number(m.Id) > 0 && Message.Number(m.Id) <= sequences[slot] &&
+        bool ValidId(string sender, long id) => slots.TryGetValue(sender, out int slot) && id >> 32 == slot &&
+            Message.Number(id) > 0 && Message.Number(id) <= sequences[slot];
+        bool Valid(Message m) => ValidId(m.Sender, m.Id) &&
             m.CreatedUs >= 0 && m.CreatedUs <= now &&
             m.CreatedUs < m.DeadlineUs && m.Bytes > 0 && (m.RetryUs == null || m.RetryUs == profile.RetryUs) && !m.Recipients.IsDefaultOrEmpty &&
             (m.Body.Command is not { } c || c.Id == m.Id && c.Actor == m.Sender &&
@@ -316,6 +326,22 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
                     (previous[0].Message != m || previous.Any(r => r.Recipient == receipt.Recipient)))
                 throw new InvalidDataException("Повреждён результат получения сообщения.");
             received[m.Id] = previous == null ? [receipt] : [.. previous, receipt];
+        }
+        latestStock.Clear();
+        foreach (var (actor, id) in state.LatestStock ?? [])
+        {
+            if (!actors.ContainsKey(actor) || !ValidId(actor, id))
+                throw new InvalidDataException("Повреждён номер последнего обращения на склад.");
+            latestStock.Add(actor, id);
+        }
+        foreach (var m in state.Waiting.Select(p => p.Message).Concat(state.Received.Select(r => r.Message)))
+        {
+            bool stock = m.Body.Stock != null || m.Body.StockQuery != null;
+            // Earlier saves lack this association. An unrecorded later send may have failed.
+            if (state.LatestStock == null && stock && Message.Number(m.Id) == sequences[slots[m.Sender]])
+                latestStock[m.Sender] = m.Id;
+            if (latestStock.TryGetValue(m.Sender, out long last) && (stock ? last < m.Id : last == m.Id))
+                throw new InvalidDataException("Последнее обращение на склад не соответствует сообщениям.");
         }
     }
 }

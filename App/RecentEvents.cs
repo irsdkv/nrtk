@@ -206,23 +206,7 @@ public partial class Battle
         if (e.Live is { Observations.Length: > 0 } slice)
             return ($"Поток №{slice.Sequence} · наблюдений {slice.Observations.Length}", Report(slice.Observations[0], logged: true), Teal);
         if (e.Request is { } request)
-        {
-            string action = request switch
-            {
-                { Function: FunctionKind.Drive } => DriveText(request.Target, request.Ground, request.Flight),
-                { Function: FunctionKind.Payload } => e.Input is { } actor &&
-                    e.Decision?.Reply?.Actions is [{ Command: { Function: FunctionKind.Payload } payload }, ..]
-                        ? RequestText(payload, request.Vehicle, actor) : FunctionProfile.Label(request.Function),
-                { Sensor: { } sensor } => sensor.Enabled ? "Включить датчик" : "Выключить датчик",
-                { Mechanical.Action: MechanicalAction.Move } => "Переместить механизм",
-                { Mechanical.Action: MechanicalAction.Cancel } => "Отменить операцию",
-                { Mechanical.Action: MechanicalAction.Place } => "Установить груз",
-                { Mechanical.Action: MechanicalAction.Release } => "Освободить крепление",
-                { Remote: { } node } => node.Deploy ? "Разместить узел" : "Переключить узел",
-                _ => e.Decision?.Reply?.Reason ?? FunctionProfile.Label(request.Function)
-            };
-            return ($"Запрос №{Message.Number(request.Id)} → {request.Vehicle}", action, Ink);
-        }
+            return ($"Запрос №{Message.Number(request.Id)} → {request.Vehicle}", CommandText(e, request), Ink);
         if (e.Kind == "decision")
         {
             if (e.Decision?.Reply is not { } reply) return ("Нет ответа", e.Detail, Red);

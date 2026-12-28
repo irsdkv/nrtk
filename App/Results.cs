@@ -428,12 +428,19 @@ public partial class Battle
             foreach (var action in reply.Actions) yield return $"Запрос · {ActionText(action, input)}";
         }
         else if (item.Request is { } command)
-        {
-            string action = command.Function == FunctionKind.Drive
-                ? DriveText(command.Target, command.Ground, command.Flight)
-                : FunctionProfile.Label(command.Function);
-            yield return $"Запрос · {command.Vehicle} · {action}";
-        }
+            yield return $"Запрос · {command.Vehicle} · {CommandText(item, command)}";
+    }
+
+    private static string CommandText(Entry item, Command command)
+    {
+        // Only the first action can be attached to its decision. Later commands stand alone.
+        if (item.Input is { } input && item.Decision?.Reply?.Actions is [{ Command: { } request }, ..] &&
+            request.Function == command.Function)
+            return RequestText(request, command.Vehicle, input);
+
+        return command.Function == FunctionKind.Drive
+            ? DriveText(command.Target, command.Ground, command.Flight)
+            : DeviceCommandText(command.Function, command.Sensor, command.Remote, command.Mechanical);
     }
 
     private static string TaskOrderText(TaskOrder order, bool received)
@@ -475,14 +482,20 @@ public partial class Battle
         var sample = input.Self?.Vehicle == vehicle ? input.Self :
             input.Peers.FirstOrDefault(p => p.State.Vehicle == vehicle)?.State;
         if (request.Function == FunctionKind.Payload) return PayloadText(request, sample);
-        if (request.Sensor is { } sensor)
-            return $"{(sensor.Enabled ? "включить" : "выключить")} датчик «{sensor.Part}»";
-        if (request.Mechanical is { } op)
-            return MechanicalText(op, sample?.Mechanisms.FirstOrDefault(m => m.Part == op.PartId)?.Joint);
-        if (request.Remote is { } node)
-            return $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»";
-        return Device(request.Function);
+        return DeviceCommandText(request.Function, request.Sensor, request.Remote, request.Mechanical, sample);
     }
+
+    private static string DeviceCommandText(FunctionKind function, SensorCommand? sensor, RemoteCommand? node,
+        MechanicalCommand? operation, Telemetry? sample = null) => function switch
+    {
+        FunctionKind.Camera when !string.IsNullOrWhiteSpace(sensor?.Part) =>
+            $"{(sensor.Enabled ? "включить" : "выключить")} датчик «{sensor.Part}»",
+        FunctionKind.Controller when !string.IsNullOrWhiteSpace(node?.Part) =>
+            $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»",
+        FunctionKind.Mechanics when !string.IsNullOrWhiteSpace(operation?.PartId) && Enum.IsDefined(operation.Action) =>
+            MechanicalText(operation, sample?.Mechanisms.FirstOrDefault(m => m.Part == operation.PartId)?.Joint),
+        _ => FunctionProfile.Kinds.Contains(function) ? FunctionProfile.Label(function) : Device(function)
+    };
 
     private static string PayloadText(Request request, Telemetry? sample)
     {

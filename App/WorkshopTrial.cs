@@ -32,10 +32,14 @@ public partial class Workshop
                 var lead = trial.Plan.Actors[0];
                 var helper = trial.Plan.Actors[1];
                 var brief = trial.Brief.Split('\n', 2);
-                string role = helper.CanDrive ? "движение" : "оборудование";
+                List<string> controls = [];
+                if (helper.CanDrive) controls.Add("движение");
+                if (helper.CanUsePayload) controls.Add("нагрузка");
+                if (helper.CanManageNodes) controls.Add("выносные узлы");
+                string role = controls.Count == 0 ? "без назначений на управление" : string.Join(", ", controls);
                 string intro = $"«{helper.Vehicle}» · {AssignmentCaption(build)}\n{brief[0]}\n" +
                     $"На старте «{lead.Actor}» управляет машиной «{lead.Vehicle}».\n" +
-                    $"«{helper.Actor}» (Page Down) — {role} машины «{helper.Vehicle}».\n" +
+                    $"«{helper.Actor}» (Page Down) · «{helper.Vehicle}» — {role}.\n" +
                     $"Цель к концу минуты · машина «{lead.Vehicle}» в зоне с рабочей нагрузкой.\n" +
                     "«К подготовке» откроет план без запуска боя.";
                 if (helper.CanDrive && functions.FirstOrDefault(f => f.Function == FunctionKind.Drive)?.Problem is { } drive)

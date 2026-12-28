@@ -111,10 +111,12 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         }
         else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.Drop })
         {
-            purpose = $"Проверьте отделение груза у точки ({destination.X}, {destination.Y}).";
+            bool area = load.Effect is { Delivery.HitChance: > 0, Impact: { RadiusM: > 0, Zone: null } };
+            purpose = $"Проверьте сброс у точки ({destination.X}, {destination.Y}). " +
+                (area ? "При приземлении груз может задеть и свою машину." : "Груз действует при приземлении.");
             action = PayloadName(load) is { } name
                 ? $"После остановки или зависания дайте указание «Сбрось {name}». " +
-                    "Груз действует при приземлении. Каждый сброс требует нового указания."
+                    "В этой пробе каждый сброс требует нового указания."
                 : "Имя устройства или нагрузки не подходит для команды.";
             lead = $"Сбросом груза машины «{Vehicle}» управляет оператор «{Support}».";
         }

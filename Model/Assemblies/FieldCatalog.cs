@@ -38,6 +38,23 @@ public sealed partial record Build
     public FieldAppearance? Appearance { get; init; }
 }
 
+// Only the shipped template follows a moved example. Player plans already pin the right keys.
+public sealed record ExampleRename(Build Original, Build Replacement)
+{
+    public Scenario Apply(Scenario preset)
+    {
+        var spares = Original.Design.Parts.ToDictionary(
+            part => WorkOrder.Model(Original, part.Id), part => WorkOrder.Model(Replacement, part.Id));
+        return preset with
+        {
+            Vehicles = [.. preset.Vehicles.Select(v => v.BuildId == Original.Id && v.Version == Original.Version
+                ? v with { BuildId = Replacement.Id } : v)],
+            Stock = [.. preset.Stock.Select(i => i.Spare is { } spare && spares.TryGetValue(spare.Model, out var key)
+                ? i with { Spare = spare with { Model = key } } : i)]
+        };
+    }
+}
+
 public static partial class FieldCatalog
 {
     public static IReadOnlyList<FieldPreset> All { get; } = Collect();
@@ -58,6 +75,26 @@ public static partial class FieldCatalog
     public static FieldPreset? Find(string id, int version) =>
         All.SingleOrDefault(p => p.BuildId == id && p.Version == version);
 
+    private static string Reserve(HashSet<(string, int)> reserved, string name, int version)
+    {
+        string id = name;
+        for (int i = 2; !reserved.Add((id, version)); i++) id = $"{name} (образец {i})";
+        return id;
+    }
+
+    // This example arrived after players could already publish the same name and version.
+    // Reserve it before legacy series migration and before expanding the field collection.
+    public static (Catalog Examples, ExampleRename? Rename) ProjectCampaign(Catalog supplied, Catalog versions)
+    {
+        var original = supplied.Builds.SingleOrDefault(b => b is { Id: "Гранит Смена", Version: 1 });
+        if (original == null || !versions.Builds.Any(b => b.Id == original.Id && b.Version == original.Version))
+            return (supplied, null);
+        var reserved = supplied.Builds.Concat(versions.Builds).Select(b => (b.Id, b.Version)).ToHashSet();
+        var replacement = original with { Id = Reserve(reserved, original.Id, original.Version) };
+        return (supplied with { Builds = [.. supplied.Builds.Select(b => b == original ? replacement : b)] },
+            new(original, replacement));
+    }
+
     // Expand at the workshop boundary. Scenarios and saves need only selected builds.
     public static Catalog Extend(Catalog supplied, Catalog? versions = null) =>
         Extend(supplied, versions, All);
@@ -70,9 +107,7 @@ public static partial class FieldCatalog
         var builds = new List<Build>(supplied.Builds);
         foreach (var preset in presets)
         {
-            string id = preset.BuildId;
-            for (int i = 2; !reserved.Add((id, preset.Version)); i++)
-                id = $"{preset.BuildId} (образец {i})";
+            string id = Reserve(reserved, preset.BuildId, preset.Version);
             builds.Add(Create(preset) with { Id = id });
         }
         return supplied with { Builds = [.. builds] };

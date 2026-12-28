@@ -110,6 +110,7 @@ public partial class Workshop
     {
         var (id, name) = Presets[index];
         var preset = Battle.ReadPreset(id);
+        if (id == "campaign" && campaignRename != null) preset = campaignRename.Apply(preset);
         return new(name, preset with { Map = map ?? preset.Map, PlayerSide = player });
     }
 

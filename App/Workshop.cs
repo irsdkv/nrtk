@@ -23,6 +23,7 @@ public partial class Workshop : Control
     private string selected = "";
     private AssemblyDesign Design => draft.Design;
     private Part Current => Design.Get(selected);
+    private ExampleRename? campaignRename;
     private Build[] ReadyBuilds => [.. supplied.Builds, .. versions.Builds];
     private string PartName(string id) => WorkshopNames.Part(Design, id);
     private static string Caption(Build b) => $"{b.Id}  ·  в. {b.Version}";
@@ -40,6 +41,7 @@ public partial class Workshop : Control
         string? saved = LocalFile.Read("versions-v3");
         versions = ReadLibrary(saved ?? LocalFile.Read("versions-v2") ?? LocalFile.Read("versions"), true);
         drafts = ReadLibrary(LocalFile.Read("drafts-v3") ?? LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
+        (supplied, campaignRename) = FieldCatalog.ProjectCampaign(supplied, versions);
         bool renamed = saved == null && SeparateLegacySeries();
         supplied = FieldCatalog.Extend(supplied, versions);
         Edit(supplied.Builds[0]);

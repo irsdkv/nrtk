@@ -14,7 +14,7 @@ public partial class Battle
             if (g.Side == plan.EndWhen) marks.Add(HomeZone(g.Center, g.RadiusM));
             else marks.AddRange(Site(g.Center, g.RadiusM, plan.Contest!.Kind, new(0, FlagState.AtBase)));
         }
-        foreach (var v in plan.Vehicles.Where(v => v.Side == plan.PlayerSide))
+        foreach (var v in plan.Vehicles.Where(v => v.Side == plan.PlayerSide && plan.Contest!.Kind != BattleKind.Endurance))
         {
             var icon = new MapIcon(v.Start.Heading, true, "", null, Colors.White);
             marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, Teal, Icon: icon));
@@ -57,6 +57,17 @@ public partial class Battle
                         var corner = c + new Vector2(dx * 66, dy * 65);
                         art.DrawPolyline([corner - new Vector2(dx * 29, 0), corner, corner - new Vector2(0, dy * 29)], Red, 5, true);
                     }
+                    break;
+                case BattleKind.Endurance:
+                    Vector2[] shield = [new(98, 36), new(165, 64), new(165, 115), new(155, 145),
+                        new(132, 171), new(98, 193), new(64, 171), new(41, 145), new(31, 115), new(31, 64)];
+                    art.DrawColoredPolygon(shield, A.Deep);
+                    art.DrawPolyline([.. shield, shield[0]], A.White, 5, true);
+                    var clock = c + Vector2.Up * 7;
+                    art.DrawCircle(clock, 42, A.Gold, false, 5, true);
+                    art.DrawPolyline([clock + Vector2.Up * 31, clock, clock + new Vector2(21, 13)], A.White, 5, true);
+                    for (int i = 0; i < 4; i++)
+                        art.DrawCircle(clock + Vector2.Right.Rotated(i * Mathf.Pi / 2) * 34, 2, A.Gold);
                     break;
                 case BattleKind.Flag:
                     art.DrawDashedLine(new(40, 183), new(84, 141), Teal, 4, 9);

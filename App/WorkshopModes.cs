@@ -42,8 +42,9 @@ public partial class Workshop
         int n = 0;
         foreach (var (kind, name) in PlanKinds)
         {
-            if (kind is null or BattleKind.Endurance) continue;
-            var plan = ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[0].Side);
+            if (kind == null) continue;
+            bool endurance = kind == BattleKind.Endurance;
+            var plan = ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[endurance ? 1 : 0].Side);
             var card = A.Place(modes, A.ActionButton("", () => ShowMission(name, plan), A.White, A.Ink),
                 24 + n % 2 * 564, 169 + n / 2 * 251, 548, 235);
             card.Name = $"Mode{kind}";
@@ -51,12 +52,13 @@ public partial class Workshop
             A.Place(card, Battle.ModeStamp(plan, supplied), 2, 2, 195, 231);
             var number = A.Place(card, new ColorRect { Color = A.Ink, MouseFilter = MouseFilterEnum.Ignore }, 12, 12, 36, 27);
             ModeText(number, $"{++n:00}", 0, 0, 36, 27, 14, true, A.White).HorizontalAlignment = HorizontalAlignment.Center;
-            ModeText(card, $"{ModeTime(plan)}   ·   Атака / оборона", 216, 15, 317, 26, 15, true, A.Muted);
+            ModeText(card, $"{ModeTime(plan)}   ·   {(endurance ? "Оборона" : "Атака / оборона")}", 216, 15, 317, 26, 15, true, A.Muted);
             ModeText(card, name, 216, 43, 317, 65, 24).VerticalAlignment = VerticalAlignment.Top;
             string aim = kind switch
             {
                 BattleKind.Position => "Займите позицию без соперника или прервите захват своей машиной.",
                 BattleKind.Elimination => "Уничтожьте выбранную машину обороны или сохраните её до конца боя.",
+                BattleKind.Endurance => "Соберите отряд в пределах бюджета. Выдержите три волны атаки.",
                 _ => "Увезите флаг обороны на свою базу или помешайте доставке."
             };
             ModeText(card, aim, 216, 110, 310, 75).VerticalAlignment = VerticalAlignment.Top;
@@ -77,7 +79,10 @@ public partial class Workshop
         ModePage(name, $"{ground.Name}  ·  до {ModeTime(plan)}  ·  при истечении времени побеждает оборона", ShowModes);
         A.Place(modes, Battle.MissionMap(plan), 24, 169, 576, 576);
         const int x = 624, w = 512;
-        foreach (var goal in plan.Goals)
+        bool endurance = rules.Kind == BattleKind.Endurance;
+        if (endurance)
+            ModeText(modes, $"ОБОРОНА   /   {plan.PlayerSide}    ·    ТРИ ВОЛНЫ АТАКИ", x, 169, w, 46, 16, true, A.Teal);
+        else foreach (var goal in plan.Goals)
         {
             bool attack = goal.Side == plan.EndWhen, active = goal.Side == plan.PlayerSide;
             string role = attack ? "Атака" : "Оборона";
@@ -102,6 +107,11 @@ public partial class Workshop
                 attacking ? "Дождитесь наблюдения цели. Оператор сам решит, когда применить орудие. Проверяйте его решения в журнале."
                     : "Следите за донесениями. При угрозе нажмите «Дать указание» и задайте новую точку маршрута, например «К точке 135 80».",
                 "В этом бою нет зоны захвата. Положение машины в момент окончания боя не влияет на победу."),
+            BattleKind.Endurance => (
+                "Удержите позицию до конца боя",
+                $"Сохраните хотя бы одну машину. Не дайте Северу продержаться в круге {rules.CaptureSeconds} с подряд без защитников. Нужен рабочий привод.",
+                $"На отряд есть {plan.Budget!.Limit} кр. Выберите от одной до трёх машин. Цена включает оснащение и заряды. Операторы направят их в круг.",
+                $"У Севера {plan.Vehicles.Count(v => v.Side == plan.EndWhen)} машин на {Prices.Quote(plan, supplied, plan.EndWhen!).Total} кр. Пополнений нет. Стоимость уничтоженной и потерянной техники считается отдельно."),
             _ => (
                 attacking ? "Доставьте флаг на свою базу" : "Защитите флаг",
                 "Север должен взять флаг на базе Юга и вернуться с ним на свою базу. Нужна машина на земле с рабочим приводом.",
@@ -113,18 +123,21 @@ public partial class Workshop
         A.Place(modes, new ColorRect { Color = A.Gold }, x, 232, 4, 147);
         ModeText(modes, title, x + 20, 241, w - 40, 41, 25);
         ModeText(modes, goalText, x + 20, 283, w - 40, 88, 17);
-        ModeText(modes, $"Оператор «{actor.Actor}»   /   машина «{actor.Vehicle}»", x, 396, w, 33, 18, true);
+        ModeText(modes, endurance ? "Как собрать оборону" : $"Оператор «{actor.Actor}»   /   машина «{actor.Vehicle}»", x, 396, w, 33, 18, true);
         ModeText(modes, action, x, 434, w, 92, 17).VerticalAlignment = VerticalAlignment.Top;
         A.Place(modes, new ColorRect { Color = A.Pale }, x, 536, w, 100);
         ModeText(modes, rule, x + 18, 543, w - 36, 86);
         ModeText(modes, "Нажмите «Начать бой» на карте. Программы могут действовать без ваших указаний.", x, 643, w, 49, 15, tint: A.Muted);
-        ModeActions(name, plan, x, 698, w);
+        if (endurance)
+            A.Place(modes, A.ActionButton("Собрать отряд   →", () => ShowBudget(name, plan)), x, 698, w, 47).Name = "ChooseDefense";
+        else ModeActions(name, plan, x, 698, w);
     }
 
-    private void ModeActions(string name, Scenario plan, int x, int y, int w)
+    private void ModeActions(string name, Scenario? plan, int x, int y, int w)
     {
         var edit = A.Place(modes, A.ActionButton("В подготовку", () =>
         {
+            if (plan == null) return;
             Go(AtlasPage.Setup);
             LoadPlan(new(name, plan));
         }, A.Pale, A.Ink), x, y, 165, 47);
@@ -132,6 +145,7 @@ public partial class Workshop
         edit.TooltipText = "Изменить этот сценарий. Прежний план можно вернуть кнопкой «Отменить правку».";
         var play = A.Place(modes, A.ActionButton("Открыть на паузе   →", () => ConfirmStart(() =>
         {
+            if (plan == null) return;
             Episode next;
             try
             {
@@ -150,5 +164,6 @@ public partial class Workshop
             Started!.Invoke(next, []);
         })), x + 176, y, w - 176, 47);
         play.Name = "LaunchMission";
+        play.Disabled = edit.Disabled = plan == null;
     }
 }

@@ -256,6 +256,7 @@ public partial class Battle : Control
         }
         try
         {
+            DrawArchiveNotice("Сохраняем и проверяем бой… Это может занять время.");
             episode.Save(ProjectSettings.GlobalizePath(SaveFile));
             ConfirmSaveTime();
             Notify($"Бой сохранён · {savedTime}");
@@ -303,9 +304,9 @@ public partial class Battle : Control
         home?.ShowSave(missing, null);
     }
 
-    private void DrawLoadingNotice()
+    private void DrawArchiveNotice(string text)
     {
-        // A queued label redraw would only run after the synchronous archive read.
+        // A queued label redraw would only run after the synchronous archive operation.
         var item = RenderingServer.CanvasItemCreate();
         try
         {
@@ -315,8 +316,7 @@ public partial class Battle : Control
             var panel = new Rect2(canvas.GetCenter() - new Vector2(380, 40), new Vector2(760, 80));
             RenderingServer.CanvasItemAddRect(item, canvas.Grow(1), new Color(AtlasUi.Ink, .7f));
             RenderingServer.CanvasItemAddRect(item, panel, AtlasUi.Paper);
-            AtlasUi.Bold.DrawString(item, panel.Position + new Vector2(0, 47),
-                "Загружаем бой и журнал… Это может занять несколько секунд.",
+            AtlasUi.Bold.DrawString(item, panel.Position + new Vector2(0, 47), text,
                 HorizontalAlignment.Center, panel.Size.X, 18, AtlasUi.Ink);
             RenderingServer.ForceDraw(swapBuffers: true);
         }
@@ -336,7 +336,7 @@ public partial class Battle : Control
             ForgetSaveTime(null);
             try
             {
-                DrawLoadingNotice();
+                DrawArchiveNotice("Загружаем бой и журнал… Это может занять несколько секунд.");
                 if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
                 ConfirmSaveTime();
                 string next = episode.Finished ? "Бой завершён. Нажмите «К итогам»." :

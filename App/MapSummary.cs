@@ -177,7 +177,7 @@ public partial class Battle
                 {
                     if (s.Flag) DrawPennant(plane, s.Center, occupied);
                     Ring(canvas, p, 19, s.Tint, s.Old);
-                    DrawIcon(canvas, p, s.Tint, icon, false);
+                    DrawIcon(canvas, p, s.Tint, icon);
                 }
                 else if (s.Kind == SummaryKind.Publication)
                     canvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),

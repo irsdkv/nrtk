@@ -39,7 +39,25 @@ public sealed partial record Scenario
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ContestRules? Contest { get; init; }
 
-    internal Goal GoalArea(Goal goal) => Contest == null || Contest.Kind == BattleKind.Elimination ? goal : DefendedGoal;
+    // A plan retains both circles when switching modes. Only active ones
+    // constrain the selected map or appear in the scenario overview.
+    public bool UsesGoalArea(Goal goal) => UsesGoalArea(Contest?.Kind, goal.Side == EndWhen);
+
+    public static bool UsesGoalArea(BattleKind? kind, bool attacking) => kind switch
+    {
+        BattleKind.Elimination => false,
+        BattleKind.Position or BattleKind.Endurance => !attacking,
+        _ => true
+    };
+
+    // Both sides approach the same site. Flag delivery uses the other circle as home.
+    internal Goal? GoalArea(Goal goal) => Contest?.Kind switch
+    {
+        null => goal,
+        BattleKind.Elimination => null,
+        _ => DefendedGoal
+    };
+
     internal Goal DefendedGoal => Goals[0].Side == EndWhen ? Goals[1] : Goals[0];
 }
 

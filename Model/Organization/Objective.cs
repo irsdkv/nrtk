@@ -26,7 +26,7 @@ public sealed record GoalBrief(string Side, Point Center, double RadiusM, Functi
     internal static GoalBrief Declare(Scenario scenario, Goal goal)
     {
         var area = scenario.GoalArea(goal);
-        return new(goal.Side, area.Center, area.RadiusM, goal.Function,
+        return new(goal.Side, area?.Center ?? default, area?.RadiusM ?? 0, goal.Function,
             goal.Vehicles != null ? [.. goal.Vehicles] :
                 [scenario.Vehicles.Single(v => scenario.SideOf(v.Vehicle) == goal.Side).Vehicle],
             scenario.EndWhen == goal.Side);

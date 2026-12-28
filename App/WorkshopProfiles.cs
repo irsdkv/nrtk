@@ -16,8 +16,18 @@ public partial class Workshop
             FunctionKind.Radio => "Связь", _ => throw new ArgumentOutOfRangeException()
         };
         var functions = possible.ToDictionary(f => f, f => Tick(Label(f), p.Functions.Contains(f)));
-        return () => Update(p with { Control = control.Text, Maintenance = service.Text,
-            Functions = functions.Where(x => x.Value.ButtonPressed).Select(x => x.Key).ToArray() });
+        var slots = p.Functions.Contains(FunctionKind.Controller) ? Number("Решений за интервал", draft.ComputeSlots) : null;
+        if (slots != null)
+            Hint("Каждый вызов бортовой программы расходует единицу лимита, даже если программа не выдала команду. Остальные программы ждут своей очереди.");
+        return () =>
+        {
+            var enabled = functions.Where(x => x.Value.ButtonPressed).Select(x => x.Key).ToArray();
+            int limit = slots != null && enabled.Contains(FunctionKind.Controller) ? slots() : draft.ComputeSlots;
+            if (slots != null && limit <= 0) throw new ArgumentException("Укажите хотя бы одно решение за интервал.");
+            var next = control.Text == p.Control && service.Text == p.Maintenance && enabled.ToHashSet().SetEquals(p.Functions)
+                ? draft : Update(p with { Control = control.Text, Maintenance = service.Text, Functions = enabled });
+            return next with { ComputeSlots = limit };
+        };
     }
 
     private Func<Build> Protection()
@@ -82,13 +92,15 @@ public partial class Workshop
     private Func<Build> Drive()
     {
         var d = draft.Drive;
-        Hint("Характеристики движителя для всей сборки. Укажите положительные значения.");
+        Hint("Скорость и расход для всей сборки. Оставьте поля «С нагрузкой» пустыми, чтобы использовать значения без груза.");
         var empty = Number("Без груза, м/с", d.SpeedMps);
-        var full = Number("С нагрузкой, м/с", d.FullSpeedMps ?? d.SpeedMps);
+        var full = Optional("С нагрузкой, м/с", d.FullSpeedMps);
         var cost = Number("Без груза, Дж/м", d.JoulesPerMeter);
-        var costFull = Number("С нагрузкой, Дж/м", d.FullJoulesPerMeter ?? d.JoulesPerMeter);
+        var costFull = Optional("С нагрузкой, Дж/м", d.FullJoulesPerMeter);
         var turn = Number("Поворот, рад/с", d.TurnRadPerSec);
         var turnCost = Number("На поворот, Дж/рад", d.JoulesPerRadian);
+        var radius = Number("Мин. радиус, м ≥ 0", d.MinRadiusM);
+        Hint("При нулевом радиусе машина может повернуть на месте. При положительном она поворачивает по дуге в движении.");
         var idle = Number("Базовая мощность, Вт", d.IdleWatts);
         var max = Number("Предел, Вт", d.MaxWatts);
         var uphill = Number("КПД подъёма ≤ 1", d.UphillEfficiency);
@@ -100,10 +112,18 @@ public partial class Workshop
         Hint("Предел скорости свободного падения. Оставьте второе поле пустым, чтобы использовать одно значение для любой нагрузки.");
         var fall = Number("Без груза, м/с > 0", d.FreeFallMps);
         var loadedFall = Optional("С грузом, м/с > 0", d.FullFreeFallMps);
-        return () => draft with { Drive = d with { SpeedMps = empty(), FullSpeedMps = full(), JoulesPerMeter = cost(),
-            FullJoulesPerMeter = costFull(), TurnRadPerSec = turn(), JoulesPerRadian = turnCost(), IdleWatts = idle(),
-            MaxWatts = max(), UphillEfficiency = uphill(), MaxGrade = grade(), MaxCrossGrade = cross(),
-            RoughSpeedFactor = speed(), RoughCostFactor = energy(), FreeFallMps = fall(), FullFreeFallMps = loadedFall() } };
+        return () =>
+        {
+            double minRadius = radius();
+            if (minRadius < 0) throw new ArgumentException("Минимальный радиус поворота не может быть отрицательным.");
+            return draft with { Drive = d with
+            {
+                SpeedMps = empty(), FullSpeedMps = full(), JoulesPerMeter = cost(), FullJoulesPerMeter = costFull(),
+                TurnRadPerSec = turn(), JoulesPerRadian = turnCost(), MinRadiusM = minRadius,
+                IdleWatts = idle(), MaxWatts = max(), UphillEfficiency = uphill(), MaxGrade = grade(), MaxCrossGrade = cross(),
+                RoughSpeedFactor = speed(), RoughCostFactor = energy(), FreeFallMps = fall(), FullFreeFallMps = loadedFall()
+            } };
+        };
     }
 
     private Func<Build> Camera()

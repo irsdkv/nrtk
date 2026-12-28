@@ -8,7 +8,11 @@ public partial class Battle
     private static readonly Color Teal = AtlasUi.Teal, Red = AtlasUi.Rust, Mint = new("a6e6cb");
     private bool FirstSide(int index) => view != null || roster[index].Side == episode.Scenario.Goals[0].Side;
     private Color Team(int index) => FirstSide(index) ? Teal : Red;
-    private readonly Button[] speeds = new Button[4];
+    private const int FastSpeed = 32;
+    private static readonly int[] SpeedOptions = [1, 2, 4, 8, FastSpeed];
+    private readonly Button[] speeds = new Button[SpeedOptions.Length];
+    private bool FastComparison => episode.Cycle.Mode == DecisionMode.Comparison &&
+        episode.Scenario.DurationUs >= 3_600_000_000;
     private OptionButton roles = null!, units = null!;
     private Button play = null!, filter = null!, sideOverview = null!;
     private RichTextLabel feed = null!;
@@ -51,9 +55,11 @@ public partial class Battle
         Paint(play, Teal, AtlasUi.White);
         for (int i = 0; i < speeds.Length; i++)
         {
-            int speed = 1 << i;
-            speeds[i] = MakeButton($"{speed}×", 486 + i * 42, 83, 41, 42, () => SetSpeed(speed));
+            int index = i;
+            string title = SpeedOptions[i] == FastSpeed ? $"до {FastSpeed}×" : $"{SpeedOptions[i]}×";
+            speeds[i] = MakeButton(title, 486, 83, 41, 42, () => SelectSpeed(index));
         }
+        speeds[^1].TooltipText = "В режиме сравнения ждём все ответы. При высокой нагрузке бой идёт медленнее.";
         Paint(MakeButton("Сначала", 677, 83, 98, 42, Restart), AtlasUi.Pale, Ink);
         var save = MakeButton("Сохранить", 785, 83, 111, 42, Save);
         var load = MakeButton("Загрузить", 906, 83, 106, 42, LoadBattle);
@@ -204,10 +210,26 @@ public partial class Battle
         RefreshControls();
     }
 
-    private void SetSpeed(int speed)
+    private void SelectSpeed(int index)
     {
-        episode.Speed = speed;
+        if (index < 0 || index >= SpeedOptions.Length || SpeedOptions[index] == FastSpeed && !FastComparison) return;
+        episode.Speed = SpeedOptions[index];
         RefreshControls();
+    }
+
+    private void RefreshSpeeds()
+    {
+        int width = FastComparison ? 30 : 41;
+        for (int i = 0; i < speeds.Length; i++)
+        {
+            bool fast = SpeedOptions[i] == FastSpeed;
+            var button = speeds[i];
+            button.Visible = !fast || FastComparison;
+            button.Position = new(486 + i * (width + 1), 83);
+            button.Size = new(fast ? 60 : width, 42);
+            bool active = episode.Speed == SpeedOptions[i];
+            AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.Pale, active ? AtlasUi.White : Ink, 2);
+        }
     }
 
     private void Notify(string text, bool error = false)
@@ -315,8 +337,8 @@ public partial class Battle
             case Key.Pagedown: ChangeRole((role + 1) % perspectives.Length); break;
             case Key.Left when roster.Length > 0: Select((selected + roster.Length - 1) % roster.Length); break;
             case Key.Right when roster.Length > 0: Select((selected + 1) % roster.Length); break;
-            case Key.Up: SetSpeed(Math.Min(8, 2 * (int)episode.Speed)); break;
-            case Key.Down: SetSpeed(Math.Max(1, (int)episode.Speed / 2)); break;
+            case Key.Up: SelectSpeed(Array.IndexOf(SpeedOptions, (int)episode.Speed) + 1); break;
+            case Key.Down: SelectSpeed(Array.IndexOf(SpeedOptions, (int)episode.Speed) - 1); break;
             default: return;
         }
         GetViewport().SetInputAsHandled();
@@ -341,9 +363,7 @@ public partial class Battle
         sideOverview.Visible = episode.PlayerSide == null;
         results.Disabled = !episode.Finished;
         UpdatePlay();
-        for (int i = 0; i < speeds.Length; i++)
-            AtlasUi.Paint(speeds[i], episode.Speed == (1 << i) ? AtlasUi.Deep : AtlasUi.Pale,
-                episode.Speed == (1 << i) ? AtlasUi.White : Ink, 2);
+        RefreshSpeeds();
         SelectIdentity(roles, role, perspectives[role]?.Actor,
             "1–9 — выбор из списка, PgUp и PgDn — все доступные представления");
         Paint(roles, Ink, Colors.White);

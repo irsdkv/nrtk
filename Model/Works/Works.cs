@@ -58,15 +58,18 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         jobs[index] = job with { Reason = detail,
             RequestedWorker = job.Stage == WorkStage.Waiting ? job.RequestedWorker : null };
         var w = job.Order;
-        string part = unit(w.Vehicle).Design.Get(w.Part).Profile.Name;
+        string part = w.Kind == WorkKind.RepairStock ? $"{w.Part} · {stock.Find(job.Request!.Value)!.RepairSerial}" :
+            unit(w.Vehicle).Design.Get(w.Part).Profile.Name;
         string message = $"{w.Id} · {WorkOrder.Label(w.Kind)} · {part} · {detail}";
         journal.Add(now(), kind, w.Vehicle, message);
         if (job.Request is { } key && job.Stage is WorkStage.Working or WorkStage.Waiting)
             stock.ReportWork(key, job, message);
     }
 
-    private string? Blocked(WorkOrder w, BattleUnit u, bool finishing = false)
+    private string? Blocked(WorkOrder w, bool finishing = false)
     {
+        if (w.Kind == WorkKind.RepairStock) return null; // Both the delivered kit and the spare are already held.
+        var u = unit(w.Vehicle);
         if (!u.Present) return "Машины нет на карте";
         if (stock.Requests.Any(r => r.ReturnFrom != null && r.Order.Item == w.Vehicle))
             return "Машина ожидает отправки на склад";
@@ -111,10 +114,9 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             bool cancelled = j.Request is { } key && stock.Find(key)?.ServiceStage != StockStage.Arrived;
             if (j.Worker is { } worker)
             {
-                var u = unit(w.Vehicle);
                 bool due = j.EndUs == t;
                 bool interrupted = !staff.Working(worker, ServiceJob + w.Id) ||
-                    !due && !staff.OnShift(worker) || Blocked(w, u, due) != null;
+                    !due && !staff.OnShift(worker) || Blocked(w, due) != null;
                 if (!cancelled && !interrupted && !due)
                 {
                     if (j.HandoverUntilUs == t) StartWork(i, j, t);
@@ -150,8 +152,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             if (j.Stage != WorkStage.Waiting) continue;
             var w = j.Order;
             var site = sites[w.Site];
-            string? reason = Blocked(w, unit(w.Vehicle));
-            if (reason == null && jobs.Any(a => a.Stage == WorkStage.Working && a.Order.Vehicle == w.Vehicle))
+            string? reason = Blocked(w);
+            if (reason == null && w.Kind != WorkKind.RepairStock && jobs.Any(a => a.Stage == WorkStage.Working && a.Order.Vehicle == w.Vehicle))
                 reason = "Машина на обслуживании";
             if (reason == null && jobs.Count(a => a.Stage == WorkStage.Working && a.Order.Site == w.Site) >= site.Slots)
                 reason = "Нет свободного рабочего места";
@@ -225,7 +227,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             {
                 if (j.Worker == null || !workers.Remove(j.Worker, out var worker) || worker.Job != ServiceJob + w.Id ||
                     worker.Side != sites[w.Site].Side || worker.Vehicle != sites[w.Site].Vehicle ||
-                    !vehicles.Add(w.Vehicle) || j.StartedUs == null || j.StartedUs < j.QueuedUs || j.StartedUs > now() ||
+                    w.Kind != WorkKind.RepairStock && !vehicles.Add(w.Vehicle) || j.StartedUs == null || j.StartedUs < j.QueuedUs || j.StartedUs > now() ||
                     j.EndUs == null || j.EndUs <= now()) throw Invalid();
                 long duration = j.EndUs.Value - (j.HandoverUntilUs ?? j.StartedUs.Value);
                 if (duration < j.RemainingUs || duration > 2 * j.RemainingUs ||
@@ -248,6 +250,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         {
             var j = last.GetValueOrDefault(r.Order.Key);
             var firstStep = NextStep(r, null);
+            if (r.RepairSerial != null && (r.Stage == StockStage.Used) != (j?.Stage == WorkStage.Completed))
+                throw Invalid();
             if (firstStep == null) continue;
             if (r.ServiceStage == StockStage.Arrived && r.Service is { } assignment && (j == null ||
                 assignment.WorkId != j.Order.Id || assignment.Worker != (j.Worker ?? j.RequestedWorker) ||

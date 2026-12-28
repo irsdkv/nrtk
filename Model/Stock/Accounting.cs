@@ -140,7 +140,20 @@ internal sealed partial class Stock
                     !Catalog.Interchangeable(item.Spare.Model, part.Model) || !serials.Add(part.Serial)) throw Damage();
                 items[item.Id] = item with { Spare = part };
             }
-            _ = Balance(item);
+            _ = Balance(Item(item.Id));
+        }
+        foreach (var r in Requests)
+        {
+            if (BenchSlot(r.Order) is not { } slot)
+            {
+                if (r.RepairSerial != null) throw Damage();
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(r.RepairSerial) || r.Stage == StockStage.Ready ||
+                r.Order.RepairSerial != null && r.Order.RepairSerial != r.RepairSerial ||
+                r.Service != null && r.Service.WorkId != r.Order.WorkId ||
+                r.HoldsSpare && (slot.Spare!.Serial != r.RepairSerial || slot.Spare.Durability >= Maximum(slot.Spare)))
+                throw Damage();
         }
         foreach (var person in staff.View().Where(p => items.GetValueOrDefault(p.Id)?.Kind == StockKind.Person))
         {

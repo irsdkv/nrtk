@@ -52,6 +52,8 @@ public partial class Workshop
         if (current != null)
             form.AddChild(Act("Удалить маршрут", () =>
             {
+                if (current.Recipient == warehouse && scenario.WorkOrders.Any(w => w.Kind == WorkKind.RepairStock && w.Vehicle == warehouse))
+                    throw new InvalidDataException("Сначала удалите работы по ремонту на складе.");
                 if (scenario.Deliveries.Any(d => d.Order.Warehouse == warehouse && d.Order.Recipient == current.Recipient))
                     throw new InvalidDataException("Сначала удалите запланированные поставки по этому маршруту.");
                 UpdatePlan(scenario with { SupplyRoutes = scenario.SupplyRoutes.Where(r => r != current).ToArray() });
@@ -143,6 +145,8 @@ public partial class Workshop
                 var (item, choice) = targets[target.Selected];
                 int amount = Parse<int>(quantity.Text, "Количество");
                 if (amount <= 0) throw new InvalidDataException("Укажите положительное количество.");
+                if (choice.RepairSlot != null && amount != 1)
+                    throw new InvalidDataException("Для ремонта на складе нужна одна единица материала.");
                 string id = name.Text.Trim();
                 if (id == "" || schedule.Any(d => !ReferenceEquals(d, current) && !d.Order.Cancel && d.Order.Id == id))
                     throw new InvalidDataException("Введите свободное название заявки на этом складе.");

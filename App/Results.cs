@@ -192,7 +192,7 @@ public partial class Battle
                     WorkStage.Working => "Выполняется",
                     WorkStage.Completed => "Завершено", _ => "Отменено"
                 };
-                Line($"\n{scenario.SideOf(w.Vehicle)}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {w.Part}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
+                Line($"\n{scenario.WorkSites.Single(s => s.Id == w.Site).Side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {w.Part}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
                 Line($"В очереди с {Seconds(j.QueuedUs)}" + (j.StartedUs is long start ? $"   ·   начало {Seconds(start)}" : "") +
                     (j.EndUs is long end ? $"   ·   конец {Seconds(end)}" : ""));
                 if (j.HandoverUntilUs is long until)

@@ -58,7 +58,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         while (cursor < schedule.Length && schedule[cursor].AtUs <= at)
         {
             var d = schedule[cursor++];
-            var problem = stock.Apply(d.Author, d.Order);
+            var problem = stock.Apply(d.Author, d.Order, scheduled: true);
             journal.Add(at, "supply-schedule", d.Order.Warehouse,
                 $"{d.Author} · {d.Order.Id} · {d.Order.Item} → {d.Order.Recipient} · {problem ?? "принято по расписанию"}");
         }

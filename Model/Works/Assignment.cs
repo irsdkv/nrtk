@@ -19,6 +19,8 @@ internal sealed partial class Works
         var job = jobs[index];
         if (job.HandoverUntilUs != null) return "Передача уже идёт";
         bool redirect = job.Order.Id != change.WorkId;
+        if (redirect && request.RepairSerial != null)
+            return "Для ремонта другой детали отмените заявку и выберите другой экземпляр";
         var target = redirect ? scenario.Alternatives(stock.Item(request.Order.Item), request.Order.Recipient)
             .FirstOrDefault(w => w.Id == change.WorkId) : job.Order;
         if (target == null) return "Этот запас не подходит для выбранной работы или машины";

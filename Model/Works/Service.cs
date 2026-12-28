@@ -76,6 +76,11 @@ internal sealed partial class Works
     private string Apply(WorkJob job)
     {
         var w = job.Order;
+        if (w.Kind == WorkKind.RepairStock)
+        {
+            var repaired = stock.RepairStock(job.Request!.Value);
+            return Invariant($"прочность {repaired.Durability:0.##}");
+        }
         var u = unit(w.Vehicle);
         var before = PartState(w.Vehicle, w.Part);
         var part = u.Design.Get(w.Part);

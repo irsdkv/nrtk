@@ -16,6 +16,34 @@ static class RestockChecks
         int Charges(Episode e) => e.Machines.Single(m => m.Vehicle == light).Charges;
         bool Lights(Episode e) => e.Fields.Zones.Any(z => z.Vehicle == light);
         using var control = Start(setup);
+        const string camera = "Камера С", kit = "Комплект С", warehouse = "Склад С";
+        var swapCamera = new StockOrder("Смена", warehouse, camera, "Пост С");
+        var fix = new StockOrder("На ремонт", warehouse, kit, warehouse) { WorkId = "Ремонт камеры С" };
+        var bench = setup with
+        {
+            SupplyRoutes = [.. setup.SupplyRoutes, new(warehouse, warehouse, false, 1, 1_000_000, 1_000_000)],
+            WorkOrders = [.. setup.WorkOrders, new(fix.WorkId, "Мастерская С", warehouse, camera, WorkKind.RepairStock, 8_000_000, kit)],
+            Deliveries = [new(0, actor, swapCamera), new(60_000_000, actor, fix)]
+        };
+        using var workshop = Start(bench);
+        var broken = workshop.PartState(swapCamera.Recipient, "camera");
+        workshop.Advance(55);
+        var ledger = workshop.View(actor).Stock;
+        Check.That(ledger.Balances.Single(b => b.Item.Id == camera).Item.Spare == broken && broken.Durability == 0 &&
+            ledger.Destinations.Any(d => d.Item == kit && d.Recipient == generator) &&
+            ledger.Destinations.Any(d => d.Item == kit && d.RepairSlot == camera),
+            "A warehouse job preserves direct kit destinations and identifies the removed camera in the ledger.");
+        workshop.RequestStock(actor, fix with { RepairSerial = camera });
+        Check.That(workshop.Inventory.Requests.Length == 1, "Stale shelf knowledge must not authorize work on a different camera.");
+        workshop.Advance(10);
+        using var repaired = Episode.Resume(workshop.Snapshot());
+        repaired.RunToEnd();
+        Check.That(repaired.Inventory.Requests.Last() is { Stage: StockStage.Used } r && r.RepairSerial == broken.Serial &&
+            repaired.Inventory.Balances.Single(b => b.Item.Id == kit).Free == 1 &&
+            repaired.Inventory.Balances.Single(b => b.Item.Id == camera).Item.Spare == (broken with { Durability = 12 }) &&
+            repaired.Jobs.Single(j => j.Order.Id == fix.WorkId).Stage == WorkStage.Completed,
+            "Scheduled work binds the returned camera on acceptance and consumes one kit after resume.");
+
         using var loaded = Start(deliveries);
         loaded.Advance(11);
         using var resumed = Episode.Resume(loaded.Snapshot());

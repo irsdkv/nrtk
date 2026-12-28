@@ -26,9 +26,15 @@ public sealed partial record Scenario
         bool showSingle = false)
     {
         var options = Alternatives(item, recipient);
+        if (options is [{ Kind: WorkKind.RepairStock }, ..])
+        {
+            foreach (var w in options)
+                yield return new(item.Id, recipient, w.Id, $"{WorkOrder.Label(w.Kind)} · {w.Part}") { RepairSlot = w.Part };
+            yield break;
+        }
         if (options.Length == 0 || options.Length == 1 && !showSingle)
         {
-            yield return new(item.Id, recipient);
+            yield return new(item.Id, recipient) { Replacement = options is [{ Kind: WorkKind.Replace }] };
             yield break;
         }
         var placement = Vehicles.Single(v => v.Vehicle == recipient);
@@ -36,7 +42,8 @@ public sealed partial record Scenario
         foreach (var w in options)
         {
             var name = build?.Design.Parts.FirstOrDefault(p => p.Id == w.Part)?.Profile.Name;
-            yield return new(item.Id, recipient, w.Id, WorkOrder.Label(w.Kind) + (name == null ? "" : $" · {name}"));
+            yield return new(item.Id, recipient, w.Id, WorkOrder.Label(w.Kind) + (name == null ? "" : $" · {name}"))
+                { Replacement = w.Kind == WorkKind.Replace };
         }
     }
 
@@ -44,7 +51,7 @@ public sealed partial record Scenario
     // Damage and free capacity are checked later, at physical handover.
     public IEnumerable<string> Recipients(StockItem item, Catalog catalog)
     {
-        bool service = item.Kind != StockKind.Equipment && WorkOrders.Any(w => w.Item == item.Id);
+        bool service = item.Kind != StockKind.Equipment && WorkOrders.Any(w => w.Item == item.Id && w.Kind != WorkKind.RepairStock);
         foreach (var route in SupplyRoutes)
         {
             string to = route.Recipient;
@@ -84,6 +91,11 @@ internal sealed partial class Supply
         if (item == null || !scenario.Recipients(item, catalog).Contains(order.Recipient))
             return "Нет маршрута для этого ресурса и получателя";
         var options = scenario.Alternatives(item, order.Recipient);
+        if (options is [{ Kind: WorkKind.RepairStock }, ..])
+        {
+            if (order.Quantity != 1 || order.WorkId == null) return "Выберите ремонт на складе и одну единицу материала";
+        }
+        else if (order.RepairSerial != null) return "Экземпляр для ремонта указывают только при ремонте на складе";
         if (order.WorkId == null && options.Length > 1) return "Выберите работу для этой поставки";
         if (order.WorkId != null && !options.Any(w => w.Id == order.WorkId))
             return "Этот запас не подходит для выбранной работы или машины";

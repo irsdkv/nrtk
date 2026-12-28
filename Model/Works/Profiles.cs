@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public enum WorkKind { Install, Inspect, Charge, Repair, Replace }
+public enum WorkKind { Install, Inspect, Charge, Repair, Replace, RepairStock }
 public enum WorkStage { Waiting, Working, Completed, Cancelled }
 
 public sealed partial record PartProfile
@@ -82,6 +82,7 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
         WorkKind.Inspect => "Проверка",
         WorkKind.Charge => "Зарядка",
         WorkKind.Repair => "Ремонт",
+        WorkKind.RepairStock => "Ремонт на складе",
         WorkKind.Replace => "Замена",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
@@ -109,6 +110,20 @@ public sealed partial record Scenario
 {
     public WorkSite[] WorkSites { get; init; } = [];
     public WorkOrder[] WorkOrders { get; init; } = [];
+
+    // For a bench job the recipient is the warehouse, and the part is a reusable stock slot.
+    public IEnumerable<(StockItem Slot, StockItem Kit)> BenchOptions(string warehouse, Catalog catalog)
+    {
+        foreach (var slot in Stock)
+        {
+            if (slot.Warehouse != warehouse || slot.Spare == null ||
+                catalog.Source(slot.Spare.Model) is not { } source ||
+                !WorkOrder.Accepts(source.Build, source.Part, WorkKind.Replace, slot, warehouse, catalog)) continue;
+            foreach (var kit in Stock)
+                if (kit.Warehouse == warehouse && kit.Scope == slot.Scope && kit.Kind == StockKind.Consumable)
+                    yield return (slot, kit);
+        }
+    }
 }
 
 public sealed partial class Episode
@@ -137,10 +152,19 @@ internal sealed partial class Works
         {
             if (w == null || string.IsNullOrWhiteSpace(w.Id) || !ids.Add(w.Id) || !Enum.IsDefined(w.Kind) ||
                 !sites.TryGetValue(w.Site, out var site) ||
-                w.DurationUs <= 0 || w.DurationUs > (long.MaxValue - s.DurationUs - site.HandoverUs) / 2 ||
-                s.Vehicles.FirstOrDefault(v => v.Vehicle == w.Vehicle) is not { } v ||
-                site.Side != s.SideOf(w.Vehicle))
-                throw new InvalidDataException("Проверьте название, длительность, мастерскую и машину для обслуживания.");
+                w.DurationUs <= 0 || w.DurationUs > (long.MaxValue - s.DurationUs - site.HandoverUs) / 2)
+                throw new InvalidDataException("Проверьте название, длительность и мастерскую для обслуживания.");
+            if (w.Kind == WorkKind.RepairStock)
+            {
+                if (site.Vehicle != null || !s.Boards.Any(b => b.Address == w.Vehicle && b.Side == site.Side) ||
+                    !s.BenchOptions(w.Vehicle, catalog).Any(o => o.Slot.Id == w.Part && o.Kit.Id == w.Item))
+                    throw new InvalidDataException($"«{w.Id}» · выберите мастерскую вне карты, деталь и материал из одного раздела своего склада.");
+                if (!s.SupplyRoutes.Any(r => r?.Warehouse == w.Vehicle && r.Recipient == w.Vehicle))
+                    throw new InvalidDataException($"Для «{w.Id}» добавьте маршрут поставки материала со склада «{w.Vehicle}» на этот же склад.");
+                continue;
+            }
+            if (s.Vehicles.FirstOrDefault(v => v.Vehicle == w.Vehicle) is not { } v || site.Side != s.SideOf(w.Vehicle))
+                throw new InvalidDataException($"Проверьте машину для «{w.Id}».");
             var build = Resolve(v);
             var part = build.Design.Get(w.Part);
             StockItem? item = null;

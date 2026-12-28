@@ -60,6 +60,7 @@ public partial class Workshop
         var current = jobs.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название работы", "") : null;
         var site = SelectField("Мастерская", sites, current == null ? 0 : Array.IndexOf(sites, current.Site));
+        var warehouse = scenario.Boards.FirstOrDefault(b => b.Side == Side)?.Address;
         var fleet = Fleet;
         var vehicle = SelectField("Обслужить", fleet, current == null ? 0 : Array.IndexOf(fleet, current.Vehicle));
         var kinds = Enum.GetValues<WorkKind>();
@@ -76,13 +77,29 @@ public partial class Workshop
         {
             target.Clear();
             options.Clear();
+            var operation = kinds[kind.Selected];
+            ((Control)vehicle.GetParent()).Visible = operation != WorkKind.RepairStock;
+            if (operation == WorkKind.RepairStock)
+            {
+                if (warehouse == null) { hint.Text = "Сначала добавьте склад."; return; }
+                foreach (var (slot, kit) in scenario.BenchOptions(warehouse, catalog))
+                {
+                    options.Add((slot.Id, kit.Id));
+                    target.AddItem($"{slot.Id} · {kit.Id}");
+                }
+                if (options.Count != 0)
+                    target.Select(current?.Kind == operation ? options.IndexOf((current.Part, current.Item)) : 0);
+                hint.Text = options.Count == 0 ? "Нужны батарея или модуль и материал в одном разделе склада." :
+                    $"Выберите мастерскую вне карты. Добавьте маршрут «{warehouse}» → «{warehouse}» для одной единицы материала. " +
+                    "Заявка резервирует повреждённый экземпляр на складе. Ремонт восстановит прочность, заряд останется прежним.";
+                return;
+            }
             if (scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle.Text) is not { } unit ||
                 catalog.Builds.FirstOrDefault(b => b.Id == unit.BuildId && b.Version == unit.Version) is not { } build)
             {
                 hint.Text = "Выберите доступную версию в «Состав и размещение».";
                 return;
             }
-            var operation = kinds[kind.Selected];
             bool reserve = scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == unit.Vehicle);
             foreach (var part in build.Design.Parts)
             foreach (var item in items.Cast<StockItem?>().Prepend(null))
@@ -130,11 +147,16 @@ public partial class Workshop
             if (duration <= 0) throw new InvalidDataException("Укажите положительное время работы.");
             if (target.Selected < 0) throw new InvalidDataException("Выберите совместимую часть и поставку.");
             var (part, item) = options[target.Selected];
-            if (item != null && !items.Any(i => i.Id == item && i.Kind == StockKind.Equipment) &&
-                scenario.Deliveries.Any(d => d.Order.Item == item && d.Order.Recipient != vehicle.Text &&
+            var operation = kinds[kind.Selected];
+            var recipient = operation == WorkKind.RepairStock ? warehouse! : vehicle.Text;
+            if (operation == WorkKind.RepairStock && scenario.WorkSites.Single(s => s.Id == site.Text).Vehicle != null)
+                throw new InvalidDataException("Для складского ремонта выберите мастерскую вне карты.");
+            if (operation != WorkKind.RepairStock && item != null &&
+                !items.Any(i => i.Id == item && i.Kind == StockKind.Equipment) &&
+                scenario.Deliveries.Any(d => d.Order.Item == item && d.Order.Recipient != recipient &&
                     !jobs.Any(w => w != current && w.Item == item && w.Vehicle == d.Order.Recipient)))
                 throw new InvalidDataException("В расписании выберите получателем этой поставки обслуживаемую машину.");
-            var job = new WorkOrder(id, site.Text, vehicle.Text, part, kinds[kind.Selected], duration, item);
+            var job = new WorkOrder(id, site.Text, recipient, part, operation, duration, item);
             UpdatePlan(scenario with { WorkOrders = current == null ? [.. scenario.WorkOrders, job] :
                 scenario.WorkOrders.Select(w => w == current ? job : w).ToArray() });
         };

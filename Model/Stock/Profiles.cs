@@ -72,6 +72,8 @@ public sealed record StockOrder(string Id, string Warehouse, string Item, string
     public long? WithdrawReturn { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReturnDisconnect? Disconnect { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepairSerial { get; init; }
     [JsonIgnore] public StockRef Key => new(Warehouse, Id);
 }
 
@@ -90,7 +92,11 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
     public long ReturnRevision { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ReturnDisconnect? Disconnect { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepairSerial { get; init; }
     [JsonIgnore] internal StockStage ServiceStage => ReturnFrom ?? Stage;
+    [JsonIgnore] internal bool HoldsSpare => RepairSerial != null &&
+        Stage is StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Arrived;
 
     public static string Label(StockStage stage, StockKind? kind = null) => stage switch
     {
@@ -120,6 +126,10 @@ public sealed record StockDestination(string Item, string Recipient,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Service = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Replacement { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RepairSlot { get; init; }
     [JsonIgnore] public string Label => WorkId == null ? Recipient : $"{Recipient} · {Service} · {WorkId}";
 }
 

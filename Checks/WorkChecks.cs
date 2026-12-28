@@ -67,6 +67,55 @@ static class WorkChecks
             settled.Machines.Single(m => m.Vehicle == other).Camera,
             "A single swap restores power and returns the original damaged cell unchanged.");
 
+        // Repair the actual removed battery at the warehouse, then fit it again.
+        var repair = new StockOrder("На верстак", board, kit, board) { WorkId = "Восстановить", RepairSerial = old.Serial };
+        var plan = s with
+        {
+            DurationUs = 25 * second, Stock = [s.Stock[0] with { Quantity = 2 }, s.Stock[1]],
+            SupplyRoutes = [.. s.SupplyRoutes, new(board, board, false, 1, second, second)],
+            WorkOrders = [s.WorkOrders[2], new(repair.WorkId, site, board, replacement, WorkKind.RepairStock, 3 * second, kit)],
+            Deliveries = [s.Deliveries[1]]
+        };
+        using var refurbishing = Episode.Load(catalog, Scenario.Write(plan));
+        refurbishing.Advance(5);
+        refurbishing.RequestStock(actor, repair);
+        Check.That(refurbishing.Inventory.Requests is [{ Stage: StockStage.Returning }],
+            "A part on the way back cannot be reserved for repair.");
+        refurbishing.Advance(1);
+        var shelf = refurbishing.View(actor).Stock;
+        Check.That(shelf.Destinations.Any(d => d.RepairSlot == replacement && d.WorkId == repair.WorkId) &&
+            shelf.Destinations.Any(d => d.Item == replacement && d.Replacement) && shelf.Balances[1].Item.Spare == old,
+            "The delivered ledger identifies both a bench repair and a replacement using this broken spare.");
+        refurbishing.RequestStock(actor, repair with { RepairSerial = spare.Serial });
+        Check.That(refurbishing.Inventory.Requests.Length == 1, "A stale serial must not allocate the returned battery.");
+        refurbishing.RequestStock(actor, repair);
+        refurbishing.RequestStock(actor, repair with { Id = "Повтор" });
+        var refit = request with { Id = "Обратно" };
+        refurbishing.RequestStock(actor, refit);
+        Check.That(refurbishing.Inventory.Balances is [{ Free: 1 }, { Reserved: 1, Free: 0 }] &&
+            refurbishing.Inventory.Requests.Length == 2, "Reserve one kit and one physical spare, excluding competing orders.");
+        refurbishing.Advance(3);
+        using var continuing = Episode.Resume(refurbishing.Snapshot());
+        using var abort = Episode.Resume(refurbishing.Snapshot());
+        abort.RequestStock(actor, repair with { Cancel = true });
+        abort.Advance(2);
+        Check.That(abort.Inventory.Balances is [{ Free: 2 }, { Free: 1 }] &&
+            abort.Inventory.Balances[1].Item.Spare == old && abort.Jobs.Last().Stage == WorkStage.Cancelled,
+            "Cancellation releases the unhealed spare and returns the unspent kit.");
+        foreach (var e in new[] { refurbishing, continuing })
+        {
+            e.RequestStock(actor, repair);
+            e.Advance(4);
+            var repaired = old with { Durability = build.Design.Get(battery).Profile.Resistance.Durability };
+            Check.That(e.Inventory.Balances is [{ Free: 1 }, { Free: 1 }] && e.Inventory.Balances[1].Item.Spare == repaired &&
+                e.Jobs.Last() is { Worker: "Мастер", Stage: WorkStage.Completed } && e.People.Single().EffortUs >= 5 * second,
+                "One paid repair restores only durability, preserving serial and fractional charge.");
+            e.RequestStock(actor, refit);
+            e.Advance(5);
+            Check.That(e.PartState(other, battery).Serial == old.Serial, "The repaired original can be fitted again.");
+        }
+        Check.That(refurbishing.Snapshot() == continuing.Snapshot(), "Continuation and retries never repeat a bench job.");
+
         // One kit can serve different jobs, but each shipment funds only its selected repair.
         var repairs = s with
         {

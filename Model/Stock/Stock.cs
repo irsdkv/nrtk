@@ -30,6 +30,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
         long stored = item.Quantity, reserved = 0;
         foreach (var r in requests.Values)
         {
+            if (item.Spare != null && r.RepairSerial == item.Spare.Serial && r.HoldsSpare) reserved++;
             if (r.Order.Item != item.Id || r.Stage == StockStage.Cancelled) continue;
             if (r.Stage is StockStage.Reserved or StockStage.Preparing)
                 reserved += r.Order.Quantity;
@@ -55,7 +56,8 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
 
     // Called only at the warehouse, by a delivered operation or a scheduled request.
     public string? Apply(string author, StockOrder order,
-        Func<StockRequest, WorkChange, string?>? reassign = null, Func<StockRequest, string?>? disconnect = null)
+        Func<StockRequest, WorkChange, string?>? reassign = null, Func<StockRequest, string?>? disconnect = null,
+        bool scheduled = false)
     {
         if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse || !MayIssue(author, item))
             return "Нет права на выдачу запаса";
@@ -99,7 +101,17 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             if (!staff.Available(item.Id)) return "Человек занят или недоступен";
             staff.Reserve(item.Id, order.Id);
         }
-        Set(new(order, author, StockStage.Reserved, order.Quantity, now()));
+        string? serial = null;
+        if (BenchSlot(order) is { } slot)
+        {
+            if (Balance(slot).Free == 0) return "Деталь ещё не вернулась на склад или уже зарезервирована";
+            var spare = slot.Spare!;
+            if ((!scheduled || order.RepairSerial != null) && order.RepairSerial != spare.Serial)
+                return "Экземпляр на складе изменился. Запросите учёт";
+            if (spare.Durability >= Maximum(spare)) return "Деталь не требует ремонта";
+            serial = spare.Serial;
+        }
+        Set(new(order, author, StockStage.Reserved, order.Quantity, now()) { RepairSerial = serial });
         return null;
     }
 
@@ -133,6 +145,25 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {StockRequest.Label(r.Stage, Item(o.Item).Kind)} · " +
             $"{r.Remaining}/{o.Quantity} {Item(o.Item).Unit}" + (r.Reason == null ? "" : $" · {r.Reason}"));
         Publish(Item(o.Item));
+        if (r.RepairSerial != null) Publish(BenchSlot(o)!);
+    }
+
+    private StockItem? BenchSlot(StockOrder order) => order.WorkId != null &&
+        scenario.WorkOrders.FirstOrDefault(w => w.Id == order.WorkId && w.Kind == WorkKind.RepairStock) is { } work
+            ? Item(work.Part) : null;
+
+    private double Maximum(Spare spare) => Catalog.Source(spare.Model)!.Value.Part.Profile.Resistance.Durability;
+
+    public Spare RepairStock(StockRef key)
+    {
+        var request = At(key, StockStage.Arrived);
+        var slot = BenchSlot(request.Order)!;
+        var spare = slot.Spare!;
+        if (request.RepairSerial != spare.Serial) throw new InvalidOperationException("Экземпляр для ремонта изменился.");
+        var fixedPart = spare with { Durability = Maximum(spare) };
+        items[slot.Id] = slot with { Spare = fixedPart };
+        Use(key);
+        return fixedPart;
     }
 
     private void Move(StockRequest r, StockStage stage) => Set(r with { Stage = stage, Reason = null });

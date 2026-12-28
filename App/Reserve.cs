@@ -135,12 +135,43 @@ public partial class Battle
 
             var current = request!.Service!.WorkId;
             var options = destinations.Where(d => d.Recipient == request.Order.Recipient && d.WorkId != null).ToArray();
-            if (!options.Any(d => d.WorkId == current)) options = [];
+            if (request.RepairSerial != null || !options.Any(d => d.WorkId == current)) options = [];
             jobIds = options.Length == 0 ? [current] : [.. options.Select(d => d.WorkId!)];
             Fill(job, options.Length == 0 ? [current] : options.Select(d => $"{d.WorkId} · {d.Service}"),
                 "Нет работы", Array.IndexOf(jobIds, current));
             job.Disabled = jobIds.Length == 1;
             ChooseWorker();
+        }
+
+        StockBalance? RepairTarget(StockDestination? d) =>
+            d?.RepairSlot is { } slot ? goods.FirstOrDefault(b => b.Item.Id == slot) : null;
+
+        void Dispatch()
+        {
+            var balance = SelectedBalance();
+            var target = destination.Disabled ? null : destinations[destination.Selected];
+            var spare = RepairTarget(target);
+            bool broken = target?.Replacement == true && balance?.Item.Spare?.Durability == 0;
+            send.Disabled = episode.Finished || issuer.Disabled || target == null || balance is not { Free: > 0 } ||
+                target.RepairSlot != null && spare?.Free != 1;
+            id.Editable = !send.Disabled;
+            count.Editable = !send.Disabled && balance?.Item.Quantity > 1 && target?.RepairSlot == null;
+            if (target?.RepairSlot != null) count.Text = "1";
+            status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
+                : actor == null && balance == null ? "Без запасов отправка заявок недоступна."
+                : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
+                : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
+                : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
+                : balance.Free == 0 ? "Свободного остатка нет."
+                : target?.RepairSlot != null && spare == null ? "Запросите учёт детали для ремонта."
+                : target?.RepairSlot != null && spare?.Free != 1 ? "Деталь ещё не на складе или уже зарезервирована."
+                : target?.RepairSlot != null ? $"Ремонт экземпляра «{spare!.Item.Spare!.Serial}». На время работы он недоступен для выдачи."
+                : broken && ledger.Destinations.FirstOrDefault(d => d.RepairSlot == balance.Item.Id) is { } fix
+                    ? $"Деталь сломана. Замена остановится. Выберите «{fix.Item}» → «{fix.Service}»."
+                : broken ? "Деталь сломана. Замена остановится. Запросите учёт. Если ремонта нет, задайте его в «Снабжение → Работы»."
+                : "Повтор с тем же номером не создаёт новую поставку.";
+            status.TooltipText = status.Text;
+            status.AddThemeColorOverride("font_color", broken ? Red : Muted);
         }
 
         void Render()
@@ -150,9 +181,6 @@ public partial class Battle
             orders.TooltipText = orders.Text;
             bool canOrder = !episode.Finished && !issuer.Disabled;
             read.Disabled = !canOrder;
-            send.Disabled = !canOrder || destination.Disabled || balance is not { Free: > 0 };
-            id.Editable = !send.Disabled;
-            count.Editable = !send.Disabled && balance?.Item.Quantity > 1;
             cancel.Text = request?.ReturnFrom != null ? "Оставить на месте" :
                 request?.Stage is StockStage.Reserved or StockStage.Preparing ? "Отменить" : "Вернуть";
             cancel.Disabled = !canOrder || request == null || request.Stage == StockStage.Returning && request.ReturnFrom == null ||
@@ -163,14 +191,7 @@ public partial class Battle
                 (receipt.ReceivedUs is { } at ? $"ответ в {At(at)}\n{receipt.Answer}" : "ответ не получен") +
                 $"\n{receipt.Warehouse} · {receipt.Id}";
             last.TooltipText = last.Text;
-            status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
-                : actor == null && balance == null ? "Без запасов отправка заявок недоступна."
-                : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
-                : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
-                : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
-                : balance.Free == 0 ? "Свободного остатка нет."
-                : "Повтор с тем же номером не создаёт новую поставку.";
-            status.AddThemeColorOverride("font_color", Muted);
+            Dispatch();
             ShowWork(request, canOrder);
             ReserveInfo(info, actor == null, balance, request);
         }
@@ -216,10 +237,12 @@ public partial class Battle
                     count.Text = amount;
                     destination.Select(recipient);
                     destination.TooltipText = destination.Text;
+                    Dispatch();
                 }
             }
             var reply = actor == null && !issuer.Disabled ? episode.View(issuer.Text).Stock.Last : ledger.Last;
             status.Text = problem ?? reply?.Answer ?? "Запрос отправлен. Продолжите бой для доставки.";
+            status.TooltipText = status.Text;
             status.AddThemeColorOverride("font_color", problem == null ? Teal : Red);
         }
 
@@ -238,7 +261,7 @@ public partial class Battle
             }
             var target = destinations[destination.Selected];
             var order = new StockOrder(id.Text, item.Warehouse, item.Id, target.Recipient, amount)
-                { WorkId = target.WorkId };
+                { WorkId = target.WorkId, RepairSerial = RepairTarget(target)?.Item.Spare?.Serial };
             int closed = Array.FindIndex(requests, r => r.Order == order &&
                 r.Stage is StockStage.Cancelled or StockStage.Returned or StockStage.Used);
             if (closed >= 0)
@@ -264,6 +287,7 @@ public partial class Battle
             else
             {
                 status.Text = problem ?? answer?.Answer ?? "Запрос отправлен. Продолжите бой для доставки.";
+                status.TooltipText = status.Text;
                 status.AddThemeColorOverride("font_color", problem != null || answer?.Answer != null ? Red : Teal);
             }
         };
@@ -283,7 +307,7 @@ public partial class Battle
         section.ItemSelected += _ => ChooseSection();
         resource.ItemSelected += _ => ChooseResource();
         issuer.ItemSelected += _ => Render();
-        destination.ItemSelected += _ => destination.TooltipText = destination.Text;
+        destination.ItemSelected += _ => { destination.TooltipText = destination.Text; Dispatch(); };
         orders.ItemSelected += _ => Render();
         ChooseSection();
         if (!resource.Disabled) resource.GrabFocus();
@@ -329,6 +353,7 @@ public partial class Battle
                 if (request.ReturnFrom != null)
                     Line("Машина ещё не выехала. Если склад получит отмену до отправки, она останется на месте.");
                 if ((request.Service?.WorkId ?? o.WorkId) is { } workId) Line($"Работа · {workId}");
+                if (request.RepairSerial != null) Line($"Ремонт экземпляра · {request.RepairSerial}");
                 if (request.Stage == StockStage.Arrived && request.Service?.Worker is { } technician)
                     Line($"Техник · {technician}");
                 string action = item.Kind switch
@@ -350,7 +375,7 @@ public partial class Battle
         }
 
         if (!world) return;
-        foreach (var jobs in episode.Jobs.GroupBy(j => episode.Scenario.SideOf(j.Order.Vehicle)))
+        foreach (var jobs in episode.Jobs.GroupBy(j => episode.Scenario.WorkSites.Single(s => s.Id == j.Order.Site).Side))
         {
             Heading("\nОбслуживание стороны   /   " + jobs.Key);
             foreach (var j in jobs)

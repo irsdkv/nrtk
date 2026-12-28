@@ -103,7 +103,7 @@ public sealed partial class ReferenceProgram
                 if (balance.Free <= 0 || balance.ObservedUs < asked || !Allowed(view,
                     new(view.Actor, PermissionKind.IssueStock, stock.Warehouse, Scope: stock.Scope))) continue;
                 if (stock.Spare is { } spare && (spare.Durability == 0 || spare.OutageUntilUs > view.NowUs)) continue;
-                var route = view.Stock.Destinations.FirstOrDefault(d => d.Item == stock.Id);
+                var route = view.Stock.Destinations.FirstOrDefault(d => d.Item == stock.Id && d.RepairSlot == null);
                 if (route == null) continue;
                 var order = new StockOrder($"{view.Actor} · {item.Id}", stock.Warehouse, stock.Id, route.Recipient)
                     { WorkId = route.WorkId };

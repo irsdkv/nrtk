@@ -43,7 +43,8 @@ public partial class Workshop
         if (current != null)
             form.AddChild(Act("Убрать из запаса", () =>
             {
-                if (scenario.WorkOrders.Any(w => w.Item == current.Id) || scenario.Deliveries.Any(d => d.Order.Item == current.Id))
+                if (scenario.WorkOrders.Any(w => w.Item == current.Id || w.Kind == WorkKind.RepairStock && w.Part == current.Id) ||
+                    scenario.Deliveries.Any(d => d.Order.Item == current.Id))
                     throw new InvalidDataException("Сначала уберите эту позицию из работ и расписания поставок.");
                 provisionRow = 0;
                 UpdatePlan(scenario with { Stock = scenario.Stock.Where(i => i != current).ToArray() });

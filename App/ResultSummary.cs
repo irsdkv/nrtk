@@ -66,8 +66,11 @@ public partial class Battle
     {
         const int left = 593, width = 541;
         Put(AtlasUi.Text($"{episode.Terrain.Name}   /   {Seconds(episode.NowUs)}", 22, Ink, true), 40, 89, 510, 35);
-        Put(AtlasUi.Text("Карта по сведениям выбранного участника", 15, Muted), 40, 123, 510, 24);
         var contest = report.Objective?.Contest;
+        bool survival = contest?.Kind is BattleKind.Elimination or BattleKind.Endurance;
+        string caption = survival ? "Карта участника   ·   последние известные позиции"
+            : "Карта по сведениям выбранного участника";
+        Put(AtlasUi.Text(caption, 15, Muted), 40, 123, 510, 24);
         string label = contest == null ? "РЕЗУЛЬТАТ СТОРОНЫ" : $"РЕЗУЛЬТАТ СТОРОНЫ   /   {ContestRole(contest)}";
         Put(AtlasUi.Text(label, 13, Muted, true), left, 89, width, 24);
         bool achieved = report.Outcome.Achieved;
@@ -78,7 +81,7 @@ public partial class Battle
         verdict.AddThemeFontOverride("font", AtlasUi.Display);
         text.Position = new(left, 178);
         text.Size = new(width, 359);
-        if (contest?.Kind is BattleKind.Position or BattleKind.Endurance)
+        if (survival || contest?.Kind == BattleKind.Position)
             text.AddThemeConstantOverride("line_separation", 1);
 
         void Heading(string caption)
@@ -144,7 +147,20 @@ public partial class Battle
             {
                 var known = episode.View(actor.Actor);
                 void Line(string value) => text.AddText(value + "\n");
-                ContestFacts(contest.Kind, report.Outcome.Reason, known.Map!.DurationUs, Heading, Line);
+                string reason = survival ? SurvivalVerdict(goal, report.Outcome) : report.Outcome.Reason;
+                ContestFacts(contest.Kind, reason, known.Map!.DurationUs, Heading, Line);
+                if (survival)
+                {
+                    Line("Значок машины на карте не подтверждает, что она уцелела.");
+                    if (episode.PlayerSide == null)
+                        Line("«К карте» → «Исследователь» → «К итогам» → «Журнал».");
+                    else
+                    {
+                        Line("Журнал участника показывает только его сведения и решения.");
+                        Heading("Новый бой для разбора   ·   события могут отличаться");
+                        Line("«Изменить подготовку» → «Исследователь» → «Открыть на паузе». После боя — «К итогам» → «Журнал».");
+                    }
+                }
                 CaptureTimeline(contest.Kind, actor.Actor, Heading, Line);
                 if (report.Evidence.Length == 0)
                 {
@@ -186,9 +202,11 @@ public partial class Battle
             LastInstruction();
             suggestion = "В подготовке выберите режим исследователя. Сравните общие итоги со сведениями участника.";
         }
-        text.AddText("\n" + (episode.PlayerSide != null
-            ? "Журнал участника доступен на карте."
-            : "Для общего разбора выберите на карте «Исследователь».") + $"\n{episode.RunDescription}");
+        if (!survival)
+            text.AddText("\n" + (episode.PlayerSide != null
+                ? "Журнал участника доступен на карте."
+                : "Для общего разбора выберите на карте «Исследователь»."));
+        text.AddText($"\n{episode.RunDescription}");
         Put(new ColorRect { Color = new("f6e6c7") }, left, 552, width, 106);
         Put(new ColorRect { Color = new("bb7b1e") }, left, 552, 3, 106);
         Put(AtlasUi.Text("Что проверить в следующем бою", 16, new("784511"), true), left + 15, 560, width - 30, 25);

@@ -23,6 +23,22 @@ public partial class Battle
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
+    private static string SurvivalVerdict(GoalBrief goal, Outcome outcome)
+    {
+        var contest = goal.Contest!;
+        string verdict = $"Судья   ·   {outcome.Reason}";
+        // Capture takes precedence in Endurance. A win there need not imply any destruction.
+        bool captured = contest.Kind == BattleKind.Endurance &&
+            contest.Progress.HeldUs >= contest.CaptureSeconds * 1_000_000L;
+        bool attackWon = contest.Attacking == outcome.Achieved;
+        if (!attackWon || captured) return verdict;
+
+        // A defender may know only its own subset of the protected machines.
+        if (!contest.Attacking)
+            verdict += $"\nУничтоженные машины из вашей задачи   ·   {string.Join(", ", goal.Vehicles)}";
+        return verdict + "\nСудья не указывает причину и место уничтожения.";
+    }
+
     private void ContestFacts(BattleKind kind, string reason, long durationUs, Action<string> title, Action<string> line)
     {
         line(reason);

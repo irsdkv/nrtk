@@ -92,6 +92,7 @@ public sealed partial class Episode
         }
 
         var paths = new SensorPaths(units, Fields.Obstacles);
+        (BattleUnit Unit, string Part, string Kind)[]? machinery = null;
         foreach (var (u, cameras, problem) in ready)
         {
             var detections = new List<Observation>();
@@ -132,6 +133,20 @@ public sealed partial class Episode
                     foreach (var target in units)
                         if (target.Side != u.Side)
                             Record(sensor, Measure(u, sensor, target, paths.Between(u, id, target)));
+                    if (sensor.Channel is SensorChannel.Sound or SensorChannel.Vibration)
+                    {
+                        machinery ??= [.. OperatingMachines()];
+                        foreach (var (source, part, kind) in machinery)
+                        {
+                            if (source.Side == u.Side) continue;
+                            bool grounded = GroundCoupled(source, part);
+                            if (sensor.Channel == SensorChannel.Vibration && !grounded) continue;
+                            var profile = source.Build.Signature;
+                            double level = sensor.Channel == SensorChannel.Sound ? profile.Sound : profile.Vibration;
+                            Record(sensor, CaptureSignal(u, sensor, source.World(part), level, kind,
+                                paths.Between(u, id, source, part), altitude: !grounded));
+                        }
+                    }
                     if (Fields.Obstacles.Count > 0 && (sensor.Channel == SensorChannel.Visual || sensor.Active))
                     {
                         var cover = paths.Between(u, id, null);
@@ -151,6 +166,39 @@ public sealed partial class Episode
         }
 
         foreach (var u in units) u.Intercepts.Clear();
+    }
+
+    private IEnumerable<(BattleUnit Unit, string Part, string Kind)> OperatingMachines()
+    {
+        foreach (var u in units)
+        {
+            foreach (var source in u.Equipment.Sources)
+                if (source.Running && u.Design.Get(source.Id).Profile.Kind == PartKind.Generator)
+                    yield return (u, source.Id, "Работа генератора");
+
+            // Requests also includes suspended operations. Only a powered actuator moves.
+            foreach (string part in u.Mechanics.Requests.Keys)
+                if (u.Allocate().HasPower(part))
+                    yield return (u, part, "Работа механизма");
+        }
+        foreach (var work in Fields.Work)
+        {
+            var u = Unit(work.Vehicle);
+            if (work.Part is { } part && u.Controlled(FunctionKind.Payload, u.Allocate(), part))
+                yield return (u, part, "Работа инструмента");
+        }
+    }
+
+    private bool GroundCoupled(BattleUnit unit, string id)
+    {
+        var design = unit.Design;
+        if (design.OnBoard(id)) return Contacts.OnGround(unit, Terrain);
+        // A cable passes data or power, not the carrier's contact with the ground.
+        var root = design.Get(id);
+        while (root.Parent is { } parent && parent != design.Root.Id) root = design.Get(parent);
+        var body = Obstacle.From(unit.World(root.Id), root.Profile);
+        double bottom = body.Bottom(Terrain);
+        return Math.Abs(bottom - Terrain.ContactHeight(body.Center, bottom)) <= Contacts.Precision;
     }
 
     private Telemetry Navigate(BattleUnit u)
@@ -206,9 +254,7 @@ public sealed partial class Episode
                 level = signature.Sound;
                 break;
             case SensorChannel.Vibration:
-                if (!running || airborne || observer.Design.OnBoard(observer.Build.SensorPart(sensor)!) &&
-                    observer.Position.Z > Terrain.HeightAt(observer.Pose.Position) + 1e-4)
-                    return null;
+                if (!running || !Contacts.OnGround(target, Terrain)) return null;
                 type = "Движение";
                 level = signature.Vibration;
                 break;
@@ -263,6 +309,7 @@ public sealed partial class Episode
                 raw *= Math.Pow(.98, forest) * Math.Pow(.55, Walls());
                 break;
             case SensorChannel.Vibration:
+                if (!GroundCoupled(observer, observer.Build.SensorPart(sensor)!)) return null;
                 raw *= Math.Pow(.99, forest) * Math.Pow(.7, Terrain.PathLength(from, to, SurfaceKind.Water))
                     * Math.Pow(.8, Walls());
                 break;

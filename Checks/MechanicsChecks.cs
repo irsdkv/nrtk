@@ -68,6 +68,10 @@ static class MechanicsChecks
             { Design = build.Design with { Parts = [.. build.Design.Parts, .. parts] } };
         Reject(scenario, WithParts(box), "Overlapping loose roots on one vehicle.");
 
+        var flat = scenario with { Vehicles = [a, scenario.Vehicles[1]] };
+        Reject(flat, WithParts(box with { Local = new(0, -2, -2) }), "A loose root cannot start underground.");
+        Reject(flat, WithParts(box with { Local = new(-51, 0, .2) }), "A root outside the map has no ground height.");
+
         // A cable to the camera does not turn the generator into a mounted part.
         var connected = catalog.Get("Гранит", 2);
         Reject(scenario with
@@ -85,6 +89,24 @@ static class MechanicsChecks
         var child = box with { Id = "left", Parent = loose.Id, Mount = "hook", Local = default };
         Reject(scenario, WithParts(loose, child, box with { Local = new(0, 5.3, .65) }),
             "The box intersects only the child hanging from the loose frame.");
+        var slope = a with { Start = new(new(20, 30), Math.PI) };
+        var uphill = scenario with { Vehicles = [slope, scenario.Vehicles[1]] };
+        Reject(uphill, WithParts(loose with { Local = new(0, 6, .6, Math.PI) }, child),
+            "A child can penetrate rising terrain while the loose frame remains clear.");
+        var cargo = box with { Parent = "hull", Mount = "deck", Local = new(0, -1.14, .4), Cargo = true };
+        using var hill = Episode.Load(Scenario.Write(new Catalog(2, [WithParts(cargo)])), Scenario.Write(uphill));
+        var generator = hill.Loose(a.Vehicle).Single();
+        double support = hill.Terrain.HeightAt(generator.Center);
+        Check.That(generator.Center == new Point(20, 28) && support > hill.Terrain.HeightAt(slope.Start.Position) &&
+            Math.Abs(generator.Bottom(hill.Terrain) - support) < 1e-9,
+            "A rotated loose generator rests on its own local grade.");
+        var mounted = hill.Footprint(a.Vehicle).Single(p => p.Center == new Point(20, 32));
+        Check.That(hill.RequestMechanical(a.Vehicle, new(cargo.Id, MechanicalAction.Release)) == null &&
+            hill.Loose(a.Vehicle).Contains(mounted), "Release keeps the actual world height of the load.");
+        using var restored = Episode.Resume(hill.Snapshot());
+        Check.That(restored.Loose(a.Vehicle).SequenceEqual(hill.Loose(a.Vehicle)),
+            "Neither a released load nor an initial loose root is projected onto terrain again on restore.");
+
         var legal = WithParts(box with { Local = new(0, 2, .8) }, loose, child, child with { Id = "right" });
         using var placed = Episode.Load(Scenario.Write(new Catalog(2, [legal])), Scenario.Write(scenario));
         Check.That(placed.Loose(a.Vehicle).Length == 5, "Preserve all the loose bodies at legal contacts.");

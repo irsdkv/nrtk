@@ -19,11 +19,17 @@ public sealed class Mechanics
     {
         this.assembly = assembly;
         this.terrain = terrain;
-        // Loose roots are authored in the start frame and stored in world space.
-        var frame = new Transform3(initialPose.Position.X, initialPose.Position.Y,
-            terrain.HeightAt(initialPose.Position), initialPose.Heading);
-        assembly.Design = Design with { Parts = Design.Parts.Select(p =>
-            p.Parent is null && p != Design.Root ? p with { Local = frame.Then(p.Local) } : p).ToArray() };
+        // Only authored loose roots need conversion. Releases and saves already use world poses.
+        var frame = new Transform3(initialPose.Position.X, initialPose.Position.Y, 0, initialPose.Heading);
+        assembly.Design = Design with { Parts = Design.Parts.Select(part =>
+        {
+            if (part.Parent != null || part == Design.Root) return part;
+            var at = frame.Then(part.Local);
+            Point center = new(at.X, at.Y);
+            // Out-of-bounds placements are rejected on entry, including later reserve arrivals.
+            if (terrain.Contains(center)) at = at with { Z = at.Z + terrain.HeightAt(center) };
+            return part with { Local = at };
+        }).ToArray() };
     }
 
     public Func<string, bool> Operational { get; set; } = _ => true;

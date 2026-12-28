@@ -250,7 +250,7 @@ public partial class Workshop
         Hint("Место   ·   тип   ·   занято / всего");
         var target = Pick(slots.Select(Describe).Prepend("Без крепления"),
             1 + Array.FindIndex(slots, s => s.Id == p.Parent && s.port.Id == p.Mount));
-        Hint("Смещение от крепления или от точки старта для свободной части. Z направлена вверх.");
+        Hint("Без крепления X, Y и поворот отсчитываются от старта, Z — высота центра над грунтом под частью в метрах. Для закреплённой части все смещения заданы от её крепления.");
         var at = TransformFields(p.Local, target);
         var cargo = Tick("Перевозить как груз", p.Cargo);
         Hint("Смена родителя может разорвать линии. После переноса проверьте соединения.");

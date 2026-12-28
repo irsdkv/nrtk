@@ -32,7 +32,9 @@ public sealed partial record PartProfile(string Name, PartKind Kind, double Mass
     string Maintenance = "", string Control = "", int Version = 1, double TowJoulesPerMeter = 0,
     JointProfile? Joint = null);
 
-// Local is relative to the parent's mount, or to the start frame for a free object.
+// Local is relative to the parent's mount. For an authored loose root, XY and yaw
+// use the start frame and Z is the centre height above terrain at its own XY.
+// Loose roots in a running assembly or save use world coordinates.
 // (Vehicle, Id) identifies the assembly slot as a part moves. A stock exchange
 // keeps this slot and changes the physical serial returned by Episode.PartState.
 public sealed record Part(string Id, PartProfile Profile, string? Parent, string? Mount,

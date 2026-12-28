@@ -80,6 +80,9 @@ static class SupplyChecks
         machines.Advance(3);
         Check.That(machines.SendMail(onboard.Actor, "Связист", "На месте") != null &&
             machines.View("Связист").Inbox is [{ Text: "На месте" }], "The same actors can communicate on entry.");
+        var generator = machines.Loose(vehicle.Item).Single();
+        Check.That(Math.Abs(generator.Bottom(machines.Terrain) - machines.Terrain.HeightAt(generator.Center)) < 1e-9,
+            "The reserve generator must stand on its own ground at the receiving gate.");
         long charge = machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj;
         machines.Advance(1);
         Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) &&
@@ -87,22 +90,23 @@ static class SupplyChecks
         Check.That(machines.SendMail(onboard.Actor, "Связист", "В пути") == null &&
             machines.View("Связист").Inbox.Count == 1, "Withdrawal stops new dispatches but keeps earlier reports.");
         machines.Advance(5);
-        Check.That(machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
+        Check.That(machines.Loose(vehicle.Item).Single() == generator &&
+            machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
             "Reissue must keep the same machine and the energy it actually spent.");
 
         var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
         var model = catalog.Get(backup.BuildId, backup.Version);
-        foreach (double y in new[] { 0d, 2d })
+        foreach (var at in new Transform3[] { new(0, 0, .2), new(0, 2, .2), new(0, -3, -.2) })
         {
-            // Only the stored unit has the extra box, inside its own hull or its loose generator.
-            var box = new Part("box", PartTemplates.Create(PartKind.Cargo), null, null, new(0, y, .2));
+            // Only the stored unit has the extra box, inside its hull, generator or the ground.
+            var box = new Part("box", PartTemplates.Create(PartKind.Cargo), null, null, at);
             var crowded = model with { Id = "Тесный", Design = model.Design with { Parts = [.. model.Design.Parts, box] } };
             var blocked = equipment with { Vehicles = [.. baseline.Vehicles, backup with { BuildId = crowded.Id }] };
             using var gate = Episode.Load(Scenario.Write(new Catalog(2, [model, crowded])), Scenario.Write(blocked));
             gate.Advance(3);
             Check.That(!gate.Machines.Any(m => m.Vehicle == backup.Vehicle) &&
                 gate.Inventory.Requests is [{ Stage: StockStage.Transit, Reason: "Место прибытия занято" }],
-                "The reserve cannot enter on top of its own parts.");
+                "A reserve cannot enter with an overlapping or buried load.");
             using var saved = Episode.Resume(gate.Snapshot());
             gate.Advance(1);
             saved.Advance(1);

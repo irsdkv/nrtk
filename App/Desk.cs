@@ -224,7 +224,8 @@ public partial class Battle
             UpdateList();
             return;
         }
-        int spacing = page == Page.Guide && (SupplyDesk || ShiftDesk || roster.Length > 0 && Selected.Sample?.Ground != null) ? 2 : 4;
+        int spacing = page == Page.Messages || page == Page.Guide &&
+            (SupplyDesk || ShiftDesk || roster.Length > 0 && Selected.Sample?.Ground != null) ? 2 : 4;
         if (panel.GetThemeConstant("line_separation") != spacing)
             panel.AddThemeConstantOverride("line_separation", spacing);
         double offset = panel.GetVScrollBar().Value;
@@ -1102,54 +1103,68 @@ public partial class Battle
 
     private void Messages(ActorView recipient)
     {
-        string mail = recipient.Inbox.Count == 0 ? "сообщений нет" : $"получено {recipient.Inbox.Count}";
+        string mail = recipient.Inbox.Count == 0 ? "писем нет" : $"получено {recipient.Inbox.Count}";
         Line($"Почта / {recipient.Actor} · {mail}", Teal, true);
         for (int i = recipient.Inbox.Count - 1; i >= 0; i--)
         {
             var m = recipient.Inbox[i];
-            Line($"{m.Sender}   ·   {Age(m.CreatedUs)} назад   ·   получено {At(m.ReceivedUs)}", Ink, true);
+            Line($"{m.Sender} → {recipient.Actor} · {Age(m.CreatedUs)} назад · получено {At(m.ReceivedUs)}", Ink, true);
             if (!string.IsNullOrEmpty(m.Text)) Line(m.Text);
             if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs, recipient);
         }
 
-        var own = recipient.Feeds.FirstOrDefault(f => f.Source == recipient.Assignment?.Vehicle);
-        if (own != null)
+        if (recipient.Feeds.IsEmpty)
         {
-            string title = $"Телеметрия / {own.Source}";
-            if (recipient.Self is { } sample && recipient.SelfReceivedUs is { } received)
+            Line("Нет источников данных машин", Muted);
+            return;
+        }
+        if (!recipient.Streams.IsEmpty)
+            Line(detailed ? "Последние пакеты. История в «Сводке»"
+                : "Последние пакеты. История · «Сводка» → «Все записи»", Muted);
+
+        var focus = roster.Length == 0 ? null : recipient.Feeds.FirstOrDefault(f => f.Source == Selected.Vehicle);
+        if (focus != null) ShowSource(focus);
+        foreach (var feed in recipient.Feeds)
+            if (feed != focus) ShowSource(feed);
+
+        void ShowSource(Feed feed)
+        {
+            bool own = feed.Source == recipient.Assignment?.Vehicle;
+            var peer = own ? null : recipient.Peers.FirstOrDefault(p => p.State.Vehicle == feed.Source);
+            var sample = own ? recipient.Self : peer?.State;
+            var receipt = own ? recipient.SelfReceivedUs : peer?.ReceivedUs;
+            string title = $"Телеметрия / {feed.Source}";
+            if (sample != null && receipt is { } received)
             {
                 bool old = Stale(sample.SampleUs, recipient);
                 Line($"{title} · Снимок получен {At(received)}" + (old ? " · устарел" : ""), old ? Red : Teal, true);
                 Line($"Замер {At(sample.SampleUs)} · задержка {At(received - sample.SampleUs)}" +
                     $" · возраст {At(recipient.NowUs - sample.SampleUs)}", Muted);
             }
-            else
-            {
-                Line(title, Teal, true);
-                if (own.Telemetry) Line("Снимок ещё не получен", Muted);
-            }
-            if (!own.Telemetry) Line("Нет доступа к новым снимкам", Red);
-        }
+            else if (feed.Telemetry) Line($"{title} · Снимок ещё не получен", Muted, true);
+            if (!feed.Telemetry) Line($"{feed.Source} · Нет доступа к новым снимкам", Red);
 
-        if (recipient.Streams.IsEmpty && !recipient.Feeds.Any(f => f.Live))
-            Line("Нет доступных потоков наблюдений", Muted);
-        foreach (var stream in recipient.Streams)
-        {
+            string direction = $"{feed.Source} → {recipient.Actor}";
+            var stream = recipient.Streams.FirstOrDefault(s => s.Slice.Source == feed.Source);
+            if (stream == null)
+            {
+                Line(feed.Live ? $"{direction} · пакет наблюдений не получен"
+                    : $"{direction} · нет доступа к потоку наблюдений", Muted);
+                return;
+            }
             var portion = stream.Slice;
-            bool old = Stale(portion.SampleUs, recipient);
-            Line($"Поток / {portion.Source} · №{portion.Sequence} · {Age(portion.SampleUs)} назад" +
-                (old ? " · устарел" : ""), old ? Red : Teal, true);
-            if (!recipient.Feeds.Any(f => f.Source == portion.Source && f.Live))
-                Line("Нет доступа к новым данным потока", Red);
+            bool stale = Stale(portion.SampleUs, recipient);
+            Line($"Поток / {direction} · №{portion.Sequence} · {Age(portion.SampleUs)} назад" +
+                (stale ? " · устарел" : ""), stale ? Red : Teal, true);
+            if (!feed.Live) Line("Нет доступа к новым данным потока", Red);
             Line($"Пакет от {At(portion.SampleUs)} · получен {At(stream.ReceivedUs)} · наблюдений {portion.Observations.Length}", Muted);
-            if (portion.Observations.IsEmpty) Line("Объекты могли остаться незамеченными.", Muted);
             foreach (var observation in portion.Observations) Line(Report(observation, logged: true));
             if (stream.LastContact is { } c && !portion.Observations.Any(o => o.Area == c))
+            {
+                Line("Оценка из более раннего пакета", Muted);
                 Estimate(c, stream.ContactReceivedUs!.Value, recipient);
+            }
         }
-        foreach (var feed in recipient.Feeds)
-            if (feed.Live && !recipient.Streams.Any(s => s.Slice.Source == feed.Source))
-                Line($"{feed.Source} · данные потока ещё не получены", Muted);
     }
 
     private void Marks()

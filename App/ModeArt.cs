@@ -5,7 +5,7 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    internal static Control MissionMap(Scenario plan)
+    internal static Control MissionMap(Scenario plan, int size)
     {
         var map = new MapBrief(plan.Map, plan.Environment.StartSecond, plan.DurationUs);
         List<SummaryMark> marks = [];
@@ -19,7 +19,7 @@ public partial class Battle
             var icon = new MapIcon(v.Start.Heading, true, "", null, Colors.White);
             marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, Teal, Icon: icon));
         }
-        return SummaryMap(new(576, 576), map, 0, marks, left: 0);
+        return SummaryMap(new(size, size), map, 0, marks, left: 0);
     }
 
     internal static Control ModeStamp(Scenario plan, Catalog catalog)

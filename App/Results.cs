@@ -26,29 +26,34 @@ public partial class Battle
     {
         if (!episode.Finished) return;
         var actor = perspectives[role];
-        ShowSheet(roles.ItemCount > 1 ? "Итоги   /   Чьи сведения" : $"Итоги   /   {roles.GetItemText(role)}");
+        ShowSheet(actor != null ? "" : roles.ItemCount > 1 ? "Итоги   /   Чьи сведения" : $"Итоги   /   {roles.GetItemText(role)}");
+        if (actor != null)
+        {
+            Put(AtlasUi.Brand(() => { CloseSheet(); ShowHome(); }), 20, 11, 128, 54);
+            Put(new ColorRect { Color = new("59706a") }, 164, 25, 1, 26);
+            Put(AtlasUi.Text("Итоги боя", 20, Colors.White, true), 189, 18, 260, 40);
+        }
         if (roles.ItemCount > 1)
         {
             var choice = Put(new OptionButton
             {
                 Name = "ResultRole", FitToLongestItem = false, ClipText = true,
                 TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-            }, 318, 18, 414, 40);
-            choice.AddThemeFontOverride("font", bold);
-            choice.AddThemeFontSizeOverride("font_size", 17);
-            Paint(choice, Teal, Colors.White);
+            }, actor == null ? 318 : 288, actor == null ? 18 : 88, actor == null ? 414 : 243, 40);
+            if (actor == null) Paint(choice, Teal, Colors.White);
+            else AtlasUi.StyleChoice(choice);
             for (int i = 0; i < roles.ItemCount; i++) choice.AddItem(roles.GetItemText(i));
             choice.Select(role);
-            choice.TooltipText = choice.Text;
+            choice.TooltipText = $"Чьи сведения   ·   {choice.Text}";
             choice.ItemSelected += index =>
             {
                 RemoveSheet();
                 ChangeRole((int)index);
                 ShowResults();
+                sheet!.GetNode<OptionButton>("ResultRole").GrabFocus();
             };
         }
         sheet!.Color = AtlasUi.Paper;
-        ResultActions();
         var mapSize = new Vector2I(535, 503);
         Control PlaceMap(Control canvas) => Put(canvas, 24, 155, mapSize.X, mapSize.Y);
         var text = Put(new RichTextLabel
@@ -80,11 +85,14 @@ public partial class Battle
         {
             // A session sheet can clear the desk cache. Resolve this participant afresh.
             var recipient = episode.View(actor.Actor);
-            PlaceMap(SummaryMap(mapSize, recipient.Map!, recipient.NowUs, [.. ActorSymbols(recipient)]));
-            ShowActorResult(episode.ActorResult(actor.Actor), actor, text);
+            var marks = ActorSymbols(recipient).ToList();
+            Put(SummaryMap(mapSize, recipient.Map!, recipient.NowUs, marks), 12, 167, mapSize.X, mapSize.Y);
+            ShowActorResult(episode.ActorResult(actor.Actor), actor, text, marks.Any(m => m.Kind == SummaryKind.Unit));
+            ResultActions();
             return;
         }
 
+        ResultActions();
         var report = episode.ResearchResults();
         var destroyed = report.Equipment.Where(m => m.Destroyed).Select(m => m.Vehicle).ToHashSet();
         var map = PlaceMap(CreateResearchMap(mapSize, destroyed));

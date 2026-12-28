@@ -7,7 +7,7 @@ public partial class Battle
     private void ResultActions()
     {
         Put(new ColorRect { Color = Rule }, 24, 683, 1112, 1);
-        Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasUi.Paper, Teal),
+        Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasAction.Link),
             24, 700, 125, 42);
         var note = AtlasUi.Text("В подготовке видны начальные условия обеих сторон.", 15, Muted);
         if (workshop is { } panel && panel.IsQuickDefense(episode))
@@ -24,15 +24,15 @@ public partial class Battle
                 {
                     if (episode == next) previousDefense = completed;
                 });
-            }, AtlasUi.Pale, Ink), 520, 700, 172, 42).Name = "ChangeDefense";
+            }, AtlasAction.Secondary), 520, 700, 172, 42).Name = "ChangeDefense";
         }
         else Put(note, 179, 700, 500, 42);
         Put(AtlasUi.ActionButton("Изменить подготовку", () =>
         {
             CloseSheet();
             EnterWorkshop(AtlasPage.Setup, episode);
-        }, AtlasUi.Pale, Ink), 707, 700, 228, 42);
-        Put(AtlasUi.ActionButton("Повторить бой", () => { CloseSheet(); Restart(); }), 950, 700, 186, 42)
+        }, AtlasAction.Secondary), 707, 700, 228, 42);
+        Put(AtlasUi.ActionButton("Повторить бой", () => { CloseSheet(); Restart(); }, AtlasAction.Primary), 950, 700, 186, 42)
             .TooltipText = "Начать на паузе с исходными условиями. Внешние программы нужно подключить заново.";
     }
 
@@ -78,132 +78,175 @@ public partial class Battle
         return Experiment(goal.Function, report.Outcome.Achieved, outside, report.Evidence.Any(e => e.Charges == 0));
     }
 
-    private void PayloadReadings(ActorReport report, GoalEvidence last)
+    private void ResultDetails(string title, Action<RichTextLabel> fill)
     {
-        var changes = report.Changes.Where(c => c.Vehicle == last.Vehicle &&
-            c.SampleUs <= last.SampleUs && c.ReceivedUs <= last.ReceivedUs).ToArray();
-        // Changes omit unchanged readings. No sample dates the actual failure.
-        var first = changes.Reverse().TakeWhile(c => c.Available == false && c.Problem == last.Problem)
-            .LastOrDefault() ?? last;
-        var ready = changes.LastOrDefault(c => c.Available == true && c.SampleUs < first.SampleUs);
-
+        var opener = GetViewport().GuiGetFocusOwner();
         var shade = Put(new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
         var dialog = new Window
         {
-            Name = "PayloadReadings", Visible = false, Borderless = true, Transient = true, Exclusive = true,
-            Unresizable = true, MinSize = new(624, 484)
+            Name = "ResultDetails", Visible = false, Borderless = true, Transient = true, Exclusive = true,
+            Unresizable = true, MinSize = new(672, 590)
         };
         shade.AddChild(dialog);
         void Close()
         {
             dialog.Hide();
             shade.QueueFree();
+            opener?.GrabFocus();
         }
         dialog.CloseRequested += Close;
         dialog.WindowInput += e => { if (e.IsActionPressed("ui_cancel")) Close(); };
         var paper = new ColorRect { Color = AtlasUi.Paper, Size = dialog.MinSize };
         dialog.AddChild(paper);
-        AtlasUi.Place(paper, AtlasUi.Text("Нагрузка   ·   полученные замеры", 26, Ink), 28, 16, 568, 42)
-            .AddThemeFontOverride("font", AtlasUi.Display);
-        var body = AtlasUi.Place(paper, new RichTextLabel { SelectionEnabled = true }, 28, 68, 568, 340);
+        AtlasUi.Place(paper, AtlasUi.Heading(title, 27), 28, 16, 616, 42);
+        var body = AtlasUi.Place(paper, new RichTextLabel { SelectionEnabled = true, FocusMode = FocusModeEnum.All },
+            28, 68, 616, 440);
         body.AddThemeFontOverride("normal_font", AtlasUi.Body);
         body.AddThemeFontSizeOverride("normal_font_size", 16);
         body.AddThemeColorOverride("default_color", Ink);
-        body.AddThemeConstantOverride("line_separation", 3);
-        void Reading(GoalEvidence row, string status)
+        body.AddThemeConstantOverride("line_separation", 1);
+        fill(body);
+        var close = AtlasUi.Place(paper, AtlasUi.ActionButton("К итогам", Close, AtlasAction.Primary), 492, 526, 152, 42);
+        dialog.PopupCentered();
+        close.GrabFocus();
+    }
+
+    private void ActorReadings(ActorReport report, RichTextLabel body)
+    {
+        body.AddText($"{report.Actor}   /   замер → получение\n");
+        void Sample(GoalEvidence row)
         {
-            body.PushColor(row.Available == true ? Teal : Red);
-            body.AddText($"{Seconds(row.SampleUs!.Value)} → {Seconds(row.ReceivedUs!.Value)}   ·   {status}\n");
+            if (row.SampleUs is not long at || row.ReceivedUs is not long received)
+            {
+                body.AddText($"{row.Vehicle}   ·   {row.Detail}\n");
+                return;
+            }
+            body.PushColor(row.Available switch { true => Teal, false => Red, _ => Muted });
+            body.AddText($"{Seconds(at)} → {Seconds(received)}   ·   {row.Vehicle}   ·   {row.Detail}\n");
             body.Pop();
         }
-        body.AddText($"{report.Actor}   /   {last.Vehicle}   ·   замер → получение\n");
-        if (ready != null) Reading(ready, "нагрузка была доступна");
-        Reading(first, "нагрузка уже недоступна");
-        if (last.SampleUs != first.SampleUs) Reading(last, "последний замер · недоступна");
-        body.AddText("\nВремя и причина отказа в замерах не указаны. Такой снимок возможен при временном отказе или повреждении машины либо модуля.\n\n");
+        if (report.Changes.Length > 0)
+        {
+            body.AddText("\nИзменения в полученных замерах · без повторов\n");
+            foreach (var row in report.Changes) Sample(row);
+        }
+        body.AddText("\nПоследние сведения по каждой машине\n");
+        foreach (var row in report.Evidence) Sample(row);
+        if (report.Objective?.Function == FunctionKind.Payload &&
+            report.Evidence.Any(e => e.Problem == "Устройство выведено из строя"))
+            body.AddText("\nНа снимке устройство уже не работало. Точное время и причина неизвестны. Возможны временный отказ, повреждение машины или самого модуля.\n");
+        body.AddText("\n");
+        string section = report.Objective?.Contest?.Kind == BattleKind.Endurance ? "Журнал" : "Цели";
         if (episode.PlayerSide == null)
-            body.AddText("Для разбора этого боя выберите «Чьи сведения» → «Исследователь» → «Цели».");
+            body.AddText($"Для разбора этого боя выберите «Исследователь» → «{section}».");
         else
         {
             body.AddText("Новый бой для разбора · события могут отличаться.\n" +
                 "Если доступна исходная подготовка, нажмите «Изменить подготовку» → «Исследователь» → «Открыть на паузе».\n");
             if (episode.View(report.Actor).Brief.Directive is { Author: TextAuthor.Player, ChangedUs: 0 })
                 body.AddText($"На паузе выберите «{report.Actor}» и задайте указание заново.\n");
-            body.AddText("После боя выберите «Исследователь» → «К итогам» → «Цели».");
+            body.AddText($"После боя выберите «Исследователь» → «К итогам» → «{section}».");
         }
-        var close = AtlasUi.Place(paper, AtlasUi.ActionButton("К итогам", Close), 444, 423, 152, 40);
-        dialog.PopupCentered();
-        close.GrabFocus();
     }
 
-    private void ShowActorResult(ActorReport report, ActorProfile actor, RichTextLabel text)
+    private void ShowActorResult(ActorReport report, ActorProfile actor, RichTextLabel text, bool hasPositions)
     {
-        const int left = 593, width = 541;
-        Put(AtlasUi.Text($"{episode.Terrain.Name}   /   {Seconds(episode.NowUs)}", 22, Ink, true), 40, 89, 510, 35);
+        const int left = 565, width = 567;
+        Put(AtlasUi.Heading(episode.Terrain.Name, 24), 28, 88, 254, 40);
+        if (roles.ItemCount == 1)
+        {
+            var roleName = Put(AtlasUi.Text(roles.GetItemText(role), 15, Ink, true), 286, 88, 245, 40);
+            roleName.HorizontalAlignment = HorizontalAlignment.Right;
+            roleName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            roleName.MouseFilter = MouseFilterEnum.Pass;
+            roleName.TooltipText = roleName.Text;
+        }
         var contest = report.Objective?.Contest;
         bool survival = contest?.Kind is BattleKind.Elimination or BattleKind.Endurance;
-        string caption = survival ? "Карта участника   ·   последние известные позиции"
-            : "Карта по сведениям выбранного участника";
-        Put(AtlasUi.Text(caption, 15, Muted), 40, 123, 510, 24);
-        string label = contest == null ? "РЕЗУЛЬТАТ СТОРОНЫ" : $"РЕЗУЛЬТАТ СТОРОНЫ   /   {ContestRole(contest)}";
-        Put(AtlasUi.Text(label, 13, Muted, true), left, 89, width, 24);
+        string caption = !hasPositions ? "Нет позиций своих машин по телеметрии участника."
+            : survival ? "Последние известные позиции. Значок не подтверждает, что машина уцелела."
+            : "Последние известные позиции по сведениям участника";
+        var mapCaption = Put(AtlasUi.Text(caption, 14, Muted), 28, 127, 503, 38);
+        mapCaption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        string mode = report.Objective == null ? "Результат стороны" : Workshop.BattleTitle(contest?.Kind);
+        if (contest != null) mode += $"   /   {ContestRole(contest)}";
+        var label = Put(AtlasUi.Text($"{report.Outcome.Side}   /   {mode}".ToUpperInvariant(), 14, Muted, true), left, 84, width, 26);
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        label.MouseFilter = MouseFilterEnum.Pass;
+        label.TooltipText = label.Text;
         bool achieved = report.Outcome.Achieved;
         string result = contest != null ? (achieved ? "Победа" : "Поражение") :
             achieved ? "Цель достигнута" : "Цель не достигнута";
-        var verdict = Put(AtlasUi.Text(result,
-            36, achieved ? Teal : Red), left, 114, width, 54);
-        verdict.AddThemeFontOverride("font", AtlasUi.Display);
-        text.Position = new(left, 178);
-        text.Size = new(width, 359);
-        if (survival || contest?.Kind == BattleKind.Position)
-            text.AddThemeConstantOverride("line_separation", 1);
+        var verdict = Put(AtlasUi.Heading(result, 37), left, 106, width, 54);
+        verdict.AddThemeColorOverride("font_color", achieved ? Teal : Red);
 
+        bool readings = report.Evidence.Any(e => e.SampleUs != null && e.ReceivedUs != null);
+        bool costs = contest?.Kind == BattleKind.Endurance && episode.PlayerScore != null;
+        text.Position = new(left, 173);
+        text.Size = new(width, readings || costs ? 353 : 391);
+        text.AddThemeConstantOverride("line_separation", 2);
+        if (costs || readings) Put(new ColorRect { Color = Rule }, left, 529, width, 1);
+        if (costs)
+            Put(AtlasUi.ActionButton("Как считали  ›", () => ResultDetails("Смета и потери", body =>
+                body.AddText("Смета отражает стоимость состава на старте. В неё входят заряды и топливо.\n\n" +
+                    "Потери показывают стоимость деталей, которые впервые вывел из строя противник. Каждую деталь учитывают один раз. " +
+                    "Ремонт и замена не отменяют потерю. Расход топлива и зарядов в потери не входит. Людей и их труд в кредитах не оценивают.\n\n" +
+                    "Стоимость потерь не влияет на победу.")), AtlasAction.Link), left, 532, 132, 38);
+        if (readings)
+            Put(AtlasUi.ActionButton("Замеры  ›", () => ResultDetails("Замеры участника",
+                body => ActorReadings(report, body)), AtlasAction.Link), left + width - 110, 532, 110, 38);
+
+        void Line(string value) => text.AddText(value + "\n");
         void Heading(string caption)
         {
-            text.PushFont(bold);
-            text.PushColor(Teal);
-            text.AddText(caption + "\n");
+            text.PushFont(AtlasUi.Bold);
+            text.PushColor(Ink);
+            Line(caption);
             text.Pop();
             text.Pop();
         }
-        void Condition(string label, bool? met, string value, string? readings = null)
+        void Note(string caption)
         {
-            text.PushColor(met switch { true => Ink, false => Red, null => Muted });
-            text.AddText($"{label}   ·   {value}");
+            text.PushColor(Muted);
+            text.PushFontSize(15);
+            Line(caption);
             text.Pop();
-            if (readings != null)
-            {
-                text.AddText("   ");
-                text.PushColor(Teal);
-                text.PushMeta(readings);
-                text.AddText("Замеры ›");
-                text.Pop();
-                text.Pop();
-            }
-            text.AddText("\n");
+            text.Pop();
         }
-        text.MetaClicked += vehicle => PayloadReadings(report, report.Evidence.First(e => e.Vehicle == vehicle.AsString()));
+        void Condition(string label, bool? met, string value)
+        {
+            text.AddText(label + "\t");
+            text.PushColor(met switch { true => Teal, false => Red, null => Muted });
+            text.PushFont(AtlasUi.Bold);
+            Line(value);
+            text.Pop();
+            text.Pop();
+        }
         void Reading(GoalEvidence e, FunctionKind function)
         {
-            string stamp = contest == null ? "последний замер" : "замер";
-            string when = e.SampleUs is long sample && e.ReceivedUs is long receipt ?
-                $"   ·   {stamp} {Seconds(sample)}   ·   получено {Seconds(receipt)}" +
-                (episode.NowUs - sample >= actor.MaxAgeUs ? "   ·   устарел" : "") : "";
-            if (contest != null || e.SampleUs == null)
+            if (e.SampleUs is not long sample || e.ReceivedUs is not long receipt)
             {
-                text.AddText($"{e.Vehicle}{when}\n{e.Detail}\n");
+                Line($"{e.Vehicle}   ·   {e.Detail}");
                 return;
             }
-            Heading($"{e.Vehicle}{when}");
+            bool old = episode.NowUs - sample >= actor.MaxAgeUs;
+            Note($"{e.Vehicle}   ·   замер {Seconds(sample)}   ·   получен {Seconds(receipt)}" + (old ? "   ·   устарел" : ""));
+            if (contest != null)
+            {
+                Line(function == FunctionKind.Drive && e is { InArea: true, Available: true }
+                    ? "В зоне   ·   привод работал" : e.Detail);
+                if (old) Note("По этому замеру нельзя судить о состоянии машины на финише.");
+                return;
+            }
+            text.TabStops = [250];
             Condition("Положение", e.InArea, e.InArea switch
-                { true => "в зоне", false => "вне зоны", null => "неизвестно, в зоне ли машина" });
+                { true => "В зоне", false => "Вне зоны", null => "Неизвестно, в зоне ли машина" });
             Condition(Device(function), e.Available, e.Problem ?? (e.Available switch
-                { true => "функция доступна", false => "функция недоступна", null => "нет данных о готовности" }),
-                function == FunctionKind.Payload && e is { Available: false, ReceivedUs: not null, Problem: "Устройство выведено из строя" }
-                    ? e.Vehicle : null);
+                { true => "Функция доступна", false => "Функция недоступна", null => "Нет данных о готовности" }));
             if (function == FunctionKind.Payload)
                 Condition("Заряды", e.Charges == null ? null : e.Charges > 0,
-                    e.Charges is int count ? $"{count}   (минимум 1)" : "нет данных");
+                    e.Charges is int count ? $"{count}   ·   минимум 1" : "Нет данных");
+            if (e.Problem == "Устройство выведено из строя") Note("Замер не показывает, когда и почему произошёл отказ.");
         }
 
         void LastInstruction()
@@ -214,7 +257,7 @@ public partial class Battle
                 Heading("Указание снято");
                 return;
             }
-            Heading($"Указание №{brief.DirectiveRevision}   ·   {Seconds(order.ChangedUs)}   ·   {order.Text}");
+            Heading($"\nУказание №{brief.DirectiveRevision}   ·   {Seconds(order.ChangedUs)}   ·   {order.Text}");
             ReadAnswers();
             if (AnswerFor(brief) is not { Decision.Reply: { } reply } answer)
             {
@@ -224,64 +267,65 @@ public partial class Battle
             string requests = reply.Actions.Length == 0 ? "Нет новых запросов" : $"Новых запросов — {reply.Actions.Length}";
             text.AddText($"Ответ программы в {Seconds(answer.TimeUs)}   ·   {requests}\n");
             if (!string.IsNullOrWhiteSpace(reply.Reason)) text.AddText($"«{reply.Reason}»\n");
-            text.AddText($"Программа получила указание. {ExecutionHint}\n");
+            Note($"Программа получила указание. {ExecutionHint}");
         }
 
         string hintTitle = "Что проверить в следующем бою";
         string suggestion;
         if (report.Objective is { } goal)
         {
+            var current = workshop?.QuickDefenseResult(episode);
             if (contest != null)
             {
                 var known = episode.View(actor.Actor);
-                void Line(string value) => text.AddText(value + "\n");
-                if (workshop?.QuickDefenseResult(episode) is { } current)
-                    QuickDefenseFacts(goal, report.Outcome, current, text, Heading, Line);
+                string reason = survival ? SurvivalVerdict(goal, report.Outcome) : $"Судья   ·   {report.Outcome.Reason}";
+                if (current?.Won == true)
+                    reason = $"Судья   ·   Уцелела хотя бы одна защищаемая платформа. Атака не удержала круг {contest.CaptureSeconds} с подряд без защитников.";
+                Heading(reason);
+                text.PushColor(Teal);
+                CaptureTimeline(contest.Kind, actor.Actor, Note, Line);
+                text.Pop();
+                if (costs)
+                    DefenseFigures(text, current, known.Map!.DurationUs, Heading, Line);
                 else
-                {
-                    string reason = survival ? SurvivalVerdict(goal, report.Outcome) : report.Outcome.Reason;
-                    ContestFacts(contest.Kind, reason, known.Map!.DurationUs, Heading, Line);
-                }
-                if (survival)
-                {
-                    Line("Значок машины на карте не подтверждает, что она уцелела.");
-                    if (episode.PlayerSide == null)
-                        Line("«К карте» → «Исследователь» → «К итогам» → «Журнал».");
-                    else
-                    {
-                        Line("Журнал участника показывает только его сведения и решения.");
-                        Heading("Новый бой для разбора   ·   события могут отличаться");
-                        Line("«Изменить подготовку» → «Исследователь» → «Открыть на паузе». После боя — «К итогам» → «Журнал».");
-                    }
-                }
-                CaptureTimeline(contest.Kind, actor.Actor, Heading, Line);
+                    Line($"Время боя   ·   {Seconds(episode.NowUs)} из {Seconds(known.Map!.DurationUs)}");
                 if (report.Evidence.Length == 0)
                 {
                     Heading("\nПоследний полученный снимок");
-                    text.AddText(LastContestSample(known) + "\n");
+                    Line(LastContestSample(known));
                 }
-                suggestion = ContestRetry(contest.Kind, contest.Attacking);
+                suggestion = current == null ? ContestRetry(contest.Kind, contest.Attacking)
+                    : $"Нажмите «Изменить состав». В пределах {current.Limit} кр. замените одну машину и сравните время сопротивления и потери техники.";
             }
             else
             {
-                text.AddText(GoalCondition(goal.Function) + "\n");
-                text.AddText($"Игра проверила цель по состоянию на финише ({Seconds(episode.NowUs)}). Ниже — только сведения участника.\n");
+                Heading($"Судья проверил цель на финише в {Seconds(episode.NowUs)}");
+                Line(GoalCondition(goal.Function));
                 suggestion = ActorExperiment(report, actor, goal);
             }
-            if (contest != null && report.Evidence.Length > 0)
-                Heading("\nСостояние на момент последнего замера");
+            if (report.Evidence.Length > 0)
+                Heading($"\n{Organization.RoleName(actor.Role)} «{report.Actor}»   /   последние сведения");
             foreach (var e in report.Evidence) Reading(e, goal.Function);
             LastInstruction();
-            if (report.Changes.Length > 0)
+            if (current != null)
             {
-                Heading("\nИзменения   ·   замер → получение");
-                foreach (var e in report.Changes)
+                Heading("\nСостав обороны по стартовым местам");
+                if (previousDefense is { } previous)
                 {
-                    text.PushColor(Muted);
-                    text.AddText(e.SampleUs is long sample && e.ReceivedUs is long receipt
-                        ? $"{Seconds(sample)} → {Seconds(receipt)}   " : "Время неизвестно   ");
-                    text.Pop();
-                    text.AddText($"{e.Vehicle} · {e.Detail}\n");
+                    Line($"Сейчас   ·   {current.Models}");
+                    Line($"Ранее   ·   {previous.Models}");
+                }
+                else Line(string.Join(" · ", current.Roster.Select(r => $"{r.Vehicle} — {r.Model}")));
+                Line("В круге на земле нужен рабочий привод. Оружие не требуется.");
+            }
+            if (survival && !readings)
+            {
+                if (episode.PlayerSide == null) Line("Для разбора выберите «Исследователь» → «Журнал».");
+                else
+                {
+                    Line("Журнал участника показывает только его сведения и решения.");
+                    Heading("Новый бой для разбора   ·   события могут отличаться");
+                    Line("Если доступна исходная подготовка, нажмите «Изменить подготовку» → «Исследователь» → «Открыть на паузе». После боя — «К итогам» → «Журнал».");
                 }
             }
         }
@@ -306,7 +350,7 @@ public partial class Battle
             LastInstruction();
             hintTitle = "Как проверить цель стороны";
             suggestion = perspectives.Any(p => p?.Side == actor.Side && p.Actor != actor.Actor)
-                ? "В меню «Чьи сведения» выберите другого участника своей стороны. Если ему известна цель, сравните её условия с последним замером."
+                ? "В списке над картой выберите другого участника своей стороны. Если ему известна цель, сравните её условия с последним замером."
                 : "При подготовке нового боя выберите режим исследователя. Сравните результат стороны с данными склада.";
         }
         else
@@ -319,19 +363,19 @@ public partial class Battle
             LastInstruction();
             suggestion = "В подготовке выберите режим исследователя. Сравните общие итоги со сведениями участника.";
         }
-        if (!survival)
+        if (!survival || readings)
             text.AddText("\n" + (episode.PlayerSide != null
-                ? "Журнал участника доступен на карте."
-                : "Для общего разбора выберите на карте «Исследователь»."));
-        text.AddText($"\n{episode.RunDescription}");
-        Put(new ColorRect { Color = new("f6e6c7") }, left, 552, width, 106);
-        Put(new ColorRect { Color = new("bb7b1e") }, left, 552, 3, 106);
-        Put(AtlasUi.Text(hintTitle, 16, new("784511"), true), left + 15, 560, width - 30, 25);
-        var hint = AtlasUi.Text(suggestion, 16, new("784511"));
+                ? "На карте доступен журнал участника с его сведениями и решениями."
+                : "Для общего разбора выберите «Исследователь»."));
+        Note($"\n{episode.RunDescription}");
+        Put(new ColorRect { Color = AtlasUi.Warm }, left, 578, width, 90);
+        Put(new ColorRect { Color = AtlasUi.Gold }, left, 578, 3, 90);
+        Put(AtlasUi.Text(hintTitle, 16, Ink, true), left + 16, 582, width - 32, 22);
+        var hint = AtlasUi.Text(suggestion, 15, Ink);
         hint.ClipText = true;
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         hint.AddThemeConstantOverride("line_spacing", 0);
-        Put(hint, left + 15, 585, width - 30, 64);
+        Put(hint, left + 16, 604, width - 32, 60);
     }
 }
 

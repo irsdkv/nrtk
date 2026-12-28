@@ -66,13 +66,11 @@ public partial class Battle
 
     private DefenseResult? previousDefense;
 
-    private void QuickDefenseFacts(GoalBrief goal, Outcome outcome, DefenseResult current,
-        RichTextLabel text, Action<string> title, Action<string> line)
+    private void DefenseFigures(RichTextLabel text, DefenseResult? current, long durationUs,
+        Action<string> title, Action<string> line)
     {
-        line(current.Won
-            ? $"Судья   ·   Уцелела хотя бы одна защищаемая платформа. Атака не удержала круг {goal.Contest!.CaptureSeconds} с подряд без защитников."
-            : SurvivalVerdict(goal, outcome));
-        if (previousDefense is { } previous)
+        var score = episode.PlayerScore!;
+        if (current != null && previousDefense is { } previous)
         {
             text.TabStops = [214, 151];
             title($"Оборона до {Seconds(current.DurationUs)}\tЭтот бой\tПредыдущий бой");
@@ -81,19 +79,24 @@ public partial class Battle
             line($"Смета обороны на старте\t{current.Estimate}\t{previous.Estimate}");
             line($"Потери атаки\t{current.Losses.Destroyed} кр.\t{previous.Losses.Destroyed} кр.");
             line($"Потери обороны\t{current.Losses.Lost} кр.\t{previous.Losses.Lost} кр.");
-            title("Состав по стартовым местам");
-            line($"Сейчас   ·   {current.Models}");
-            line($"Ранее   ·   {previous.Models}");
         }
         else
         {
-            title($"Время сопротивления   ·   {Seconds(current.TimeUs)} из {Seconds(current.DurationUs)}");
-            title($"Смета обороны на старте   ·   {current.Estimate}");
-            line($"Потери атаки   ·   {current.Losses.Destroyed} кр.      Потери обороны   ·   {current.Losses.Lost} кр.");
-            line(string.Join(" · ", current.Roster.Select(r => $"{r.Vehicle} — {r.Model}")));
+            text.TabStops = [232, 157];
+            text.PushColor(Muted);
+            text.PushFontSize(14);
+            line("\nВремя сопротивления\tПотери атаки\tПотери обороны");
+            text.Pop();
+            text.Pop();
+            text.PushFont(AtlasUi.Display);
+            string time = $"{Seconds(episode.NowUs)} из {Seconds(durationUs)}";
+            text.PushFontSize(AtlasUi.Display.GetStringSize(time, fontSize: 21).X < 225 ? 21 : 16);
+            line($"{time}\t{score.Destroyed} кр.\t{score.Lost} кр.");
+            text.Pop();
+            text.Pop();
+            if (current != null) title($"Смета обороны на старте   ·   {current.Estimate}");
         }
-        line("В круге на земле нужен рабочий привод. Оружие не требуется.");
-        line("Заряды и топливо входят только в смету. Потери — стоимость деталей, которые впервые вывел из строя противник. Каждую считаем один раз. Людей и труд не оцениваем. Стоимость потерь не определяет победителя.");
+        line($"Оборона · {score.Side}. Стоимость потерь не влияет на победу.");
     }
 
     private void CaptureTimeline(BattleKind kind, string? actor, Action<string> title, Action<string> line)
@@ -144,6 +147,8 @@ public partial class Battle
 
 public partial class Workshop
 {
+    internal static string BattleTitle(BattleKind? kind) => PlanKinds.Single(p => p.Kind == kind).Name;
+
     internal DefenseResult? QuickDefenseResult(Episode played)
     {
         if (!IsQuickDefense(played)) return null;

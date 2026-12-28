@@ -21,13 +21,9 @@ public partial class Battle
         return ambiguous ? $"{d.WorkId} · {d.Recipient}" : $"{d.Recipient} · {d.Service}";
     }
 
-    // Use only a reply and matching order in this actor's current ledger.
-    private static StockOrder? LastAnsweredOrder(StockView ledger, string? actor)
-    {
-        if (actor == null || ledger.Last is not { ReceivedUs: not null } reply) return null;
-        return ledger.Requests.FirstOrDefault(r => r.Author == actor && r.ChangedUs >= reply.SentUs &&
-            r.Order.Warehouse == reply.Warehouse && r.Order.Id == reply.Id)?.Order;
-    }
+    // A number may be retried for another item at the very same instant.
+    // Keep only the exact reply to a manual request, while it is still current.
+    private readonly Dictionary<string, (StockReceipt Reply, string Item)> reserveSelections = [];
 
     private void ShowReserve()
     {
@@ -267,6 +263,15 @@ public partial class Battle
             ChooseResource(orderId);
         }
 
+        string? Request(StockOrder order)
+        {
+            var previous = actor == null ? null : Ledger().Last;
+            var problem = episode.RequestStock(issuer.Text, order);
+            if (actor != null && Ledger().Last is { ReceivedUs: not null } reply && !ReferenceEquals(previous, reply))
+                reserveSelections[actor] = (reply, order.Item);
+            return problem;
+        }
+
         void Submit(string? problem, string? orderId)
         {
             if (problem == null)
@@ -317,7 +322,7 @@ public partial class Battle
                 Submit("Заявка закрыта. Повтор не отправлен. Для новой поставки укажите другой номер.", null);
                 return;
             }
-            Submit(episode.RequestStock(issuer.Text, order), order.Id);
+            Submit(Request(order), order.Id);
         };
         job.ItemSelected += _ => ChooseWorker();
         worker.ItemSelected += _ => PreviewAssignment();
@@ -325,7 +330,7 @@ public partial class Battle
         {
             var request = SelectedRequest()!;
             var edit = new WorkChange(request.Service!.Revision, jobIds[job.Selected], workerIds[worker.Selected]);
-            var problem = episode.RequestStock(issuer.Text, request.Order with { Change = edit });
+            var problem = Request(request.Order with { Change = edit });
             var latest = Ledger();
             var answer = actor == null ? episode.View(issuer.Text).Stock.Last : latest.Last;
             if (problem == null && (episode.Finished ||
@@ -342,25 +347,26 @@ public partial class Battle
         {
             var request = SelectedRequest()!;
             var order = request.Order with { Disconnect = request.Disconnect };
-            Submit(episode.RequestStock(issuer.Text, order), order.Id);
+            Submit(Request(order), order.Id);
         };
         cancel.Pressed += () =>
         {
             var request = SelectedRequest()!;
             var order = request.ReturnFrom != null ? request.Order with { WithdrawReturn = request.ReturnRevision }
                 : request.Order with { Cancel = true };
-            Submit(episode.RequestStock(issuer.Text, order), order.Id);
+            Submit(Request(order), order.Id);
         };
         section.ItemSelected += _ => ChooseSection();
         resource.ItemSelected += _ => ChooseResource();
         issuer.ItemSelected += _ => Render();
         destination.ItemSelected += _ => Dispatch();
         orders.ItemSelected += _ => Render();
-        var previous = LastAnsweredOrder(ledger, actor);
-        if (previous != null && ledger.Balances.FirstOrDefault(b => b.Item.Id == previous.Item) is { } balance)
+        if (actor != null && reserveSelections.TryGetValue(actor, out var previous) &&
+            ReferenceEquals(ledger.Last, previous.Reply) &&
+            ledger.Balances.FirstOrDefault(b => b.Item.Id == previous.Item) is { } balance)
         {
             section.Select(Array.IndexOf(scopes, (balance.Item.Warehouse, balance.Item.Scope)));
-            ChooseSection(previous.Item, orderId: previous.Id);
+            ChooseSection(previous.Item, orderId: previous.Reply.Id);
         }
         else ChooseSection();
         if (!resource.Disabled) resource.GrabFocus();

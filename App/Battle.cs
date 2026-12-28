@@ -146,6 +146,7 @@ public partial class Battle : Control
         episode?.Dispose();
         DisposePrograms(notify: true);
         episode = next;
+        reserveSelections.Clear();
         archiveView = false;
         programs = prepared ?? [];
         saveRequested = false;

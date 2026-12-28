@@ -273,9 +273,14 @@ public partial class Battle
             text += $"Ход   {range}   ·   {joint.Watts:g} Вт\n";
         }
         if (info.Sources.FirstOrDefault(s => s.Id == current) is { } source)
+        {
             text += profile.Kind == PartKind.Battery
                 ? $"Заряд   {source.EnergyUj / 3.6e9m:g5} / {power.CapacityUj / 3.6e9m:g5} Вт·ч\n"
                 : $"Топливо   {source.FuelMl:0.####} / {power.FuelMl:g} мл\n";
+            if (profile.Kind == PartKind.Battery && source.EnergyUj == power.CapacityUj && power.ChargeWatts > 0 &&
+                design.Connections.Any(c => c.To == current && c.Service == Service.Power))
+                text += "Батарея полна. Зарядка может компенсировать текущий расход без роста запаса.\n";
+        }
         if (info.Mechanics.Active is { } active)
         {
             string name = WorkshopNames.Part(design, active.PartId);

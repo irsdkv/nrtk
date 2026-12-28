@@ -551,11 +551,24 @@ public partial class Battle
             int charges = row.World?.Charges ?? row.Sample!.Charges;
             bool installed = row.World?.HasPayload ?? row.Sample!.HasPayload;
             var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
-            Line($"{row.Energy}    ·    Нагрузка   {state.Title}" + (installed ? $"   ·   Заряды {charges}" : ""), Ink, true);
+            string payload = $"Нагрузка   {state.Title}" + (installed ? $"   ·   Заряды {charges}" : "");
+            if (row.Sample is { } snapshot)
+            {
+                Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5} Вт·ч"
+                    : "По снимку   ·   без батареи", Ink, true);
+                Line(payload, Ink, true);
+            }
+            else Line($"{row.Energy}    ·    {payload}", Ink, true);
             Line(Functions(row));
             if (row.World is { HasPayload: true } actual) Line($"Прочность нагрузки   {actual.Durability:0.0}", Muted);
             if (row.Sample?.LastResult is { } result)
                 Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
+            if (row.Sample != null)
+            {
+                string route = episode.PlayerSide == null ? "в представлении «Исследователь»"
+                    : "в отдельном бою в роли «Исследователь»";
+                Line($"Снимок не показывает ход зарядки. Состояние генераторов и остаток топлива смотрите {route} → «Узлы и диагностика».", Muted);
+            }
             IEnumerable<RemoteStatus> remotes = row.World != null ? episode.Nodes(row.Vehicle) : row.Sample!.Nodes;
             int number = 0;
             foreach (var node in remotes) Line(NodeStatus(node, ++number));

@@ -129,7 +129,7 @@ public partial class Battle
         if (e.Kind == "decision")
         {
             if (e.Decision?.Reply is not { } reply) return ("Нет ответа", e.Detail, Red);
-            string title = reply.Actions.Length == 0 ? "Без действия" : "Решение";
+            string title = reply.Actions.Length == 0 ? "Нет новых запросов" : "Решение";
             if (e.Input is { } input)
                 title += input.Brief.DirectiveRevision > 0 && input.Brief.Directive != null
                     ? $" · указание №{input.Brief.DirectiveRevision}" : $" · данные на {At(input.NowUs)}";
@@ -139,7 +139,7 @@ public partial class Battle
             return ($"Получен замер за {At(time)}", change.Detail, change.Available == false ? Red : Teal);
         var (label, color) = e.Kind switch
         {
-            "telemetry" => ("Ответ в снимке", Ink),
+            "telemetry" => ("Ответ машины в снимке", Ink),
             "ack" => ("Доставлено адресату", Muted),
             "accepted" => ("Команда принята", Teal),
             "refused" or "action-refused" => ("Отказ", Red),

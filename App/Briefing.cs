@@ -75,28 +75,39 @@ public partial class Battle
     // A written revision can still be newer than the inputs of the open decision.
     // Use the actor’s own answered calls only, independently of the journal page on screen.
     private int checkedThrough;
-    private (long Charter, long Directive, long Time)? answered;
+    private Entry? answered;
 
     private void ReadAnswers()
     {
         if (view == null) return;
         var events = episode.EventsFor(view.Actor);
         int first = Math.Max(checkedThrough, events.Count - PageSize);
+        if (first > checkedThrough) answered = null;
         for (int i = events.Count - 1; i >= first; i--)
         {
-            if (events[i] is not { Kind: "decision", Decision.Reply: not null, Input: { } input }) continue;
-            answered = (input.Brief.Charter.Revision, input.Brief.DirectiveRevision, input.NowUs);
+            if (events[i] is not { Kind: "decision", Decision.Reply: not null, Input: not null } entry) continue;
+            answered = entry;
             break;
         }
         checkedThrough = events.Count;
     }
 
+    private Entry? AnswerFor(ActorBrief brief, bool charter = false)
+    {
+        if (answered?.Input is not { } input || input.Actor != view?.Actor) return null;
+        bool matches = charter ? input.Brief.Charter == brief.Charter :
+            brief.DirectiveRevision > 0 && input.Brief.DirectiveRevision == brief.DirectiveRevision &&
+            input.Brief.Directive == brief.Directive;
+        return matches ? answered : null;
+    }
+
     private string Receipt(ActorBrief brief, bool charter = false)
     {
-        if (answered is { } decision && (charter
-            ? decision.Charter == brief.Charter.Revision : decision.Directive == brief.DirectiveRevision))
-            return $"во вводных на {At(decision.Time)}";
-        return "нет подтверждения";
+        if (AnswerFor(brief, charter) is { } decision)
+            return $"программа получила · ответ в {At(decision.TimeUs)}";
+        if (answered == null && checkedThrough > PageSize)
+            return $"нет ответа в последних {PageSize} записях";
+        return episode.Finished ? "ответ программы не подтверждён" : "записано · ждём ответа программы";
     }
 
     private static bool ControlsFunction(ActorView actor, string vehicle, FunctionKind kind) =>
@@ -160,7 +171,7 @@ public partial class Battle
             insert.Name = "Example";
             Paint(insert, AtlasUi.Pale, Ink);
             insert.TooltipText = $"Добавить в текст без передачи программе\n{phrase}";
-            CaptionAt("Вставить просьбу не применять нагрузку. Перед отправкой проверьте выбор машины.",
+            CaptionAt("Вставить просьбу не применять нагрузку. Движение по маршруту может продолжаться.",
                 665, 320, 448, 54, Muted, 15);
         }
         else if (writable)
@@ -181,7 +192,7 @@ public partial class Battle
 
         var charterTitle = CaptionAt("", x, 496, width, 46, Ink, 17);
         directiveTitle.TooltipText = charterTitle.TooltipText =
-            $"Время вводных последнего подтверждённого решения. При выборе участника проверяем последние {PageSize} записей. Вся история доступна в журнале.";
+            $"Ответ подтверждает получение этой редакции, но не исполнение. При смене роли проверяем последние {PageSize} записей. Вся история доступна в журнале.";
         var charter = Editor("Charter", 544, 80, brief.Charter.Text);
         var apply = SheetButton("Изменить устав", x, 635, 189);
         apply.Name = "ApplyCharter";
@@ -249,7 +260,7 @@ public partial class Battle
                 Update(episode.View(actor.Actor).Brief);
                 status.AddThemeColorOverride("font_color", Teal);
                 cancel.Text = "К карте";
-                status.Text = $"{message}   ·   {At(episode.NowUs)}. Вернитесь к карте и продолжите бой. Проверьте ответ в событиях.";
+                status.Text = $"{message} в {At(episode.NowUs)}. Вернитесь к карте и продолжите бой. Проверьте ответ программы в событиях.";
                 return true;
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException)

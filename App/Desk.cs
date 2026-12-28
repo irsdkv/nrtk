@@ -417,7 +417,19 @@ public partial class Battle
         else if (view == null)
             Line("Вы видите весь бой. Выберите участника, чтобы узнать, что он видит, и изменить его вводные.", Muted);
         else if (view.Brief.DirectiveRevision > 0)
-            Line($"Указание №{view.Brief.DirectiveRevision} · {Receipt(view.Brief)}\n{view.Brief.Directive?.Text ?? "Снято"}", Teal, true);
+        {
+            var brief = view.Brief;
+            string text = brief.Directive == null ? "Снято" : $"«{brief.Directive.Text}»";
+            if (brief.Directive != null && brief.Role is ActorRole.Operator or ActorRole.Onboard &&
+                AnswerFor(brief) is { Input: { } input, Decision.Reply: { } reply })
+            {
+                if (reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload))
+                    text += " · есть запрос на нагрузку";
+                else if (input.Controls.Any(c => c.Actor == input.Actor && c.Function == FunctionKind.Payload))
+                    text += " · нет запроса на нагрузку";
+            }
+            Line($"Указание №{brief.DirectiveRevision} · {Receipt(brief)}\n{text}", Teal, true);
+        }
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
         else if (peer && !controls)
@@ -582,7 +594,7 @@ public partial class Battle
             reason = reason.Replace($" «{part}»", "").Replace($" · {part}", "");
         for (int i = 0; i < sample.Nodes.Length; i++)
             reason = reason.Replace($" {sample.Nodes[i].Part}.", $" · узел {i + 1}.");
-        return $"№{Message.Number(result.CommandId)} · {(result.Accepted ? "Принято" : "Отклонено")} в {At(result.AtUs)} · {reason}";
+        return $"Команда №{Message.Number(result.CommandId)} · {(result.Accepted ? "принята" : "отклонена")} в {At(result.AtUs)} · {reason}";
     }
 
     private void ReceivedEquipment(Telemetry sample)

@@ -77,7 +77,7 @@ internal static partial class AtlasUi
         return box;
     }
 
-    private static StyleBoxFlat Focus(Color stroke, int radius = 4)
+    internal static StyleBoxFlat Focus(Color stroke, int radius = 4)
     {
         var focus = Frame(Colors.Transparent, 0, radius: radius);
         focus.BorderColor = stroke;

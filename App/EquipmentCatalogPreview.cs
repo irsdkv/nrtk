@@ -88,23 +88,39 @@ internal partial class EquipmentCatalog
 
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : placement?.Rejection;
         bool editOnly = rejection != null || target == null && prepare == null;
-        int end = 510;
-        if (!editOnly)
-        {
-            end -= 42;
-            Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, false), AtlasAction.Secondary),
-                20, end, 324, 42).Name = "EditBuild";
-        }
-        if (!draft && components != null)
-        {
-            end -= 42;
-            Place(details, ActionButton("Комплектующие сборки   ›", () => components(build), AtlasAction.Link),
-                20, end, 324, 38).Name = "BrowseParts";
-        }
+        var browse = draft ? null : components;
+        int editTop = editOnly ? 510 : 468;
+        int end = browse == null ? editTop : editTop - 42;
         var scroll = Place(details, new ScrollContainer
         {
-            Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            DrawFocusBorder = true, ScrollHintMode = ScrollContainer.ScrollHintModeEnum.TopAndBottom
         }, 20, top, 334, end - top - 8);
+        if (browse != null)
+            Place(details, ActionButton("Комплектующие сборки   ›", () => browse(build), AtlasAction.Link),
+                20, end, 324, 38).Name = "BrowseParts";
+        if (!editOnly)
+            Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, false), AtlasAction.Secondary),
+                20, editTop, 324, 42).Name = "EditBuild";
+
+        var ring = AtlasUi.Focus(new("ad5200"));
+        ring.SetContentMarginAll(5);
+        scroll.AddThemeStyleboxOverride("focus", ring);
+        var bar = scroll.GetVScrollBar();
+        bar.AccessibilityName = "Подробности сборки";
+        bar.FocusMode = FocusModeEnum.All;
+        bar.GuiInput += input =>
+        {
+            if (input is not InputEventKey { Pressed: true } key) return;
+            double step = key.Keycode switch
+            {
+                Key.Pagedown => bar.Page, Key.Pageup => -bar.Page,
+                Key.Down => 24, Key.Up => -24, _ => 0
+            };
+            if (step == 0) return;
+            bar.Value += step;
+            bar.AcceptEvent();
+        };
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(text);
@@ -119,7 +135,6 @@ internal partial class EquipmentCatalog
         if (target != null && Body.GetStringSize(target.Caption, fontSize: 14).X > 530) Note($"Выбор для «{target.Caption}»", true);
         if (rejection != null && Bold.GetStringSize(rejection, fontSize: 14).X > 630) Note(rejection, true, Rust);
         if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
-        if (description.GetVisibleLineCount() < description.GetLineCount()) Note(subtitle);
         if (placement?.Startup is { } startup) Note($"На старте · {startup}", true);
         if (placement != null)
             foreach (var warning in placement.Warnings) Note(warning, false, Rust);

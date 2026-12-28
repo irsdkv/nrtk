@@ -110,6 +110,14 @@ internal partial class EquipmentCatalog : Control
         goal.Text = placement?.GoalHint ?? "";
     }
 
+    // Rebuilds remove the pressed button. Leave persistent controls (search and filters) alone.
+    private (string Name, bool Hidden)? FocusIn(params Control[] regions)
+    {
+        var owner = GetViewport().GuiGetFocusOwner();
+        if (owner == null || !regions.Any(region => region.IsAncestorOf(owner))) return null;
+        return (owner.Name, !owner.HasFocus(true));
+    }
+
     private static void Clear(Control parent)
     {
         foreach (var child in parent.GetChildren())
@@ -184,6 +192,7 @@ internal partial class EquipmentCatalog : Control
     {
         country.Visible = frame.Visible = source == Field;
         var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s, search.Text).ToArray());
+        var tabFocus = FocusIn(menu);
         Clear(menu);
         void Tab(EquipmentSource shelf, FieldDomain? type, int y)
         {
@@ -194,6 +203,7 @@ internal partial class EquipmentCatalog : Control
             string title = shelf == Field ? Category(type) : Library(shelf);
             int count = entries[shelf].Count(f => type == null || f.Domain == type);
             button.AccessibilityName = $"{title} · {count}";
+            if (active && tabFocus is { } old) button.GrabFocus(old.Hidden);
             Line(button, title, 9, 0, 149, 39, 14, active ? Deep : Ink, true);
             Line(button, count.ToString(), 158, 0, 27, 39, 14, Ink, true).HorizontalAlignment = HorizontalAlignment.Right;
         }
@@ -225,6 +235,7 @@ internal partial class EquipmentCatalog : Control
 
     private void EmptySection(Dictionary<EquipmentSource, EquipmentFamily[]> entries, bool missingVersion)
     {
+        if (FocusIn(grid, details) is { } old) (scope as Control ?? search).GrabFocus(old.Hidden);
         Clear(grid);
         ClearPreview();
         details.Visible = Preferred;
@@ -267,7 +278,7 @@ internal partial class EquipmentCatalog : Control
         string hint = missingVersion ? "Откройте раздел и выберите доступную версию." :
             !emptyLibrary ? $"В разделе «{section}» совпадений нет." :
             source == Draft ? "Откройте сборку в конструкторе и нажмите «В черновики»." :
-            "В конструкторе нажмите «Сохранить версию для боя».";
+            "Измените сборку и нажмите «Сохранить версию…».";
         Line(grid, hint, 6, 114, 508, 34, 16, Muted);
         int y = 166;
         void Link(EquipmentSource shelf, FieldDomain? type, int count)

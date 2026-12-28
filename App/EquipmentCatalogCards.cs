@@ -6,21 +6,30 @@ namespace Nrtk;
 
 internal partial class EquipmentCatalog
 {
-    private void Pager(int number, int count, Action<int> change)
+    private void FinishPage(int number, int count, Action<int> change, Button? selected, (string Name, bool Hidden)? focus)
     {
-        if (count == 1) return;
-        var previous = Place(grid, ActionButton("Предыдущая", () => change(number - 1), AtlasAction.Link), 0, 484, 127, 38);
-        previous.Disabled = number == 0;
-        previous.Name = "PreviousPage";
-        Line(grid, $"Страница {number + 1} из {count}", 132, 484, 252, 38, 15, Muted, true)
-            .HorizontalAlignment = HorizontalAlignment.Center;
-        var next = Place(grid, ActionButton("Далее  →", () => change(number + 1), AtlasAction.Link), 389, 484, 127, 38);
-        next.Disabled = number == count - 1;
-        next.Name = "NextPage";
+        if (count > 1)
+        {
+            var previous = Place(grid, ActionButton("Предыдущая", () => change(number - 1), AtlasAction.Link), 0, 484, 127, 38);
+            previous.Disabled = number == 0;
+            if (previous.Disabled) previous.FocusMode = FocusModeEnum.None;
+            previous.Name = "PreviousPage";
+            Line(grid, $"Страница {number + 1} из {count}", 132, 484, 252, 38, 15, Muted, true)
+                .HorizontalAlignment = HorizontalAlignment.Center;
+            var next = Place(grid, ActionButton("Далее  →", () => change(number + 1), AtlasAction.Link), 389, 484, 127, 38);
+            next.Disabled = number == count - 1;
+            if (next.Disabled) next.FocusMode = FocusModeEnum.None;
+            next.Name = "NextPage";
+            if (focus?.Name == "PreviousPage") selected = previous.Disabled ? next : previous;
+            if (focus?.Name == "NextPage") selected = next.Disabled ? previous : next;
+        }
+        if (focus is { } prior) selected?.GrabFocus(prior.Hidden);
     }
 
     private void Cards(Build selection, int offset = 0)
     {
+        var focus = FocusIn(grid, details);
+        Button? current = null;
         Clear(grid);
         var cards = pages[page];
         string name = Category(cards[0].Domain);
@@ -85,12 +94,16 @@ internal partial class EquipmentCatalog
             Place(card, MachinePortrait.Create(build), 32, 6, 207 - width, top - 8);
             if (selected != null) Line(card, "✓", 10, 6, 18, 22, 16, Teal, true);
             card.AccessibilityName = $"{title} · {sub} · {price}" + (multiple ? " · Сравнить варианты" : "");
-            if (selected != null) Preview(family, build, false, exact, offset);
+            if (selected != null)
+            {
+                current = card;
+                Preview(family, build, false, exact, offset);
+            }
         }
         int home = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, selection))));
         void Show(int next) { page = next; Cards(selection); }
         if (page != home) Away(selection, home, () => Show(home));
-        Pager(page, pages.Length, Show);
+        FinishPage(page, pages.Length, Show, current, focus);
     }
 
     private static long? DraftPrice(Build build)
@@ -130,6 +143,8 @@ internal partial class EquipmentCatalog
     private void Compare(EquipmentFamily family, Build selection, int? pageNumber = null, int offset = 0,
         Action<Build>? returnToMatches = null)
     {
+        var focus = FocusIn(grid, details);
+        Button? current = null;
         Clear(grid);
         var variants = family.Variants;
         int home = Array.FindIndex(variants, b => ReferenceEquals(b, selection)) / PageSize;
@@ -195,9 +210,13 @@ internal partial class EquipmentCatalog
             string extra = stats.Trailer is { } kg ? $"Прицеп {kg} кг · " : "";
             Line(button, $"{extra}{stats.Preset.Minutes} мин · {price} кр.", 206, 42, 298, 21, 15, Teal, true)
                 .HorizontalAlignment = HorizontalAlignment.Right;
-            if (active) Preview(family, selection, true, price, offset);
+            if (active)
+            {
+                current = button;
+                Preview(family, selection, true, price, offset);
+            }
         }
         if (number != home) Away(selection, home, () => Show(home));
-        Pager(number, (variants.Length + PageSize - 1) / PageSize, Show);
+        FinishPage(number, (variants.Length + PageSize - 1) / PageSize, Show, current, focus);
     }
 }

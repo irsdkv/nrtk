@@ -2,6 +2,15 @@ using System.Globalization;
 
 namespace Nrtk;
 
+public enum ReferenceSyntax { Command, Text, Invalid }
+
+public sealed partial class ReferenceProgram
+{
+    // This is a syntax preview, independent of the actor's role, task and permissions.
+    public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text) =>
+        ReferenceIntent.Preview(text);
+}
+
 // Only the program interprets the three sources. Free text remains part of the actor's input.
 internal sealed class ReferenceIntent
 {
@@ -67,7 +76,17 @@ internal sealed class ReferenceIntent
         else Destination = latest.Estimate;
     }
 
-    private void Read(string text, string primary, string slot, long revision)
+    private ReferenceIntent() { }
+
+    internal static IReadOnlyList<(string, ReferenceSyntax)> Preview(string text)
+    {
+        List<(string, ReferenceSyntax)> phrases = [];
+        new ReferenceIntent().Read(text, "", "", 0, phrases);
+        return phrases;
+    }
+
+    private void Read(string text, string primary, string slot, long revision,
+        List<(string, ReferenceSyntax)>? preview = null)
     {
         void Route(GroundOrder mode, bool report = false)
         {
@@ -89,6 +108,7 @@ internal sealed class ReferenceIntent
         if (text.Length == 0) return;
         foreach (string phrase in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
+            var syntax = ReferenceSyntax.Command;
             switch (phrase.ToLowerInvariant())
             {
                 case "жди": Wait = true; break;
@@ -122,6 +142,7 @@ internal sealed class ReferenceIntent
                             !Number(x, out double a) || !Number(y, out double b))
                         {
                             Wait = true;
+                            syntax = ReferenceSyntax.Invalid;
                             break;
                         }
                         Destination = new(a, b);
@@ -140,6 +161,7 @@ internal sealed class ReferenceIntent
                         if (names is < 1 or > 2 || fields.Any(string.IsNullOrEmpty) || !drop && request.TargetZ == null)
                         {
                             Wait = true;
+                            syntax = ReferenceSyntax.Invalid;
                             break;
                         }
                         Work = null;
@@ -168,7 +190,11 @@ internal sealed class ReferenceIntent
                         int last = move.LastIndexOf(' ');
                         if (last > 0 && Number(move[(last + 1)..], out double target))
                             Operate(new(move[..last].TrimEnd(), MechanicalAction.Move, target));
-                        else Wait = true;
+                        else
+                        {
+                            Wait = true;
+                            syntax = ReferenceSyntax.Invalid;
+                        }
                     }
                     else if (After("Освободи ") is { } release) Operate(new(release, MechanicalAction.Release));
                     else if (After("Установи ") is { } place) Operate(new(place, MechanicalAction.Place));
@@ -193,9 +219,12 @@ internal sealed class ReferenceIntent
                             _ => null
                         };
                         if (function != null) Change = (function.Value, vehicle, candidate);
+                        else syntax = ReferenceSyntax.Text;
                     }
+                    else syntax = ReferenceSyntax.Text;
                     break;
             }
+            preview?.Add((phrase, syntax));
         }
     }
 

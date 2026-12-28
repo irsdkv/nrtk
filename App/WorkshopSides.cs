@@ -378,7 +378,7 @@ public partial class Workshop
         var id = task == null ? Entry("Номер или имя задачи", "") : null;
         var authors = People;
         var author = SelectField("Источник", ["Сценарий", .. authors], Array.IndexOf(authors, task?.Author) + 1);
-        var text = Paragraph("Порученный результат", task?.Text ?? "", 116);
+        var text = Instruction(a, "Порученный результат", task?.Text ?? "", 116);
         var target = Coordinates(task?.Destination);
         Note("Точку можно не задавать. Оставьте обе координаты пустыми. Номер задачи уникален у этого актора.");
         if (task != null)
@@ -408,14 +408,28 @@ public partial class Workshop
         };
     }
 
+    private TextEdit Instruction(ActorProfile actor, string label, string text, int height = 82)
+    {
+        var editor = Paragraph(label, text, height);
+        if (actor.Program == ProgramSpec.Reference)
+        {
+            var hint = Text("Встроенная программа · одна команда в строке или через «;».", 15, Muted);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            form.AddChild(hint);
+            ReferenceHints.Bind(editor, hint);
+        }
+        return editor;
+    }
+
     private void Instructions(ActorProfile a)
     {
         var info = Paragraph("Исходные сведения", a.InitialInfo);
-        var charter = Paragraph("Личный устав", a.Charter);
-        var directive = Paragraph("Указание · пустое поле снимает его", a.Directive?.Text ?? "");
+        var charter = Instruction(a, "Личный устав", a.Charter);
+        var directive = Instruction(a, "Указание · пустое поле снимает его", a.Directive?.Text ?? "");
         var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
             Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
-        Note("Для контрольной программы разделяйте фразы переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82», «Без воздействия».");
+        if (a.Program == ProgramSpec.Reference)
+            Note("Разделяйте команды переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82», «Без воздействия».");
         readPlan = () => UpdatePlan(WithActor(a with
         {
             InitialInfo = info.Text, Charter = charter.Text,

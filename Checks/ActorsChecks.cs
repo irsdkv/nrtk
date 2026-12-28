@@ -45,6 +45,10 @@ static class ActorsChecks
 
     private static void Reference(ActorProfile profile, ActorView view)
     {
+        Check.That(ReferenceProgram.Preview("Займи позицию, без воздействия.\nБЕЗ воздействия; К точке X Y") is
+            [(_, ReferenceSyntax.Text), (_, ReferenceSyntax.Command), (_, ReferenceSyntax.Invalid)],
+            "The built-in program recognizes whole instructions, keeps free text and flags an invalid route.");
+
         var program = new ReferenceProgram();
         ProgramReply Run(ActorView input, string? previous = "{}") =>
             program.DecideAsync(new(default, input, previous), default).Result;

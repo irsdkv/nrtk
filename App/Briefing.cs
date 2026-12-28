@@ -155,6 +155,7 @@ public partial class Battle
         binding.Select(1 + Array.FindIndex(tasks, t => t.Id == brief.Directive?.TaskId));
         Paint(binding, AtlasUi.Deep, AtlasUi.White);
 
+        Label? hint = null;
         bool example = writable && program == ProgramSpec.Reference && roster.Length > 0 &&
             ControlsFunction(actor, Selected.Vehicle, FunctionKind.Payload);
         if (example)
@@ -171,11 +172,11 @@ public partial class Battle
             insert.Name = "Example";
             Paint(insert, AtlasUi.Pale, Ink);
             insert.TooltipText = $"Добавить в текст без передачи программе\n{phrase}";
-            CaptionAt("Вставить просьбу не применять нагрузку. Движение по маршруту может продолжаться.",
+            hint = CaptionAt("Вставить просьбу не применять нагрузку. Движение по маршруту может продолжаться.",
                 665, 320, 448, 54, Muted, 15);
         }
         else if (writable)
-            CaptionAt("Текст меняет вводные этого участника. Решение принимает его программа.",
+            hint = CaptionAt("Текст меняет вводные этого участника. Решение принимает его программа.",
                 x, 320, width, 54, Muted, 15);
         CaptionAt(writable ? "Правка попадёт в следующее решение, если останется в силе. Уже принятые команды продолжат действовать."
             : "В журнале на карте видны вводные каждого решения и ответы программы.",
@@ -196,7 +197,12 @@ public partial class Battle
         var charter = Editor("Charter", 544, 80, brief.Charter.Text);
         var apply = SheetButton("Изменить устав", x, 635, 189);
         apply.Name = "ApplyCharter";
-        CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
+        var charterHint = CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
+        if (program == ProgramSpec.Reference && hint != null)
+        {
+            ReferenceHints.Bind(directive, hint);
+            ReferenceHints.Bind(charter, charterHint);
+        }
         var status = CaptionAt("", x, 686, width, 62, Teal, 16);
         status.Name = "EditStatus";
 
@@ -290,7 +296,12 @@ public partial class Battle
         if (brief.InitialInfo.Length > 0) info.AddText(brief.InitialInfo + "\n");
         Heading("Задачи");
         if (brief.Tasks.IsEmpty) info.AddText("Нет известных задач\n");
-        foreach (var task in brief.Tasks) info.AddText(TaskDescription(task) + "\n");
+        foreach (var task in brief.Tasks)
+        {
+            info.AddText(TaskDescription(task) + "\n");
+            if (program == ProgramSpec.Reference && task.State == TaskState.Active)
+                info.AddText(ReferenceHints.Summary(ReferenceProgram.Preview(task.Text)) + "\n");
+        }
         if (program == ProgramSpec.Reference && !episode.Finished)
         {
             if (roster.Length > 0 && brief.Role is ActorRole.Operator or ActorRole.Onboard)

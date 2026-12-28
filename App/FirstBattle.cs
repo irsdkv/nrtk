@@ -7,7 +7,7 @@ internal partial class FirstBattle : Control
 {
     private readonly Button[] roles = new Button[3];
     private Button launch = null!, resume = null!;
-    private Label objective = null!, explanation = null!, saved = null!, error = null!;
+    private Label objective = null!, explanation = null!, saved = null!, note = null!;
     private Control header = null!;
     public string? Side { get; private set; }
 
@@ -38,15 +38,16 @@ internal partial class FirstBattle : Control
             roles[i] = Place(this, role, 43 + i * 145, 365, 144, 38);
         }
 
-        explanation = Paragraph(this, 42, 410, 438, 52, 16, Deep);
+        explanation = Paragraph(this, 42, 409, 435, 62, 16, Deep);
+        explanation.AddThemeConstantOverride("line_spacing", 1);
         launch = Place(this, ActionButton("", start), 42, 476, 435, 51);
         launch.Name = "LaunchFirst";
         launch.AddThemeFontSizeOverride("font_size", 17);
         launch.Alignment = HorizontalAlignment.Left;
         Place(launch, Text("→", 24, White), 394, 0, 32, 51);
-        error = Paragraph(this, 42, 531, 475, 62, 15, Rust);
-        error.ClipText = true;
-        error.MouseFilter = MouseFilterEnum.Pass;
+        note = Paragraph(this, 42, 531, 475, 62, 15, Rust);
+        note.ClipText = true;
+        note.MouseFilter = MouseFilterEnum.Pass;
         Place(this, Text("01    /    06    ·    ДОЛИНА", 14, White, true), 900, 552, 235, 34)
             .HorizontalAlignment = HorizontalAlignment.Right;
 
@@ -87,13 +88,13 @@ internal partial class FirstBattle : Control
         for (int i = 0; i < roles.Length; i++)
             Paint(roles[i], i == index ? Deep : Paper, i == index ? White : Ink, 0);
         objective.Text = Side == null
-            ? "Обе стороны стремятся к концу боя оставить в зоне цели машину с исправным орудием, питанием, управлением и зарядом."
-            : $"К концу боя {(index == 0 ? "«Атлас» должен" : "«Вега» должна")} остаться в зоне цели. Сохраните исправное орудие, питание, управление и хотя бы один заряд.";
+            ? "К концу боя каждой стороне нужна машина в зоне цели с исправным орудием (нагрузкой), питанием, управлением и хотя бы одним зарядом."
+            : $"К концу боя {(index == 0 ? "«Атлас» должен" : "«Вега» должна")} быть в зоне цели. Нужны питание, управление, исправное орудие (нагрузка) и хотя бы один заряд.";
         explanation.Text = Side == null
-            ? "Вы видите обе стороны и можете изучить, почему агенты приняли свои решения."
-            : $"Вы даёте указания оператору «{(index == 0 ? "Альфа" : "Бета")}». Он решает, какие команды отправить машине.";
+            ? "Вы видите обе стороны и можете изучить, почему операторы приняли свои решения."
+            : $"Оператор «{(index == 0 ? "Альфа" : "Бета")}» сам ведёт машину в зону и может потратить все 4 заряда. С указанием «Без воздействия» он едет по плану, но не стреляет.";
         launch.Text = "    " + (Side == null ? "Наблюдать за боем" : $"Играть за {Side}");
-        error.Text = error.TooltipText = "";
+        Explain("");
     }
 
     public void Present(Action<AtlasPage> go, bool hasSession, string? missingSave)
@@ -109,12 +110,13 @@ internal partial class FirstBattle : Control
         resume.Modulate = resume.Disabled ? new Color(1, 1, 1, .72f) : Colors.White;
         saved.Text = missingSave ?? "Откройте сохранённый бой на паузе.";
         resume.TooltipText = saved.Text;
-        error.Text = error.TooltipText = "";
+        Explain("");
     }
 
     public void Explain(string message)
     {
-        error.Text = message;
-        error.TooltipText = message;
+        note.Text = message.Length > 0 ? message : "Снимок — данные о машине на момент замера.";
+        note.TooltipText = message;
+        note.AddThemeColorOverride("font_color", message.Length > 0 ? Rust : Deep);
     }
 }

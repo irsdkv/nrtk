@@ -117,6 +117,46 @@ static class RestockChecks
             waiting.Snapshot() == beforeFuel.Snapshot() && waiting.Snapshot() == afterFuel.Snapshot(),
             "The same machine finishes charging after a single deposit across either save boundary.");
 
+        // Each worker needs 1.75 s per second of base work. Rest splits the charge exactly in half.
+        var shifts = waiting.Scenario with
+        {
+            WorkSites = [new("Мастерская С", "Север", 1, HandoverUs: 2_000_000)],
+            People = [.. setup.People.Select(p => p.Id == "Мастер С" ? p with
+                { Fatigue = 1, SleepDebt = 1, Rest = [new(27_500_000, 50_000_000, true)] } : p),
+                new("Смена", "Север", false, true, 1, 1) { Rest = [new(33_000_000, 50_000_000, false)] }]
+        };
+        using var split = Start(shifts);
+        split.Advance(28);
+        Check.That(split.Jobs is [{ Worker: "Смена", PreviousWorker: "Мастер С", HandoverUntilUs: 29_500_000,
+                RemainingUs: 2_000_000 }] && split.People.Single(p => p.Id == "Мастер С") is
+                { Duty: Duty.Sleeping, Job: null, EffortUs: 3_500_000 },
+            "Rest releases the first technician. A qualified replacement takes over only the unfinished work.");
+        using var takingOver = Episode.Resume(split.Snapshot());
+        var energy = split.PartState(reserve, "battery").EnergyUj;
+        split.Advance(1);
+        Check.That(energy > 0 && split.PartState(reserve, "battery").EnergyUj <= energy,
+            "Handover occupies the new worker without powering the charger.");
+        split.Advance(2);
+        using var charging = Episode.Resume(split.Snapshot());
+        charging.Advance(2);
+        split.Advance(2);
+        takingOver.Advance(5);
+        Check.That(split.Jobs is [{ Stage: WorkStage.Completed, EndUs: 33_000_000, RemainingUs: 0 }] &&
+            split.People.Single(p => p.Id == "Смена") is { Duty: Duty.Break, EffortUs: 5_500_000, Job: null } &&
+            split.Events.Count(e => e.Kind == "work-end") == 1 && split.PartState(reserve, "battery").EnergyUj > energy &&
+            split.Snapshot() == takingOver.Snapshot() && split.Snapshot() == charging.Snapshot(),
+            "The paid handover and remaining charge finish once, exactly when the second worker goes on break.");
+
+        using var recalled = Start(shifts with
+        {
+            Deliveries = [.. shifts.Deliveries, new(28_000_000, actor, shifts.Deliveries[0].Order with { Cancel = true })]
+        });
+        recalled.Advance(28);
+        Check.That(recalled.Jobs is [{ Stage: WorkStage.Cancelled, RemainingUs: 2_000_000 }] &&
+            recalled.People.Single(p => p.Id == "Смена") is { Job: null, EffortUs: 500_000 } &&
+            recalled.PartState(reserve, "battery").EnergyUj == energy && recalled.Inventory.Requests[1].Remaining == 10,
+            "Recall during handover releases the worker without undoing actual labor, fuel delivery or charge.");
+
         using var failed = Start(deliveries with
         {
             Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == light ? v with

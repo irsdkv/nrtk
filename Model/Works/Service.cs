@@ -35,6 +35,39 @@ internal sealed partial class Works
         return available;
     }
 
+    // Paused work belongs to the removed serial. Only an outstanding need carries over to the new part.
+    private void RecheckPaused(WorkOrder exchange, Spare installed, double maximum)
+    {
+        for (int i = first; i < jobs.Count; i++)
+        {
+            var j = jobs[i];
+            var w = j.Order;
+            if (j.Stage != WorkStage.Waiting || j.PreviousWorker == null ||
+                w.Vehicle != exchange.Vehicle || w.Part != exchange.Part ||
+                j.Request is { } key && stock.Find(key)?.Stage != StockStage.Arrived) continue;
+            bool satisfied = w.Kind switch
+            {
+                WorkKind.Repair => installed.Durability == maximum,
+                WorkKind.Replace => installed.Durability == maximum && installed.OutageUntilUs <= now(),
+                WorkKind.Charge => unit(w.Vehicle).Equipment.Full(w.Part),
+                _ => false
+            };
+            if (!satisfied)
+            {
+                Update(i, j with { RemainingUs = w.DurationUs, PreviousWorker = null }, "work-wait",
+                    $"Узел заменён · работа с начала для {installed.Serial}");
+                continue;
+            }
+            string reason = $"Узел заменён · для {installed.Serial} работа не требуется";
+            Update(i, j with { Stage = WorkStage.Cancelled, EndUs = now() }, "work-cancel", reason);
+            if (j.Request is { } request)
+            {
+                stock.Ready(request);
+                stock.Wait(request, reason);
+            }
+        }
+    }
+
     private string Complete(WorkJob job)
     {
         var w = job.Order;
@@ -62,6 +95,7 @@ internal sealed partial class Works
                 var damage = u.Payload.Capture();
                 damage.Parts[w.Part] = new(after.Durability, after.OutageUntilUs > now() ? after.OutageUntilUs : 0);
                 u.Payload.Restore(damage, now());
+                if (w.Kind == WorkKind.Replace) RecheckPaused(w, after, part.Profile.Resistance.Durability);
                 string serial = w.Kind == WorkKind.Replace ? $"{before.Serial} → {after.Serial} · " : "";
                 string energy = before.EnergyUj == after.EnergyUj ? "" :
                     Invariant($" · энергия {before.EnergyUj / 1_000_000m:0.###} → {after.EnergyUj / 1_000_000m:0.###} Дж");

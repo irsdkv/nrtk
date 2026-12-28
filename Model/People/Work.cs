@@ -7,17 +7,24 @@ internal sealed partial class Staff
     private long Duration(Person person, long baseUs) =>
         checked((long)Math.Ceiling(baseUs * Multiplier(person)));
 
-    public string? FindWorker(string side, string? vehicle, long baseDurationUs)
+    public string? FindWorker(string side, string? vehicle, long baseDurationUs,
+        long handoverUs = 0, string? previousWorker = null)
     {
         foreach (var p in people.Values)
         {
             var s = p.Data;
-            if (s.Side == side && s.Vehicle == vehicle && p.Profile.Technician &&
-                p.Duties == 0 && s.Duty == Duty.Waiting && !s.InStock && s.Reservation == null &&
-                (p.Rest == null || Duration(p, baseDurationUs) <= p.Rest.StartUs - now())) return s.Id;
+            if (s.Side != side || s.Vehicle != vehicle || !p.Profile.Technician ||
+                p.Duties != 0 || s.Duty != Duty.Waiting || s.InStock || s.Reservation != null) continue;
+            if (p.Rest == null) return s.Id;
+            long available = p.Rest.StartUs - now();
+            // A split shift must leave some productive time after receiving the job.
+            if (handoverUs == 0 ? Duration(p, baseDurationUs) <= available :
+                previousWorker == null || previousWorker == s.Id || handoverUs < available) return s.Id;
         }
         return null;
     }
+
+    public bool OnShift(string id) => people[id] is { Duties: 0, Data.Duty: Duty.Working };
 
     public long BeginWork(string id, string task, long baseDurationUs)
     {

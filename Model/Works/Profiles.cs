@@ -3,7 +3,7 @@ namespace Nrtk;
 public enum WorkKind { Install, Inspect, Charge, Repair, Replace }
 public enum WorkStage { Waiting, Working, Completed, Cancelled }
 
-public sealed record WorkSite(string Id, string Side, int Slots, string? Vehicle = null);
+public sealed record WorkSite(string Id, string Side, int Slots, string? Vehicle = null, long HandoverUs = 0);
 public sealed record WorkOrder(string Id, string Site, string Vehicle, string Part, WorkKind Kind,
     long DurationUs, string? Item = null)
 {
@@ -54,7 +54,20 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
 }
 
 public sealed record WorkJob(WorkOrder Order, StockRef? Request, WorkStage Stage, long QueuedUs,
-    string? Worker = null, long? StartedUs = null, long? EndUs = null, string? Reason = null);
+    string? Worker = null, long? StartedUs = null, long? EndUs = null, string? Reason = null)
+{
+    // Base work at the start of the current segment. Handover time earns no progress.
+    public long RemainingUs { get; init; } = Stage == WorkStage.Completed ? 0 : Order.DurationUs;
+    public string? PreviousWorker { get; init; }
+    public long? HandoverUntilUs { get; init; }
+
+    internal long RemainingAt(long now)
+    {
+        if (Stage != WorkStage.Working || HandoverUntilUs != null) return RemainingUs;
+        long duration = EndUs!.Value - StartedUs!.Value;
+        return RemainingUs - (long)((Int128)RemainingUs * (now - StartedUs.Value) / duration);
+    }
+}
 
 public sealed partial record Scenario
 {
@@ -76,16 +89,17 @@ internal sealed partial class Works
         Dictionary<string, WorkSite> sites = [];
         foreach (var site in s.WorkSites)
             if (site == null || string.IsNullOrWhiteSpace(site.Id) || !sites.TryAdd(site.Id, site) ||
-                site.Slots <= 0 || !s.Goals.Any(g => g.Side == site.Side) ||
+                site.Slots <= 0 || site.HandoverUs < 0 || site.HandoverUs > long.MaxValue - s.DurationUs ||
+                !s.Goals.Any(g => g.Side == site.Side) ||
                 site.Vehicle != null && s.SideOf(site.Vehicle) != site.Side)
-                throw new InvalidDataException("Проверьте название, сторону, число мест и размещение мастерской.");
+                throw new InvalidDataException("Проверьте название, сторону, число мест, время передачи и размещение мастерской.");
 
         HashSet<string> ids = [], items = [];
         foreach (var w in s.WorkOrders)
         {
             if (w == null || string.IsNullOrWhiteSpace(w.Id) || !ids.Add(w.Id) || !Enum.IsDefined(w.Kind) ||
-                w.DurationUs <= 0 || w.DurationUs > (long.MaxValue - s.DurationUs) / 2 ||
                 !sites.TryGetValue(w.Site, out var site) ||
+                w.DurationUs <= 0 || w.DurationUs > (long.MaxValue - s.DurationUs - site.HandoverUs) / 2 ||
                 s.Vehicles.FirstOrDefault(v => v.Vehicle == w.Vehicle) is not { } v ||
                 site.Side != s.SideOf(w.Vehicle))
                 throw new InvalidDataException("Проверьте название, длительность, мастерскую и машину для обслуживания.");

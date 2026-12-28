@@ -9,7 +9,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
     private readonly Dictionary<string, WorkSite> sites = scenario.WorkSites.ToDictionary(s => s.Id);
     private readonly List<WorkJob> jobs = [];
     private int first;
-    public WorkJob[] Jobs => [.. jobs];
+    public WorkJob[] Jobs => [.. jobs.Select(j => j.Stage == WorkStage.Working
+        ? j with { RemainingUs = j.RemainingAt(now()) } : j)];
     public long NextUs { get; private set; } = long.MaxValue;
 
     public void Start()
@@ -58,6 +59,15 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         return null;
     }
 
+    private void StartWork(int index, WorkJob job, long at)
+    {
+        var active = job with { PreviousWorker = null, HandoverUntilUs = null, StartedUs = at };
+        var w = active.Order;
+        if (w.Kind == WorkKind.Charge) Charger(unit(w.Vehicle), w.Part, true);
+        Update(index, active, "work-start", Invariant($"{active.Worker} · до {active.EndUs / 1e6:0.######} с"));
+        NextUs = Math.Min(NextUs, active.EndUs!.Value);
+    }
+
     // Free all due workers and places before scanning admissions in queue order.
     // A missing resource blocks its own job only. A cancelled delivery can no
     // longer pay for work, even if it leaves on the completion boundary.
@@ -75,24 +85,36 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             if (j.Worker is { } worker)
             {
                 var u = unit(w.Vehicle);
-                bool interrupted = !staff.Working(worker, ServiceJob + w.Id) || Blocked(w, u, j.EndUs == t) != null;
-                if (!cancelled && !interrupted && j.EndUs > t)
+                bool due = j.EndUs == t;
+                bool interrupted = !staff.Working(worker, ServiceJob + w.Id) ||
+                    !due && !staff.OnShift(worker) || Blocked(w, u, due) != null;
+                if (!cancelled && !interrupted && !due)
                 {
-                    NextUs = Math.Min(NextUs, j.EndUs.Value);
+                    if (j.HandoverUntilUs == t) StartWork(i, j, t);
+                    else NextUs = Math.Min(NextUs, j.HandoverUntilUs ?? j.EndUs!.Value);
                     continue;
                 }
                 staff.EndWork(worker, ServiceJob + w.Id);
                 if (w.Kind == WorkKind.Charge) Charger(u, w.Part, false);
+                if (!cancelled && !interrupted)
+                {
+                    Update(i, j with { Stage = WorkStage.Completed, RemainingUs = 0 }, "work-end", Complete(j));
+                    continue;
+                }
+                // The final unit is credited only when the operation can actually settle.
+                j = j with { RemainingUs = Math.Max(1, j.RemainingAt(t)) };
                 if (!cancelled)
                 {
-                    if (interrupted)
-                        Update(i, new(w, j.Request, WorkStage.Waiting, j.QueuedUs), "work-wait", "Обслуживание прервано");
-                    else
-                        Update(i, j with { Stage = WorkStage.Completed }, "work-end", Complete(j));
+                    var paused = j with
+                    {
+                        Stage = WorkStage.Waiting, Worker = null, StartedUs = null, EndUs = null,
+                        PreviousWorker = j.PreviousWorker ?? worker, HandoverUntilUs = null
+                    };
+                    Update(i, paused, "work-wait", Invariant($"Перерыв · осталось {paused.RemainingUs / 1e6:0.######} с базовой работы"));
                 }
             }
             if (cancelled)
-                Update(i, j with { Stage = WorkStage.Cancelled, EndUs = t }, "work-cancel", "Поставка отозвана");
+                Update(i, j with { Stage = WorkStage.Cancelled, EndUs = t, HandoverUntilUs = null }, "work-cancel", "Поставка отозвана");
         }
 
         while (first < jobs.Count && jobs[first].Stage is WorkStage.Completed or WorkStage.Cancelled) first++;
@@ -107,7 +129,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 reason = "Машина на обслуживании";
             if (reason == null && jobs.Count(a => a.Stage == WorkStage.Working && a.Order.Site == w.Site) >= site.Slots)
                 reason = "Нет свободного рабочего места";
-            string? worker = reason == null ? staff.FindWorker(site.Side, site.Vehicle, w.DurationUs) : null;
+            string? worker = reason == null ? staff.FindWorker(site.Side, site.Vehicle, j.RemainingUs,
+                site.HandoverUs, j.PreviousWorker) : null;
             if (worker == null)
             {
                 reason ??= "Нет свободного техника на время работы";
@@ -115,16 +138,22 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 continue;
             }
 
-            long end = checked(t + staff.BeginWork(worker, ServiceJob + w.Id, w.DurationUs));
-            if (w.Kind == WorkKind.Charge) Charger(unit(w.Vehicle), w.Part, true);
-            Update(i, j with { Stage = WorkStage.Working, Worker = worker, StartedUs = t, EndUs = end },
-                "work-start", Invariant($"{worker} · до {end / 1e6:0.######} с"));
-            NextUs = Math.Min(NextUs, end);
+            long handover = j.PreviousWorker != null && j.PreviousWorker != worker ? site.HandoverUs : 0;
+            long start = t + handover;
+            long end = checked(start + staff.BeginWork(worker, ServiceJob + w.Id, j.RemainingUs));
+            var assigned = j with { Stage = WorkStage.Working, Worker = worker, StartedUs = t, EndUs = end };
+            if (handover == 0) StartWork(i, assigned, t);
+            else
+            {
+                Update(i, assigned with { HandoverUntilUs = start }, "work-handover",
+                    Invariant($"Передача · {j.PreviousWorker} → {worker} · до {start / 1e6:0.######} с"));
+                NextUs = Math.Min(NextUs, start);
+            }
         }
     }
 
     internal sealed record State(WorkJob[] Jobs, Dictionary<string, string> Serials);
-    public State Capture() => new(Jobs, new(serials));
+    public State Capture() => new([.. jobs], new(serials));
 
     public void Restore(State state)
     {
@@ -140,6 +169,11 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             if (j?.Order is not { } w || !scenario.WorkOrders.Contains(w) || j.QueuedUs < 0 || j.QueuedUs > now() ||
                 j.Request is { } key && (w.Item == null || !requests.Add(key) || stock.Find(key)?.Order.Item != w.Item) ||
                 j.Request == null && (w.Item != null || !initial.Add(w.Id))) throw Invalid();
+            if (!Enum.IsDefined(j.Stage) || j.RemainingUs < 0 || j.RemainingUs > w.DurationUs ||
+                (j.RemainingUs == 0) != (j.Stage == WorkStage.Completed) ||
+                j.PreviousWorker != null && !scenario.People.Any(p => p.Id == j.PreviousWorker &&
+                    p.Side == sites[w.Site].Side && p.Technician) ||
+                j.HandoverUntilUs != null && j.Stage != WorkStage.Working) throw Invalid();
             if (j.Stage is WorkStage.Working or WorkStage.Waiting && j.Request is { } request &&
                 stock.Find(request)?.Stage != StockStage.Arrived) throw Invalid();
             if (j.Stage == WorkStage.Working)
@@ -148,8 +182,16 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                     worker.Side != sites[w.Site].Side || worker.Vehicle != sites[w.Site].Vehicle ||
                     !vehicles.Add(w.Vehicle) || j.StartedUs == null || j.StartedUs < j.QueuedUs || j.StartedUs > now() ||
                     j.EndUs == null || j.EndUs <= now()) throw Invalid();
-                NextUs = Math.Min(NextUs, j.EndUs.Value);
-                if (w.Kind == WorkKind.Charge) Charger(unit(w.Vehicle), w.Part, true);
+                long duration = j.EndUs.Value - (j.HandoverUntilUs ?? j.StartedUs.Value);
+                if (duration < j.RemainingUs || duration > 2 * j.RemainingUs ||
+                    (j.PreviousWorker == null) != (j.HandoverUntilUs == null)) throw Invalid();
+                if (j.HandoverUntilUs is long handover)
+                {
+                    if (j.PreviousWorker == j.Worker || handover <= now() ||
+                        handover - j.StartedUs != sites[w.Site].HandoverUs) throw Invalid();
+                }
+                else if (w.Kind == WorkKind.Charge) Charger(unit(w.Vehicle), w.Part, true);
+                NextUs = Math.Min(NextUs, j.HandoverUntilUs ?? j.EndUs.Value);
             }
             else if (j.Stage == WorkStage.Waiting && (j.Worker != null || j.StartedUs != null || j.EndUs != null) ||
                 j.Stage is WorkStage.Completed or WorkStage.Cancelled && (j.EndUs == null || j.EndUs > now()))

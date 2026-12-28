@@ -13,6 +13,8 @@ public partial class Workshop
         var current = sites.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название мастерской", "") : null;
         var slots = Entry("Рабочих мест, шт.", (current?.Slots ?? 1).ToString());
+        var transfer = Entry("Передача работы, с", Seconds(current?.HandoverUs ?? 0));
+        Note("0 — техник должен успеть до отдыха. При передаче сменщик сначала принимает работу, затем продолжает с места остановки.");
         var location = SelectField("Где работает техник", ["Вне карты", .. Fleet], Array.IndexOf(Fleet, current?.Vehicle) + 1);
         Note("На каждую работу нужен свободный техник в выбранном месте. Квалификация и место работы задаются в «Люди и смены».");
         if (current != null)
@@ -29,7 +31,9 @@ public partial class Workshop
                 throw new InvalidDataException("Укажите свободное название мастерской.");
             int capacity = Parse<int>(slots.Text, "Рабочих мест");
             if (capacity <= 0) throw new InvalidDataException("Нужно хотя бы одно рабочее место.");
-            var next = new WorkSite(id, Side, capacity, location.Selected == 0 ? null : location.Text);
+            long handover = Micros(transfer, "Передача работы");
+            if (handover < 0) throw new InvalidDataException("Время передачи работы не может быть отрицательным.");
+            var next = new WorkSite(id, Side, capacity, location.Selected == 0 ? null : location.Text, handover);
             UpdatePlan(scenario with { WorkSites = current == null ? [.. scenario.WorkSites, next] :
                 scenario.WorkSites.Select(s => s == current ? next : s).ToArray() });
         };

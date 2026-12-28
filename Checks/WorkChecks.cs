@@ -67,6 +67,35 @@ static class WorkChecks
             settled.Machines.Single(m => m.Vehicle == other).Camera,
             "A single swap restores power and returns the original damaged cell unchanged.");
 
+        // The repair loses its worker before a second workshop can exchange the same cell.
+        var full = spare with { Durability = build.Design.Get(battery).Profile.Resistance.Durability };
+        using var superseded = Episode.Load(catalog, Scenario.Write(s with
+        {
+            People = [s.People[0] with { Rest = [new(5 * second, 9 * second, false)] },
+                new("Монтажник", side, false, true, 0, 0, v)],
+            WorkSites = [new(site, side, 1, HandoverUs: second), new("Монтаж", side, 1, v)],
+            WorkOrders = [new("Ремонт", site, other, battery, WorkKind.Repair, 6 * second, kit),
+                s.WorkOrders[2] with { Site = "Монтаж" }],
+            Stock = [s.Stock[0], s.Stock[1] with { Spare = full }],
+            Deliveries = [new(0, actor, new("1", board, kit, other)), s.Deliveries[1]]
+        }));
+        superseded.Advance(6);
+        using var paused = Episode.Resume(superseded.Snapshot());
+        paused.RunToEnd();
+        Check.That(paused.Jobs is [{ Stage: WorkStage.Cancelled, Reason: not null }, { Stage: WorkStage.Completed }] &&
+            paused.PartState(other, battery).Serial == full.Serial &&
+            paused.People.Single(p => p.Id == "Мастер").EffortUs == 3 * second &&
+            paused.Inventory.Requests.Single(r => r.Order.Item == kit) is { Stage: StockStage.Ready, Remaining: 1 },
+            "The original labor stays spent. A healthy replacement does not inherit repair progress or consume a kit.");
+
+        using var damaged = Episode.Load(catalog, Scenario.Write(superseded.Scenario with
+        {
+            Stock = [s.Stock[0], s.Stock[1] with { Spare = full with { Durability = full.Durability / 2 } }]
+        }));
+        damaged.Advance(9);
+        Check.That(damaged.Jobs[0] is { Stage: WorkStage.Working, Worker: "Мастер", RemainingUs: 6 * second },
+            "A damaged replacement still needs repair, starting at zero progress on the new serial.");
+
         // The warehouse references v1. All deployed machines use a repainted v2 with a renamed socket occupant.
         const string cell = "cell";
         var repainted = build with

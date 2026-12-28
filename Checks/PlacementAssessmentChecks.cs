@@ -38,11 +38,48 @@ static class PlacementAssessmentChecks
         Check.That(PlacementAssessment.Inspect(wired, atlas, second, ready).Rejection?.Contains("Терминалы") == true,
             "A selected assembly must preserve explicit terminal bindings.");
         FitKit(pass, ready);
+        CheckMechanisms(pass, ready);
         var mounted = plane with { Mount = new(atlas.Vehicle, new(0, 0, 2), 100, 5) };
         var pair = pass with { Vehicles = [.. pass.Vehicles, mounted with { Side = pass.SideOf(atlas.Vehicle) }] };
         Check.That(PlacementAssessment.Inspect(pair, pair.Vehicles[^1], second, ready).Rejection?.Contains("Старт с носителя") == true &&
             PlacementAssessment.Inspect(pair, atlas, air, ready).Rejection?.Contains("Старт с носителя") == true,
             "Check both directions of the mount without validating unrelated machines.");
+    }
+
+    private static void CheckMechanisms(Scenario pass, Build[] ready)
+    {
+        var target = pass.Vehicles[0];
+        string actor = pass.Actors[0].Actor;
+        const FunctionKind kind = FunctionKind.Mechanics;
+        var plan = pass with
+        {
+            Functions = [.. pass.Functions.Select(f => f.Vehicle == target.Vehicle && f.Function == kind
+                ? f with { Actor = actor } : f)],
+            Permissions = [.. pass.Permissions, new(new(actor, PermissionKind.Candidate, target.Vehicle, kind))]
+        };
+        string prefix = $"{actor} · {FunctionProfile.Label(kind)} · ";
+        string[] Preview(Build build, params PartCondition[] conditions)
+        {
+            var at = target with { Conditions = conditions };
+            var result = PlacementAssessment.Inspect(plan with { Vehicles = [at, pass.Vehicles[1]] }, at, build, [.. ready, build]);
+            return result.Result != null ? result.Warnings : throw new Exception(result.Rejection);
+        }
+
+        var cargo = FieldCatalog.Create(FieldCatalog.All.Single(p => p.SourceId == "gnom" && p.Variant == "Грузовой"));
+        var warnings = Preview(cargo);
+        Check.That(warnings.Any(w => w.Contains("Цель стороны")) && warnings.All(w => !w.StartsWith(prefix)),
+            "The cargo slide is controllable. The missing payload required by the goal still warrants a warning.");
+        Check.That(Preview(cargo, new PartCondition("controller", OutageUntilUs: 1_000_000))
+            .Any(w => w.StartsWith(prefix + "Контроллер")), "Report a controller outage separately from missing hardware.");
+
+        var kit = ready[0].StandaloneRelay(kit: true);
+        var fixedKit = kit with { Design = kit.Design with
+        {
+            Included = [.. kit.Design.Included, "battery"],
+            ReferenceKg = kit.Design.ReferenceKg + kit.Design.Get("battery").Profile.MassKg
+        } };
+        Check.That(Preview(kit).All(w => !w.StartsWith(prefix)) && Preview(fixedKit).Any(w => w.StartsWith(prefix)),
+            "A detachable battery alone qualifies. The stowed node still belongs to the separate node assignment.");
     }
 
     private sealed class DelegateNodes(string machine, string actor) : IActorProgram

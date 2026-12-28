@@ -74,8 +74,15 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             }
             foreach (var f in plan.Functions.Where(f => f.Vehicle == unit.Vehicle && f.Actor != null))
             {
-                string? issue = f.Function == FunctionKind.Controller && build.RemoteNodes == null
-                    ? "Нет выносных узлов" : unit.Unavailable(f.Function, power);
+                string? issue = f.Function switch
+                {
+                    FunctionKind.Controller when build.RemoteNodes == null => "Нет выносных узлов",
+                    FunctionKind.Mechanics when !unit.Mechanisms().Any() =>
+                        "Нет подвижных узлов или разъёмных креплений для управления",
+                    FunctionKind.Mechanics => unit.Unavailable(FunctionKind.Controller, power) is { } reason
+                        ? $"Контроллер · {reason}" : null,
+                    _ => unit.Unavailable(f.Function, power)
+                };
                 if (issue != null) warnings.Add($"{f.Actor} · {FunctionProfile.Label(f.Function)} · {issue}.");
             }
             if (plan.Actors.Any(a => a.Feeds.Any(f => f.Source == unit.Vehicle && f.Live)) &&

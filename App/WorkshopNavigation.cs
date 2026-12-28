@@ -36,9 +36,11 @@ public partial class Workshop
         Go(destination);
     }
 
-    private void Back() => Go(route[^2]);
+    private void Back() => Go(route[^2], returning: true);
 
-    private void Go(AtlasPage destination)
+    private void Go(AtlasPage destination) => Go(destination, returning: false);
+
+    private void Go(AtlasPage destination, bool returning)
     {
         if (preflight != null || destination == route[^1]) return;
         if (route[^1] == AtlasPage.Setup && selection == null && !FieldsReady()) return;
@@ -64,6 +66,12 @@ public partial class Workshop
         // A picker returns to this form even when setup itself was opened from the catalog.
         if (selection != null && index < route.IndexOf(AtlasPage.Setup)) index = -1;
         if (index < 0) route.Add(destination);
+        else if (!returning && route[^1] == AtlasPage.Modes && destination == AtlasPage.Catalog)
+        {
+            // The catalog can itself be the origin. Keep the mission as its new return address.
+            route.RemoveAt(index);
+            route.Add(destination);
+        }
         else route.RemoveRange(index + 1, route.Count - index - 1);
         modes.Visible = destination == AtlasPage.Modes;
         setup.Visible = destination == AtlasPage.Setup;
@@ -73,7 +81,8 @@ public partial class Workshop
         switch (destination)
         {
             case AtlasPage.Modes:
-                ShowModes();
+                // Back reveals the same briefing or roster, including selection and price scroll.
+                if (!returning) ShowModes();
                 break;
             case AtlasPage.Constructor:
                 openedConstructor = true;

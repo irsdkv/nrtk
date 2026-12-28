@@ -155,7 +155,12 @@ public partial class Workshop
         var edit = BenchButton("Настроить узел", () => Details());
         edit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(edit);
-        if (Current != Design.Root) row.AddChild(BenchButton("Удалить", RemovePart));
+        if (Current != Design.Root)
+        {
+            var remove = BenchButton("Удалить", RemovePart);
+            remove.CustomMinimumSize = new(96, 34);
+            row.AddChild(remove);
+        }
         actions.AddChild(row);
     }
 

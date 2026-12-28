@@ -25,19 +25,20 @@ public partial class Workshop
     private void Layout()
     {
         Place(new ColorRect { Color = AtlasUi.Paper }, 0, 64, 1160, 696);
-        title = Place(Field(""), 16, 74, 504, 47);
+        title = Place(Field(""), 16, 74, 411, 47);
         title.AddThemeFontOverride("font", AtlasUi.Display);
         title.AddThemeFontSizeOverride("font_size", 30);
+        title.AddThemeColorOverride("font_uneditable_color", Ink);
         title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
         title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
         title.TextChanged += _ => confirmOriginal = false;
-        subtitle = Place(AtlasUi.Text("", 14, AtlasUi.Muted), 24, 120, 490, 23);
+        subtitle = Place(AtlasUi.Text("", 14, AtlasUi.Muted), 24, 120, 403, 23);
         subtitle.ClipText = true;
-        Place(BenchButton("←  Каталог", () => Go(AtlasPage.Catalog)), 533, 90, 109, 41);
-        Place(BenchButton("Проверить", Check), 650, 90, 108, 41);
-        Place(BenchButton("В черновики", () => Save(false)), 766, 90, 129, 41);
-        Place(BenchButton("Сохранить версию", () => Save(true), true), 903, 90, 174, 41);
-        Place(BenchButton("←", Back), 1085, 90, 55, 41).TooltipText = "Назад  ·  Esc";
+        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 90, 154, 41);
+        Place(BenchButton("Проверить", Check), 599, 90, 108, 41);
+        Place(BenchButton("В черновики", () => Save(false)), 715, 90, 129, 41);
+        Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 90, 174, 41);
+        Place(BenchButton("←  Назад", Back), 1034, 90, 106, 41).TooltipText = "Вернуться на предыдущий экран";
 
         Place(new ColorRect { Color = AtlasUi.Rule }, 239, 156, 1, 584);
         composition = Place(AtlasUi.Text("", 13, AtlasUi.Muted, true), 20, 156, 209, 27);
@@ -75,8 +76,8 @@ public partial class Workshop
         }
         total = Metric("Масса", 564);
         load = Metric("Загрузка", 600);
-        Place(BenchButton("+ Модуль", PartsMenu), 20, 650, 98, 39);
-        Place(BenchButton("+ Платформа", NewPlatform), 123, 650, 105, 39)
+        Place(BenchButton("+ Модуль", PartsMenu), 20, 650, 90, 39);
+        Place(BenchButton("+ Платформа", NewPlatform), 115, 650, 113, 39)
             .TooltipText = "Создать новую сборку вместо текущей";
         undoBuild = Place(BenchButton("Отменить правку", UndoBuild), 20, 699, 208, 39);
 

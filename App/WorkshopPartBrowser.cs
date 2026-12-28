@@ -70,10 +70,7 @@ public partial class Workshop
         list.AddThemeFontSizeOverride("font_size", 16);
         list.AddThemeConstantOverride("v_separation", 12);
         list.AddThemeStyleboxOverride("panel", Box(A.White));
-        list.AddThemeStyleboxOverride("selected", Box(A.Deep));
-        list.AddThemeStyleboxOverride("selected_focus", Box(A.Deep));
-        list.AddThemeColorOverride("font_color", A.Ink);
-        list.AddThemeColorOverride("font_selected_color", A.White);
+        StylePartRows(list, Box(A.Deep));
         var cancel = A.Place(paper, A.ActionButton("Отмена", Close, A.Pale, A.Ink), 28, 619, 137, 43);
         Build? candidate = null;
         var accept = A.Place(paper, A.ActionButton("Добавить рядом", () =>

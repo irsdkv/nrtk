@@ -301,18 +301,18 @@ public partial class Workshop : Control
         return style;
     }
 
-    internal static void StylePartRows(Tree tree, StyleBoxFlat selected)
+    internal static void StylePartRows(Control list, StyleBoxFlat selected)
     {
         var hovered = (StyleBoxFlat)selected.Duplicate();
         hovered.BgColor = Mint;
-        tree.AddThemeStyleboxOverride("hovered", hovered);
+        list.AddThemeStyleboxOverride("hovered", hovered);
         foreach (var state in new[] { "selected", "selected_focus", "hovered_selected", "hovered_selected_focus" })
-            tree.AddThemeStyleboxOverride(state, selected);
-        tree.AddThemeColorOverride("font_color", Ink);
-        tree.AddThemeColorOverride("font_hovered_color", Ink);
-        tree.AddThemeColorOverride("font_hovered_dimmed_color", Ink);
-        tree.AddThemeColorOverride("font_selected_color", Colors.White);
-        tree.AddThemeColorOverride("font_hovered_selected_color", Colors.White);
+            list.AddThemeStyleboxOverride(state, selected);
+        list.AddThemeColorOverride("font_color", Ink);
+        list.AddThemeColorOverride("font_hovered_color", Ink);
+        if (list is Tree) list.AddThemeColorOverride("font_hovered_dimmed_color", Ink);
+        list.AddThemeColorOverride("font_selected_color", Colors.White);
+        list.AddThemeColorOverride("font_hovered_selected_color", Colors.White);
     }
 
     private Label Text(string text, int size, Color color, bool strong = false)
@@ -356,6 +356,8 @@ public partial class Workshop : Control
         field.AddThemeColorOverride("font_selected_color", Ink);
         field.AddThemeColorOverride("caret_color", Teal);
         field.AddThemeColorOverride("selection_color", Mint);
+        field.AddThemeColorOverride("clear_button_color", Muted);
+        field.AddThemeColorOverride("clear_button_color_pressed", Teal);
         field.AddThemeFontSizeOverride("font_size", 15);
         return field;
     }

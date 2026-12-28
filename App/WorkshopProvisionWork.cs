@@ -45,8 +45,18 @@ public partial class Workshop
         if (sites.Length == 0) { Note("Сначала добавьте мастерскую этой стороны."); return; }
         var jobs = scenario.WorkOrders.Where(w => sites.Contains(w.Site)).ToArray();
         provisionRow = Math.Min(provisionRow, jobs.Length);
-        Labeled($"Работа · {Side}", Navigate("WorkOrder", [.. jobs.Select(w =>
-            $"{w.Id} · {WorkOrder.Label(w.Kind)} · {w.Vehicle}"), "+ Новая работа"], provisionRow, i => provisionRow = i));
+        string Label(WorkOrder w)
+        {
+            string step = "";
+            if (scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == w.Item))
+            {
+                var intake = jobs.Where(j => j.Item == w.Item).ToArray();
+                step = $"Приёмка {Array.IndexOf(intake, w) + 1}/{intake.Length} · ";
+            }
+            return $"{step}{w.Id} · {WorkOrder.Label(w.Kind)} · {w.Vehicle}";
+        }
+        Labeled($"Работа · {Side}", Navigate("WorkOrder", [.. jobs.Select(Label), "+ Новая работа"],
+            provisionRow, i => provisionRow = i));
         var current = jobs.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название работы", "") : null;
         var site = SelectField("Мастерская", sites, current == null ? 0 : Array.IndexOf(sites, current.Site));
@@ -61,7 +71,7 @@ public partial class Workshop
         form.AddChild(hint);
         var catalog = new Catalog(supplied.Format, ReadyBuilds);
         var items = scenario.Stock.Where(i => scenario.Boards.Any(b => b.Side == Side && b.Address == i.Warehouse) &&
-            !jobs.Any(w => w != current && w.Item == i.Id)).ToArray();
+            (i.Kind == StockKind.Equipment || !jobs.Any(w => w != current && w.Item == i.Id))).ToArray();
         var options = new List<(string Part, string? Item)>();
         void Choices()
         {
@@ -95,6 +105,8 @@ public partial class Workshop
             };
             if (options.Count == 0) hint.Text = "Нет подходящей части или свободного запаса. " + hint.Text;
             else if (index < 0) hint.Text = "Прежняя часть или поставка не подходит. Выберите другую.";
+            if (reserve && operation is WorkKind.Install or WorkKind.Charge or WorkKind.Inspect)
+                hint.Text += " Приёмка идёт по порядку списка. Новая работа встанет в конец. Машина готова после последнего этапа.";
         }
         Choices();
         vehicle.ItemSelected += _ => Choices();

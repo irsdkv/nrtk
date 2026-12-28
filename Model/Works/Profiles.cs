@@ -110,7 +110,7 @@ internal sealed partial class Works
             if (w.Item != null)
             {
                 item = s.Stock.FirstOrDefault(i => i.Id == w.Item);
-                if (item == null || !items.Add(w.Item) ||
+                if (item == null || item.Kind != StockKind.Equipment && !items.Add(w.Item) ||
                     !s.Boards.Any(b => b.Address == item.Warehouse && b.Side == site.Side))
                     throw new InvalidDataException($"Укажите отдельную складскую позицию своей стороны для «{w.Id}».");
             }

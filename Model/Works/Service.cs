@@ -59,6 +59,11 @@ internal sealed partial class Works
                 continue;
             }
             string reason = $"Узел заменён · для {installed.Serial} работа не требуется";
+            if (w.Kind == WorkKind.Charge && j.Request != null)
+            {
+                Finish(i, j, reason);
+                continue;
+            }
             Update(i, j with { Stage = WorkStage.Cancelled, EndUs = now() }, "work-cancel", reason);
             if (j.Request is { } request)
             {
@@ -68,7 +73,7 @@ internal sealed partial class Works
         }
     }
 
-    private string Complete(WorkJob job)
+    private string Apply(WorkJob job)
     {
         var w = job.Order;
         var u = unit(w.Vehicle);
@@ -104,7 +109,6 @@ internal sealed partial class Works
                 u.Assembly.Design = u.Design.Move(w.Part, part.Parent, part.Mount, part.Local);
                 break;
         }
-        if (job.Request is { } request) stock.Ready(request);
         return w.Kind == WorkKind.Charge
             ? Invariant($"заряд {before.EnergyUj / 1_000_000m:0.###} Дж")
             : Invariant($"прочность {before.Durability:0.##} из {part.Profile.Resistance.Durability:0.##}");

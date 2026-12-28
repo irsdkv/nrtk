@@ -22,13 +22,29 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         }
     }
 
-    public bool Arrive(StockRef key)
+    // Only the next operation enters the queue, in declaration order for this particular shipment.
+    private WorkOrder? NextStep(string item, WorkOrder? previous)
     {
-        var request = stock.Find(key)!;
-        var order = scenario.WorkOrders.FirstOrDefault(w => w.Item == request.Order.Item);
+        var steps = scenario.WorkOrders.Where(w => w.Item == item);
+        if (previous != null) steps = steps.SkipWhile(w => w != previous).Skip(1);
+        return steps.FirstOrDefault();
+    }
+
+    public bool Arrive(StockRef key) => Enqueue(key, null);
+
+    private bool Enqueue(StockRef key, WorkOrder? previous)
+    {
+        var order = NextStep(stock.Find(key)!.Order.Item, previous);
         if (order == null) return false;
         jobs.Add(new(order, key, WorkStage.Waiting, now()));
         return true;
+    }
+
+    private void Finish(int index, WorkJob job, string detail)
+    {
+        if (job.Request is { } key && stock.Item(job.Order.Item!).Kind == StockKind.Equipment &&
+            !Enqueue(key, job.Order)) stock.Ready(key);
+        Update(index, job with { Stage = WorkStage.Completed, EndUs = now(), RemainingUs = 0 }, "work-end", detail);
     }
 
     private void Update(int index, WorkJob job, string kind, string detail)
@@ -100,7 +116,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 if (w.Kind == WorkKind.Charge) Charger(u, w.Part, false);
                 if (!cancelled && !interrupted)
                 {
-                    Update(i, j with { Stage = WorkStage.Completed, RemainingUs = 0 }, "work-end", Complete(j));
+                    Finish(i, j, Apply(j));
                     continue;
                 }
                 // The final unit is credited only when the operation can actually settle.
@@ -162,15 +178,23 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         static InvalidDataException Invalid() => new("Повреждены очередь обслуживания или номера узлов.");
         var workers = staff.View().Where(p => p.Job != null && !staff.Prepared(p.Id))
             .ToDictionary(p => p.Id);
-        HashSet<StockRef> requests = [];
+        Dictionary<StockRef, WorkJob> last = [];
         HashSet<string> vehicles = [], initial = [];
         foreach (var order in scenario.WorkOrders)
             if (order.Kind == WorkKind.Charge) Charger(unit(order.Vehicle), order.Part, false);
         foreach (var j in state.Jobs)
         {
             if (j?.Order is not { } w || !scenario.WorkOrders.Contains(w) || j.QueuedUs < 0 || j.QueuedUs > now() ||
-                j.Request is { } key && (w.Item == null || !requests.Add(key) || stock.Find(key)?.Order.Item != w.Item) ||
                 j.Request == null && (w.Item != null || !initial.Add(w.Id))) throw Invalid();
+            if (j.Request is { } key)
+            {
+                var prior = last.GetValueOrDefault(key);
+                if (w.Item == null || stock.Find(key) is not { } delivery || delivery.Order.Item != w.Item ||
+                    delivery.Stage is StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Cancelled ||
+                    NextStep(w.Item, prior?.Order) != w ||
+                    prior != null && (prior.Stage != WorkStage.Completed || prior.EndUs != j.QueuedUs)) throw Invalid();
+                last[key] = j;
+            }
             if (!Enum.IsDefined(j.Stage) || j.RemainingUs < 0 || j.RemainingUs > w.DurationUs ||
                 (j.RemainingUs == 0) != (j.Stage == WorkStage.Completed) ||
                 j.PreviousWorker != null && !scenario.People.Any(p => p.Id == j.PreviousWorker &&
@@ -196,13 +220,24 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 NextUs = Math.Min(NextUs, j.HandoverUntilUs ?? j.EndUs.Value);
             }
             else if (j.Stage == WorkStage.Waiting && (j.Worker != null || j.StartedUs != null || j.EndUs != null) ||
-                j.Stage is WorkStage.Completed or WorkStage.Cancelled && (j.EndUs == null || j.EndUs > now()))
+                j.Stage is WorkStage.Completed or WorkStage.Cancelled &&
+                    (j.EndUs == null || j.EndUs < j.QueuedUs || j.EndUs > now()))
                 throw Invalid();
             jobs.Add(j);
         }
-        if (stock.Requests.Any(r => r.Stage == StockStage.Arrived && !requests.Contains(r.Order.Key) &&
-                scenario.WorkOrders.Any(w => w.Item == r.Order.Item)) ||
-            workers.Count > 0 || initial.Count != scenario.WorkOrders.Count(w => w.Item == null) ||
+        foreach (var r in stock.Requests)
+        {
+            var j = last.GetValueOrDefault(r.Order.Key);
+            var firstStep = NextStep(r.Order.Item, null);
+            if (firstStep == null) continue;
+            if (r.Stage == StockStage.Arrived && j?.Stage is not (WorkStage.Waiting or WorkStage.Working) ||
+                j?.Stage == WorkStage.Completed && NextStep(r.Order.Item, j.Order) != null) throw Invalid();
+            // A previous single charge can have ended as cancelled when a full battery was fitted.
+            if (r.Stage == StockStage.Ready && stock.Item(r.Order.Item).Kind == StockKind.Equipment &&
+                j?.Stage != WorkStage.Completed && !(j is { Order.Kind: WorkKind.Charge, PreviousWorker: not null } &&
+                    firstStep == j.Order && NextStep(r.Order.Item, j.Order) == null)) throw Invalid();
+        }
+        if (workers.Count > 0 || initial.Count != scenario.WorkOrders.Count(w => w.Item == null) ||
             sites.Values.Any(s => jobs.Count(j => j.Stage == WorkStage.Working && j.Order.Site == s.Id) > s.Slots))
             throw Invalid();
         foreach (var (slot, serial) in state.Serials) serials.Add(slot, serial);

@@ -157,6 +157,67 @@ static class RestockChecks
             recalled.PartState(reserve, "battery").EnergyUj == energy && recalled.Inventory.Requests[1].Remaining == 10,
             "Recall during handover releases the worker without undoing actual labor, fuel delivery or charge.");
 
+        var intake = shifts with
+        {
+            WorkOrders = [.. shifts.WorkOrders,
+                new("Проверка", "Мастерская С", reserve, "battery", WorkKind.Inspect, 2_000_000, reserve)]
+        };
+        using var chain = Start(intake);
+        chain.Advance(33);
+        Check.That(chain.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Waiting, QueuedUs: 33_000_000 }] &&
+            chain.Inventory.Requests[0].Stage == StockStage.Arrived,
+            "Finishing a split charge queues the inspection. Both technicians are resting, so the intake must wait.");
+        var between = chain.Snapshot();
+        using var pending = Episode.Resume(between);
+        chain.Advance(22);
+        pending.Advance(22);
+        Check.That(chain.Inventory.Requests[0].Stage == StockStage.Ready && chain.Jobs.All(j =>
+                j.Request == intake.Deliveries[0].Order.Key && j.Stage == WorkStage.Completed) &&
+            chain.Jobs[1].StartedUs == 50_000_000 && chain.Events.Count(e => e.Kind == "work-end") == 2 &&
+            chain.Snapshot() == pending.Snapshot(), "Only the last obligation releases the machine, once after resume.");
+        var invalid = System.Text.Json.Nodes.JsonNode.Parse(between)!;
+        invalid["Works"]!["Jobs"]!.AsArray().RemoveAt(0);
+        try
+        {
+            using var skipped = Episode.Resume(invalid.ToJsonString());
+            throw new Exception("A missing first job cannot bypass intake.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains("очередь обслуживания")) { }
+
+        using var interrupted = Start(intake with
+        {
+            Deliveries = [.. intake.Deliveries, new(51_000_000, actor, intake.Deliveries[0].Order with { Cancel = true })]
+        });
+        interrupted.Advance(51);
+        using var withdrawn = Episode.Resume(interrupted.Snapshot());
+        withdrawn.Advance(12);
+        Check.That(withdrawn.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Cancelled }] &&
+            withdrawn.Inventory.Requests[0].Stage == StockStage.Returned && withdrawn.Inventory.Requests[1].Remaining == 10 &&
+            withdrawn.People.Single(p => p.Id == "Мастер С").EffortUs == 4_500_000,
+            "Recall ends only unfinished service. Charge, fuel spent and the last second of labor remain accounted for.");
+
+        // A different workshop fits a full battery while the charging technician is asleep.
+        var van = builds.Builds.Single(b => b.Id == "Гранит" && b.Version == 2);
+        var cell = new Spare("Полная", WorkOrder.Model(van, "battery"), 12, van.Assembly.Battery.CapacityUj);
+        using var replaced = Start(intake with
+        {
+            People = [.. intake.People.Select(p => p.Id == "Смена" ? p with { Vehicle = generator, Rest = [] } : p)],
+            WorkSites = [.. intake.WorkSites, new("Монтаж", "Север", 1, generator)],
+            Stock = [.. intake.Stock, new(cell.Serial, fuel.Warehouse, "Мастерская", StockKind.Battery, Spare: cell)],
+            Deliveries = [.. intake.Deliveries, new(0, actor, new("Замена", fuel.Warehouse, cell.Serial, reserve))],
+            WorkOrders = [.. intake.WorkOrders, new("Монтаж", "Монтаж", reserve, "battery", WorkKind.Replace,
+                1_000_000, cell.Serial)]
+        });
+        replaced.Advance(39);
+        Check.That(replaced.PartState(reserve, "battery").Serial == cell.Serial &&
+            replaced.Inventory.Requests[0].Stage == StockStage.Arrived &&
+            replaced.Jobs.Last() is { Stage: WorkStage.Waiting, Order.Kind: WorkKind.Inspect },
+            "A full replacement resolves paused charging but cannot bypass the pending inspection.");
+        using var fitted = Episode.Resume(replaced.Snapshot());
+        fitted.Advance(16);
+        Check.That(fitted.Inventory.Requests[0].Stage == StockStage.Ready &&
+            fitted.Events.Count(e => e.Kind == "work-start") == 3, "Only the inspection needs another worker.");
+
         using var failed = Start(deliveries with
         {
             Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == light ? v with

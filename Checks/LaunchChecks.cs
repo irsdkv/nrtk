@@ -165,6 +165,21 @@ static class LaunchChecks
             "An intervening body must interrupt the run before reaching the otherwise valid takeoff speed.");
     }
 
+    private sealed class Pressure(bool pilot) : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            Request? request = call.Id.Cycle switch
+            {
+                1 or 4 when !pilot => new(FunctionKind.Drive, new(30, 80)),
+                2 when !pilot => new(FunctionKind.Drive, default) { Ground = GroundOrder.Stop },
+                3 when pilot => new(FunctionKind.Drive, new(60, 83)) { Flight = new(AirMode.Hover, 1, 1, LaunchAction.Guide) },
+                _ => null
+            };
+            return ValueTask.FromResult(new ProgramReply(request == null ? [] : [new() { Command = request }], "Старт"));
+        }
+    }
+
     private static void SharedDrive(Scenario template, Build carrier, Build air)
     {
         carrier = carrier with { Design = carrier.Design with { CapacityKg = 100 } };
@@ -179,6 +194,32 @@ static class LaunchChecks
         Placement Child(string id, int y, int priority = 0) =>
             new(id, air.Id, air.Version, new(new(20, 80), 0))
             { Mount = new(owner.Vehicle, new(0, y, 2), 35, 3, new(spare, 2, 1, 10), 4, priority) };
+        // Reapply pressure against the same hull only after the rail has earned speed.
+        var pilot = Pilot("Борт") with { Program = new("pilot", "1", External: true) };
+        var pressure = template with
+        {
+            DurationUs = 5_000_000,
+            Actors = [owner with { Program = new("drive", "1", External: true) }, pilot,
+                template.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false }],
+            Vehicles = [template.Vehicles[0] with { Start = new(new(20, 80), 0) }, Child(pilot.Vehicle, 3),
+                template.Vehicles[1] with { Start = new(new(24, 80), 0) }],
+            Goals = [template.Goals[0] with { Vehicles = [pilot.Vehicle] }, template.Goals[1]]
+        };
+        using var held = Episode.Load(Scenario.Write(new Catalog(2, [carrier, air])), Scenario.Write(pressure));
+        held.Bind(owner.Actor, new Pressure(false));
+        held.Bind(pilot.Actor, new Pressure(true));
+        held.Advance(4);
+        var energy = held.Machines[0].EnergyUj;
+        Check.That(held.Machines[1].Pose.Position.X == 23 && held.Machines[1].Flight is { Active: LaunchAction.Guide } before &&
+            Math.Abs(before.Speed - 2) < 1e-8,
+            "Start the guide clear of the original impact.");
+        held.RunToEnd();
+        Check.That(held.Events.SingleOrDefault(e => e.Kind == "release")?.TimeUs == 5_000_000 &&
+            held.Machines[1].Flight is { Carrier: null } after && Math.Abs(after.Speed - 4) < 1e-8 &&
+            held.Machines[0].Pose.Position.X == 22 && held.Machines[1].Pose.Position.X == 26 &&
+            energy - held.Machines[0].EnergyUj == carrier.Drive.MaxWatts * 1e6 + carrier.Assembly.SampleUj,
+            "Sustained pressure holds the chassis, leaving the independent guide its speed and drive budget.");
+
         foreach (bool reverse in new[] { false, true })
         foreach (int priority in new[] { -1, 0 })
         {

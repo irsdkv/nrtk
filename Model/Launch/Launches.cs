@@ -62,10 +62,12 @@ internal static partial class Launches
             if (carrier.Riders.Where(c => c.Launch.Mount!.Cradle != null)
                     .GroupBy(c => c.Launch.Mount!.Cradle).Any(group => group.Count() > 1))
                 throw new InvalidDataException("Узел отделения уже занят другим аппаратом.");
-            if (carrier.Riders.Any(r => r.Launch.Mount!.Feed != null))
-            {
+            // Guide and controller draws share this order, including any re-proposal after contact.
+            if (carrier.Riders.Length > 1)
                 carrier.Riders = [.. carrier.Riders.OrderBy(r => r.Launch.Mount!.Priority)
                     .ThenBy(r => r.Vehicle, StringComparer.Ordinal)];
+            if (carrier.Riders.Any(r => r.Launch.Mount!.Feed != null))
+            {
                 var occupied = new List<Connection>();
                 foreach (var child in carrier.Riders)
                 {
@@ -125,14 +127,19 @@ internal static partial class Launches
         return double.Hypot(slope.X, slope.Y) <= u.Build.Flight!.MaxGrade;
     }
 
-    public static void Propose(BattleUnit u, BattleUnit[] units, Terrain terrain, long intervalUs)
+    public static long ProposeRiders(BattleUnit carrier, long intervalUs, HashSet<BattleUnit>? held = null)
     {
-        var state = u.Launch;
-        u.Watts = 0;
-        u.LaunchStep = (state.Distance, state.Speed);
-        if (state.Mount is { } mount)
+        long limit = intervalUs;
+        foreach (var u in carrier.Riders)
         {
-            var carrier = units.First(c => c.Vehicle == mount.Carrier);
+            var state = u.Launch;
+            if (state.Mount is not { } mount) continue;
+            if (held?.Contains(u) == true)
+            {
+                u.Path = new(u.Position, u.Position, default, default, intervalUs);
+                u.LaunchStep = (state.Distance, 0);
+                continue;
+            }
             double available = state.Action == LaunchAction.Guide && carrier.Controlled(FunctionKind.Drive, carrier.Power)
                 ? Math.Max(0, carrier.Power.DriveWatts - carrier.Watts) : 0;
             var (draw, acceleration) = mount.Guide?.Drive(state.Speed, available) ?? (0, 0);
@@ -149,9 +156,16 @@ internal static partial class Launches
                 Inherit(carrier.Path.Start, carrier.Path.Before, u.Position, state.Speed),
                 Inherit(end, carrier.Path.Velocity(fraction), position, span.Speed), span.IntervalUs);
             u.LaunchStep = (distance, span.Speed);
-            return;
+            limit = Math.Min(limit, span.IntervalUs);
         }
+        return limit;
+    }
 
+    public static void Propose(BattleUnit u, Terrain terrain, long intervalUs)
+    {
+        var state = u.Launch;
+        u.Watts = 0;
+        u.LaunchStep = (state.Distance, state.Speed);
         double watts = state.Order != null && u.Controlled(FunctionKind.Drive, u.Power) ? u.Power.DriveWatts : 0;
         if (state.Order != null && TryLift(u, terrain, state.Order, watts, intervalUs)) return;
         if (state.Runway)

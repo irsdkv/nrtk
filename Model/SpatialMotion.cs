@@ -48,7 +48,7 @@ public sealed partial class Episode
             u.LiftUs = 0;
             if (u.Launch.Occupied)
             {
-                if (u.Launch.Mount == null) Launches.Propose(u, units, Terrain, elapsed);
+                if (u.Launch.Mount == null) Launches.Propose(u, Terrain, elapsed);
                 continue;
             }
             double mounted = u.MountedKg;
@@ -69,16 +69,8 @@ public sealed partial class Episode
                 u.Watts = u.Motion.Watts;
             }
         }
-        List<BattleUnit>? guides = null;
-        foreach (var u in units)
-        {
-            if (u.Launch.Mount == null) continue;
-            if (u.Launch.Action != LaunchAction.Guide) Launches.Propose(u, units, Terrain, elapsed);
-            else (guides ??= []).Add(u);
-        }
-        if (guides != null)
-            foreach (var u in guides.OrderBy(u => u.Launch.Mount!.Priority).ThenBy(u => u.Vehicle, StringComparer.Ordinal))
-                Launches.Propose(u, units, Terrain, elapsed);
+        foreach (var carrier in units)
+            if (carrier.Riders.Length != 0) Launches.ProposeRiders(carrier, elapsed);
 
         long limit = elapsed;
         foreach (var u in units)

@@ -130,23 +130,46 @@ internal static partial class Contacts
         // A proposal into an existing obstruction must not generate a stream
         // of 1 µs steps. Hold only the obstructed request, then check the
         // remaining trajectories again against the now stationary bodies.
+        // A guide accelerating from rest can take several microseconds to cross
+        // even the sweep tolerance. A retained touch within it is still pressure.
+        bool Pressing(BattleUnit unit) => unit.Hits.Any(h =>
+            h.Pressing && unit.Contact.Touches?.Contains(h.Key) == true &&
+            (h.Time <= 1e-9 || unit.Launch.Mount?.Guide != null && WithinGap(h.Key, unit, units, terrain, obstacles, Precision)));
+
+        HashSet<BattleUnit>? heldRails = null;
         while (true)
         {
             Find(units, terrain, obstacles);
             bool held = false;
             foreach (var u in units)
             {
-                if (!Moving(u) || !units.Any(c => Attached(c, u) &&
-                    c.Hits.Any(h => h.Pressing && h.Time <= 1e-9 && c.Contact.Touches?.Contains(h.Key) == true))) continue;
-                u.Path = new(u.Position, u.Position, default, default, us);
-                u.LaunchStep = (u.Launch.Distance, 0);
-                if (u.Flight is { Airborne: true, Mode: AirMode.Hover, Progress: null })
-                    u.Watts = Math.Min(u.Watts, u.Build.Flight!.Hover!.Reference.Watts.At(u.Load));
-                else if (u.Build.Flight == null && !u.Launch.Occupied)
+                if (u.Launch.Mount != null) continue;
+                if (Moving(u))
                 {
-                    u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
-                    u.Motion = new(u.Pose, u.Watts, true, false, us);
+                    if (!Pressing(u) && !u.Riders.Any(r => r.Launch.Mount != null && Pressing(r))) continue;
+                    u.Path = new(u.Position, u.Position, default, default, us);
+                    u.LaunchStep = (u.Launch.Distance, 0);
+                    if (u.Flight is { Airborne: true, Mode: AirMode.Hover, Progress: null })
+                        u.Watts = Math.Min(u.Watts, u.Build.Flight!.Hover!.Reference.Watts.At(u.Load));
+                    else if (u.Build.Flight == null && !u.Launch.Occupied)
+                    {
+                        u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
+                        u.Motion = new(u.Pose, u.Watts, true, false, us);
+                    }
                 }
+                else
+                {
+                    // With the chassis still, only a rail's own motion can press its load into a contact.
+                    bool stopped = false;
+                    foreach (var rider in u.Riders)
+                        if (rider.Launch.Mount?.Guide != null && Moving(rider) && Pressing(rider))
+                            stopped |= (heldRails ??= []).Add(rider);
+                    if (!stopped) continue;
+                    u.Watts = u.Motion.Watts;
+                }
+                // Recompute from the earned rail speeds and the actual chassis draw.
+                long limit = Launches.ProposeRiders(u, us, heldRails);
+                if (limit < us) return limit;
                 held = true;
             }
             if (!held) break;
@@ -171,10 +194,13 @@ internal static partial class Contacts
             if (!units.Any(c => Attached(u, c) && c.Hits.Count > 0)) continue;
             var path = u.Path;
             var at = path.At(first);
-            if (u.Launch.Mount != null)
+            if (u.Launch.Mount?.Guide != null)
             {
-                double distance = u.Launch.Distance + first * (u.LaunchStep.Distance - u.Launch.Distance);
-                u.LaunchStep = (distance, 0);
+                // Interpolate the accelerated guide coordinate by the same law as its world path.
+                // A linear fraction leaves a stopped aircraft trying to creep into the contact.
+                var guide = new Trajectory(new(u.Launch.Distance, 0, 0), new(u.LaunchStep.Distance, 0, 0),
+                    new(u.Launch.Speed, 0, 0), new(u.LaunchStep.Speed, 0, 0), us);
+                u.LaunchStep = (Math.Clamp(guide.At(first).X, u.Launch.Distance, u.LaunchStep.Distance), 0);
             }
             u.Path = path with { End = at, After = path.Velocity(first) };
         }

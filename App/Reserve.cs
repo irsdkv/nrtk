@@ -10,9 +10,21 @@ public partial class Battle
         { Stage: StockStage.Arrived, Service.Working: true } => "В работе",
         { Stage: StockStage.Arrived, Service.Working: false } => "В очереди",
         { Stage: StockStage.Arrived } when kind is not (StockKind.Light or StockKind.Fuel) => "Доставлено",
+        { Stage: StockStage.Returning, Exchange: not null } => "Возврат снятой детали",
+        { Stage: StockStage.Returned, Exchange: not null } => "Снятая деталь принята",
         { Stage: StockStage.Used, RepairSerial: not null } => "Ремонт завершён",
         _ => StockRequest.Label(request.Stage, kind)
     };
+
+    private static string SpareStatus(StockView ledger, StockBalance balance)
+    {
+        var item = balance.Item;
+        string state = balance.Reserved > 0 ? "В резерве на складе"
+            : balance.Stored > 0 ? "Свободна на складе"
+            : ledger.Requests.Any(r => r.Order.Item == item.Id && r.Stage == StockStage.Returning)
+                ? "Возврат · до приёмки недоступна" : "Вне склада";
+        return $"{item.Spare!.Serial} · {state}\n{item.Warehouse} · данные на {At(balance.ObservedUs)}";
+    }
 
     private static string RecipientLabel(StockDestination d, StockDestination[] choices)
     {
@@ -149,7 +161,7 @@ public partial class Battle
             change.Text = redirect ? "Перенаправить" : transfer ? "Передать работу" :
                 selected == null && service.Worker != null ? "Снять назначение" : "Назначить";
             warning.Text = redirect ? "Материал останется у получателя. Новая работа начнётся с нуля. Потраченное время не вернётся."
-                : transfer && service.HandoverUs == 0 ? "Передача работы в этой мастерской не предусмотрена."
+                : transfer && service.HandoverUs == 0 ? $"Работает {service.Worker}. Передача работы не предусмотрена."
                 : transfer ? $"Текущий техник · {service.Worker}. При смене на передачу уйдёт {service.HandoverUs / 1_000_000m} с."
                 : selected == null ? "Первый свободный техник приступит, когда будут место и ресурсы."
                 : "Выбранный техник приступит, когда будут место и ресурсы.";
@@ -200,10 +212,11 @@ public partial class Battle
                 : issuer.Disabled ? "Нет права выдачи. Выберите на карте актора с разрешением на работу со складом."
                 : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
                 : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
+                : balance.Free == 0 && balance.Item.Spare != null ? SpareStatus(ledger, balance)
                 : balance.Free == 0 ? "Свободного остатка нет."
                 : target?.RepairSlot != null && spare == null ? "Запросите учёт детали для ремонта."
-                : target?.RepairSlot != null && spare?.Free != 1 ? "Деталь ещё не на складе или уже зарезервирована."
-                : target?.RepairSlot != null ? $"Ремонт экземпляра «{spare!.Item.Spare!.Serial}». На время работы он недоступен для выдачи."
+                : spare != null ? SpareStatus(ledger, spare) +
+                    (spare.Free == 1 ? "\nПри заказе ремонта деталь уйдёт в резерв." : "")
                 : broken && ledger.Destinations.FirstOrDefault(d => d.RepairSlot == balance.Item.Id) is { } fix
                     ? $"Деталь сломана. Замена остановится. Выберите «{fix.Item}» → «{fix.Service}»."
                 : broken ? "Деталь сломана. Замена остановится. Запросите учёт. Если ремонта нет, задайте его в «Снабжение → Работы»."
@@ -231,7 +244,7 @@ public partial class Battle
             last.TooltipText = last.Text;
             Dispatch();
             ShowWork(request, canOrder);
-            ReserveInfo(info, actor == null, balance, request);
+            ReserveInfo(info, actor == null, ledger, balance, request);
         }
 
         void ChooseResource(string? orderId = null)
@@ -373,7 +386,7 @@ public partial class Battle
         else if (!read.Disabled) read.GrabFocus();
     }
 
-    private void ReserveInfo(RichTextLabel info, bool world, StockBalance? balance, StockRequest? request)
+    private void ReserveInfo(RichTextLabel info, bool world, StockView ledger, StockBalance? balance, StockRequest? request)
     {
         info.Clear();
         void Heading(string text)
@@ -396,7 +409,7 @@ public partial class Battle
         {
             var item = balance.Item;
             Heading($"{StockItem.Label(item.Kind)}   /   {item.Id}");
-            Line((world ? "Фактическое состояние" : "Последние сведения") + $"   ·   {At(balance.ObservedUs)}");
+            Line($"{item.Warehouse}   ·   {(world ? "Состояние" : "Данные")} на {At(balance.ObservedUs)}");
             Line($"На складе {balance.Stored} {item.Unit}   ·   Резерв {balance.Reserved}   ·   Свободно {balance.Free}");
             if (item.Spare is { } spare)
             {
@@ -411,13 +424,36 @@ public partial class Battle
                 Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
                 if (request.ReturnFrom != null)
                     Line("Машина ещё не выехала. Если склад получит отмену до отправки, она останется на месте.");
-                // The running job's report already names the job, serial, worker and deadline.
-                if (request is not { Stage: StockStage.Arrived, Service.Working: true, Reason: not null })
+                if (request.Exchange is { } swap)
                 {
-                    if ((request.Service?.WorkId ?? o.WorkId) is { } workId) Line($"Работа · {workId}");
-                    if (request.RepairSerial != null) Line($"Ремонт экземпляра · {request.RepairSerial}");
-                    if (request.Stage == StockStage.Arrived && request.Service?.Worker is { } technician)
-                        Line($"Техник · {technician}");
+                    Line($"{request.Service?.WorkId}   ·   {At(swap.AtUs)}   ·   {request.Service?.Worker}");
+                    Line($"Установили «{swap.InstalledSerial}», сняли «{swap.RemovedSerial}».");
+                    Line(request.Stage == StockStage.Returned
+                        ? $"Снятую деталь принял «{o.Warehouse}»."
+                        : $"«{o.Warehouse}» ещё не принял снятую деталь.");
+                }
+                // The running job's report already names the job, serial, worker and deadline.
+                else if (request is not { Stage: StockStage.Arrived, Service.Working: true, Reason: not null })
+                {
+                    if ((request.Service?.WorkId ?? o.WorkId) is { } workId &&
+                        (request.Stage != StockStage.Arrived || request.Reason == null))
+                        Line($"Работа · {workId}");
+                    if (item.Spare != null && request.Service != null &&
+                        request.Stage is StockStage.Returning or StockStage.Returned)
+                        Line("Сведений о выполненной замене нет.");
+                    if (request.RepairSerial != null && request.Stage != StockStage.Used)
+                        Line($"Ремонт на складе · {request.RepairSerial}");
+                    if ((request.Stage == StockStage.Arrived || request.Stage == StockStage.Used && request.RepairSerial != null)
+                        && request.Service?.Worker is { } technician)
+                        Line(request.Service.Working ? $"Техник · {technician}" : $"Запрошен техник · {technician}");
+                }
+                if (request is { Stage: StockStage.Used, RepairSerial: { } serial })
+                {
+                    var slot = ledger.Destinations.FirstOrDefault(d => d.Item == o.Item && d.WorkId == o.WorkId)?.RepairSlot;
+                    if (ledger.Balances.FirstOrDefault(b => b.Item.Id == slot) is { Item.Spare: { } part } current &&
+                        part.Serial == serial && current.ObservedUs >= request.ChangedUs)
+                        Line($"{SpareStatus(ledger, current)} · прочность {part.Durability:0.##}");
+                    else Line($"«{serial}» · Нет свежих данных о детали после ремонта.");
                 }
                 string action = item.Kind switch
                 {
@@ -425,12 +461,13 @@ public partial class Battle
                     StockKind.Fuel or StockKind.Light => "Загружено",
                     _ => "Израсходовано"
                 };
-                Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
+                if (item.Spare == null)
+                    Line($"По заявке {o.Quantity} {item.Unit}   ·   {action} {o.Quantity - request.Remaining} {item.Unit}");
                 if (request.Reason != null) Line(request.Reason);
                 if (!world)
                 {
-                    Line("\nЕсли несколько заявок закрыты одновременно, в списке видна лишь одна из них.");
-                    Line("Сверяйте номер с ответом склада. При повторе ответ «Заявка принята» не означает новую поставку. Для новой укажите другой номер.");
+                    Line("\nПо ресурсу показаны открытые заявки и только последняя закрытая.");
+                    Line("Повтор с тем же номером не создаёт новую поставку.");
                 }
                 if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
                     Line(trip.DueUs is long due ? $"Конец текущего этапа в {At(due)}" : "На перевозчике · до фактического прибытия");

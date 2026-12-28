@@ -118,7 +118,7 @@ internal partial class EquipmentCatalog
     }
 
     private void Compare(EquipmentFamily family, Build selection, int? pageNumber = null, int offset = 0,
-        Action? returnToMatches = null)
+        Action<Build>? returnToMatches = null)
     {
         Clear(grid);
         var variants = family.Variants;
@@ -128,7 +128,12 @@ internal partial class EquipmentCatalog
         void Show(int next) => Compare(family, selection, next, Scroll(), returnToMatches);
 
         string back = returnToMatches == null ? "←  К образцам" : "←  К найденным";
-        Place(grid, ActionButton(back, returnToMatches ?? (() => Cards(selection)), Paper, Teal), 0, 0, 136, 32)
+        void Return()
+        {
+            if (returnToMatches != null) returnToMatches(selection);
+            else Cards(selection);
+        }
+        Place(grid, ActionButton(back, Return, Paper, Teal), 0, 0, 136, 32)
             .Name = "BackToFamilies";
         string original = selection.Origin!.Original;
         string caption = $"Варианты · {original}";

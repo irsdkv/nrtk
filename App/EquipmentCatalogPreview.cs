@@ -33,10 +33,11 @@ internal partial class EquipmentCatalog
             void Expand()
             {
                 int offset = details.GetNode<ScrollContainer>("Narrative").ScrollVertical;
-                void Return()
+                void Return(Build current)
                 {
-                    if (comparing) Compare(family, build, offset: offset);
-                    else Cards(build, offset);
+                    var match = family.Variants.Any(v => ReferenceEquals(v, current)) ? current : build;
+                    if (comparing) Compare(family, match, offset: offset);
+                    else Cards(match, offset);
                 }
                 Compare(series, build, returnToMatches: Return);
             }

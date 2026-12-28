@@ -338,6 +338,8 @@ public partial class Battle
             MapText(42, 452, "Серый пунктир и подпись «архив» — устаревшие сведения.", 14, Ink);
             MapText(42, 479, "Знак своей техники появляется после получения её позиции.", 14, Ink);
             MapText(42, 506, "СТ — стационарное устройство. Пунктир ведёт к заданной точке.", 14, Ink);
+            if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
+                MapText(42, 533, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
         }
     }
 }

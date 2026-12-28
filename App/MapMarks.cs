@@ -121,9 +121,15 @@ public partial class Battle
             .Concat(recipient.Inbox.Select(m => m.Forwarded)).OfType<Contact>();
         foreach (var contact in areas.Distinct())
         {
-            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type
-                ?? (contact.Environmental ? "Среда" : "Оценка");
-            yield return (contact, type);
+            string? type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type;
+            if (!contact.Environmental && recipient.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
+            {
+                // Only these classifications come from a direct measurement of the other side's unit.
+                // Unclassified contacts can also be radio transmissions or equipment signals.
+                if (type is "Наземная платформа" or "Воздушная платформа" or "Станция") type += " противника";
+                type ??= "Контакт · тип неизвестен";
+            }
+            yield return (contact, type ?? (contact.Environmental ? "Среда" : "Оценка"));
         }
     }
 

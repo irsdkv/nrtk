@@ -102,7 +102,8 @@ public partial class Battle
             labels.Add(new Rect2(center - Vector2.One * 11, Vector2.One * 22));
             DrawCircle(center, 2, tint);
             Ring(center, 10, tint, old);
-            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type ?? "Оценка";
+            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type
+                ?? (contact.Environmental ? "Среда" : "Оценка");
             Caption(center, $"{type} · {Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}", tint);
         }
 

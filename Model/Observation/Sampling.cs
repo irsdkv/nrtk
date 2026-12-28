@@ -132,13 +132,19 @@ public sealed partial class Episode
                     foreach (var target in units)
                         if (target.Side != u.Side)
                             Record(sensor, Measure(u, sensor, target, paths.Between(u, id, target)));
+                    if (Fields.Obstacles.Count > 0 && (sensor.Channel == SensorChannel.Visual || sensor.Active))
+                    {
+                        var cover = paths.Between(u, id, null);
+                        foreach (var site in Fields.ActiveSites)
+                            if (site.Hazard == null) Record(sensor, Measure(u, sensor, site, cover));
+                    }
                 }
             }
 
-            var contact = detections.Select(d => d.Area).OfType<Contact>().MaxBy(c => c.SampleUs);
+            var contact = Contact.LatestTarget(detections);
             var self = Navigate(u);
             var reading = new Reading(self, contact, raw) { Detections = [.. detections], Signals = [.. signals] };
-            string result = problem ?? (contact == null ? "отметки нет" : "отметка есть");
+            string result = problem ?? (detections.Count == 0 ? "отметки нет" : "отметка есть");
             journal.Add(NowUs, "sample", u.Vehicle,
                 Invariant($"Снимок №{self.Sequence} · сигнал {raw:0.###} · {result}"));
             SubmitReading(u, reading);
@@ -210,8 +216,26 @@ public sealed partial class Episode
         return CaptureSignal(observer, sensor, source, level, type, cover, root.Profile.HeightM, airborne || sensor.Active);
     }
 
+    private Signal? Measure(BattleUnit observer, SensorProfile sensor, FieldSite site, Obstacle[] cover)
+    {
+        var body = site.Body;
+        var center = new Transform3(body.Center.X, body.Center.Y, body.Bottom(Terrain) + body.Height / 2);
+        var type = site.Kind switch
+        {
+            SiteKind.Barrier => "Заслон",
+            SiteKind.Rubble => "Завал",
+            SiteKind.Net => "Сетка",
+            _ => throw new ArgumentOutOfRangeException(nameof(site))
+        };
+        // Trace to the middle of each height third. A sample at the base
+        // would always coincide with the ground for a standing obstacle.
+        return CaptureSignal(observer, sensor, center, Math.Min(1, 2 * body.Radius / 1.6), type,
+            [.. cover.Where(o => !ReferenceEquals(o, body))], body.Height * (2d / 3), sensor.Active,
+            environmental: true);
+    }
+
     private Signal? CaptureSignal(BattleUnit observer, SensorProfile sensor, Transform3 source, double level,
-        string kind, Obstacle[] cover, double height = 0, bool altitude = false)
+        string kind, Obstacle[] cover, double height = 0, bool altitude = false, bool environmental = false)
     {
         var camera = observer.Build.Camera;
         var origin = Aperture(observer, sensor);
@@ -259,6 +283,7 @@ public sealed partial class Episode
         // Freeze the receiver's limits in the measurement, independent of either processing profile.
         return raw > 0 ? new(sensor.Channel, NowUs, raw, kind, source, origin,
             sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly || sensor.RadioFix == RadioFix.Bearing,
-            altitude, observer.Build.SensorPart(sensor), DetectionOnly: sensor.RadioFix == RadioFix.None) : null;
+            altitude, observer.Build.SensorPart(sensor), DetectionOnly: sensor.RadioFix == RadioFix.None,
+            Environmental: environmental) : null;
     }
 }

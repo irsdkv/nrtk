@@ -359,7 +359,8 @@ public partial class Battle
 
     private void Estimate(Contact contact, long received)
     {
-        Line($"Оценка · {contact.Source} · {Age(contact.SampleUs)} назад · получено {At(received)}",
+        string kind = contact.Environmental ? "Среда" : "Оценка";
+        Line($"{kind} · {contact.Source} · {Age(contact.SampleUs)} назад · получено {At(received)}",
             Stale(contact.SampleUs) ? Red : Muted);
         Line($"{PositionText(contact.Estimate)}{HeightText(contact.AltitudeM)} ±{Measure(contact.ErrorM)} м");
     }

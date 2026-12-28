@@ -72,7 +72,8 @@ public partial class Battle
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"
             : observation.Sector is int sector ? $"сектор {Directions[sector]}" : "место неизвестно";
         string when = logged ? $"замер {At(observation.SampleUs)}" : $"{Age(observation.SampleUs)} назад";
-        return $"№{observation.Measurement + 1} · {channel} · {source} · {when}\n{observation.Type ?? "Тип неизвестен"} · {location}";
+        string kind = observation.Type ?? (observation.Environmental ? "Среда · тип неизвестен" : "Тип неизвестен");
+        return $"№{observation.Measurement + 1} · {channel} · {source} · {when}\n{kind} · {location}";
     }
 
     private void DrawMap(ActorView? view)

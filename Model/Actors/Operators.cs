@@ -63,7 +63,7 @@ public static class Operators
         double remaining = self.Pose.Position.DistanceTo(profile.Destination);
         bool drive = self.Flight == null && profile.CanDrive && self.Drive && remaining > 1;
         if (payload == null && (!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
-            view.Contact is { } contact && contact.Source == profile.Vehicle &&
+            view.Contact is { Environmental: false } contact && contact.Source == profile.Vehicle &&
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 

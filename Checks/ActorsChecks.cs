@@ -20,6 +20,7 @@ static class ActorsChecks
         var action = new Request(FunctionKind.Payload, contact.Estimate);
         Check.That(Operators.Decide(profile, view).Request == action &&
             Operators.Decide(profile, view with { ContactReceivedUs = null }).Request is null &&
+            Operators.Decide(profile, view with { Contact = contact with { Environmental = true } }).Request is null &&
             Operators.Decide(profile, view with { Actor = "other" }).Request is null &&
             Operators.Decide(profile, view with { Self = null }).Request is null,
             "Only a personal, delivered observation can supply an action point.");
@@ -112,6 +113,12 @@ static class ActorsChecks
             Inbox = [new(1, "Дозор", 1_500_000, 2_000_000, "Отметка", report.Actions.Single().Send!.Forwarded)]
         };
         var reply = Run(received);
+        var wall = mark with { Environmental = true, SampleUs = 1_500_000, Estimate = new(33, 7) };
+        var notice = new InboxItem(2, "Дозор", 1_700_000, 2_000_000, "Завал", wall);
+        Check.That(Run(observer with { Streams = [observer.Streams[0] with { LastContact = wall }] }).Actions.Length == 0 &&
+            Run(command with { Inbox = [notice] }).Actions.Length == 0 &&
+            Run(received with { Inbox = received.Inbox.Add(notice) }).Actions.Single().Task?.Destination == mark.Estimate,
+            "Environmental reports cannot supply a target or redirect a task following a contact.");
         Check.That(report.Actions.Single().Send!.Forwarded == mark &&
             Run(observer, report.Memory).Actions.Length == 0 && Run(command).Actions.Length == 0 &&
             Run(received with { NowUs = 4_000_000 }).Actions.Length == 0 &&

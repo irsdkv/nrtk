@@ -106,7 +106,7 @@ public sealed partial class Knowledge
         }
         NumberVisible(detections);
         slice = slice with { Observations = [.. detections] };
-        var latest = slice.Observations.Select(o => o.Area).OfType<Contact>().MaxBy(c => c.SampleUs);
+        var latest = Contact.LatestTarget(slice.Observations);
         var next = latest != null && (previous?.LastContact == null || latest.SampleUs > previous.LastContact.SampleUs)
             ? new ReceivedSlice(slice, receivedUs, latest, receivedUs)
             : new ReceivedSlice(slice, receivedUs, previous?.LastContact, previous?.ContactReceivedUs);
@@ -127,7 +127,8 @@ public sealed partial class Knowledge
                 s.Slice.Sequence <= 0 || s.Slice.SampleUs < 0 || s.Slice.SampleUs > s.ReceivedUs ||
                 s.ReceivedUs > nowUs || s.Slice.Observations.Any(o => Invalid(o, s.Slice.Source, s.Slice.SampleUs)) ||
                 (s.LastContact == null) != (s.ContactReceivedUs == null) || s.ContactReceivedUs > s.ReceivedUs ||
-                s.LastContact is { } c && (c.Source != s.Slice.Source || c.SampleUs > s.ContactReceivedUs || c.ErrorM <= 0)) ||
+                s.LastContact is { } c && (c.Environmental || c.Source != s.Slice.Source ||
+                    c.SampleUs > s.ContactReceivedUs || c.ErrorM <= 0)) ||
             view.Streams.DistinctBy(s => s.Slice.Source).Count() != view.Streams.Length)
             throw new InvalidDataException("Проверьте источники и время получения сохранённых данных.");
         feeds = view.Feeds;

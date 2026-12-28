@@ -13,11 +13,15 @@ public sealed partial record Telemetry
 public sealed partial record Contact
 {
     public double? AltitudeM { get; init; }
+    public bool Environmental { get; init; }
+
+    internal static Contact? LatestTarget(IEnumerable<Observation> reports) =>
+        reports.Select(o => o.Area).OfType<Contact>().Where(c => !c.Environmental).MaxBy(c => c.SampleUs);
 }
 
 // Measurement is a local index within a single snapshot, shared by both branches.
 public sealed record Observation(SensorChannel Channel, long SampleUs, bool ByOperator, string? Type,
-    Contact? Area, int? Sector, int Measurement, string? Part = null);
+    Contact? Area, int? Sector, int Measurement, string? Part = null, bool Environmental = false);
 
 public sealed partial record ActorView
 {
@@ -51,7 +55,7 @@ public sealed partial record Reading
 
 internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, string Kind,
     Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude, string? Part = null,
-    bool DetectionOnly = false)
+    bool DetectionOnly = false, bool Environmental = false)
 {
     public static bool Succeeds(double probability, Random random) =>
         probability >= 1 || probability > 0 && random.NextDouble() < probability;
@@ -81,10 +85,11 @@ internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, 
                 var estimate = Estimate(new(Source.X, Source.Y), ErrorM, random);
                 area = new(vehicle, SampleUs, estimate, ErrorM)
                 {
+                    Environmental = Environmental,
                     AltitudeM = Altitude ? Source.Z + (2 * random.NextDouble() - 1) * ErrorM : null
                 };
             }
         }
-        return new(Channel, SampleUs, byOperator, type, area, sector, index, Part);
+        return new(Channel, SampleUs, byOperator, type, area, sector, index, Part, Environmental);
     }
 }

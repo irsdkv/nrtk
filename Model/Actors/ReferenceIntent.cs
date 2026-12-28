@@ -41,7 +41,7 @@ internal sealed class ReferenceIntent
         {
             var note = view.Inbox[i];
             if (view.NowUs - note.ReceivedUs >= assignment.MaxAgeUs) break;
-            if (note.Forwarded is { } mark && view.NowUs - mark.SampleUs < assignment.MaxAgeUs &&
+            if (note.Forwarded is { Environmental: false } mark && view.NowUs - mark.SampleUs < assignment.MaxAgeUs &&
                 (latest == null || mark.SampleUs > latest.SampleUs)) latest = mark;
         }
         if (latest == null) Wait = true;

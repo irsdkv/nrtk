@@ -42,7 +42,8 @@ public sealed partial class Knowledge(string actor, string vehicle)
 
     private static bool Invalid(Observation o, string source, long sampleUs) =>
         o == null || o.SampleUs > sampleUs || o.SampleUs < 0 || o.Sector is < 0 or > 7 ||
-        o.Area is { } area && (area.Source != source || area.SampleUs != o.SampleUs || area.ErrorM <= 0);
+        o.Area is { } area && (area.Environmental != o.Environmental || area.Source != source ||
+            area.SampleUs != o.SampleUs || area.ErrorM <= 0);
 
     internal void Restore(ActorView view, long nowUs)
     {

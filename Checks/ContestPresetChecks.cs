@@ -46,6 +46,15 @@ static class ContestPresetChecks
             platform.Damage.Parts[platform.Design.Root.Id].Durability == 0,
             "The elimination encounter allows time for a decision and reaches actual platform destruction.");
 
+        var hits = target.Events.Where(e => e.Kind == "effect.hit" && e.Source == "Атлас").ToArray();
+        var loss = hits.Single(e => e.TimeUs == target.NowUs &&
+            e.Detail.Contains($"Вега · Основа «{platform.Design.Root.Profile.Name}» · {platform.Design.Root.Id} · прочность"));
+        using var restored = Episode.Resume(target.Snapshot());
+        var selected = restored.ResearchResults().Highlights.Where(h => h.Kind == "effect.hit" && h.Source == "Атлас");
+        Check.That(selected.Select(h => h.Order).SequenceEqual([hits[0].Order, loss.Order, hits[^1].Order]) &&
+            restored.Events[loss.Order - 1] == loss,
+            "Keep the actual platform loss between the first and last hit, including after reload.");
+
         using var survive = Start("Юг", BattleKind.Elimination);
         survive.Advance(10);
         survive.SetDirective("Бета", new("К точке 78 80"));

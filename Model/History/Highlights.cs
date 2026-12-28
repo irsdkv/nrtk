@@ -58,9 +58,17 @@ internal sealed class JournalIndex
             "work-wait" or "work-end" or "work-cancel" or "supply-trip" or "terminal.failed")) return;
 
         string group = e.Kind == "decision" && e.Decision?.Reply == null ? "missed" : e.Kind;
+        Remember(e, group, e.Source);
+    }
+
+    // A single area hit can destroy several platforms before reaching the last part.
+    internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/platform", vehicle);
+
+    private void Remember(Entry e, string group, string key)
+    {
         if (!Samples.TryGetValue(group, out var sources)) Samples[group] = sources = [];
         var mark = new Highlight(e.Order, e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId, e.Decision?.Cycle);
-        sources[e.Source] = new(sources.GetValueOrDefault(e.Source)?.First ?? mark, mark);
+        sources[key] = new(sources.GetValueOrDefault(key)?.First ?? mark, mark);
     }
 
     public Highlight[] Highlights() => Samples.Values.SelectMany(s => s.Values)

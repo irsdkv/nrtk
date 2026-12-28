@@ -48,11 +48,17 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         bool affected = false;
         foreach (var (target, part) in Recipients(targets, endZ))
         {
+            bool platform = part.Profile.Kind == PartKind.Platform;
+            bool survivedBeforeHit = platform && !target.Payload.Destroyed(part.Id);
             string detail = target.Payload.Receive(part,
                 energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs, Profile.Impact.Material, Command);
-            if (part.Profile.Name != part.Id) detail = $"{part.Profile.Name} · {detail}";
+            if (platform)
+                detail = part.Profile.Name == part.Id ? $"Основа · {detail}" : $"Основа «{part.Profile.Name}» · {detail}";
+            else if (part.Profile.Name != part.Id) detail = $"{part.Profile.Name} · {detail}";
             journal.Add(DueUs, "effect.hit", Command.Vehicle,
                 $"{Profile.Delivery.Method} · {Profile.Load.Name} · {target.Id} · {detail}", Command.Id);
+            if (survivedBeforeHit && target.Payload.Destroyed(part.Id))
+                journal.Index.RecordPlatformLoss(journal.Entries[^1], target.Id);
             if (!affected && energy * Profile.Impact.DamagePerEnergy > 0)
                 onImpact?.Invoke(new(point.X, point.Y, endZ), target.Id, part.Id);
             affected = true;

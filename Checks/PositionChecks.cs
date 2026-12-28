@@ -4,11 +4,11 @@ namespace Nrtk;
 
 static class PositionChecks
 {
-    private sealed class Interrupt(bool repeat = false) : IActorProgram
+    private sealed class Interrupt(bool repeat = false, int offCycle = 1) : IActorProgram
     {
         public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) =>
             ValueTask.FromResult(new ProgramReply([new() { Command = new(FunctionKind.Drive, default)
-                { Ground = call.Id.Cycle == 1 || repeat && call.Id.Cycle % 2 == 1
+                { Ground = call.Id.Cycle == offCycle || repeat && call.Id.Cycle % 2 == 1
                     ? GroundOrder.Off : GroundOrder.Stop } }], "Остановить привод"));
     }
 
@@ -122,6 +122,29 @@ static class PositionChecks
         using var reset = Episode.Resume(tied.Snapshot());
         Check.That(reset.CaptureHistory(null) is [{ TimeUs: 0, Stage: CaptureStage.Started },
             { TimeUs: 0, Stage: CaptureStage.Reset }], "A same-time reset retains both notices in order after restore.");
+        Check.That(reset.Events.Last(e => e.Kind == "position").Detail.EndsWith("нет подходящих машин атаки"),
+            "A disabled attacker inside the circle stops counting without implicating a defender.");
+
+        // Neither machine moves. The defending drive recovers as the attacking drive either stops or stays on.
+        foreach (bool both in new[] { false, true })
+        {
+            var drivers = first.Actors.Select(a => a with { Local = true, Program = new("switch", "1", true) }).ToArray();
+            using var swap = Start(scenario with
+            {
+                Actors = drivers, Goals = [attack, defense with { RadiusM = 130, Function = FunctionKind.Drive }]
+            });
+            swap.Bind("Альфа", new Interrupt(offCycle: both ? 2 : 3));
+            swap.Bind("Бета", new Interrupt());
+            swap.RunToEnd();
+            using var saved = Episode.Resume(swap.Snapshot());
+            var stop = saved.Events.Last(e => e.Kind == "position");
+            Check.That(stop is { TimeUs: 2_000_000, Audience: null } && stop.Source == attack.Side &&
+                stop.Detail.Contains("нет подходящих машин атаки") == both &&
+                stop.Detail.Contains("есть подходящая машина обороны") &&
+                drivers.All(a => saved.EventsFor(a.Actor).All(e => e.Kind != "position") &&
+                    saved.CaptureHistory(a.Actor) is [{ Stage: CaptureStage.Started }, { TimeUs: 2_000_000, Stage: CaptureStage.Reset }]),
+                "Only the research journal explains the reset. Both actors keep the same public clock.");
+        }
         foreach (bool cutAttacker in new[] { true, false })
         {
             var zone = defense with { RadiusM = cutAttacker ? 5 : 130, Function = FunctionKind.Drive };

@@ -138,19 +138,32 @@ public sealed partial class Episode
     }
 
     private bool Occupied(GoalBrief goal) => Touching(goal, goal.Center) != null;
-
-    private bool Capturing() =>
-        Occupied(sideGoals[Scenario.EndWhen!]) && !Occupied(sideGoals[Scenario.DefendedGoal.Side]);
+    private bool AttackPresent => Occupied(sideGoals[Scenario.EndWhen!]);
+    private bool DefensePresent => Occupied(sideGoals[Scenario.DefendedGoal.Side]);
 
     private void UpdateContest()
     {
         if (flag != null) UpdateFlag();
         if (!Scenario.Contest!.TimedCapture) return;
-        bool capturing = Capturing();
+        bool attack = AttackPresent;
+        if (!attack && heldSinceUs == null) return;
+        bool defense = DefensePresent;
+        bool capturing = attack && !defense;
         if (capturing == heldSinceUs.HasValue) return;
-        if (heldSinceUs is long since) journal.Index.RecordReset(since, NowUs);
+        string detail = "Начался захват позиции";
+        if (heldSinceUs is long since)
+        {
+            journal.Index.RecordReset(since, NowUs);
+            // Only the research journal records which capture conditions failed.
+            detail = "Захват позиции прерван. В круге " + ((attack, defense) switch
+            {
+                (false, true) => "нет подходящих машин атаки и есть подходящая машина обороны",
+                (false, false) => "нет подходящих машин атаки",
+                _ => "есть подходящая машина обороны"
+            });
+        }
         heldSinceUs = capturing ? NowUs : null;
-        journal.Add(NowUs, "position", Scenario.EndWhen!, capturing ? "Начался захват позиции" : "Захват позиции прерван");
+        journal.Add(NowUs, "position", Scenario.EndWhen!, detail);
     }
 
     private Outcome ContestResult(string side)
@@ -171,7 +184,7 @@ public sealed partial class Episode
     private void RestoreContest(long? since)
     {
         heldSinceUs = since;
-        bool capturing = Scenario.Contest?.TimedCapture == true && Capturing();
+        bool capturing = Scenario.Contest?.TimedCapture == true && AttackPresent && !DefensePresent;
         if (since.HasValue != capturing || since < 0 || since > NowUs || capturing && HeldUs > CaptureUs)
             throw new InvalidDataException("Проверьте время непрерывного захвата позиции.");
         if (!Finished && AttackSucceeded)

@@ -33,7 +33,11 @@ public partial class Workshop
             A.Place(modes, A.ActionButton("←   " + backLabel, backTo, AtlasAction.Secondary), 980, 88, 156, 40).Name = "ModesBack";
     }
 
-    private static string ModeTime(Scenario plan) => TimeSpan.FromMicroseconds(plan.DurationUs).ToString(@"mm\:ss");
+    private static string ModeTime(Scenario plan)
+    {
+        var duration = TimeSpan.FromMicroseconds(plan.DurationUs);
+        return duration.Seconds == 0 ? $"{duration.Minutes} мин" : $"{duration.Minutes} мин {duration.Seconds} с";
+    }
 
     private static void FocusChoice(Button choice, bool hideFocus)
     {
@@ -91,7 +95,7 @@ public partial class Workshop
         bool attacking = plan.PlayerSide == plan.EndWhen;
         var ground = new Terrain(plan.Map);
         string side = attacking ? "атака" : "оборона";
-        ModePage(name, $"{plan.PlayerSide}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     до {ModeTime(plan)}",
+        ModePage(name, $"{plan.PlayerSide}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     Лимит {ModeTime(plan)}",
             () => ShowModes(rules.Kind));
         const int size = 522, x = 586, w = 550;
         A.Place(modes, Battle.MissionMap(plan, size), 24, 152, size, size);
@@ -131,9 +135,9 @@ public partial class Workshop
             _ => (
                 attacking ? "Доставьте флаг на свою базу" : "Защитите флаг",
                 "Север должен взять флаг на базе Юга и вернуться с ним на свою базу. Нужна машина на земле с рабочим приводом.",
-                attacking ? "«Атлас» поедет за флагом. Когда свежие данные подтвердят подбор, оператор повернёт домой. Если вы задали свой маршрут, снимите указание для возврата."
-                    : "«Вега» направится к флагу. Оставайтесь в круге базы с рабочим приводом, чтобы не дать «Атласу» забрать флаг.",
-                "Атака может снова подобрать выпавший флаг. Если защитник войдёт в его зону, флаг вернётся на базу Юга.")
+                attacking ? "Оператор выберет курс к флагу, а домой — только по свежим данным «Атласа» о флаге на борту. Если задали свой маршрут, снимите указание для возврата."
+                    : "Оператор выберет курс к флагу. Держите «Вегу» с рабочим приводом в круге базы, чтобы «Атлас» не забрал флаг.",
+                "Север может снова подобрать выпавший флаг. Если машина Юга с рабочим приводом войдёт в его зону, флаг вернётся на базу Юга.")
         };
         ModeText(modes, title, x, 221, w, 45, 28);
         ModeText(modes, goalText, x, 276, w, 92, 17).VerticalAlignment = VerticalAlignment.Top;
@@ -168,7 +172,7 @@ public partial class Workshop
         Step(1, 226, "Въедьте в круг, чтобы прервать захват.",
             $"{attack} захватит позицию, если продержится в круге {plan.Contest!.CaptureSeconds} с подряд без защитников. В круге учитываются машины на земле с рабочим приводом. Орудие не нужно.");
         Step(2, 327, "Сохраните хотя бы одну платформу.",
-            "Если атака уничтожит все платформы обороны, бой закончится досрочно. Уцелевшая платформа учитывается даже без привода.");
+            "Если все платформы Юга уничтожены, Север побеждает сразу. Без привода платформа может уцелеть, но не прерывает захват.");
 
         A.Place(modes, new ColorRect { Color = A.Rule }, x, 434, w, 1);
         A.Place(modes, new ColorRect { Color = A.Rule }, x + 283, 453, 1, 104);
@@ -181,7 +185,7 @@ public partial class Workshop
 
         A.Place(modes, new ColorRect { Color = A.Warm }, x, 595, w, 68);
         A.Place(modes, new ColorRect { Color = A.Gold }, x, 595, 3, 68);
-        ModeText(modes, $"Продержитесь {Seconds(plan.DurationUs)} с, чтобы победить.", x + 18, 604, w - 36, 25, 16, true);
+        ModeText(modes, $"Продержитесь {ModeTime(plan)}, чтобы победить.", x + 18, 604, w - 36, 25, 16, true);
         ModeText(modes, "Стоимость потерь сравните после боя. Она не влияет на победу.", x + 18, 629, w - 36, 25, 15);
         ModeText(modes, "После старта операторы сами поведут машины к позиции.", 24, 701, 840, 47, 15, tint: A.Muted);
         var choose = A.Place(modes, A.ActionButton("Собрать отряд   →", () => ShowBudget(name, plan), AtlasAction.Primary),

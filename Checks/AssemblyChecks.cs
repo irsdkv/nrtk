@@ -11,7 +11,9 @@ static class AssemblyChecks
             Reject(() => design.Move(design.Root.Id, null, null, offset), "сценарий");
         design.Move(design.Root.Id, null, null, origin with { Z = .46 }).Validate();
         string json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json"));
-        var build = Scenario.Read<Catalog>(json).Builds[0] with { Design = design };
+        var catalog = Scenario.Read<Catalog>(json);
+        CheckWorkshop(catalog.Get("Гранит", 1));
+        var build = catalog.Builds[0] with { Design = design };
         var a = AssemblyRuntime.Create("a", build);
         var b = AssemblyRuntime.Create("b", build);
         a.Design.Get("camera").Profile.Ports[0] = a.Design.PortOf("camera", "in");
@@ -57,6 +59,70 @@ static class AssemblyChecks
         Check.That(!relocated.Linked("hull", "camera", Service.Data) &&
             relocated.Linked("camera", "controller", Service.Data),
             "A new mount cannot inherit the old plug's service or cut the separate data bus.");
+    }
+
+    static void CheckWorkshop(Build original)
+    {
+        string saved = Scenario.Write(original);
+        var design = original.Design;
+        var before = WorkshopAssessment.Inspect(original);
+        var fitted = original with { Design = design.Move("generator", "hull", "deck", default) };
+        var trial = WorkshopAssessment.Inspect(fitted);
+        Check.That(before is { MassKg: 30, FreeKg: 10, Problem: null } &&
+            trial is { MassKg: 38, FreeKg: 2, Problem: null } && !trial.LostFrom(design).Any() &&
+            !trial.Sources.Single(s => s.Id == "generator").Running && !trial.Supplied.Contains("generator"),
+            "The deck carries the generator but does not connect it.");
+        var wired = WorkshopAssessment.ProposeLink(fitted, "generator", "battery", Service.Power);
+        var connected = WorkshopAssessment.Inspect(wired);
+        Check.That(connected.Problem == null && connected.Sources.Single(s => s.Id == "generator").Running &&
+            wired.Design.Connections.Except(fitted.Design.Connections).Single() ==
+                new Connection("generator", "out", "battery", "in", Service.Power) &&
+            !fitted.Design.Linked("generator", "battery", Service.Power),
+            "Only an explicit power link starts the generator, without mutating the trial.");
+        var empty = PowerProfile.Standard(PartKind.Generator, wired.Assembly) with { FuelMl = 0 };
+        var dry = wired with { Design = wired.Design with
+        {
+            Parts = wired.Design.Parts.Select(p => p.Id == "generator"
+                ? p with { Profile = p.Profile with { Power = empty } } : p).ToArray(),
+            Connections = wired.Design.Connections.Select(c => c.From == "generator"
+                ? c with { Efficiency = .8 } : c).ToArray()
+        } };
+        var stopped = WorkshopAssessment.Inspect(dry);
+        Check.That(!stopped.LostFrom(wired.Design).Any() && !stopped.Sources.Single(s => s.Id == "generator").Running,
+            "Changing the line efficiency keeps its endpoints. A connected but empty generator is stopped.");
+        var detached = wired with { Design = wired.Design.Move("generator", null, null, new(0, 2, .3)) };
+        Check.That(WorkshopAssessment.Inspect(detached).LostFrom(wired.Design).Single() == wired.Design.Connections[^1],
+            "Detaching the generator loses its breakaway wire.");
+        Reject(() => WorkshopAssessment.ProposeLink(fitted, "battery", "generator", Service.Power), "совместим");
+        Reject(() => WorkshopAssessment.ProposeLink(fitted, "generator", "camera", Service.Power), "предел");
+
+        foreach (var (service, reason) in new[] { (Service.Power, "Нет питания"),
+            (Service.Data, "Нет канала данных камеры"), (Service.Control, "Нет канала управления") })
+        {
+            var cut = design.Connections.Single(c => c.Service == service &&
+                (service == Service.Data ? c.From == "camera" : c.To == "camera"));
+            var broken = original with { Design = design.Cut(cut) };
+            var report = WorkshopAssessment.Inspect(broken);
+            Check.That(report.Functions.Single(d => d.Part == "camera").Problem == reason &&
+                report.Functions.Single(d => d.Part == "drive").Problem == null &&
+                report.LostFrom(design).Single() == cut,
+                $"Cutting {service} must identify the failed camera dependency and leave traction intact.");
+            var restored = WorkshopAssessment.ProposeLink(broken, cut.From, cut.To, cut.Service);
+            Check.That(WorkshopAssessment.Inspect(restored).Functions.Single(d => d.Part == "camera").Problem == null,
+                $"Repairing {service} must restore the actual camera function.");
+        }
+        var oneWay = design.Cut(design.Connections.Single(c => c.To == "radio" && c.Service == Service.Data));
+        Check.That(WorkshopAssessment.Inspect(original with { Design = oneWay }).Functions
+            .Single(d => d.Part == "radio").Problem == "Нет канала данных для телеметрии",
+            "An intact command path cannot replace the separate telemetry path.");
+        var cargo = original with { Design = design.Move("camera", "hull", "spare", default, cargo: true) };
+        Check.That(WorkshopAssessment.Inspect(cargo).Functions.Single(d => d.Part == "camera").Problem != null,
+            "Wiring a stowed camera does not make it operational.");
+        var incomplete = original with { Sensors = [new(SensorChannel.Visual, Part: "missing")] };
+        var invalid = WorkshopAssessment.Inspect(incomplete);
+        Check.That(invalid.Problem?.Contains("привязку каналов") == true && invalid.Functions.Length == 0 &&
+            invalid.MassKg == 30 && saved == Scenario.Write(original),
+            "Incomplete drafts retain their mass and actionable validation issue without fabricated readiness or edits.");
     }
 
     static void Reject(Action change, string reason)

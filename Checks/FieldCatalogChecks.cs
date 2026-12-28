@@ -43,6 +43,13 @@ static class FieldCatalogChecks
             }
         }
 
+        var one = FieldCatalog.All.Single(p => p.SourceId == "air-kargufpv");
+        var spent = FieldCatalog.Create(one).Effect;
+        var ordinary = FieldCatalog.Create(one with { SingleUse = false }).Effect;
+        Check.That(spent.Delivery is { Mode: DeliveryMode.SingleUse, ReachM: > 0 } &&
+            ordinary.Delivery.Mode == DeliveryMode.Timed && spent.Load == ordinary.Load &&
+            spent.Impact == ordinary.Impact && spent.Impact.Material == MaterialClass.Pulse,
+            "The same labelled model, charge and effect accept either delivery rule.");
         // Exercise the common builders independently of the particular editions supplied.
         FieldPreset carrier = new("chassis", "Образец", "A / B", "База", "Перевозка", "Игровой пример",
             FrameKind.Tracks, KitKind.Carrier, 2, 1.4, 65, 20, 3, 200, 190, [SensorChannel.Visual]);
@@ -216,6 +223,11 @@ static class FieldCatalogChecks
             bool underslung = p.Frame == FrameKind.Helicopter && (part.Cargo || part.Profile.Joint?.Axis == JointAxis.Slide);
             double baseZ = at.Z - part.Profile.HeightM / 2;
             double seat = underslung ? top - hull.Profile.HeightM - part.Profile.HeightM : top;
+            if (p.Kit == KitKind.Drop && part.Cargo)
+            {
+                var rail = design.Get(part.Parent!);
+                seat = design.PoseOf(rail.Id).Z + rail.Profile.HeightM / 2;
+            }
             Check.That(baseZ > 0 && Math.Abs(baseZ - seat) < tolerance &&
                 2 * Math.Abs(at.X) + part.Profile.LengthM <= length * p.LengthM + tolerance &&
                 2 * Math.Abs(at.Y) + part.Profile.WidthM <= width * p.WidthM + tolerance,
@@ -226,6 +238,9 @@ static class FieldCatalogChecks
     private static void Exercise(FieldPreset p, Build build, Scenario example)
     {
         build.Validate();
+        Check.That((build.Effect.Delivery.Mode == DeliveryMode.Drop) == (p.Kit == KitKind.Drop) &&
+            (p.Kit is not (KitKind.Area or KitKind.Drop) || build.Effect.Impact.Material == MaterialClass.Fragment),
+            $"{p.Name}: different ways to deliver the same class of effect.");
         var design = build.Design;
         Geometry(p, design);
         var first = example.Vehicles[0] with { BuildId = build.Id, Version = build.Version, Start = new(new(25, 80), 0) };
@@ -245,7 +260,7 @@ static class FieldCatalogChecks
         Check.That(Math.Abs(unit.Mass - cargo - p.MassKg) < 1e-6 &&
             Math.Abs(design.CapacityKg - design.LoadKg + cargo - p.CapacityKg) < 1e-6 &&
             design.Parts.Any(part => design.Towed(part.Id)) == (p.Kit == KitKind.Tow) &&
-            (cargo > 0) == (p.Kit is KitKind.Cargo or KitKind.Rescue), $"{p.Name}: load and trailer mass.");
+            (cargo > 0) == (p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Drop), $"{p.Name}: load and trailer mass.");
         if (build.Flight is { } flight)
         {
             var mode = flight.Hover == null ? AirMode.Wing : AirMode.Hover;

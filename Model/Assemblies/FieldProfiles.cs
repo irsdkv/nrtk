@@ -10,11 +10,14 @@ public static partial class FieldCatalog
         bool relay = p.Kit is KitKind.Relay or KitKind.Carrier;
         var flight = Airframe(p);
         var effect = Effect(p.Kit);
+        if (p.SingleUse)
+            effect = effect with { Delivery = effect.Delivery with { Mode = DeliveryMode.SingleUse, ReachM = 2 } };
         bool hasPayload = p.Kit is KitKind.Direct or KitKind.Area or KitKind.Drop or KitKind.Engineer;
         if ((p.Channels.Length == 0) != (p.Kit == KitKind.Jammer) ||
             (p.Charges > 0) != hasPayload || p.Charges < 0 || p.SpeedMps < 0 || !double.IsFinite(p.SpeedMps) ||
             flight != null && !mobile || p.Minutes <= 0 || p.RangeM <= 0 || p.CapacityKg < 0 ||
-            p.CapacityKg == 0 && p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Tow or KitKind.Carrier)
+            p.SingleUse && (p.Charges != 1 || p.Kit is not (KitKind.Direct or KitKind.Area)) ||
+            p.CapacityKg == 0 && p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Tow or KitKind.Carrier or KitKind.Drop)
             throw new ArgumentException($"Проверьте оснащение, ресурс и движение сборки «{p.Name}».");
 
         double speed = mobile ? p.SpeedMps : 1;
@@ -68,12 +71,12 @@ public static partial class FieldCatalog
     {
         KitKind.Engineer => new(new("Расчистка", 30_000_000, 30_000_000, 1),
             new("Рабочий цикл", 1, 1), new(0, 0, WorkReachM: 4)),
-        KitKind.Drop => new(new("Сброс", 3_000_000, 12_000_000, .75),
-            new("Сбрасываемый заряд", 16, .999), new(1, 0, 3)),
+        KitKind.Drop => new(new("Сброс", 3_000_000, 12_000_000, .75, DeliveryMode.Drop, ReleaseMount: "rack"),
+            new("Сбрасываемый заряд", 16, .999), new(1, 0, 3, Material: MaterialClass.Fragment)),
         KitKind.Area => new(new("По площади", 2_000_000, 9_000_000, .7),
-            new("Площадной заряд", 13, .999), new(1, 0, 5)),
+            new("Площадной заряд", 13, .999), new(1, 0, 5, Material: MaterialClass.Fragment)),
         KitKind.Direct => new(new("Точечная", 700_000, 4_000_000, .85),
-            new("Точечный заряд", 11, .999), new(1, 0)),
+            new("Точечный заряд", 11, .999), new(1, 0, Material: MaterialClass.Pulse)),
         // A dormant editable profile is required by Build even without a mounted payload.
         _ => new(new("Резерв", 1_000_000, 1_000_000, 0), new("Без нагрузки", 1, 1), new(1, 0))
     };

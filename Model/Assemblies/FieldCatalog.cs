@@ -25,7 +25,7 @@ public sealed record FieldPreset(string SourceId, string Original, string Countr
     string Basis, FrameKind Frame, KitKind Kit, double LengthM, double WidthM, double MassKg, double CapacityKg,
     double SpeedMps, int Minutes, int RangeM, SensorChannel[] Channels, int Count = 0, int Charges = 0,
     string Skin = "#506963", int Version = 1, string? Variant = null, RadioFix RadioFix = RadioFix.None,
-    BodyStyle Style = BodyStyle.Standard)
+    BodyStyle Style = BodyStyle.Standard, bool SingleUse = false)
     : FieldOrigin(SourceId, Original, Country, Name, Role, Basis, Version, Variant);
 
 public sealed record FieldAppearance(FrameKind Frame, KitKind Kit, int Count, BodyStyle Style = BodyStyle.Standard);

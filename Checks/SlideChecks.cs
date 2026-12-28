@@ -32,14 +32,19 @@ static class SlideChecks
                 Math.Abs(d.LoadKg - assembly.Design.LoadKg - cargo.Profile.MassKg) < 1e-8,
                 $"{p.Name}: full travel, then separation at actual height. {result}");
         }
+        foreach (var p in FieldCatalog.All.Where(p => p.Kit == KitKind.Drop && p.Frame == FrameKind.Copter))
+            Deliver(FieldCatalog.Create(p));
         foreach (string id in new[] { "bobr", "air-velykyi-banderyk", "air-malloy-t150", "air-alpin-2" })
             Deliver(FieldCatalog.Create(FieldCatalog.All.Single(p => p.SourceId == id && p.Kit == KitKind.Cargo)));
     }
 
-    private sealed class Pilot(bool interrupt = false) : IActorProgram
+    private sealed class Pilot(bool interrupt = false, PayloadProfile? load = null) : IActorProgram
     {
         public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
         {
+            if (load != null && call.Id.Cycle == 5)
+                return ValueTask.FromResult(new ProgramReply([new() { Command = new(FunctionKind.Payload, Start.Position)
+                    { Part = load.Part, Load = load.Effect.Load.Name } }], "Сброс с зависшего аппарата"));
             FlightOrder? order = call.Id.Cycle switch
             {
                 1 => new(AirMode.Hover, 0, 2, LaunchAction.Vertical),
@@ -56,13 +61,14 @@ static class SlideChecks
     {
         var sample = Scenario.Read<Scenario>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "pass.json")));
         bool air = build.Flight != null;
+        var drop = build.PayloadOptions().SingleOrDefault(o => o.Effect.Delivery.Mode == DeliveryMode.Drop);
         var design = build.Design;
         build = build with { Design = design with
         {
             Connections = [.. design.Connections.Select(c => c.To == "slide" && c.Service == Service.Power
                 ? c with { Line = "rail" } : c)]
         } };
-        var pilot = sample.Actors[0] with { Local = true, CanDrive = air, CanUsePayload = false,
+        var pilot = sample.Actors[0] with { Local = true, CanDrive = air, CanUsePayload = drop != null,
             Program = new("delivery", "1", External: true) };
         var setup = sample with
         {
@@ -74,7 +80,7 @@ static class SlideChecks
         };
         using var run = Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(setup));
         string id = pilot.Vehicle;
-        var script = new Pilot();
+        var script = new Pilot(load: drop);
         run.Bind(pilot.Actor, script);
         if (air)
         {
@@ -83,6 +89,14 @@ static class SlideChecks
             run.Advance(3);
             Check.That(run.Machines[0] is { Z: > 1, Flight: { Mode: AirMode.Hover, Climb: 0 } },
                 $"{build.Id}: hover at the delivery point. {run.Machines[0].Flight}");
+        }
+        if (drop != null)
+        {
+            run.RunToEnd();
+            Check.That(run.Machines[0] is { Z: > 1, Flight.Mode: AirMode.Hover } &&
+                run.Machines[0].Charges == drop.Charges - 1 && run.Loose(id).Length == 1 &&
+                run.Events.Count(e => e.Kind == "drop.release") == 1, $"{build.Id}: paid drop from stationary hover.");
+            return;
         }
         var before = run.Snapshot();
         var error = run.RequestMechanical(id, Unload);

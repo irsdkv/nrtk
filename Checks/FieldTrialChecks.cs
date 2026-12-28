@@ -33,6 +33,38 @@ static class FieldTrialChecks
                 plan.Actors[2].InitialInfo == pass.Actors.Single(a => a.Side != side).InitialInfo,
                 "Personal trial notes must not expose the objective, create orders or inform the opponent.");
             if (side != pass.Goals[0].Side) continue;
+            if (build.Effect.Delivery.Mode == DeliveryMode.Drop)
+            {
+                var option = build.PayloadOptions().Single();
+                string order = $"Сбрось {option.Part} / {option.Effect.Load.Name}";
+                var loads = build.DropParts(option).ToArray();
+                var paid = Prices.Quote(build, selected);
+                var empty = Prices.Quote(build, selected with { Charges = 0 });
+                Check.That(trial.Brief.Contains(order) && loads.Length == option.Charges && paid.Total > empty.Total &&
+                    paid.Lines.Where(l => l.Serial != null).SequenceEqual(empty.Lines.Where(l => l.Serial != null)) &&
+                    episode.Inspect(FieldTrial.Vehicle).ArmedDrops.SequenceEqual(loads.Select(p => p.Id)),
+                    $"{build.Id}: each charge has a paid physical item. Empty stock keeps the same hardware.");
+                episode.Advance(30);
+                Check.That(episode.Machines[0].Charges == option.Charges, $"{build.Id}: no automatic drop.");
+                episode.SetDirective(FieldTrial.Support, new(order));
+                episode.Advance(12);
+                var releases = episode.Events.Where(e => e.Kind == "drop.release" && e.Source == FieldTrial.Vehicle).ToArray();
+                Check.That(releases.Length == 1 && episode.Machines[0].Charges == option.Charges - 1 &&
+                    !episode.Inspect(FieldTrial.Vehicle).Design.OnBoard(loads[0].Id) &&
+                    episode.Events.Any(e => e.Source == FieldTrial.Vehicle && e.Kind is "effect.hit" or "effect.miss" &&
+                        e.TimeUs > releases[0].TimeUs), $"{build.Id}: pay for exactly one release and resolve at contact. " +
+                        string.Join(", ", episode.EventsFor(FieldTrial.Support).TakeLast(4).Select(e => e.Detail)));
+            }
+            if (build.Effect.Delivery.Mode == DeliveryMode.SingleUse)
+            {
+                var point = selected.Start.Position;
+                string order = $"Примени payload / {build.Effect.Load.Name} / ";
+                Check.That(trial.Brief.Contains(order), "Describe the actual single-use option.");
+                episode.SetDirective(FieldTrial.Support, new($"{order}{point.X} {point.Y} 1"));
+                episode.Advance(4);
+                Check.That(episode.Inspect(FieldTrial.Vehicle).Damage.CarrierSpent && episode.Machines[0].Charges == 0,
+                    $"{build.Id}: the trial operator can authorize one local application.");
+            }
             switch (build.Origin?.SourceId ?? build.Id)
             {
                 case "Выносные узлы" when build.RemoteNodes?.Selected == null:

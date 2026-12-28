@@ -70,6 +70,20 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             action = $"Команды и телеметрия проходят через ретранслятор. Получатель данных — оператор «{ally.Actor}».";
             lead = $"Связь с машиной «{ally.Vehicle}» идёт через ретранслятор «{Vehicle}». Сверяйте время замера и получения.";
         }
+        else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.Drop })
+        {
+            purpose = $"Проверьте отделение груза у точки ({destination.X}, {destination.Y}).";
+            action = $"После остановки или зависания дайте указание «Сбрось {load.Part} / {load.Effect.Load.Name}». " +
+                "Груз действует при приземлении. Каждый сброс требует нового указания.";
+            lead = $"Сбросом груза машины «{Vehicle}» управляет оператор «{Support}».";
+        }
+        else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.SingleUse })
+        {
+            purpose = "Проверьте одноразовое применение. Машину нельзя будет восстановить.";
+            action = $"Укажите «Примени {load.Part} / {load.Effect.Load.Name} / X Y Z». " +
+                $"Замените X, Y, Z координатами точки в пределах {load.Effect.Delivery.ReachM} м от устройства.";
+            lead = $"Машина «{Vehicle}» рассчитана на одно применение.";
+        }
         else if (cargo && mobile)
         {
             purpose = $"Доставьте груз к точке ({destination.X}, {destination.Y}).";

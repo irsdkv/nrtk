@@ -55,7 +55,8 @@ public static partial class FieldCatalog
         double cargoLength = p.LengthM * deckLength * .56, cargoWidth = p.WidthM * deckWidth * .72;
         double cargoHeight = .4 * z;
         double hullCenter = (helicopter ? cargoHeight + .07 * z : driveHeight) + hullHeight / 2;
-        bool slide = p.Kit is KitKind.Cargo or KitKind.Rescue;
+        bool drop = p.Kit == KitKind.Drop;
+        bool slide = drop || p.Kit is KitKind.Cargo or KitKind.Rescue;
         const double railHeight = .025;
         double deckLoadHeight = slide ? railHeight * z :
             (parts.FirstOrDefault(part => part.Mount == "deck")?.Profile.HeightM ?? template.Root.Profile.HeightM) * z;
@@ -70,7 +71,7 @@ public static partial class FieldCatalog
                 Name = "Выдвижная платформа", HeightM = railHeight,
                 Joint = new(JointAxis.Slide, 0, reach, .5, 30)
             };
-            parts.Add(new("slide", rail, "hull", "deck", default));
+            parts.Add(new("slide", rail, drop ? "payload" : "hull", drop ? "rack" : "deck", default));
             links.Add(new("battery", "out", "slide", "in", Service.Power));
             links.Add(new("controller", "bus", "slide", "bus", Service.Control));
         }
@@ -83,8 +84,9 @@ public static partial class FieldCatalog
             if (slide && port.Id == "top")
                 return port with
                 {
-                    Mode = "deck", At = new(0, 0, (helicopter ? -1 : 1) * (cargoHeight - deckLoadHeight) / 2),
-                    MaxKg = p.CapacityKg, MaxSizeM = 1.6 * span
+                    Mode = "deck", At = new(0, 0, drop ? (cargoHeight + deckLoadHeight) / 2 :
+                        (helicopter ? -1 : 1) * (cargoHeight - deckLoadHeight) / 2),
+                    MaxKg = p.CapacityKg, MaxSizeM = 1.6 * span, Slots = drop ? p.Charges : 1
                 };
             // Root sockets are relative to the hull centre. A module's own top socket
             // is relative to that module, independent of the stand below it.
@@ -92,15 +94,16 @@ public static partial class FieldCatalog
             Transform3 position = port.Id switch
             {
                 "drive" => new(0, 0, helicopter ? driveHeight / 2 - hullCenter : -(hullHeight + driveHeight) / 2),
-                "tow" or "top" => new(at.X * x, at.Y * y, at.Z * z),
+                "tow" or "top" or "rack" => new(at.X * x, at.Y * y, at.Z * z),
                 "deck" => new(0, 0, (helicopter ? -1 : 1) * (hullHeight + deckLoadHeight) / 2),
                 _ => new(at.X * x * deckLength, at.Y * y * deckWidth,
                     hullHeight / 2 + (at.Z - template.Root.Profile.HeightM / 2) * z, at.Yaw)
             };
-            bool rack = port.Id is "deck" or "tow" || port.Id == "top" && p.Kit == KitKind.Carrier;
+            bool receiver = drop && port.Id == "payload";
+            bool rack = receiver || port.Id is "deck" or "tow" or "rack" || port.Id == "top" && p.Kit == KitKind.Carrier;
             return port with
             {
-                At = position, MaxSizeM = port.MaxSizeM * span,
+                At = position, MaxSizeM = (receiver ? 6 : port.MaxSizeM) * span,
                 MaxKg = port.MaxKg * mass + (rack ? p.CapacityKg : 0)
             };
         }
@@ -108,6 +111,12 @@ public static partial class FieldCatalog
         {
             var part = parts[i];
             var profile = part.Profile;
+            if (drop && part.Id == "payload")
+            {
+                var rack = new Port("rack", "deck", [Service.Mount], PortDirection.Out,
+                    new(0, 0, (profile.HeightM + railHeight) / 2), MaxKg: 1, MaxSizeM: 6);
+                profile = profile with { Ports = [.. profile.Ports, rack] };
+            }
             string name = profile.Kind switch
             {
                 PartKind.Platform => p.Name,
@@ -139,10 +148,25 @@ public static partial class FieldCatalog
         // Removable equipment counts against the mount budget, but does not consume
         // the authored cargo allowance. A trailer has its own ground contact and mass.
         string[] included = [.. template.Included.Where(Keep)];
-        if (slide) included = [.. included, "slide"];
+        if (slide && !drop) included = [.. included, "slide"];
         double fixedKg = parts.Where(part => included.Contains(part.Id)).Sum(part => part.Profile.MassKg);
         double fittedKg = parts.Where(part => !included.Contains(part.Id)).Sum(part => part.Profile.MassKg);
-        if (p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Tow)
+        if (drop)
+        {
+            // A single rail extends all remaining items. Space them so their individual
+            // contact cylinders are disjoint, even after a neighbour has been released.
+            double pitch = cargoLength / p.Charges;
+            double side = Math.Min(.6 * pitch, cargoWidth);
+            var item = PartTemplates.Create(PartKind.Cargo) with
+            {
+                Name = "Сбрасываемый груз", MassKg = p.CapacityKg * .6 / p.Charges,
+                LengthM = side, WidthM = side, HeightM = cargoHeight
+            };
+            for (int i = 0; i < p.Charges; i++)
+                parts.Add(new($"cargo-{i + 1}", item, "slide", "top",
+                    new((i + .5) * pitch - cargoLength / 2, 0, 0), Cargo: true));
+        }
+        else if (p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Tow)
         {
             bool trailer = p.Kit == KitKind.Tow;
             var cargo = PartTemplates.Create(PartKind.Cargo) with

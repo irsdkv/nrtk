@@ -50,7 +50,7 @@ public partial class Workshop
             void Change(bool add)
             {
                 if (add) roster.Add(build);
-                else roster.Remove(build);
+                else roster.RemoveAt(roster.LastIndexOf(build));
                 ShowBudget(name, preset, build);
             }
             var minus = A.Place(modes, A.ActionButton("−", () => Change(false), A.Deep), 467, y + 22, 41, 41);
@@ -64,29 +64,59 @@ public partial class Workshop
             y += 92;
         }
 
-        ModeText(modes, "Выберите строку, чтобы увидеть цену оборудования и запаса. Люди в смету не входят. Состав подтверждается при открытии боя на паузе.",
-            24, 670, 674, 63, 16, tint: A.Muted);
+        ModeText(modes, "Выберите строку, чтобы увидеть смету. Люди в неё не входят.\nСтрелки меняют старт и оператора машины. Это может повлиять на исход.\nЧтобы изменить другие условия боя, нажмите «В подготовку».",
+            24, 661, 674, 91, 15, tint: A.Muted);
 
         const int x = 722, w = 414;
         A.Place(modes, new ColorRect { Color = A.Pale }, x, 169, w, 516);
         ModeText(modes, $"Бюджет обороны   ·   {budget.Limit} кр.", x + 17, 179, 380, 33, 18, true);
-        A.Place(modes, new ColorRect { Color = A.Rule }, x + 18, 222, 378, 9);
+        A.Place(modes, new ColorRect { Color = A.Rule }, x + 18, 217, 378, 9);
         A.Place(modes, new ColorRect { Color = quote.Affordable ? A.Teal : A.Rust },
-            x + 18, 222, (int)Math.Min(378, quote.Total * 378 / budget.Limit), 9);
-        ModeText(modes, "Потрачено", x + 17, 243, 170, 24, 15, tint: A.Muted);
-        ModeText(modes, left < 0 ? "Не хватает" : "Остаётся", x + 219, 243, 177, 24, 15, tint: A.Muted);
-        ModeText(modes, $"{quote.Total} кр.", x + 17, 266, 180, 40, 28).Name = "RosterTotal";
-        ModeText(modes, $"{Math.Abs(left)} кр.", x + 218, 266, 178, 40, 28, tint: left < 0 ? A.Rust : A.Teal);
-        ModeText(modes, $"Стартовые места   ·   {roster.Count} из 3", x + 17, 312, 380, 28, 16, true);
-        var lineup = plan?.Vehicles.Where(v => v.Side == budget.Side)
-            .Select((v, i) => $"{v.Vehicle}   /   {roster[i].Origin!.Name}");
-        ModeText(modes, lineup == null ? "Машины не выбраны" : string.Join("\n", lineup), x + 17, 344, 380, 75, 15)
-            .VerticalAlignment = VerticalAlignment.Top;
+            x + 18, 217, (int)Math.Min(378, quote.Total * 378 / budget.Limit), 9);
+        ModeText(modes, "Потрачено", x + 17, 231, 170, 24, 15, tint: A.Muted);
+        ModeText(modes, left < 0 ? "Не хватает" : "Остаётся", x + 219, 231, 177, 24, 15, tint: A.Muted);
+        ModeText(modes, $"{quote.Total} кр.", x + 17, 251, 180, 40, 28).Name = "RosterTotal";
+        ModeText(modes, $"{Math.Abs(left)} кр.", x + 218, 251, 178, 40, 28, tint: left < 0 ? A.Rust : A.Teal);
+        ModeText(modes, $"Стартовые места   ·   {roster.Count} из 3", x + 17, 291, 380, 26, 16, true);
+        if (plan == null)
+            ModeText(modes, "Машины не выбраны", x + 17, 318, 380, 34, 15);
+        else
+        {
+            double axis = plan.Goals.Single(g => g.Side == budget.Side).Center.Y;
+            var slots = plan.Vehicles.Where(v => v.Side == budget.Side).ToArray();
+            for (int i = 0; i < slots.Length; i++)
+            {
+                int index = i, top = 319 + i * 37;
+                var slot = slots[i];
+                var start = slot.Start.Position;
+                string lane = start.Y < axis ? "севернее" : start.Y > axis ? "южнее" : "центр";
+                string model = roster[i].Origin!.Name;
+                string actor = plan.Actors.Single(a => a.Vehicle == slot.Vehicle).Actor;
+                var line = ModeText(modes, $"{slot.Vehicle}   ·   {lane}   ·   {model}", x + 17, top, 291, 34, 15);
+                line.Name = $"DefenseSlot{i}";
+                line.MouseFilter = MouseFilterEnum.Pass;
+                line.TooltipText = $"{actor}   /   Старт ({start.X}, {start.Y}) м";
+                void Move(int to, string arrow, int left)
+                {
+                    var button = A.Place(modes, A.ActionButton(arrow, () =>
+                    {
+                        (roster[index], roster[to]) = (roster[to], roster[index]);
+                        ShowBudget(name, preset, selected);
+                    }, A.Deep), left, top, 39, 34);
+                    button.Name = $"MoveDefense{index}{(to < index ? "Up" : "Down")}";
+                    button.Disabled = to < 0 || to >= slots.Length || roster[index] == roster[to];
+                    if (!button.Disabled)
+                        button.AccessibilityName = button.TooltipText = $"Переставить «{model}» на место «{slots[to].Vehicle}»";
+                }
+                Move(i - 1, "↑", x + 313);
+                Move(i + 1, "↓", x + 358);
+            }
+        }
 
         var unit = Prices.Quote(selected);
-        ModeText(modes, $"{selected.Origin!.Name}   ·   {unit.Total} кр. за шт.", x + 17, 420, 380, 29, 16, true);
+        ModeText(modes, $"{selected.Origin!.Name}   ·   {unit.Total} кр. за шт.", x + 17, 431, 380, 29, 16, true);
         var lines = A.Place(modes, new RichTextLabel { Name = "UnitCosts", SelectionEnabled = true },
-            x + 18, 455, 378, 128);
+            x + 18, 463, 378, 120);
         lines.AddThemeFontOverride("normal_font", A.Body);
         lines.AddThemeFontSizeOverride("normal_font_size", 15);
         lines.AddThemeColorOverride("default_color", A.Ink);

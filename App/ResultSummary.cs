@@ -44,15 +44,20 @@ public partial class Battle
         if (report.Evidence.All(e => e.SampleUs == null))
             return "Проверьте доступ к телеметрии. Удастся ли при повторе получить снимок до конца боя?";
         bool outside = report.Evidence.All(e => e.InArea == false);
-        if (!report.Outcome.Achieved && !outside && goal.Function == FunctionKind.Payload &&
-            actor.Program == ProgramSpec.Reference && actor.Role is ActorRole.Operator or ActorRole.Onboard)
+        if (!report.Outcome.Achieved && goal.Function == FunctionKind.Payload &&
+            actor.Program == ProgramSpec.Reference &&
+            report.Evidence is [{ InArea: true, Available: false } last] && last.Vehicle == actor.Vehicle)
         {
             var known = episode.View(actor.Actor);
-            var key = new PermissionKey(actor.Actor, PermissionKind.Candidate, actor.Vehicle, FunctionKind.Payload);
-            if (known.Controls.Any(c => c.Vehicle == actor.Vehicle && c.Function == key.Function && c.Actor == actor.Actor) &&
-                known.Permissions.Any(p => p.Key == key && p.Allowed) &&
-                report.Changes.Any(e => e.Vehicle == actor.Vehicle && e.Charges > known.Self?.Charges))
-                return "До старта дайте указание «Без воздействия». Сравните остаток зарядов и доступность нагрузки в зоне.";
+            bool drive = ControlsFunction(known, last.Vehicle, FunctionKind.Drive);
+            if (last.Charges == 0 && ControlsFunction(known, last.Vehicle, FunctionKind.Payload) &&
+                report.Changes.Any(e => e.Vehicle == last.Vehicle && e.SampleUs < last.SampleUs && e.Charges > 0))
+            {
+                string route = drive && known.Brief.Directive != null ? "снова задайте тот же маршрут, " : "";
+                return $"Во «Вводных» {route}добавьте «Без воздействия» и нажмите «Дать указание». Сравните запас зарядов и готовность нагрузки.";
+            }
+            if (last.Charges > 0 && drive)
+                return "Во «Вводных» задайте другую точку в зоне и повторите остальные указания. Нажмите «Дать указание». Сравните готовность нагрузки.";
         }
         return Experiment(goal.Function, report.Outcome.Achieved, outside, report.Evidence.Any(e => e.Charges == 0));
     }
@@ -82,12 +87,31 @@ public partial class Battle
             text.Pop();
             text.Pop();
         }
-        void Reading(GoalEvidence e)
+        void Condition(string label, bool? met, string value)
         {
+            text.PushColor(met switch { true => Ink, false => Red, null => Muted });
+            text.AddText($"{label}   ·   {value}\n");
+            text.Pop();
+        }
+        void Reading(GoalEvidence e, FunctionKind function)
+        {
+            string stamp = contest == null ? "последний замер" : "замер";
             string when = e.SampleUs is long sample && e.ReceivedUs is long receipt ?
-                $"   ·   замер {Seconds(sample)}   ·   получено {Seconds(receipt)}" +
+                $"   ·   {stamp} {Seconds(sample)}   ·   получено {Seconds(receipt)}" +
                 (episode.NowUs - sample >= actor.MaxAgeUs ? "   ·   устарел" : "") : "";
-            text.AddText($"{e.Vehicle}{when}\n{e.Detail}\n");
+            if (contest != null || e.SampleUs == null)
+            {
+                text.AddText($"{e.Vehicle}{when}\n{e.Detail}\n");
+                return;
+            }
+            Heading($"{e.Vehicle}{when}");
+            Condition("Положение", e.InArea, e.InArea switch
+                { true => "в зоне", false => "вне зоны", null => "неизвестно, в зоне ли машина" });
+            Condition(Device(function), e.Available, e.Problem ?? (e.Available switch
+                { true => "функция доступна", false => "функция недоступна", null => "нет данных о готовности" }));
+            if (function == FunctionKind.Payload)
+                Condition("Заряды", e.Charges == null ? null : e.Charges > 0,
+                    e.Charges is int count ? $"{count}   (минимум 1)" : "нет данных");
         }
 
         string suggestion;
@@ -107,12 +131,13 @@ public partial class Battle
             else
             {
                 text.AddText(GoalCondition(goal.Function) + "\n");
-                if (!achieved) text.AddText($"{report.Outcome.Reason}. Снимки могут отличаться от состояния в конце боя.\n");
                 suggestion = ActorExperiment(report, actor, goal);
             }
-            if (report.Evidence.Length > 0)
-                Heading(contest == null ? "\nПоследние полученные сведения" : "\nСостояние на момент последнего замера");
-            foreach (var e in report.Evidence) Reading(e);
+            if (contest != null && report.Evidence.Length > 0)
+                Heading("\nСостояние на момент последнего замера");
+            foreach (var e in report.Evidence) Reading(e, goal.Function);
+            if (contest == null && !achieved)
+                text.AddText($"Состояние на финише ({Seconds(episode.NowUs)}) не подтверждено.\n");
             if (report.Changes.Length > 0)
             {
                 Heading("\nИзменения   ·   замер → получение");

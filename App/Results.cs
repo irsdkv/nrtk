@@ -100,6 +100,13 @@ public partial class Battle
         var trips = episode.Trips.ToDictionary(t => t.Key);
         var jobs = episode.Jobs;
         var people = episode.People;
+        static string Moment(long us) => us < 3_600_000_000 ? Seconds(us) : $"{AtlasUi.ElapsedClock(us)} от старта";
+        static string PartName(AssemblyDesign design, string id)
+        {
+            string name = WorkshopNames.Part(design, id);
+            return name == id ? id : $"{name} ({id})";
+        }
+
         void Position(ContestRules contest, CandidateResult[] rows)
         {
             var defenders = rows.Where(c => c.Side != scenario.EndWhen).ToArray();
@@ -200,25 +207,38 @@ public partial class Battle
                 Line($"Игровые потери на карте · {s.OnMapLosses} чел.     Машин с разрушенной основой · {s.Destroyed}");
                 Line($"Работа на карте · {Hours(s.OnMapWorkUs)}     Вне карты · {Hours(s.OffMapWorkUs)}");
                 Line($"Зарядов потрачено · {s.ChargesUsed}     Генераторы, включая запасные · израсходовано {s.FuelUsedMl:0.###} мл топлива, осталось {s.RemainingFuelMl:0.###} мл");
-                Line($"Батареи, включая запасные · {s.InitialEnergyUj / 1e6m:0.##} → {s.RemainingEnergyUj / 1e6m:0.##} Дж     Станции · израсходовано {s.StationUsedUj / 1e6:0.##} Дж");
+                Line($"Батареи, включая запасные · {s.InitialEnergyUj / 1e6m:0.##} → {s.RemainingEnergyUj / 1e6m:0.##} Дж     Станции · израсходовано {s.StationUsedUj / 1e6:0.##} Дж, осталось {s.StationRemainingUj / 1e6:0.##} Дж");
                 Line($"Заявок в работе · {s.DeliveriesPending}     Обслуживание · в очереди {s.JobsWaiting}, выполняется {s.JobsWorking}\n");
             }
             Line("Вне карты игровые потери людей не оцениваются. Трудозатраты указаны суммарно для всех людей стороны.");
         }
         void Staff()
         {
+            if (people.Length == 0)
+            {
+                Line("В этом сценарии людей нет.");
+                return;
+            }
+            Title($"Люди   ·   {people.Length}     /     Утомление и недосып на старте → последнее состояние");
             Line(WorkloadNote);
             Line("Ожидание вызова, перерыв и сон считаются отдельно.");
-            Line("Игровые потери учитываются при разрушении машины с людьми на карте. Вне карты потери не оцениваются.\n");
-            if (people.Length == 0) Line("В этом сценарии людей нет.");
+            Line("Игровые потери учитываются при разрушении машины с людьми на карте. Вне карты потери не оцениваются.");
+            var profiles = scenario.Personnel().ToDictionary(p => p.Id);
+            var roles = scenario.Actors.Where(a => a.Human).ToDictionary(a => a.Actor, a => Organization.RoleName(a.Role));
             foreach (var p in people.OrderBy(p => p.Side))
             {
-                Title($"{p.Side}   /   {p.Id}   ·   {PersonProfile.Label(p.Duty)}" +
-                    (p.LostUs is long lost ? $" в {Seconds(lost)}" : "") + $"   ·   {p.Vehicle ?? "вне карты"}");
-                if (p.Job != null || p.Reservation != null) Line(p.Job ?? $"Резерв · {p.Reservation}");
+                var profile = profiles[p.Id];
+                string role = roles.GetValueOrDefault(p.Id, profile.Operator ? "Оператор" : "");
+                string job = (role == "" ? "" : $"   ·   {role}") + (profile.Technician ? "   ·   техник" : "");
+                string place = p.InStock && p.Reservation == null ? "на складе" : p.Vehicle ?? "вне карты";
+                Title($"\n{p.Side}   /   {p.Id}{job}   ·   {place}   ·   {PersonProfile.Label(p.Duty)}" +
+                    (p.LostUs is long lost ? $" в {Moment(lost)}" : ""));
+                if (p.Job != null) Line(p.Job);
+                if (p.Reservation != null) Line($"Заявка   ·   {p.Reservation}");
                 if (Workload(p) is { } workload) Line(workload);
                 Line($"Работа на карте · {Hours(p.OnMapWorkUs)}     Вне карты · {Hours(p.OffMapWorkUs)}     Ожидание · {Hours(p.WaitUs)}");
-                Line($"Перерыв · {Hours(p.BreakUs)}     Сон · {Hours(p.SleepUs)}     Утомление · {p.Fatigue:P1}     Дефицит сна · {p.SleepDebt:P1}\n");
+                Line($"Перерыв · {Hours(p.BreakUs)}     Сон · {Hours(p.SleepUs)}     " +
+                    $"Утомление · {profile.Fatigue:P1} → {p.Fatigue:P1}     Недосып · {profile.SleepDebt:P1} → {p.SleepDebt:P1}");
             }
         }
         void Equipment()
@@ -237,8 +257,9 @@ public partial class Battle
                     Title($"{side}   /   {source}   ·   {group.Sum(x => x.Part.Amount)} кр.");
                     Line(string.Join("   ·   ", group.Select(x => $"{x.Part.Detail} {x.Part.Amount} кр.")));
                 }
-                Title("\nСостояние машин в конце боя");
+                Line("");
             }
+            Title("Машины на финише   /   Запасы на старте → остаток");
             foreach (var m in report.Equipment.OrderBy(m => m.Side))
             {
                 var v = vehicles[m.Vehicle];
@@ -246,14 +267,13 @@ public partial class Battle
                 Title($"{m.Side}   /   {m.Vehicle}   ·   {v.BuildId} в. {v.Version}   ·   {status}");
                 Line($"Заряды · {m.InitialCharges} → {m.Charges}     Батареи · {m.InitialEnergyUj / 1e6m:0.##} → {m.Sources.Sum(x => x.EnergyUj) / 1e6m:0.##} Дж" +
                     $"     Топливо · {m.InitialFuelMl:0.###} → {m.Sources.Sum(x => x.FuelMl):0.###} мл");
-                foreach (var (kind, reason) in m.Problems) Line($"{Device(kind)} · {reason}");
+                foreach (var (kind, reason) in m.Problems) Line($"{(kind == FunctionKind.Payload ? "Модуль нагрузки" : Device(kind))} · {reason}");
                 var faults = m.Damage.Parts.Where(p => p.Value.Durability == 0 || p.Value.OutageUntilUs > 0).ToArray();
                 var info = m.Present && (faults.Length > 0 || m.Mechanics.Active != null) ? episode.Inspect(m.Vehicle) : null;
                 foreach (var (id, state) in faults)
                 {
-                    string name = info == null ? id : WorkshopNames.Part(info.Design, id);
-                    string label = name == id ? id : $"{name} ({id})";
-                    Line($"{label} · " + (state.Durability == 0 ? "узел выведен из строя" : $"временный отказ до {Seconds(state.OutageUntilUs)}"));
+                    string label = info == null ? id : PartName(info.Design, id);
+                    Line($"{label} · " + (state.Durability == 0 ? "узел выведен из строя" : $"временный отказ до {Moment(state.OutageUntilUs)}"));
                 }
                 if (m.Target is { } target) Line($"Движение к {PositionText(target)}");
                 if (m.Damage.CarrierSpent) Line("Одноразовый носитель израсходован.");
@@ -280,9 +300,15 @@ public partial class Battle
                 foreach (var r in ledger.Requests.Where(r => r.Order.Item == i.Id))
                 {
                     var o = r.Order;
-                    Line($"{o.Id} · {r.Author} → {o.Recipient} · {r.StageLabel(i.Kind)} · остаток {r.Remaining}/{o.Quantity} {i.Unit}" +
-                        (!trips.TryGetValue(o.Key, out var t) ? "" : t.DueUs is long due
-                            ? $" · этап до {Seconds(due)}" : " · на перевозчике до прибытия"));
+                    Line($"{o.Id}   ·   {r.Author} → {o.Recipient}   ·   {r.StageLabel(i.Kind)}   ·   остаток {r.Remaining} из {o.Quantity} {i.Unit}");
+                    string when = $"Последнее изменение · {Moment(r.ChangedUs)}";
+                    if (trips.TryGetValue(o.Key, out var trip))
+                        when += trip.DueUs is long due ? $"   ·   срок этапа {Moment(due)}" : "   ·   на перевозчике, срок прибытия неизвестен";
+                    Line(when);
+                    if (r.ReturnFrom != null) Line("Возврат запрошен. Машина ещё не выехала.");
+                    if (r.Exchange is { } swap)
+                        Line($"Замена в {Moment(swap.AtUs)}   ·   сняли {swap.RemovedSerial}   ·   установили {swap.InstalledSerial}");
+                    if (r.RepairSerial != null) Line($"Экземпляр для ремонта · {r.RepairSerial}");
                     if (r.Reason != null) Line(r.Reason);
                 }
                 Line("");
@@ -290,7 +316,16 @@ public partial class Battle
         }
         void Jobs()
         {
-            Title($"Обслуживание   ·   {jobs.Length}");
+            var present = report.Equipment.Where(m => m.Present).Select(m => m.Vehicle).ToHashSet();
+            Dictionary<string, AssemblyDesign> designs = [];
+            string WorkPart(WorkOrder order)
+            {
+                if (order.Kind == WorkKind.RepairStock || !present.Contains(order.Vehicle)) return order.Part;
+                if (!designs.TryGetValue(order.Vehicle, out var design))
+                    designs[order.Vehicle] = design = episode.Inspect(order.Vehicle).Design;
+                return PartName(design, order.Part);
+            }
+            Title($"Обслуживание   ·   {jobs.Length}     /     Финиш в {Moment(episode.NowUs)}");
             foreach (var j in jobs.OrderBy(j => j.Stage))
             {
                 var w = j.Order;
@@ -301,16 +336,18 @@ public partial class Battle
                     WorkStage.Working => "Выполняется",
                     WorkStage.Completed => "Завершено", _ => "Отменено"
                 };
-                Line($"\n{scenario.WorkSites.Single(s => s.Id == w.Site).Side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {w.Part}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
+                string side = scenario.WorkSites.Single(s => s.Id == w.Site).Side;
+                Title($"\n{side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {WorkPart(w)}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
                 string finish = j.Stage switch
                 {
-                    WorkStage.Working => "расчётное окончание",
+                    WorkStage.Working => "по плану до",
                     WorkStage.Completed => "завершено в",
                     _ => "отменено в"
                 };
-                Line($"Постановка в очередь · {Seconds(j.QueuedUs)}" +
-                    (j.StartedUs is long start ? $"   ·   последний этап с {Seconds(start)}" : "") +
-                    (j.EndUs is long end ? $"   ·   {finish} {Seconds(end)}" : ""));
+                string startLabel = j.HandoverUntilUs == null ? "последний этап" : "передача";
+                Line($"Постановка в очередь · {Moment(j.QueuedUs)}" +
+                    (j.StartedUs is long start ? $"   →   {startLabel} с {Moment(start)}" : "") +
+                    (j.EndUs is long end ? $"   →   {finish} {Moment(end)}" : ""));
                 var (untilWhat, at) = j.Stage switch
                 {
                     WorkStage.Completed => ("завершения", j.EndUs!.Value),
@@ -327,27 +364,34 @@ public partial class Battle
                 }
                 Line(elapsed);
                 if (j.HandoverUntilUs is long until)
-                    Line($"{j.PreviousWorker} → {j.Worker} · передача до {Seconds(until)}");
+                    Line($"{j.PreviousWorker} → {j.Worker} · передача до {Moment(until)}");
                 else if (j.Worker != null) Line($"Исполнитель · {j.Worker}");
+                else if (j.RequestedWorker != null) Line($"Запрошен техник · {j.RequestedWorker}");
                 Line($"Базовая длительность · {Hours(w.DurationUs)}" +
                     (j.Stage is WorkStage.Waiting or WorkStage.Working ? $"   ·   осталось базовой работы · {Hours(j.RemainingUs)}" : ""));
                 if (j.Reason != null) Line(j.Reason);
             }
             foreach (var w in episode.Fields.Capture().Work)
                 Line($"{w.Vehicle} · работы на участке {w.Site} · команда №{Message.Number(w.CommandId)}" +
-                    (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Seconds(w.DueUs)}");
-            var starts = report.Highlights.Where(h => h.Kind is "work-start" or "work-handover").ToLookup(h => h.Source);
-            if (starts.Count > 0)
+                    (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Moment(w.DueUs)}");
+            var workEvents = report.Highlights.Where(h => h.Kind is "work-start" or "work-handover" or "work-end" or "work-cancel")
+                .ToLookup(h => h.Source);
+            if (workEvents.Count > 0)
             {
-                Title("\nЖурнал работ   ·   первые и последние записи по объектам");
-                Line("Нажмите номер события, чтобы открыть подробности назначения.");
-                foreach (var group in starts)
+                Title("\nЖурнал работ   ·   первые и последние записи каждого типа по объектам");
+                Line("Сверьте название работы в записи. Расчёт времени ищите в начале работы или при передаче.");
+                foreach (var group in workEvents)
                 {
                     text.AddText(group.Key);
                     foreach (var h in group)
                     {
+                        string stage = h.Kind switch
+                        {
+                            "work-start" => "начало", "work-handover" => "передача",
+                            "work-end" => "завершение", _ => "отмена"
+                        };
                         text.AddText("   ·   ");
-                        EventLink(h.Order, $"{(h.Kind == "work-start" ? "начало" : "передача")} {Seconds(h.TimeUs)}   №{h.Order}");
+                        EventLink(h.Order, $"{stage} {Moment(h.TimeUs)}   №{h.Order}");
                     }
                     Line("");
                 }
@@ -358,22 +402,22 @@ public partial class Battle
                 string vehicle = e.Command.Vehicle;
                 string stage = e.Profile.Delivery.Mode switch
                 {
-                    DeliveryMode.SingleUse => $"подготовка одноразового носителя до {Seconds(e.DueUs)}",
-                    DeliveryMode.Drop when e.DropPart == null => $"подготовка сброса до {Seconds(e.DueUs)}",
+                    DeliveryMode.SingleUse => $"подготовка одноразового носителя до {Moment(e.DueUs)}",
+                    DeliveryMode.Drop when e.DropPart == null => $"подготовка сброса до {Moment(e.DueUs)}",
                     DeliveryMode.Drop => $"груз «{e.DropPart}» · " +
-                        (report.Equipment.Any(m => m.Vehicle == vehicle && m.Present) &&
+                        (present.Contains(vehicle) &&
                          episode.Inspect(vehicle).Design.Get(e.DropPart).Parent != null
                             ? "ещё на креплении" : "ожидается контакт"),
-                    _ => $"в пути · расчёт результата в {Seconds(e.DueUs)}"
+                    _ => $"в пути · расчёт результата в {Moment(e.DueUs)}"
                 };
                 Line($"{vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · {stage}");
             }
             foreach (var z in episode.Fields.Zones)
-                Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
+                Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Moment(z.UntilUs)}");
             Title($"\nСмена управления   ·   незавершённых передач {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
                 Line($"{h.Request.Vehicle} · {FunctionTitle(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
-                    $" · с {Seconds(h.StartedUs)} до {Seconds(h.DueUs)}");
+                    $" · с {Moment(h.StartedUs)} до {Moment(h.DueUs)}");
             var final = report.Equipment.ToDictionary(m => m.Vehicle, m => m.Control);
             var humans = scenario.Actors.Where(a => a.Human).Select(a => a.Actor).ToHashSet();
             string Holder(string? name) => name == null ? "не назначен" : $"{name} ({(humans.Contains(name) ? "человек" : "автоматика")})";
@@ -393,10 +437,25 @@ public partial class Battle
             Title($"\nВыносные узлы   ·   незавершённых операций {report.NodeJobs.Length}");
             foreach (var j in report.NodeJobs)
                 Line($"{j.Vehicle} · {(j.Deploy ? "развёртывание узла" : "переключение на узел")} {j.Part} · " +
-                    $"команда №{Message.Number(j.CommandId)} · осталось {Seconds(j.RemainingUs)}");
-            Title($"\nСвязь   ·   {report.Messages.Length} передач и ожиданий");
+                    $"команда №{Message.Number(j.CommandId)} · осталось {Hours(j.RemainingUs)}");
+            var expired = report.Highlights.Where(h => h.Kind == "expired").ToArray();
+            if (expired.Length > 0)
+            {
+                Title("\nСвязь   /   Истёк срок доставки   ·   отметки из подборки");
+                foreach (var h in expired)
+                {
+                    EventLink(h.Order, $"№{h.Order}   ·   {Moment(h.TimeUs)}   ·   {h.Source}");
+                    Line($"   ·   {h.Detail}");
+                }
+            }
+            Title($"\nСвязь   /   На финише   ·   {report.Messages.Length} передач и ожиданий");
             foreach (var m in report.Messages)
-                Line($"{m.Side}   /   {m.Stage}   ·   {m.Sender} №{Message.Number(m.Id)} → {string.Join(", ", m.Recipients)}   ·   срок {Seconds(m.DeadlineUs)}");
+            {
+                string side = string.IsNullOrEmpty(m.Side) ? "" : $"{m.Side}   /   ";
+                string transit = m.DueUs is long due ? $"   ·   следующий узел по расчёту в {Moment(due)}" : "";
+                Line($"{side}{m.Stage}   ·   {m.Sender} №{Message.Number(m.Id)} → {string.Join(", ", m.Recipients)}" +
+                    $"{transit}   ·   срок истекает в {Moment(m.DeadlineUs)}");
+            }
         }
         void Setup()
         {
@@ -404,10 +463,14 @@ public partial class Battle
             Title($"{episode.Terrain.Name}   /   {scenario.Map}   ·   старт {TimeSpan.FromSeconds(env.StartSecond):hh\\:mm\\:ss}");
             Line($"{episode.RunDescription}   ·   интервал {Seconds(scenario.IntervalUs)}   ·   зерно {scenario.Seed}");
             Line($"Свет днём {env.DayLight:P0}   ·   ночью {env.NightLight:P0}");
-            foreach (var w in env.Weather) Line($"С {Seconds(w.AtUs)} · туман {w.Fog:P0} · облачность {w.Clouds:P0} · высота {w.CloudBaseM} м");
-            Title("\nУчастники   /   версия программы   ·   запрошено действий   ·   пропущено решений");
+            foreach (var w in env.Weather) Line($"С {Moment(w.AtUs)} · туман {w.Fog:P0} · облачность {w.Clouds:P0} · высота {w.CloudBaseM} м");
+            Title("\nУчастники и программы");
             foreach (var a in scenario.Actors)
-                Line($"{a.Side} · {a.Actor} · {Organization.RoleName(a.Role)} · {a.Program.Id} в. {a.Program.Version}   ·   {report.Actions.GetValueOrDefault(a.Actor)}   ·   {report.Missed.GetValueOrDefault(a.Actor)}");
+            {
+                string vehicle = string.IsNullOrEmpty(a.Vehicle) ? "" : $"   ·   основная машина «{a.Vehicle}»";
+                Line($"{a.Side} · {a.Actor} · {Organization.RoleName(a.Role)} ({(a.Human ? "человек" : "автоматика")}){vehicle}");
+                Line($"{a.Program.Id} в. {a.Program.Version}   ·   запросов действий {report.Actions.GetValueOrDefault(a.Actor)}   ·   пропущено решений {report.Missed.GetValueOrDefault(a.Actor)}");
+            }
             Title("\nНачальное размещение   /   версия сборки");
             foreach (var v in scenario.Vehicles)
             {

@@ -404,7 +404,8 @@ public sealed partial class Episode : IDisposable
         var before = known.Latest(state.Vehicle).Sample;
         if (!known.ReceiveFiltered(state, NowUs)) return;
         controls.Observe(actor, state);
-        var change = GoalEvidence.Change(objectives[actor], before, state, NowUs);
+        var change = Scenario.Contest?.Kind == BattleKind.Elimination ? null :
+            GoalEvidence.Change(objectives[actor], before, state, NowUs);
         var result = state.LastResult;
         if (result != null && before?.LastResult?.CommandId == Message.Number(result.CommandId)) result = null;
         string detail = $"Снимок №{state.Sequence}";

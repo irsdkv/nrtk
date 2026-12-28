@@ -65,6 +65,7 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             var power = unit.Allocate();
             foreach (var goal in plan.Goals.Where(g => g.Side == unit.Side && g.Vehicles?.Contains(unit.Vehicle) != false))
             {
+                if (plan.Contest?.Kind == BattleKind.Elimination) continue;
                 if (unit.Unavailable(goal.Function, power) is { } problem)
                     warnings.Add($"Цель стороны требует «{FunctionName(goal.Function)}». На старте недоступно · {problem}.");
                 var area = plan.GoalArea(goal);

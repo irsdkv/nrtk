@@ -102,7 +102,7 @@ public partial class Battle
                     Heading("\nПоследний полученный снимок");
                     text.AddText(LastContestSample(known) + "\n");
                 }
-                suggestion = ContestRetry(contest.Kind);
+                suggestion = ContestRetry(contest.Kind, contest.Attacking);
             }
             else
             {

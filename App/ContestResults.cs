@@ -2,12 +2,24 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    private static string ContestRetry(BattleKind kind) => kind switch
+    private static string ContestRetry(BattleKind kind, bool? attacking = null) => kind switch
     {
-        BattleKind.Position => "Измените маршрут к кругу. Сравните, сколько времени атака удерживает позицию без защитников.",
-        BattleKind.Elimination => "Измените маршрут одной машины. Проверьте, уцелеет ли хотя бы одна защищаемая платформа.",
-        BattleKind.Flag => "Сравните время подхода к флагу. После подбора проверьте, ведёт ли маршрут на базу атаки.",
-        BattleKind.Endurance => "Измените состав обороны в пределах бюджета. Сравните время сопротивления и потери техники.",
+        BattleKind.Position when attacking == false =>
+            "Измените путь одной машины к кругу. Проверьте, успеет ли она прервать захват.",
+        BattleKind.Position =>
+            "Измените маршрут к кругу. Сравните, сколько времени атака удерживает позицию без защитников.",
+        BattleKind.Elimination when attacking == true =>
+            "Измените маршрут одной машины атаки. Сравните, удалось ли уничтожить все защищаемые платформы.",
+        BattleKind.Elimination =>
+            "Измените маршрут одной машины обороны. Проверьте, уцелеет ли хотя бы одна защищаемая платформа.",
+        BattleKind.Flag when attacking == false =>
+            "Измените путь к базе обороны. Проверьте, удастся ли помешать подбору флага.",
+        BattleKind.Flag =>
+            "Измените путь к флагу. Сравните время подбора и проверьте обратный маршрут к базе атаки.",
+        BattleKind.Endurance when attacking == true =>
+            "Измените путь одной машины атаки к кругу. Сравните время сопротивления и потери техники.",
+        BattleKind.Endurance =>
+            "Измените состав обороны в пределах бюджета. Сравните время сопротивления и потери техники.",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 

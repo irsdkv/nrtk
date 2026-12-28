@@ -27,12 +27,49 @@ public partial class Workshop
     private static Vector2 MapPixel(Terrain terrain, Vector2 size, Point p) =>
         new((float)(p.X * size.X / terrain.Width), (float)(p.Y * size.Y / terrain.Height));
 
-    private TextureRect PositionsMap(Terrain terrain, Placement? current, int extent, bool selectVehicle)
+    private sealed partial class PositionMap : TextureRect
+    {
+        public Terrain Terrain = null!;
+        public bool SelectVehicle;
+        public Point? Proposal;
+        public string ProposalLabel = "";
+
+        public Point ClickPoint(Vector2 at) => new(
+            Math.Round(at.X * Terrain.Width / Size.X, 1), Math.Round(at.Y * Terrain.Height / Size.Y, 1));
+
+        public static string Location(Point p) => $"X {p.X} м   Y {p.Y} м";
+        public static string Caption(string text)
+        {
+            text = text.ReplaceLineEndings(" ");
+            return text.Length <= 24 ? text : text[..16] + "…" + text[^7..];
+        }
+
+        public override string _GetTooltip(Vector2 atPosition)
+        {
+            var hits = GetChildren().OfType<Button>().Reverse()
+                .Where(b => b.GetRect().HasPoint(atPosition)).Select(b => b.TooltipText).ToList();
+            var lines = hits.Take(6).ToList();
+            if (hits.Count > lines.Count) lines.Add($"Ещё отметок · {hits.Count - lines.Count}");
+            if (Proposal is { } point && MapPixel(Terrain, Size, point).DistanceTo(atPosition) <= 19)
+                lines.Add($"{ProposalLabel} · {Location(point)}");
+            if (!SelectVehicle) lines.Add($"Щелчок задаст · {Location(ClickPoint(atPosition))}");
+            return lines.Count == 0 ? TooltipText : string.Join("\n", lines);
+        }
+    }
+
+    private sealed partial class PositionMarker : Button
+    {
+        public override string _GetTooltip(Vector2 atPosition) =>
+            GetParent<PositionMap>()._GetTooltip(Position + atPosition);
+    }
+
+    private PositionMap PositionsMap(Terrain terrain, Placement? current, int extent, bool selectVehicle)
     {
         double scale = extent / Math.Max(terrain.Width, terrain.Height);
         Vector2 size = new((float)Math.Round(terrain.Width * scale), (float)Math.Round(terrain.Height * scale));
-        var map = new TextureRect
+        var map = new PositionMap
         {
+            Terrain = terrain, SelectVehicle = selectVehicle,
             Name = selectVehicle ? "StartMap" : "PlacementMap",
             Texture = Relief.Preview(terrain), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             Size = size, CustomMinimumSize = size, SizeFlagsVertical = SizeFlags.ShrinkBegin,
@@ -60,19 +97,27 @@ public partial class Workshop
         {
             var p = MapPixel(terrain, size, v.Start.Position);
             if (!terrain.Contains(v.Start.Position)) continue;
-            var marker = selectVehicle ? A.ActionButton("", () => ChooseVehicle(v))
-                : new Button { MouseFilter = MouseFilterEnum.Ignore, FocusMode = FocusModeEnum.None };
-            marker.Name = $"Start{Array.IndexOf(scenario.Vehicles, v)}";
+            var marker = new PositionMarker { Name = $"Start{Array.IndexOf(scenario.Vehicles, v)}" };
+            if (selectVehicle) marker.Pressed += () => ChooseVehicle(v);
+            else
+            {
+                marker.MouseFilter = MouseFilterEnum.Ignore;
+                marker.FocusMode = FocusModeEnum.None;
+            }
             var color = SideColor(v.Side);
             bool selected = current == v || current?.Mount?.Carrier == v.Vehicle;
-            string location = InReserve(v) ? "Поступление" : "Старт";
-            marker.TooltipText = $"{v.Side} · {v.Vehicle}\n{location} ({v.Start.Position.X}, {v.Start.Position.Y}) м";
+            string location = InReserve(v) ? "Поступление из резерва" : "Старт";
+            marker.TooltipText = $"{PositionMap.Caption(v.Side!)} · {PositionMap.Caption(v.Vehicle)}\n" +
+                $"{location} · {PositionMap.Location(v.Start.Position)}";
+            marker.AccessibilityName = marker.TooltipText;
             A.Paint(marker, color, A.White, InReserve(v) ? 0 : 9);
-            if (selected) marker.Text = "✓";
-            int r = selected ? 10 : 6;
-            marker.ClipText = true;
-            marker.AddThemeFontSizeOverride("font_size", selected ? 13 : 1);
-            A.Place(map, marker, (int)p.X - r, (int)p.Y - r, 2 * r, 2 * r);
+            // A text glyph changes the button's minimum height and shifts its hit centre.
+            if (selected) marker.Draw += () =>
+                marker.DrawPolyline([new(5, 10), new(9, 14), new(15, 6)], A.White, 2, true);
+            marker.AddThemeFontSizeOverride("font_size", 1);
+            map.AddChild(marker);
+            marker.Size = Vector2.One * (selected ? 20 : 12);
+            marker.Position = p - marker.Size / 2;
         }
         return map;
     }

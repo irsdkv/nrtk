@@ -130,11 +130,12 @@ public partial class Workshop
         };
     }
 
-    private void EditPosition(TextureRect map, Terrain terrain, Placement? current, LineEdit x, LineEdit y, Label proposal)
+    private void EditPosition(PositionMap map, Terrain terrain, Placement? current, LineEdit x, LineEdit y, Label proposal)
     {
-        Point? pending = null;
+        map.ProposalLabel = current?.Mount == null ? "В полях" : "Без крепления";
         void Preview()
         {
+            Point? pending;
             try { pending = ReadPoint(x, y); }
             catch (ArgumentException) { pending = null; } // A number may be incomplete during typing.
             if (pending is { } p && !terrain.Contains(p)) pending = null;
@@ -149,6 +150,7 @@ public partial class Workshop
                 proposal.Text = current?.Mount == null
                     ? "Перекрестие — точка из полей до «Применить»."
                     : "Перекрестие — точка без крепления.";
+            map.Proposal = pending;
             map.QueueRedraw();
         }
         void Changed()
@@ -164,14 +166,15 @@ public partial class Workshop
         map.GuiInput += e =>
         {
             if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
-            x.Text = Math.Round(click.Position.X * terrain.Width / map.Size.X, 1).ToString();
-            y.Text = Math.Round(click.Position.Y * terrain.Height / map.Size.Y, 1).ToString();
+            var point = map.ClickPoint(click.Position);
+            x.Text = point.X.ToString();
+            y.Text = point.Y.ToString();
             Changed();
             map.AcceptEvent();
         };
         map.Draw += () =>
         {
-            if (pending is not { } at) return;
+            if (map.Proposal is not { } at) return;
             var center = MapPixel(terrain, map.Size, at);
             void Reticle(Color color, float width)
             {

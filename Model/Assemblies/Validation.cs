@@ -55,7 +55,7 @@ public sealed partial record AssemblyDesign
 
     public static bool Supports(PartKind kind, FunctionKind function) => kind switch
     {
-        PartKind.Module or PartKind.Platform => true,
+        PartKind.Module or PartKind.Platform => function != FunctionKind.Mechanics,
         PartKind.Controller => function == FunctionKind.Controller,
         PartKind.Drive => function == FunctionKind.Drive,
         PartKind.Camera => function == FunctionKind.Camera,

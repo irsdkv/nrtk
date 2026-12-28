@@ -15,7 +15,8 @@ public sealed partial class Episode
     {
         var unit = units.Single(u => u.Vehicle == vehicle);
         var power = unit.Allocate();
-        var reasons = Enum.GetValues<FunctionKind>().ToDictionary(f => f, f => unit.Unavailable(f, power));
+        var reasons = Enum.GetValues<FunctionKind>().Where(f => f != FunctionKind.Mechanics)
+            .ToDictionary(f => f, f => unit.Unavailable(f, power));
         return new(Scenario.Read<Build>(Scenario.Write(unit.Build)),
             Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)) with { StockKg = unit.Design.StockKg },
             unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
@@ -56,7 +57,8 @@ public sealed partial class Episode
 
     private string? AdmitMechanical(BattleUnit unit, MechanicalCommand command)
     {
-        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true)
+        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true ||
+            command.Action is MechanicalAction.Release or MechanicalAction.Place && unit.ReleaseBlocked(command.PartId))
             return "Размещением выносного узла управляет контроллер.";
         bool hover = command.Action == MechanicalAction.Release &&
             unit.Design.Parts.Any(p => p.Id == command.PartId && p.Cargo) &&

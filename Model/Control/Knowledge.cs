@@ -39,9 +39,12 @@ internal sealed partial class Controls
         var payload = Filter(FunctionKind.Payload);
         var nodes = Filter(FunctionKind.Controller);
         var camera = Filter(FunctionKind.Camera);
-        if (drive.Number == 0 && payload.Number == 0 && nodes.Number == 0 && camera.Number == 0) return null;
-        return drive == actual.Drive && payload == actual.Payload && nodes == actual.Nodes && camera == actual.Camera
-            ? actual : new(drive, payload, nodes) { Camera = camera };
+        var mechanics = Filter(FunctionKind.Mechanics);
+        if (drive.Number == 0 && payload.Number == 0 && nodes.Number == 0 && camera.Number == 0 && mechanics.Number == 0)
+            return null;
+        return drive == actual.Drive && payload == actual.Payload && nodes == actual.Nodes &&
+            camera == actual.Camera && mechanics == actual.Mechanics
+            ? actual : new(drive, payload, nodes) { Camera = camera, Mechanics = mechanics };
     }
 
     public void Observe(string actor, Telemetry state)

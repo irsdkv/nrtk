@@ -50,6 +50,24 @@ public static class Operators
             return new(device, $"{(sensor.Enabled ? "Включить" : "Выключить")} датчик «{sensor.Part}»");
         }
 
+        if (device?.Mechanical is { } operation)
+        {
+            var part = self.Mechanisms.FirstOrDefault(m => m.Part == operation.PartId);
+            if (part == null) return new(null, "Нет сведений об указанном механизме или креплении");
+            return operation.Action switch
+            {
+                MechanicalAction.Move when part.Joint is { } joint =>
+                    operation.Target < joint.Min || operation.Target > joint.Max
+                        ? new(null, "Положение за пределами хода")
+                        : new(device, FormattableString.Invariant(
+                            $"Переместить «{part.Part}» до {operation.Target} {(joint.Axis == JointAxis.Yaw ? "рад" : "м")}")),
+                MechanicalAction.Place when part.CanPlace => new(device, $"Установить «{part.Part}» лебёдкой"),
+                MechanicalAction.Release when part.Releasable => new(device, $"Освободить «{part.Part}»"),
+                MechanicalAction.Cancel when part.Active != null => new(device, $"Отменить операцию с «{part.Part}»"),
+                _ => new(null, $"Нет такой операции для «{part.Part}»")
+            };
+        }
+
         // Temporary radio silence alone is not evidence of a broken node.
         if (profile.Local && profile.CanManageNodes &&
             self.Nodes.Any(n => n.Selected && (!n.Connected || n.State == TerminalState.Destroyed)) &&
@@ -140,6 +158,10 @@ public static class Operators
         if ((command.Sensor != null) != (command.Function == FunctionKind.Camera) ||
             command.Sensor is { } sensor && (string.IsNullOrWhiteSpace(sensor.Part) || command.TargetZ != null))
             return "Укажите датчик и его режим";
+        if ((command.Mechanical != null) != (command.Function == FunctionKind.Mechanics) ||
+            command.Mechanical is { } operation && (string.IsNullOrWhiteSpace(operation.PartId) ||
+                !Enum.IsDefined(operation.Action) || !double.IsFinite(operation.Target) || command.TargetZ != null))
+            return "Укажите механизм и допустимую операцию";
         return null;
     }
 }

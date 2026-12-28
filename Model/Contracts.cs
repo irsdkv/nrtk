@@ -13,7 +13,7 @@ public readonly record struct Point(double X, double Y)
 [method: JsonConstructor]
 public readonly record struct Pose(Point Position, double Heading);
 
-public enum FunctionKind { Drive, Camera, Payload, Controller, Radio }
+public enum FunctionKind { Drive, Camera, Payload, Controller, Radio, Mechanics }
 
 public sealed partial record Command(long Id, string Actor, string Vehicle, FunctionKind Function,
     Point Target, long IssuedUs, long ExpiresUs);

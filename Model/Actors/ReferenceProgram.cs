@@ -113,7 +113,7 @@ public sealed partial class ReferenceProgram : IActorProgram
         var self = view.Self!;
         // A discrete instruction belongs to the revision that supplied it. Other edits and
         // later snapshots do not ask for another paid operation, even if a reply was lost.
-        if (request.Sensor != null || request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
+        if (request.Sensor != null || request.Mechanical != null || request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
             self.Devices.Any(d => d.WorkReachM > 0))
         {
             var (slot, revision) = intent.Order ?? ("site", 1L);

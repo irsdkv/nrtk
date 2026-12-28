@@ -39,7 +39,7 @@ public sealed record ControlNotice(FunctionAssignment? Assignment = null, Permis
 public sealed record FunctionProfile(string Vehicle, FunctionKind Function, string? Actor = null)
 {
     public static readonly ImmutableArray<FunctionKind> Kinds =
-        [FunctionKind.Drive, FunctionKind.Payload, FunctionKind.Controller, FunctionKind.Camera];
+        [FunctionKind.Drive, FunctionKind.Payload, FunctionKind.Controller, FunctionKind.Camera, FunctionKind.Mechanics];
 
     public static string Label(FunctionKind function) => function switch
     {
@@ -47,6 +47,7 @@ public sealed record FunctionProfile(string Vehicle, FunctionKind Function, stri
         FunctionKind.Payload => "Нагрузка",
         FunctionKind.Controller => "Выносные узлы",
         FunctionKind.Camera => "Датчики",
+        FunctionKind.Mechanics => "Механизмы",
         _ => throw new ArgumentException("У функции нет команд оператора.")
     };
 }

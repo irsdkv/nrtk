@@ -5,6 +5,7 @@ public sealed record ControlGrant(long Number = 1, bool Active = true, string? A
 public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, ControlGrant Nodes)
 {
     public ControlGrant Camera { get; init; } = new(1, false);
+    public ControlGrant Mechanics { get; init; } = new(1, false);
     public static readonly Assignments Initial = new(new(1, false), new(1, false), new(1, false));
 
     public ControlGrant For(FunctionKind function) => function switch
@@ -13,6 +14,7 @@ public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, Contr
         FunctionKind.Payload => Payload,
         FunctionKind.Controller => Nodes,
         FunctionKind.Camera => Camera,
+        FunctionKind.Mechanics => Mechanics,
         _ => throw new ArgumentException("Для этой функции нет команд оператора.")
     };
 
@@ -22,6 +24,7 @@ public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, Contr
         FunctionKind.Payload => this with { Payload = grant },
         FunctionKind.Controller => this with { Nodes = grant },
         FunctionKind.Camera => this with { Camera = grant },
+        FunctionKind.Mechanics => this with { Mechanics = grant },
         _ => throw new ArgumentException("Для этой функции нет команд оператора.")
     };
 }
@@ -31,8 +34,8 @@ public sealed partial record Telemetry
 {
     public Assignments? Control { get; init; }
 
-    internal Telemetry ForPeer() => Control == null && LastResult == null && Guidance == null
-        ? this : this with { Control = null, LastResult = null, Guidance = null };
+    internal Telemetry ForPeer() => Control == null && LastResult == null && Guidance == null && Mechanisms.IsEmpty
+        ? this : this with { Control = null, LastResult = null, Guidance = null, Mechanisms = [] };
 }
 
 internal sealed partial class BattleUnit { public Assignments Control = Assignments.Initial; }
@@ -80,7 +83,7 @@ public sealed partial class Episode
             request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs)
         {
             Assignment = known?.Number ?? 0,
-            Part = request.Part, Load = request.Load, Sensor = request.Sensor,
+            Part = request.Part, Load = request.Load, Sensor = request.Sensor, Mechanical = request.Mechanical,
             Ground = request.Ground, Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
         };
     }

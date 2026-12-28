@@ -115,7 +115,8 @@ public sealed class DecisionCycle
         try
         {
             reply = await resolve(call.Id.Actor).DecideAsync(call, attempt.Stop.Token).ConfigureAwait(false);
-            if (reply?.Actions == null || reply.Actions.Any(a => a == null) || reply.Reason == null)
+            if (reply?.Actions == null || reply.Reason == null || reply.Actions.Any(a =>
+                a == null || a.Command?.Mechanical is { } op && !double.IsFinite(op.Target)))
                 throw new InvalidDataException("Программа вернула некорректный ответ.");
             if ((reply.Memory == null) != (call.Memory == null))
                 throw new InvalidDataException("Память в ответе не соответствует режиму программы.");

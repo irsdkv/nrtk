@@ -26,6 +26,8 @@ public sealed partial class Episode
         return state with
         {
             Control = visible,
+            Mechanisms = visible.Mechanics.Actor == actor && visible.Mechanics == Unit(state.Vehicle).Control.Mechanics
+                ? state.Mechanisms : [],
             Guidance = visible.Drive.Actor == actor && visible.Drive == Unit(state.Vehicle).Control.Drive
                 ? state.Guidance : null,
             LastResult = state.LastResult is { } result &&
@@ -37,7 +39,11 @@ public sealed partial class Episode
     private void SubmitReading(BattleUnit u, Reading reading)
     {
         var source = u.Vehicle;
-        var state = reading.Self with { Nodes = terminals.Inspect(source), Control = u.Control };
+        var state = reading.Self with
+        {
+            Nodes = terminals.Inspect(source), Control = u.Control,
+            Mechanisms = u.Control.Mechanics.Active ? [.. u.Mechanisms()] : []
+        };
         var radio = u.Build.Radio;
         ObservationSlice? live = null;
         foreach (var receiver in Scenario.Actors)

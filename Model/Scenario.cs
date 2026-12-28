@@ -97,6 +97,8 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         foreach (var goal in Goals)
         {
             var side = Vehicles.Select(v => v.Vehicle).Where(id => SideOf(id) == goal.Side).ToHashSet();
+            if (!Enum.IsDefined(goal.Function) || goal.Function == FunctionKind.Mechanics)
+                throw new InvalidDataException($"Для цели стороны {goal.Side} нужна функция оборудования.");
             if (goal.RadiusM <= 0 || !terrain.Contains(goal.Center) ||
                 (goal.Vehicles is { } selected
                     ? selected.Length == 0 || selected.Any(id => !side.Remove(id))

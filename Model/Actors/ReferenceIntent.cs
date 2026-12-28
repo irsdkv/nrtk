@@ -60,6 +60,13 @@ internal sealed class ReferenceIntent
 
     private void Read(string text, string primary, string slot, long revision)
     {
+        void Operate(MechanicalCommand command)
+        {
+            Work = null;
+            Device = new(FunctionKind.Mechanics, default) { Mechanical = command };
+            Order = (slot, revision);
+        }
+
         if (text.Length == 0) return;
         foreach (string phrase in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -110,6 +117,16 @@ internal sealed class ReferenceIntent
                         Device = new(FunctionKind.Camera, default) { Sensor = new(part, enable) };
                         Order = (slot, revision);
                     }
+                    else if (After("Перемести ") is { } move)
+                    {
+                        int last = move.LastIndexOf(' ');
+                        if (last > 0 && Number(move[(last + 1)..], out double target))
+                            Operate(new(move[..last].TrimEnd(), MechanicalAction.Move, target));
+                        else Wait = true;
+                    }
+                    else if (After("Освободи ") is { } release) Operate(new(release, MechanicalAction.Release));
+                    else if (After("Установи ") is { } place) Operate(new(place, MechanicalAction.Place));
+                    else if (After("Отмени операцию ") is { } stop) Operate(new(stop, MechanicalAction.Cancel));
                     else if (After("Поручи ") is { } recipient)
                     {
                         DelegateTo = recipient;
@@ -126,6 +143,7 @@ internal sealed class ReferenceIntent
                             "нагрузку" => FunctionKind.Payload,
                             "узлы" => FunctionKind.Controller,
                             "датчики" => FunctionKind.Camera,
+                            "механизмы" => FunctionKind.Mechanics,
                             _ => null
                         };
                         if (function != null) Change = (function.Value, vehicle, candidate);

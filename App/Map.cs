@@ -210,6 +210,7 @@ public partial class Battle
                 view.Objective is { } goal ? KnownZones(goal) : [];
             foreach (var zone in zones)
                 Caption(DrawZone(Plane, zone, labels), zone.Text, zone.Tint, 2);
+            if (view == null && WorldCarrier() is { } carrier) DrawPennant(Plane, carrier, labels);
         }
 
         var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;

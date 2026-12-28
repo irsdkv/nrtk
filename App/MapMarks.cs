@@ -166,6 +166,11 @@ public partial class Battle
                     mapCanvas.DrawLine(at, end, stale ? Muted : Bronze, i == 0 ? 2 : 1, true);
                 }
             }
+            if (showTask && ReportedCarrier(recipient)?.Vehicle == row.Vehicle)
+            {
+                DrawPennant(Plane, sample.Pose.Position, labels);
+                label += $" · флаг · снимок {Age(sample.SampleUs)} назад";
+            }
             MarkMachine(index, sample.Pose, sample.Flight, label, stale);
         }
         if (unanchored.Count == 0) return;

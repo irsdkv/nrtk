@@ -72,7 +72,7 @@ public partial class Battle
                 machine.Flight == null ? null : machine.Wing, Color.FromString(machine.Skin, Colors.White));
             symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, first ? Teal : Red, Icon: icon));
         }
-        return SummaryMap(size, map, episode.NowUs, symbols);
+        return SummaryMap(size, map, episode.NowUs, symbols, worldCarrier: WorldCarrier());
     }
 
     private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient)
@@ -95,12 +95,15 @@ public partial class Battle
             bool old = !sample.NavigationAvailable || age >= lifetime;
             var icon = new MapIcon(sample.Pose.Heading, true, sample is { Flight: null, Ground: null } ? "СТ" : "",
                 sample.Flight == null ? null : sample.Flight.Mode == AirMode.Wing, Colors.White);
+            bool flag = ReportedCarrier(recipient)?.Vehicle == sample.Vehicle;
+            string label = flag ? $"{sample.Vehicle} · флаг" : sample.Vehicle;
             yield return new(SummaryKind.Unit, sample.Pose.Position, sample.ErrorM,
-                $"{sample.Vehicle} · {Measurement(age, sample.ErrorM, old)}", old ? Muted : Teal, old, icon);
+                $"{label} · {Measurement(age, sample.ErrorM, old)}", old ? Muted : Teal, old, icon, flag);
         }
     }
 
-    private static Control SummaryMap(Vector2I size, MapBrief brief, long now, List<SummaryMark> symbols, int left = 16)
+    private static Control SummaryMap(Vector2I size, MapBrief brief, long now, List<SummaryMark> symbols,
+        int left = 16, Point? worldCarrier = null)
     {
         var ground = new Terrain(brief.MapId);
         int side = size.Y;
@@ -125,6 +128,7 @@ public partial class Battle
                 occupied.Add(new Rect2(plane.At(s.Center) - Vector2.One * r, Vector2.One * 2 * r));
             }
             plane.DrawGrid(occupied);
+            if (worldCarrier is { } carrier) DrawPennant(plane, carrier, occupied);
             string title = $"{ground.Name}  ·  {TimeSpan.FromSeconds(brief.SecondOfDay(now)):hh\\:mm\\:ss}";
             var name = new Rect2(34, 24, AtlasUi.Bold.GetStringSize(title, fontSize: 13).X + 20, 30);
             if (!occupied.Any(r => r.Intersects(name)))
@@ -171,6 +175,7 @@ public partial class Battle
                 var p = plane.At(s.Center);
                 if (s.Icon is { } icon)
                 {
+                    if (s.Flag) DrawPennant(plane, s.Center, occupied);
                     Ring(canvas, p, 19, s.Tint, s.Old);
                     DrawIcon(canvas, p, s.Tint, icon, false);
                 }

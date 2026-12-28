@@ -40,12 +40,26 @@ public partial class Battle
         }
     }
 
+    // The referee confirms a fresh report to this controller. A retained position
+    // from an older navigation fix cannot locate the flag in that report.
+    private static Telemetry? ReportedCarrier(ActorView recipient) =>
+        recipient.Objective?.Contest?.Carrying == true && recipient.Self is { NavigationAvailable: true } sample &&
+        PositionTime(sample) == sample.SampleUs ? sample : null;
+
+    private Point? WorldCarrier() =>
+        episode.Contest?.Flag is FlagState.Carried or FlagState.Delivered ? episode.ResearchFlag() : null;
+
     private static Vector2 DrawZone(MapPlane plane, SummaryMark zone, List<Rect2> occupied)
     {
         var anchor = plane.Objective(zone.Center, zone.Radius);
-        if (!zone.Flag) return anchor;
+        if (zone.Flag) DrawPennant(plane, zone.Center, occupied);
+        return anchor;
+    }
+
+    private static void DrawPennant(MapPlane plane, Point position, List<Rect2> occupied)
+    {
         var canvas = plane.Canvas;
-        var foot = plane.At(zone.Center);
+        var foot = plane.At(position);
         var tip = foot + new Vector2(0, foot.Y < 40 ? 37 : -37);
         float dx = tip.X > canvas.Size.X - 26 ? -22 : 22;
         float dy = tip.Y > foot.Y ? -14 : 14;
@@ -56,6 +70,5 @@ public partial class Battle
         canvas.DrawColoredPolygon(cloth, Red);
         canvas.DrawPolyline([.. cloth, tip], AtlasUi.White, 1.5f, true);
         occupied.Add(new Rect2(tip, new Vector2(dx, dy)).Abs().Grow(2));
-        return anchor;
     }
 }

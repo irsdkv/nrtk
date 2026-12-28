@@ -5,6 +5,23 @@ namespace Nrtk;
 public enum WorkKind { Install, Inspect, Charge, Repair, Replace }
 public enum WorkStage { Waiting, Working, Completed, Cancelled }
 
+public sealed partial record PartProfile
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InstallOnIntake { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChargeOnIntake { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InspectOnIntake { get; init; }
+
+    public IEnumerable<WorkKind> IntakeWork()
+    {
+        if (InstallOnIntake) yield return WorkKind.Install;
+        if (ChargeOnIntake) yield return WorkKind.Charge;
+        if (InspectOnIntake) yield return WorkKind.Inspect;
+    }
+}
+
 public sealed record WorkSite(string Id, string Side, int Slots, string? Vehicle = null, long HandoverUs = 0);
 public sealed record WorkOrder(string Id, string Site, string Vehicle, string Part, WorkKind Kind,
     long DurationUs, string? Item = null)
@@ -43,6 +60,20 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
                 spare.Durability <= part.Profile.Resistance.Durability && spare.EnergyUj <= power.InitialUj,
             _ => false
         };
+    }
+
+    internal static Part? CargoToInstall(AssemblyDesign design, Part part)
+    {
+        while (!part.Cargo && part.Parent is { } parent) part = design.Get(parent);
+        return part.Cargo ? part : null;
+    }
+
+    public static bool CanRequire(Build build, Part part, WorkKind kind)
+    {
+        if (!Accepts(build, part, kind, null, "")) return false;
+        if (CargoToInstall(build.Design, part) is { } cargo && !MountAllows(build, cargo, WorkKind.Install)) return false;
+        return kind != WorkKind.Charge || build.Design.Parts.Any(p =>
+            p.Profile.Kind == PartKind.Generator && build.Design.Linked(p.Id, part.Id, Service.Power));
     }
 
     public static string Label(WorkKind kind) => kind switch
@@ -99,6 +130,8 @@ internal sealed partial class Works
                 site.Vehicle != null && s.SideOf(site.Vehicle) != site.Side)
                 throw new InvalidDataException("Проверьте название, сторону, число мест, время передачи и размещение мастерской.");
 
+        Build Resolve(Placement v) => catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
+            ?? throw new InvalidDataException($"Проверьте версию сборки для «{v.Vehicle}».");
         HashSet<string> ids = [];
         foreach (var w in s.WorkOrders)
         {
@@ -108,8 +141,7 @@ internal sealed partial class Works
                 s.Vehicles.FirstOrDefault(v => v.Vehicle == w.Vehicle) is not { } v ||
                 site.Side != s.SideOf(w.Vehicle))
                 throw new InvalidDataException("Проверьте название, длительность, мастерскую и машину для обслуживания.");
-            var build = catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
-                ?? throw new InvalidDataException($"Проверьте версию сборки для «{w.Vehicle}».");
+            var build = Resolve(v);
             var part = build.Design.Get(w.Part);
             StockItem? item = null;
             if (w.Item != null)
@@ -121,6 +153,23 @@ internal sealed partial class Works
             }
             if (!WorkOrder.Accepts(build, part, w.Kind, item, w.Vehicle, catalog))
                 throw new InvalidDataException($"«{w.Id}» · проверьте узел, крепление, материал и совместимость запасной части.");
+        }
+
+        foreach (var item in s.Stock.Where(i => i.Kind == StockKind.Equipment))
+        {
+            var build = Resolve(s.Vehicles.Single(v => v.Vehicle == item.Id));
+            var steps = s.WorkOrders.Where(w => w.Item == item.Id && w.Vehicle == item.Id).ToArray();
+            foreach (var part in build.Design.Parts)
+            foreach (var kind in part.Profile.IntakeWork())
+            {
+                int step = Array.FindIndex(steps, w => w.Part == part.Id && w.Kind == kind);
+                string label = $"Приёмка «{item.Id}» · {part.Profile.Name} · {WorkOrder.Label(kind)}";
+                if (step < 0)
+                    throw new InvalidDataException($"{label}. Добавьте обязательную работу для этой поставки.");
+                if (kind != WorkKind.Install && WorkOrder.CargoToInstall(build.Design, part) is { } cargo &&
+                    !steps.Take(step).Any(w => w.Part == cargo.Id && w.Kind == WorkKind.Install))
+                    throw new InvalidDataException($"{label}. Сначала запланируйте установку «{cargo.Profile.Name}».");
+            }
         }
     }
 }

@@ -19,13 +19,27 @@ public partial class Workshop
         var slots = p.Functions.Contains(FunctionKind.Controller) ? Number("Решений за интервал", draft.ComputeSlots) : null;
         if (slots != null)
             Hint("Каждый вызов бортовой программы расходует единицу лимита, даже если программа не выдала команду. Остальные программы ждут своей очереди.");
+
+        var required = p.IntakeWork().ToHashSet();
+        var choices = new[] { WorkKind.Install, WorkKind.Charge, WorkKind.Inspect }
+            .Where(k => required.Contains(k) || WorkOrder.CanRequire(draft, Current, k)).ToArray();
+        if (choices.Length > 0)
+            Hint("Обязательно при вводе из резерва. Добавьте отмеченные этапы в «Работы» для каждой резервной машины.");
+        var duties = choices.ToDictionary(k => k, k => Tick(WorkOrder.Label(k), required.Contains(k)));
         return () =>
         {
             var enabled = functions.Where(x => x.Value.ButtonPressed).Select(x => x.Key).ToArray();
             int limit = slots != null && enabled.Contains(FunctionKind.Controller) ? slots() : draft.ComputeSlots;
             if (slots != null && limit <= 0) throw new ArgumentException("Укажите хотя бы одно решение за интервал.");
-            var next = control.Text == p.Control && service.Text == p.Maintenance && enabled.ToHashSet().SetEquals(p.Functions)
-                ? draft : Update(p with { Control = control.Text, Maintenance = service.Text, Functions = enabled });
+            var edited = p with
+            {
+                Control = control.Text, Maintenance = service.Text,
+                Functions = enabled.ToHashSet().SetEquals(p.Functions) ? p.Functions : enabled,
+                InstallOnIntake = duties.GetValueOrDefault(WorkKind.Install)?.ButtonPressed == true,
+                ChargeOnIntake = duties.GetValueOrDefault(WorkKind.Charge)?.ButtonPressed == true,
+                InspectOnIntake = duties.GetValueOrDefault(WorkKind.Inspect)?.ButtonPressed == true
+            };
+            var next = edited == p ? draft : Update(edited);
             return next with { ComputeSlots = limit };
         };
     }

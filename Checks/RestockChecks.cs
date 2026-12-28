@@ -162,18 +162,47 @@ static class RestockChecks
             WorkOrders = [.. shifts.WorkOrders,
                 new("Проверка", "Мастерская С", reserve, "battery", WorkKind.Inspect, 2_000_000, reserve)]
         };
-        using var chain = Start(intake);
+        // Only the reserve needs this build's intake. Its already deployed twins need no work orders.
+        var required = Scenario.Read<Catalog>(catalog);
+        var design = required.Builds.Single(b => b.Id == "Гранит" && b.Version == 2).Design;
+        var battery = design.Get("battery");
+        var box = design.Get("box");
+        design.Parts[Array.IndexOf(design.Parts, battery)] = battery with
+            { Profile = battery.Profile with { ChargeOnIntake = true } };
+        design.Parts[Array.IndexOf(design.Parts, box)] = box with
+            { Profile = box.Profile with { InstallOnIntake = true, InspectOnIntake = true } };
+        var declared = Scenario.Write(required);
+        var install = new WorkOrder("Монтаж", "Мастерская С", reserve, box.Id, WorkKind.Install, 1_000_000, reserve);
+        var charge = intake.WorkOrders[0];
+        var inspect = intake.WorkOrders[1] with { Part = box.Id };
+        Episode Accept(params WorkOrder[] steps) => Episode.Load(declared, Scenario.Write(intake with { WorkOrders = steps }));
+        try
+        {
+            using var unlinked = Accept(install, charge, inspect with { Item = null });
+            throw new Exception("A standalone inspection cannot satisfy a required intake step.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains(reserve) && e.Message.Contains("Проверка")) { }
+        try
+        {
+            using var reversed = Accept(inspect, install, charge);
+            throw new Exception("Inspection cannot precede mounting the cargo.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains(reserve) && e.Message.Contains("установку")) { }
+
+        using var chain = Accept(install, charge, inspect);
         chain.Advance(33);
-        Check.That(chain.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Waiting, QueuedUs: 33_000_000 }] &&
+        Check.That(chain.Inspect(reserve).Design.Installed(box.Id) &&
+            chain.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Completed },
+                { Stage: WorkStage.Waiting, QueuedUs: 33_000_000 }] &&
             chain.Inventory.Requests[0].Stage == StockStage.Arrived,
-            "Finishing a split charge queues the inspection. Both technicians are resting, so the intake must wait.");
+            "Mounting and a split charge leave the inspection pending until a technician returns.");
         var between = chain.Snapshot();
         using var pending = Episode.Resume(between);
         chain.Advance(22);
         pending.Advance(22);
         Check.That(chain.Inventory.Requests[0].Stage == StockStage.Ready && chain.Jobs.All(j =>
                 j.Request == intake.Deliveries[0].Order.Key && j.Stage == WorkStage.Completed) &&
-            chain.Jobs[1].StartedUs == 50_000_000 && chain.Events.Count(e => e.Kind == "work-end") == 2 &&
+            chain.Jobs[2].StartedUs == 50_000_000 && chain.Events.Count(e => e.Kind == "work-end") == 3 &&
             chain.Snapshot() == pending.Snapshot(), "Only the last obligation releases the machine, once after resume.");
         var invalid = System.Text.Json.Nodes.JsonNode.Parse(between)!;
         invalid["Works"]!["Jobs"]!.AsArray().RemoveAt(0);

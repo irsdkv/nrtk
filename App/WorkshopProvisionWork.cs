@@ -107,7 +107,13 @@ public partial class Workshop
             if (operation is WorkKind.Repair or WorkKind.Replace)
                 hint.Text += " Если запас подходит для нескольких работ, выберите одну в заявке на поставку.";
             if (reserve && operation is WorkKind.Install or WorkKind.Charge or WorkKind.Inspect)
+            {
                 hint.Text += " Приёмка идёт по порядку списка. Новая работа встанет в конец. Машина готова после последнего этапа.";
+                var required = build.Design.Parts.SelectMany(p => p.Profile.IntakeWork()
+                    .Select(k => $"{WorkshopNames.Part(build.Design, p.Id)} · {WorkOrder.Label(k)}"));
+                string list = string.Join(", ", required);
+                if (list.Length > 0) hint.Text += $" Обязательные работы — {list}.";
+            }
         }
         Choices();
         vehicle.ItemSelected += _ => Choices();

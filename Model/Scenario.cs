@@ -32,6 +32,10 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         Equipment.Validate(this);
         Payload.Validate(this);
         ValidateTerminals();
+        foreach (var part in Design.Parts)
+        foreach (var kind in part.Profile.IntakeWork())
+            if (!WorkOrder.CanRequire(this, part, kind))
+                throw new InvalidDataException($"«{Id}» · {part.Profile.Name}. Для этой части недоступна обязательная работа «{WorkOrder.Label(kind)}».");
     }
 }
 

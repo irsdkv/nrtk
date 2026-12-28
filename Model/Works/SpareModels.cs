@@ -30,11 +30,12 @@ public sealed partial record Catalog
             !WorkOrder.MountAllows(a.Build, a.Part, WorkKind.Replace) ||
             !WorkOrder.MountAllows(b.Build, b.Part, WorkKind.Replace)) return false;
 
-        // Ignore position, artwork and revision labels. Compare arrays structurally,
+        // Intake rules stay with the receiving build. Compare arrays structurally,
         // including all service and capacity limits of each port.
         static PartProfile Hardware(Build build, PartProfile p) => p with
         {
             Name = "", Skin = "", Version = 1, Ports = Array.Empty<Port>(), Functions = Array.Empty<FunctionKind>(),
+            Maintenance = "", InstallOnIntake = false, ChargeOnIntake = false, InspectOnIntake = false,
             Power = p.Power ?? PowerProfile.Standard(p.Kind, build.Assembly)
         };
         var x = a.Part.Profile;

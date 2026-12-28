@@ -209,7 +209,8 @@ static class WorkChecks
             Version = 2, Design = build.Design with
             {
                 Parts = [.. build.Design.Parts.Select(p => p.Id == battery
-                    ? p with { Id = cell, Profile = p.Profile with { Skin = "#41A57D" } } : p)],
+                    ? p with { Id = cell, Profile = p.Profile with
+                        { Skin = "#41A57D", Maintenance = "Осмотр", InspectOnIntake = true } } : p)],
                 Connections = [.. build.Design.Connections.Select(c => c with
                     { From = c.From == battery ? cell : c.From, To = c.To == battery ? cell : c.To })]
             }
@@ -233,7 +234,7 @@ static class WorkChecks
         using var exchanged = Episode.Resume(restored.Snapshot());
         Check.That(exchanged.PartState(other, cell) == settled.PartState(other, battery) &&
             exchanged.Inventory.Balances.Single(b => b.Item.Id == replacement).Item.Spare == removed,
-            "A skin and slot rename preserve the exact incoming serial, model and condition and the returned part.");
+            "New service instructions, skin and slot name preserve the exact incoming serial, model and condition and the returned part.");
 
         // Equal dimensions alone do not imply equal power or data limits.
         var restricted = build with

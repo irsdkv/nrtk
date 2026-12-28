@@ -374,14 +374,9 @@ public partial class Battle
             info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
             return;
         }
-        if (Controls(FunctionKind.Drive) && sample.Ground is { } ground)
+        if (Controls(FunctionKind.Drive) && row.GroundCue is { } cue)
         {
-            string mode = ground switch
-            {
-                GroundOrder.Reverse => "задний ход", GroundOrder.Go => "передний ход",
-                GroundOrder.Off => "привод выключен", _ => "остановка"
-            };
-            info.AddText($"Режим по снимку · {mode}. «Жди» приостанавливает решения. Принятый маршрут остаётся в силе.\n");
+            info.AddText($"{cue} «Жди» приостанавливает решения. Принятый маршрут остаётся в силе.\n");
             Example("Задним ходом к точке X Y");
             Example("Остановись");
             Example("Выключи привод");

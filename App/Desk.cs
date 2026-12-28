@@ -26,6 +26,16 @@ public partial class Battle
             (Sample != null && PositionTime(Sample) != null ? Sample.Pose.Position : null);
         public bool Known => World != null || Sample != null;
         public bool? Drive => World?.Drive ?? Sample?.Drive;
+        private string? GroundMode => Sample?.Ground switch
+        {
+            GroundOrder.Go => "Режим по снимку · вперёд",
+            GroundOrder.Reverse => "Режим по снимку · назад",
+            GroundOrder.Stop => "Режим по снимку · стоп",
+            GroundOrder.Off => "По снимку привод выключен",
+            _ => null
+        };
+        public string? GroundCue => GroundMode is { } mode
+            ? $"{mode}. Скорость не передаётся." : null;
         public bool? Camera => World?.Camera ?? Sample?.Camera;
         public bool? Payload => World?.Payload ?? Sample?.Payload;
         public string Energy => (World?.HasBattery ?? Sample?.HasBattery) switch
@@ -34,7 +44,7 @@ public partial class Battle
             false => "Без батареи", _ => "Заряд неизвестен"
         };
         public string Control => World == null
-            ? Operator == null ? "Управление движением неизвестно" : $"Движение · {Operator}"
+            ? Operator == null ? "Управление движением неизвестно" : $"Управление движением · {Operator}"
             : Operator == null ? "Нет связанного актора" : (Local ? "На борту" : "Связь") + $" · {Operator}";
         public string Task => Destination is { } p ? $"Точка по плану · {PositionText(p)}" : "Точка не задана или неизвестна";
     }
@@ -121,7 +131,7 @@ public partial class Battle
     private void BuildList()
     {
         states.Clear();
-        foreach (string state in new[] { "Вся техника", "Без работающего привода", "Нагрузка недоступна" })
+        foreach (string state in new[] { "Вся техника", "Привод недоступен", "Нагрузка недоступна" })
             states.AddItem(state);
         if (view == null) states.AddItem("Нет пути в одном из направлений");
         else
@@ -139,6 +149,7 @@ public partial class Battle
                 Alignment = HorizontalAlignment.Left, AutowrapMode = TextServer.AutowrapMode.WordSmart,
                 SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new(0, 112)
             };
+            if (view != null) button.AddThemeFontOverride("font", AtlasUi.Body);
             button.AddThemeFontSizeOverride("font_size", 15);
             button.Pressed += () => Select(index);
             list.AddChild(button);
@@ -186,6 +197,9 @@ public partial class Battle
             UpdateList();
             return;
         }
+        int spacing = page == Page.Guide && roster.Length > 0 && Selected.Sample?.Ground != null ? 2 : 4;
+        if (panel.GetThemeConstant("line_separation") != spacing)
+            panel.AddThemeConstantOverride("line_separation", spacing);
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
         if (page == Page.Guide) Guide();
@@ -403,6 +417,7 @@ public partial class Battle
                 int charges = row.World?.Charges ?? row.Sample!.Charges;
                 var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
                 Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Без нагрузки") + $"    {row.Energy}");
+                if (row.GroundCue is { } cue) Line(cue, Muted);
                 if (row.Sample?.LastResult is { } result)
                     Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
                 else if (row.Guidance is { } point) Line($"Принятый маршрут · {PositionText(point)}");
@@ -500,14 +515,15 @@ public partial class Battle
             if (!button.Visible) continue;
             any = true;
             string payload = row.Payload == null ? "" : row.Payload == true ? " · нагрузка доступна" : " · нагрузка недоступна";
+            string ground = row.GroundCue is { } cue ? cue + "\n" : "";
             button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}    ·    {row.Control}\n" +
-                $"{row.Energy}{payload}\n{Functions(row)}\n{row.Task}\n{link.Text}";
+                $"{row.Energy}{payload}\n{Functions(row)}\n{ground}{row.Task}\n{link.Text}";
         }
         list.GetChild<Label>(roster.Length).Visible = !any;
     }
 
     private static string Functions(VehicleRow row) => !row.Known ? "Состояние неизвестно" :
-        $"Привод {(row.Drive == true ? "работает" : "недоступен")} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
+        $"Привод {(row.Drive == true ? "доступен" : "недоступен")} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
 
     private void Line(string value, Color? color = null, bool strong = false)
     {
@@ -544,6 +560,11 @@ public partial class Battle
             if (!sample.NavigationAvailable) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
         else Line("Положение неизвестно", Muted);
+        if (row.GroundCue is { } cue)
+        {
+            Line(cue, Muted);
+            if (row.Sample is { ErrorM: > 0 }) Line("Даже у стоящей машины координаты могут меняться в пределах погрешности.", Muted);
+        }
         if (row.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
         if ((row.World?.Flight ?? row.Sample?.Flight) is { } flight) Line(FlightLine(flight), Muted);
         if (row.Known)

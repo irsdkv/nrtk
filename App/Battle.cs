@@ -13,8 +13,7 @@ public partial class Battle : Control
 
     private readonly CancellationTokenSource lifetime = new();
     private Dictionary<string, LocalProgram> programs = [];
-    private bool NeedsProgram => !episode.Finished &&
-        episode.Scenario.Actors.Any(a => a.Program.External && !programs.ContainsKey(a.Actor));
+    private bool NeedsProgram => episode.NeedsProgram;
 
     public override async void _Ready()
     {

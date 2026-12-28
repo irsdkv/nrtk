@@ -77,7 +77,7 @@ public sealed partial class Episode
 
     private string? ReserveIntervention(string actor, string warehouse, string id, MessageContent body)
     {
-        if (Finished || !actors.TryGetValue(actor, out var profile) ||
+        if (Finished || TechnicallyStopped || !actors.TryGetValue(actor, out var profile) ||
             PlayerSide != null && PlayerSide != profile.Side || !Ready(profile))
             return "Актор недоступен для работы со складом";
         if (!controls.KnownPermissions(actor).Any(p => p.Allowed && p.Key.Kind == PermissionKind.IssueStock &&

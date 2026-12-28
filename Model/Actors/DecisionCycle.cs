@@ -201,6 +201,18 @@ public sealed class DecisionCycle
         return true;
     }
 
+    // A late reply may have completed recovery while the user was confirming.
+    internal bool StopRecovery(bool missingProgram)
+    {
+        lock (gate)
+        {
+            bool unresolved = Opened ? TechnicalPause && calls.Any(a => a is { Reply: null }) : missingProgram;
+            if (aborted || !unresolved) return false;
+            Abort();
+            return true;
+        }
+    }
+
     public void Abort() => Cancel(true);
 
     // A goal closes the group regardless of reply timing. Keep only the issued inputs.

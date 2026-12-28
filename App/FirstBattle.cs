@@ -98,11 +98,11 @@ internal partial class FirstBattle : Control
 
     public void Present(Action<AtlasPage> go, bool hasSession, string? missingSave)
     {
-        if (hasSession && !header.HasNode(nameof(AtlasPage.Session)))
+        if (hasSession != header.HasNode(nameof(AtlasPage.Session)))
         {
             RemoveChild(header);
             header.QueueFree();
-            header = Place(this, Header(AtlasPage.Home, go, true), 0, 0, 1160, 64);
+            header = Place(this, Header(AtlasPage.Home, go, hasSession), 0, 0, 1160, 64);
             MoveChild(header, 1);
         }
         resume.Disabled = missingSave != null;

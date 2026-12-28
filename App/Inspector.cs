@@ -276,7 +276,7 @@ public partial class Battle
                 case Key.F2: ShowWorkshop(); break;
                 case Key.F3: ShowWorkshop(true); break;
                 case Key.F9: LoadBattle(); break;
-                case Key.Escape when episode != null: ReturnToMap(); break;
+                case Key.Escape when HasSession: ReturnToMap(); break;
                 default: return;
             }
             GetViewport().SetInputAsHandled();
@@ -454,7 +454,7 @@ public partial class Battle
 
     public override void _Draw()
     {
-        if (relief == null || sheet != null) return;
+        if (!HasSession || relief == null || sheet != null) return;
         DrawRect(new Rect2(0, 0, 1160, 760), new Color("fbfaf6"));
         DrawRect(new Rect2(0, 0, 1160, 76), Ink);
         string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" :

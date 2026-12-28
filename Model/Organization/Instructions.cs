@@ -48,7 +48,7 @@ public sealed partial class Episode
     private TextAuthor Editor(string actor)
     {
         var profile = Actor(actor);
-        if (Finished || PlayerSide != null && PlayerSide != profile.Side || !profile.Program.AcceptsText)
+        if (Finished || TechnicallyStopped || PlayerSide != null && PlayerSide != profile.Side || !profile.Program.AcceptsText)
             throw new InvalidOperationException("Изменение инструкций этого актора недоступно.");
         return PlayerSide == null ? TextAuthor.Researcher : TextAuthor.Player;
     }

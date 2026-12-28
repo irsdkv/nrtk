@@ -27,6 +27,17 @@ public sealed partial class Episode
     private readonly Dictionary<string, IActorProgram> programs = [];
     public DecisionCycle Cycle { get; }
 
+    public bool NeedsProgram => !Finished && !TechnicallyStopped &&
+        actors.Values.Any(a => a.Program.External && !programs.ContainsKey(a.Actor));
+
+    public bool StopForProgramFailure()
+    {
+        if (Finished || !Cycle.StopRecovery(NeedsProgram)) return false;
+        TechnicallyStopped = true;
+        journal.Add(NowUs, "technical-end", "Сеанс", "Бой прерван из-за сбоя программы");
+        return true;
+    }
+
     public bool UnverifiedOpponent => actors.Values.Any(a => a.Program.External && Opponent(a) &&
         (a.OpponentFileSha256 is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)));
 
@@ -35,7 +46,7 @@ public sealed partial class Episode
     public bool CanBind(string actor)
     {
         var profile = Actor(actor);
-        if (Finished || !profile.Program.External) return false;
+        if (Finished || TechnicallyStopped || !profile.Program.External) return false;
         if (Opponent(profile) && (programs.ContainsKey(actor) || UnverifiedOpponent)) return false;
         return !Cycle.Opened || Cycle.TechnicalPause && Cycle.Status.Any(s => s.Id.Actor == actor && !s.Ready);
     }

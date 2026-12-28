@@ -65,6 +65,41 @@ public partial class Battle
         QueueRedraw();
     }
 
+    private void ConfirmProgramStop(Label result)
+    {
+        var active = episode;
+        var owner = sheet!;
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Завершить бой с технической ошибкой?",
+            DialogText = "Этот сеанс нельзя будет продолжить. Ответы цикла и запрос сохранения будут отменены.\n" +
+                (MissingSave() == null ? "Сохранение на диске не изменится." : "Нет доступного сохранения."),
+            OkButtonText = "Завершить бой", CancelButtonText = "Отмена"
+        };
+        owner.AddChild(dialog);
+        dialog.Canceled += dialog.QueueFree;
+        dialog.Confirmed += () =>
+        {
+            dialog.QueueFree();
+            if (active != episode || owner != sheet) return;
+            if (!active.StopForProgramFailure())
+            {
+                result.AddThemeColorOverride("font_color", Teal);
+                result.Text = "Программы готовы. Бой остаётся на паузе.";
+                return;
+            }
+            saveRequested = false;
+            RemoveSheet();
+            DisposePrograms();
+            ShowHome();
+            active.Dispose();
+            home!.Explain(MissingSave() == null
+                ? "Бой прерван из-за сбоя программы. Откройте последнее сохранение клавишей F9."
+                : "Бой прерван из-за сбоя программы. Нет доступного сохранения.");
+        };
+        dialog.PopupCentered();
+    }
+
     private void ShowSession()
     {
         var cycle = episode.Cycle;
@@ -157,6 +192,8 @@ public partial class Battle
             x, 493, width, 84, Muted);
         var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
         var result = CaptionAt("", x, 643, width, 92, Teal, 17);
+        var end = SheetButton("Завершить бой с ошибкой", 26, 532, 332, () => ConfirmProgramStop(result));
+        Paint(end, Red, Colors.White);
 
         CancellationTokenSource? checking = null;
         sheet!.TreeExiting += () =>
@@ -216,6 +253,8 @@ public partial class Battle
             var call = cycle.Status.FirstOrDefault(s => s.Id.Actor == actor.Actor);
             bool pending = cycle.TechnicalPause && call is { Ready: false };
             bool disabled = checking != null || episode.Finished;
+            end.Visible = NeedsProgram || cycle.TechnicalPause;
+            end.Disabled = disabled;
             choice.Disabled = checking != null;
             retry.Disabled = disabled || !pending || Missing(actor);
             path.Editable = !disabled && episode.CanBind(actor.Actor);

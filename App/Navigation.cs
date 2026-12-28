@@ -6,6 +6,7 @@ public partial class Battle
 {
     private FirstBattle? home;
     private bool workshopFromHome;
+    private bool HasSession => episode is { TechnicallyStopped: false };
 
     private void Navigate(AtlasPage destination)
     {
@@ -28,7 +29,7 @@ public partial class Battle
             home.Build(Navigate, () => ConfirmReplacement(StartFirst), LoadBattle);
         }
         ShowPageOnly(home);
-        home.Present(Navigate, episode != null, MissingSave());
+        home.Present(Navigate, HasSession, MissingSave());
     }
 
     private void StartFirst()
@@ -59,7 +60,7 @@ public partial class Battle
 
     private void ConfirmReplacement(Action proceed)
     {
-        if (episode == null || episode.Finished)
+        if (!HasSession || episode.Finished)
         {
             proceed();
             return;
@@ -119,6 +120,7 @@ public partial class Battle
 
     private void ReturnToMap()
     {
+        if (!HasSession) return;
         foreach (var control in GetChildren().OfType<Control>())
             control.Visible = control != workshop && control != home && control != notice;
         RefreshControls();

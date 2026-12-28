@@ -121,8 +121,9 @@ public sealed partial class Episode : IDisposable
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
     public bool Finished => Results.Count != 0;
+    public bool TechnicallyStopped { get; private set; }
     public bool EndedEarly => Finished && NowUs < Scenario.DurationUs;
-    public bool CanSave => !Cycle.Opened && (Finished || NowUs == boundaryUs);
+    public bool CanSave => !TechnicallyStopped && !Cycle.Opened && (Finished || NowUs == boundaryUs);
     public bool Paused { get => Cycle.Paused; set => Cycle.Paused = value; }
     public double Speed { get; set; } = 1;
 
@@ -134,7 +135,7 @@ public sealed partial class Episode : IDisposable
             ReleaseGroup();
             return;
         }
-        if (Paused || Finished || stopForSave && CanSave) return;
+        if (Paused || Finished || TechnicallyStopped || stopForSave && CanSave) return;
         if (!double.IsFinite(realSeconds) || realSeconds < 0 || !double.IsFinite(Speed) || Speed <= 0)
             throw new ArgumentOutOfRangeException();
         budgetUs += realSeconds * Speed * Second;
@@ -155,7 +156,7 @@ public sealed partial class Episode : IDisposable
 
     public void RunToEnd()
     {
-        if (Paused) return;
+        if (Paused || TechnicallyStopped) return;
         while (!Finished)
         {
             if (Cycle.Waiting)

@@ -21,11 +21,16 @@ public partial class Battle
         SheetButton("К карте  ›", 987, 18, 150, CloseSheet);
     }
 
-    private void CloseSheet()
+    private void RemoveSheet()
     {
         RemoveChild(sheet!);
         sheet!.QueueFree();
         sheet = null;
+    }
+
+    private void CloseSheet()
+    {
+        RemoveSheet();
         Refresh();
         ReturnToMap();
     }

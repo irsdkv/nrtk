@@ -195,8 +195,8 @@ public partial class Battle
         bool showingEvent = page == Page.Event;
         eventSource.Visible = eventStamp.Visible = backToEvents.Visible = showingEvent;
         if (!showingEvent) eventSource.Text = eventStamp.Text = "";
-        panel.Position = new(742, showingEvent ? 396 : 345);
-        panel.Size = new(398, summaryPage ? 131 : showingEvent ? 260 : 311);
+        panel.Position = new(742, showingEvent ? 406 : 345);
+        panel.Size = new(398, summaryPage ? 131 : showingEvent ? 250 : 311);
         nodes.Position = instructions.Position = new(742, summaryPage ? 485 : 666);
         panel.Visible = page != Page.List;
         states.Visible = scroll.Visible = page == Page.List;

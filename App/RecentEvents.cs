@@ -29,7 +29,7 @@ public partial class Battle
             AtlasUi.Place(button, AtlasUi.Text("›", 20, Teal, true), 386, 0, 12, 44);
         }
         eventSource = Line(this, 345, true, 742, 280);
-        eventStamp = Line(this, 370, false, 742);
+        eventStamp = Line(this, 381, false, 742);
         backToEvents = MakeButton("К сводке", 1028, 345, 112, 32, () => ShowPage(Page.Guide));
         backToEvents.TooltipText = "Вернуться к сводке · Esc";
         Paint(backToEvents, Teal, Colors.White);

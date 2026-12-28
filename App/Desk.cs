@@ -223,7 +223,7 @@ public partial class Battle
             Line("На карте нет техники. Проверьте сроки поставок на складе.", Muted);
         else if (page == Page.Card && roster.Length == 0)
         {
-            Line($"{Organization.RoleName(view!.Brief.Role)}   /   {view.Actor}", Teal, true);
+            Line(SupplyDesk ? view!.Actor : $"{Organization.RoleName(view!.Brief.Role)}   /   {view.Actor}", Teal, true);
             Line("Нет источников телеметрии. Сообщения и задачи доступны отдельно.", Muted);
             foreach (var task in view.Brief.Tasks) Line(TaskDescription(task));
         }
@@ -237,6 +237,12 @@ public partial class Battle
         else Marks();
         panel.GetVScrollBar().Value = offset;
     }
+
+    private bool SupplyDesk => roster.Length == 0 && view is { Brief.Role: ActorRole.Supply, Objective: null };
+
+    private KnownTask? ShownTask(ActorBrief brief) => perspectives[role]!.Program == ProgramSpec.Reference
+        ? ReferenceProgram.SelectTask(brief)
+        : brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
 
     private void UpdateObjective()
     {
@@ -266,13 +272,19 @@ public partial class Battle
                 Describe(target.Side, target.Function, target.Vehicles, target.EndsOnSuccess);
             else
             {
-                Title($"{Organization.RoleName(view.Brief.Role)}   ·   {view.Actor}");
+                Title(SupplyDesk ? "Снабжение   ·   «Резерв» (R)" : $"{Organization.RoleName(view.Brief.Role)}   ·   {view.Actor}");
                 bool reference = perspectives[role]!.Program == ProgramSpec.Reference;
-                var task = reference ? ReferenceProgram.SelectTask(view.Brief) :
-                    view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
+                var task = ShownTask(view.Brief);
                 if (task != null)
                 {
                     bool oneOfMany = !reference && view.Brief.Tasks.Any(t => t.State == TaskState.Active && t.Id != task.Id);
+                    if (SupplyDesk)
+                    {
+                        string label = oneOfMany ? "Одна из задач" : "Задача";
+                        objective.AddText($"{label} {task.Id} · ред. {task.Revision}\nПолный текст в «Деталях»");
+                        objective.TooltipText = TaskDescription(task);
+                        return;
+                    }
                     objective.AddText(oneOfMany ? $"Одна из действующих задач · {task.Id}\n{task.Text}" :
                         TaskDescription(task, compact: reference));
                     if (reference || oneOfMany)
@@ -475,7 +487,7 @@ public partial class Battle
                 else Line(Functions(row));
             }
         }
-        else Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
+        else if (!SupplyDesk) Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
         bool peer = view != null && roster.Length > 0 && Selected.Vehicle != view.Assignment?.Vehicle;
         bool controls = view != null && (peer || roster.Length > 1) &&
             FunctionProfile.Kinds.Any(kind => ControlsFunction(view, Selected.Vehicle, kind));
@@ -498,6 +510,8 @@ public partial class Battle
         }
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
+        else if (SupplyDesk)
+            Line(ShownTask(view.Brief)?.Text ?? "Заявки и права выдачи смотрите в разделе «Резерв» (R).");
         else if (peer && !controls)
         {
             Line("Просмотр. Право управления не подтверждено.", Muted);
@@ -516,6 +530,9 @@ public partial class Battle
                 : "Откройте «Вводные», чтобы прочитать сведения целиком.", Muted);
         else if (!perspectives[role]!.Program.AcceptsText)
             Line("Программа не принимает текст. Откройте вводные, чтобы изучить задачи и права.", Muted);
+        else if (episode.NowUs == 0 && episode.PlayerSide != null && view.Brief.Role == ActorRole.Operator &&
+            ShownTask(view.Brief) == null && perspectives.FirstOrDefault(p => p?.Role == ActorRole.Supply) is { } supplier)
+            Line($"Снабжение · «{RoleSelector}» → «{supplier.Actor}» → «Резерв» (R).", Teal);
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
     }

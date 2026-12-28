@@ -61,13 +61,18 @@ internal static partial class AtlasUi
     {
         dialog.PopupCentered();
         focus.GrabFocus();
+        KeepDialogFocus(owner, dialog, focus);
+    }
+
+    public static void KeepDialogFocus(Control owner, Window dialog, Button fallback)
+    {
         // Outside clicks can transfer keys to the root. Let child popups keep their focus.
         dialog.FocusExited += () => Callable.From(() =>
         {
             if (!GodotObject.IsInstanceValid(dialog) || !dialog.IsInsideTree() || !dialog.Visible || !dialog.IsEmbedded() ||
                 Window.GetFocusedWindow() != owner.GetWindow()) return;
             dialog.GrabFocus();
-            focus.GrabFocus();
+            fallback.GrabFocus();
         }).CallDeferred();
     }
 }

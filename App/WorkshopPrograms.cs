@@ -46,6 +46,7 @@ public partial class Workshop
             };
             picker.Canceled += picker.QueueFree;
             picker.PopupCentered(new(820, 500));
+            AtlasUi.KeepDialogFocus(this, picker, picker.GetCancelButton());
         }, null, true));
         path.TextChanged += _ => Chosen();
         void Chosen()

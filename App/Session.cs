@@ -190,6 +190,7 @@ public partial class Battle
             dialog.FileSelected += file => { path.Text = file; dialog.QueueFree(); };
             dialog.Canceled += dialog.QueueFree;
             dialog.PopupCenteredRatio(.75f);
+            AtlasUi.KeepDialogFocus(this, dialog, dialog.GetCancelButton());
         });
         CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
             x, 493, width, 84, Muted);

@@ -76,9 +76,9 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         if (helper.FieldTarget is { } target)
         {
             purpose = $"Расчистите проезд для машины «{ally.Vehicle}».";
-            action = "Работа у завала начнётся автоматически. Через 30 с проверьте журнал. " +
+            action = "На старте запланирована автоматическая расчистка. Через 30 с проверьте журнал. " +
                 $"Если работа прервана, повторите «Работай {target.X} {target.Y} {target.Z:0.#}».";
-            lead = $"На пути завал. Машина «{Vehicle}» расчищает проезд. Следите за движением своей машины.";
+            lead = $"На пути завал. Машине «{Vehicle}» поручено расчистить проезд. Следите за движением своей машины.";
         }
         else if (jammer)
         {
@@ -99,8 +99,8 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         else if (relay)
         {
             purpose = $"Поддерживайте связь с машиной «{ally.Vehicle}».";
-            action = $"Команды и телеметрия проходят через ретранслятор. Получатель данных — оператор «{ally.Actor}».";
-            lead = $"Связь с машиной «{ally.Vehicle}» идёт через ретранслятор «{Vehicle}». Сверяйте время замера и получения.";
+            action = $"Для команд и телеметрии выбран маршрут через ретранслятор. Получатель данных — оператор «{ally.Actor}».";
+            lead = $"Для связи с машиной «{ally.Vehicle}» назначен ретранслятор «{Vehicle}». Сверяйте время замера и получения.";
         }
         else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.Drop })
         {
@@ -120,19 +120,19 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         {
             purpose = $"Доставьте груз к точке ({destination.X}, {destination.Y}).";
             action = "Следите за скоростью и запасом энергии с грузом.";
-            lead = $"Машина «{Vehicle}» везёт груз. Оставьте ей место на подходе к зоне.";
+            lead = $"Задача машины «{Vehicle}» — доставить груз. Оставьте ей место на подходе к зоне.";
         }
         else if (load != null)
         {
             purpose = $"Прикройте машину «{ally.Vehicle}» на подходе к зоне.";
             action = "Следите за свежими отметками и расходом зарядов.";
-            lead = $"Машина «{Vehicle}» прикрывает подход. Сохраните заряд собственной нагрузки к концу боя.";
+            lead = $"Задача машины «{Vehicle}» — прикрыть подход. Сохраните заряд собственной нагрузки к концу боя.";
         }
         else if (camera)
         {
             purpose = "Наблюдайте за подходом к зоне." + (reading > 0 ? $" Получатель наблюдений — оператор «{ally.Actor}»." : "");
             action = "Проверяйте время отметки. Иногда известно только направление, без точных координат.";
-            lead = $"Машина «{Vehicle}» наблюдает за подходом к зоне.";
+            lead = $"Задача машины «{Vehicle}» — наблюдать за подходом к зоне.";
         }
         else
         {
@@ -153,7 +153,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             action += $" Радиостанция на старте · {radioProblem}. Оператор «{ally.Actor}» связывается с машиной «{ally.Vehicle}» напрямую.";
             lead += $" Радиостанция напарника на старте · {radioProblem}. Связь с вашей машиной прямая.";
         }
-        if (reading > 0 && camera) lead += " Проверяйте время получения наблюдений.";
+        if (reading > 0 && camera && !relay) lead += " Если поступят наблюдения, проверьте время получения.";
         ally = ally with { InitialInfo = $"Машина «{Vehicle}» · роль «{Support}».\n{lead}" };
         helper = helper with { InitialInfo = $"{purpose}\n{action}" };
 

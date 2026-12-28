@@ -15,7 +15,8 @@ public partial class Battle
     private float zoom = 1;
     private Vector2 offset;
     private float ScaleM => zoom * MapSize / (float)episode.Terrain.Width;
-    private Vector2 MapPoint(Point p) => new Vector2((float)p.X, (float)p.Y) * ScaleM - offset;
+    private MapPlane Plane => new(mapCanvas, episode.Terrain, ScaleM, offset);
+    private Vector2 MapPoint(Point p) => Plane.At(p);
     private Vector2 Pixel(Point p) => Origin + MapPoint(p);
     private Point Coordinates(Vector2 position)
     {
@@ -37,7 +38,7 @@ public partial class Battle
             DrawMap(view);
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
-            DrawCaptions();
+            DrawCaptions(mapCanvas, labels, captions);
             if (legend) DrawLegend();
         };
         mapTools = AtlasUi.Place(this, new Control { Name = "MapTools", MouseFilter = MouseFilterEnum.Ignore },
@@ -199,7 +200,7 @@ public partial class Battle
         foreach (var row in roster)
             if (row.Position is { } position && ground.Contains(position))
                 labels.Add(new Rect2(MapPoint(position) - Vector2.One * 22, Vector2.One * 44));
-        if (showGrid) DrawGrid();
+        if (showGrid) Plane.DrawGrid(labels);
 
         if (showTask)
         {
@@ -280,54 +281,8 @@ public partial class Battle
         }
     }
 
-    private void Objective(Point center, double radius)
-    {
-        var p = MapPoint(center);
-        Region(center, radius, new Color("edb43935"));
-        float r = (float)radius * ScaleM;
-        if (r <= MapSize * zoom * 1.42f)
-            for (int n = 0; n < 48; n++)
-                mapCanvas.DrawArc(p, r, n * Mathf.Tau / 48, (n + 0.6f) * Mathf.Tau / 48, 4, Bronze, 2, true);
-        mapCanvas.DrawLine(p + Vector2.Left * 9, p + Vector2.Right * 9, Bronze, 1.6f, true);
-        mapCanvas.DrawLine(p + Vector2.Up * 9, p + Vector2.Down * 9, Bronze, 1.6f, true);
-        Caption(new(p.X, Math.Max(0, p.Y - r)), "Зона цели", Bronze, 2);
-    }
-
-    private void DrawGrid()
-    {
-        int interval = Terrain.Grid;
-        while (interval * ScaleM < 55) interval *= 2;
-        var line = new Color("4b5c533b");
-        for (int m = 0; m <= episode.Terrain.Width; m += interval)
-        {
-            var at = MapPoint(new(m, m));
-            if (at.X >= 0 && at.X < MapSize)
-            {
-                mapCanvas.DrawLine(new(at.X, 0), new(at.X, MapSize), line);
-                if (at.X > 33 && at.X < MapSize - 14)
-                {
-                    var rect = new Rect2(at.X - 13, 2, 26, 17);
-                    if (!labels.Any(l => l.Intersects(rect)))
-                    {
-                        mapCanvas.DrawString(AtlasUi.Body, new(at.X - 13, 15), $"{m}",
-                            HorizontalAlignment.Center, 26, 12, Ink);
-                        labels.Add(rect);
-                    }
-                }
-            }
-            if (at.Y >= 0 && at.Y < MapSize)
-            {
-                mapCanvas.DrawLine(new(0, at.Y), new(MapSize, at.Y), line);
-                if (at.Y > 20 && at.Y < MapSize - 8)
-                {
-                    var rect = new Rect2(3, at.Y - 9, 26, 18);
-                    if (labels.Any(l => l.Intersects(rect))) continue;
-                    MapText(5, at.Y + 4, $"{m}", 12, Ink);
-                    labels.Add(rect);
-                }
-            }
-        }
-    }
+    private void Objective(Point center, double radius) =>
+        Caption(Plane.Objective(center, radius), "Зона цели", Bronze, 2);
 
     private void MapNote(string text)
     {

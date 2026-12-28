@@ -1,0 +1,184 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Battle
+{
+    private enum SummaryKind { Zone, Publication, Estimate, Unit }
+
+    private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
+        Color Tint, bool Old = false, MapIcon? Icon = null);
+
+    private static SummaryMark Zone(GoalBrief goal) =>
+        new(SummaryKind.Zone, goal.Center, goal.RadiusM, "Зона цели", Bronze);
+
+    private static string Measurement(long ageUs, double error, bool old) =>
+        $"{(old ? "архив · " : "")}{ageUs / 1e6:0.#} с назад" + (error > 0 ? $" · ±{Measure(error)} м" : "");
+
+    private static SummaryMark Publication(BoardRevision mark, long now, long? lifetime = null)
+    {
+        long age = now - mark.ObservedUs;
+        bool old = age >= lifetime;
+        return new(SummaryKind.Publication, mark.Position, mark.ErrorM,
+            $"{mark.Id} · {Measurement(age, mark.ErrorM, old)}", old ? Muted : new Color("5a4485"), old);
+    }
+
+    // The side service has no collective telemetry, private reports or actor-specific expiry.
+    private static List<SummaryMark> SideSymbols(SideView side) =>
+        [Zone(side.Objective), .. side.Marks.Select(m => Publication(m, side.NowUs))];
+
+    private static Control CreateSideMap(SideView side)
+    {
+        var frame = SummaryMap(new(702, 602), side.Map, side.NowUs, SideSymbols(side), left: 0);
+        void Key(string name, int y, Color tint) =>
+            AtlasUi.Place(frame, AtlasUi.Text(name, 13, tint, true), 602, y, 100, 28)
+                .HorizontalAlignment = HorizontalAlignment.Center;
+        Key("ЗОНА ЦЕЛИ", 108, Bronze);
+        Key($"{side.Objective.RadiusM:0.#} м", 136, Ink);
+        Key("Радиус", 162, Muted);
+        Key("ПУБЛИКАЦИИ", 259, new Color("5a4485"));
+        Key($"{side.Marks.Length}", 287, Ink);
+        Key("±  Ошибка", 337, Ink);
+        Key("Горизонтали", 466, Ink);
+        Key($"через {Relief.Interval} м", 494, Muted);
+        return frame;
+    }
+
+    private Control CreateResultMap()
+    {
+        Vector2I size = new(535, 503);
+        // The session sheet can clear the desk cache. Resolve the selected perspective afresh.
+        if (perspectives[role] is { } profile)
+        {
+            var recipient = episode.View(profile.Actor);
+            return SummaryMap(size, recipient.Map!, recipient.NowUs, [.. ActorSymbols(recipient)]);
+        }
+
+        var scenario = episode.Scenario;
+        var map = new MapBrief(scenario.Map, scenario.Environment.StartSecond, scenario.DurationUs);
+        List<SummaryMark> symbols = [];
+        foreach (var goal in scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
+            symbols.Add(new(SummaryKind.Zone, goal.Center, goal.RadiusM, "Зона цели", Bronze));
+        foreach (var machine in episode.Machines)
+        {
+            bool first = machine.Side == scenario.Goals[0].Side;
+            var icon = new MapIcon(machine.Pose.Heading, first, machine is { Flight: null, Ground: null } ? "СТ" : "",
+                machine.Flight == null ? null : machine.Wing, Color.FromString(machine.Skin, Colors.White));
+            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, first ? Teal : Red, Icon: icon));
+        }
+        return SummaryMap(size, map, episode.NowUs, symbols);
+    }
+
+    private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient)
+    {
+        long lifetime = recipient.Assignment!.MaxAgeUs;
+        if (recipient.Objective is { } goal) yield return Zone(goal);
+        foreach (var entry in recipient.Marks) yield return Publication(entry.Mark, recipient.NowUs, lifetime);
+        foreach (var (area, type) in KnownEstimates(recipient))
+        {
+            long age = recipient.NowUs - area.SampleUs;
+            bool old = age >= lifetime;
+            yield return new(SummaryKind.Estimate, area.Estimate, area.ErrorM,
+                $"{type} · {Measurement(age, area.ErrorM, old)}", old ? Muted : Bronze, old);
+        }
+        foreach (var sample in recipient.Peers.Select(p => p.State).Append(recipient.Self))
+        {
+            if (sample == null || PositionTime(sample) is not { } time) continue;
+            long age = recipient.NowUs - time;
+            bool old = !sample.NavigationAvailable || age >= lifetime;
+            var icon = new MapIcon(sample.Pose.Heading, true, sample is { Flight: null, Ground: null } ? "СТ" : "",
+                sample.Flight == null ? null : sample.Flight.Mode == AirMode.Wing, Colors.White);
+            yield return new(SummaryKind.Unit, sample.Pose.Position, sample.ErrorM,
+                $"{sample.Vehicle} · {Measurement(age, sample.ErrorM, old)}", old ? Muted : Teal, old, icon);
+        }
+    }
+
+    private static Control SummaryMap(Vector2I size, MapBrief brief, long now, List<SummaryMark> symbols, int left = 16)
+    {
+        var ground = new Terrain(brief.MapId);
+        int side = size.Y;
+        var relief = Relief.Render(ground, side);
+        var frame = new ColorRect { Color = AtlasUi.Paper, Size = size, MouseFilter = MouseFilterEnum.Ignore };
+        var clip = AtlasUi.Place(frame, new Control { ClipContents = true, MouseFilter = MouseFilterEnum.Ignore },
+            left, 0, side, side);
+        var canvas = AtlasUi.Place(clip, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, side, side);
+        var plane = new MapPlane(canvas, ground, side / (float)ground.Width, Vector2.Zero);
+
+        canvas.Draw += () =>
+        {
+            var bounds = new Rect2(Vector2.Zero, canvas.Size);
+            canvas.DrawTextureRect(relief.Texture, bounds, false);
+            canvas.DrawRect(bounds, AtlasUi.Rule, false);
+            List<Rect2> occupied = [];
+            List<(Vector2, string, Color, int)> tags = [];
+            foreach (var s in symbols)
+            {
+                if (!ground.Contains(s.Center)) continue;
+                float r = s.Kind == SummaryKind.Unit ? 22 : 11;
+                occupied.Add(new Rect2(plane.At(s.Center) - Vector2.One * r, Vector2.One * 2 * r));
+            }
+            plane.DrawGrid(occupied);
+            string title = $"{ground.Name}  ·  {TimeSpan.FromSeconds(brief.SecondOfDay(now)):hh\\:mm\\:ss}";
+            var name = new Rect2(34, 24, AtlasUi.Bold.GetStringSize(title, fontSize: 13).X + 20, 30);
+            if (!occupied.Any(r => r.Intersects(name)))
+            {
+                canvas.DrawRect(name, AtlasUi.Deep);
+                canvas.DrawString(AtlasUi.Bold, name.Position + new Vector2(10, 20), title, fontSize: 13, modulate: AtlasUi.White);
+                occupied.Add(name);
+            }
+            int distance = new[] { 80, 50, 40, 20, 10 }.First(d => d * plane.ScaleM <= 82);
+            float width = distance * plane.ScaleM;
+            var scale = new Rect2(33, side - 34, width + 65, 24);
+            if (!occupied.Any(r => r.Intersects(scale)))
+            {
+                canvas.DrawRect(scale, new Color("fffdf4de"));
+                canvas.DrawRect(new Rect2(42, side - 25, width, 6), Ink);
+                canvas.DrawRect(new Rect2(42 + width / 2, side - 24, width / 2 - 1, 4), Colors.White);
+                canvas.DrawString(AtlasUi.Bold, new(48 + width, side - 17), $"{distance} м", fontSize: 13, modulate: Ink);
+                occupied.Add(scale);
+            }
+            var north = new Rect2(side - 42, 23, 31, 50);
+            if (!occupied.Any(r => r.Intersects(north)))
+            {
+                canvas.DrawString(AtlasUi.Bold, new(side - 32, 38), "С", fontSize: 14, modulate: Ink);
+                canvas.DrawColoredPolygon([new(side - 27, 42), new(side - 36, 69), new(side - 27, 63), new(side - 18, 69)], Ink);
+                occupied.Add(north);
+            }
+            foreach (var (at, height) in relief.Labels)
+            {
+                var area = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
+                if (occupied.Any(r => r.Intersects(area))) continue;
+                canvas.DrawCircle(at, 9, Parchment);
+                canvas.DrawString(AtlasUi.Body, at + new Vector2(-10, 4), $"{height}", HorizontalAlignment.Center, 20, 12, Bronze);
+                occupied.Add(area);
+            }
+            foreach (var s in symbols)
+            {
+                if (s.Kind == SummaryKind.Zone)
+                {
+                    tags.Add((plane.Objective(s.Center, s.Radius), s.Text, s.Tint, 2));
+                    continue;
+                }
+                plane.Region(s.Center, s.Radius, new Color(s.Tint, .25f));
+                if (!ground.Contains(s.Center)) continue;
+                var p = plane.At(s.Center);
+                if (s.Icon is { } icon)
+                {
+                    Ring(canvas, p, 19, s.Tint, s.Old);
+                    DrawIcon(canvas, p, s.Tint, icon, false);
+                }
+                else if (s.Kind == SummaryKind.Publication)
+                    canvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),
+                        p + new Vector2(0,9), p + new Vector2(-9,0)], s.Tint);
+                else
+                {
+                    canvas.DrawCircle(p, 2, s.Tint);
+                    Ring(canvas, p, 10, s.Tint, s.Old);
+                }
+                tags.Add((p, s.Text, s.Tint, s.Icon != null ? 3 : 0));
+            }
+            DrawCaptions(canvas, occupied, tags);
+        };
+        return frame;
+    }
+}

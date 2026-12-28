@@ -28,14 +28,14 @@ public partial class Battle
         {
             var at = MapPoint(site.Body.Center);
             Color tint = site.Hazard == null ? Ink : Red;
-            Region(site.Body.Center, site.Body.Radius, new Color(tint, .55f));
+            Plane.Region(site.Body.Center, site.Body.Radius, new Color(tint, .55f));
             mapCanvas.DrawLine(at - new Vector2(5, 5), at + new Vector2(5, 5), tint, 2, true);
             mapCanvas.DrawLine(at - new Vector2(-5, 5), at + new Vector2(-5, 5), tint, 2, true);
         }
         foreach (var zone in episode.Fields.Zones)
         {
             bool lit = zone.Profile.Light > 0;
-            Region(zone.Center, zone.RadiusM, new Color(lit ? "ffcb485e" : "66738170"));
+            Plane.Region(zone.Center, zone.RadiusM, new Color(lit ? "ffcb485e" : "66738170"));
             Caption(MapPoint(zone.Center), $"{(lit ? "Свет" : "Завеса")} · {(zone.UntilUs - episode.NowUs) / 1e6:0.0} с", lit ? Bronze : Muted);
         }
 
@@ -92,7 +92,7 @@ public partial class Battle
         {
             bool old = Stale(mark.ObservedUs);
             var color = old ? Muted : new Color("5a4485");
-            Region(mark.Position, mark.ErrorM, new Color(color, .22f));
+            Plane.Region(mark.Position, mark.ErrorM, new Color(color, .22f));
             if (!episode.Terrain.Contains(mark.Position)) continue;
             var p = MapPoint(mark.Position);
             mapCanvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),
@@ -101,7 +101,7 @@ public partial class Battle
         }
     }
 
-    private void DrawEstimates(ActorView recipient)
+    private static IEnumerable<(Contact Area, string Type)> KnownEstimates(ActorView recipient)
     {
         // Retained estimates may predate the latest portion of a sensor stream.
         var observations = recipient.Streams.SelectMany(s => s.Slice.Observations);
@@ -110,15 +110,23 @@ public partial class Battle
             .Concat(recipient.Inbox.Select(m => m.Forwarded)).OfType<Contact>();
         foreach (var contact in areas.Distinct())
         {
+            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type
+                ?? (contact.Environmental ? "Среда" : "Оценка");
+            yield return (contact, type);
+        }
+    }
+
+    private void DrawEstimates(ActorView recipient)
+    {
+        foreach (var (contact, type) in KnownEstimates(recipient))
+        {
             bool old = Stale(contact.SampleUs);
             var tint = old ? Muted : Bronze;
-            Region(contact.Estimate, contact.ErrorM, new Color(tint, .27f));
+            Plane.Region(contact.Estimate, contact.ErrorM, new Color(tint, .27f));
             if (!episode.Terrain.Contains(contact.Estimate)) continue;
             var center = MapPoint(contact.Estimate);
             mapCanvas.DrawCircle(center, 2, tint);
-            Ring(center, 10, tint, old);
-            string type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type
-                ?? (contact.Environmental ? "Среда" : "Оценка");
+            Ring(mapCanvas, center, 10, tint, old);
             Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}", tint);
         }
 
@@ -135,7 +143,7 @@ public partial class Battle
             unanchored.AddRange(bearings.Where(o => !visible || o.SampleUs != time));
             if (row.Sample is not { } sample || time == null) continue;
             bool stale = !sample.NavigationAvailable || Stale(time.Value);
-            Region(sample.Pose.Position, sample.ErrorM, new Color(stale ? Muted : Team(index), .25f));
+            Plane.Region(sample.Pose.Position, sample.ErrorM, new Color(stale ? Muted : Team(index), .25f));
             if (!visible) continue;
             foreach (int sector in bearings.Where(o => o.SampleUs == time).Select(o => o.Sector!.Value).Distinct())
             {
@@ -159,29 +167,7 @@ public partial class Battle
         MapNote($"Секторы без точки · {(Stale(last) ? "архив · " : "")}{age} назад   {string.Join("  ", directions)}");
     }
 
-    // Clip disks at the map edge. A sensor estimate can lie far outside the map.
-    private void Region(Point center, double radius, Color color)
-    {
-        if (radius <= 0) return;
-        // The canvas clips ordinary disks. Keep very large or distant estimates
-        // in double precision until they intersect the visible rectangle.
-        if (episode.Terrain.Contains(center) && radius * ScaleM <= MapSize * 2)
-        {
-            mapCanvas.DrawCircle(MapPoint(center), (float)radius * ScaleM, color, true, -1, true);
-            return;
-        }
-        for (int y = 0; y < MapSize; y++)
-        {
-            double dy = ((y + .5 + offset.Y) / ScaleM - center.Y) / radius;
-            if (Math.Abs(dy) >= 1) continue;
-            double span = radius * Math.Sqrt(1 - dy * dy);
-            double left = Math.Max(0, (center.X - span) * ScaleM - offset.X);
-            double right = Math.Min(MapSize, (center.X + span) * ScaleM - offset.X);
-            if (right > left) mapCanvas.DrawLine(new((float)left, y + .5f), new((float)right, y + .5f), color, 1);
-        }
-    }
-
-    private void Ring(Vector2 p, float radius, Color tint, bool old)
+    private static void Ring(Control mapCanvas, Vector2 p, float radius, Color tint, bool old)
     {
         if (!old) mapCanvas.DrawArc(p, radius, 0, Mathf.Tau, 40, tint, 1.5f, true);
         else
@@ -205,52 +191,61 @@ public partial class Battle
                 mapCanvas.DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
             }
         }
-        if (selected == index || stale) Ring(point, close ? 14 : 21, tint, stale);
+        if (selected == index || stale) Ring(mapCanvas, point, close ? 14 : 21, tint, stale);
         if (actual == null || !contours)
         {
             Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
             string station = actual != null ? StationSign(actual) :
                 roster[index].Sample is { Flight: null, Ground: null } ? "СТ" : "";
-            var size = Vector2.One * (close ? .67f : 1);
-            mapCanvas.DrawSetTransform(point, (float)pose.Heading, size);
-            mapCanvas.DrawCircle(Vector2.Zero, 16, Colors.White, true, -1, true);
-            if (FirstSide(index)) mapCanvas.DrawCircle(Vector2.Zero, 15, tint, true, -1, true);
-            else mapCanvas.DrawColoredPolygon([new(-15,0), new(-9,-13), new(9,-13), new(15,0), new(9,13), new(-9,13)], tint);
-            mapCanvas.DrawColoredPolygon([new(16,-5), new(23,0), new(16,5)], tint);
-            if (station.Length > 0)
-            {
-                mapCanvas.DrawSetTransform(point, 0, size);
-                mapCanvas.DrawLine(new(-6,8), new(6,8), skin, 2);
-                mapCanvas.DrawString(bold, new(-13, 5), station, HorizontalAlignment.Center, 26, 12, Colors.White);
-            }
-            else if (flight == null)
-            {
-                mapCanvas.DrawRect(new Rect2(-8,-8,16,3), Colors.White);
-                mapCanvas.DrawRect(new Rect2(-8,5,16,3), Colors.White);
-                mapCanvas.DrawRect(new Rect2(-7,-3,12,6), skin);
-                mapCanvas.DrawLine(Vector2.Zero, new(11,0), Colors.White, 2);
-            }
-            else if (actual?.Wing ?? flight.Mode == AirMode.Wing)
-            {
-                mapCanvas.DrawColoredPolygon([new(-7,-11), new(11,0), new(-7,11), new(-3,0)], Colors.White);
-                mapCanvas.DrawLine(new(-3,0), new(5,0), skin, 3);
-            }
-            else
-            {
-                foreach (var rotor in new Vector2[] { new(-6,-6), new(-6,6), new(6,6), new(6,-6) })
-                {
-                    mapCanvas.DrawLine(Vector2.Zero, rotor, Colors.White, 2);
-                    mapCanvas.DrawCircle(rotor, 3, Colors.White, true, -1, true);
-                }
-                mapCanvas.DrawCircle(Vector2.Zero, 3, skin);
-            }
-            mapCanvas.DrawSetTransform(Vector2.Zero);
+            var icon = new MapIcon(pose.Heading, FirstSide(index), station,
+                flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
+            DrawIcon(mapCanvas, point, tint, icon, close);
         }
         string suffix = stale && roster[index].Sample is { } sample && PositionTime(sample) is { } time
             ? $" · архив · {Age(time)}" : flight == null ? status : HeightText(z);
         if (!stale && (actual?.Ground ?? roster[index].Sample?.Ground) == GroundOrder.Off)
             suffix = " · привод выключен" + suffix;
         Caption(point, roster[index].Vehicle + suffix, tint, selected == index ? 3 : 1);
+    }
+
+    private readonly record struct MapIcon(double Heading, bool First, string Station, bool? Wing, Color Skin);
+
+    private static void DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, bool close)
+    {
+        var size = Vector2.One * (close ? .67f : 1);
+        mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
+        mapCanvas.DrawCircle(Vector2.Zero, 16, Colors.White, true, -1, true);
+        if (icon.First) mapCanvas.DrawCircle(Vector2.Zero, 15, tint, true, -1, true);
+        else mapCanvas.DrawColoredPolygon([new(-15,0), new(-9,-13), new(9,-13), new(15,0), new(9,13), new(-9,13)], tint);
+        mapCanvas.DrawColoredPolygon([new(16,-5), new(23,0), new(16,5)], tint);
+        if (icon.Station.Length > 0)
+        {
+            mapCanvas.DrawSetTransform(point, 0, size);
+            mapCanvas.DrawLine(new(-6,8), new(6,8), icon.Skin, 2);
+            mapCanvas.DrawString(AtlasUi.Bold, new(-13, 5), icon.Station, HorizontalAlignment.Center, 26, 12, Colors.White);
+        }
+        else if (icon.Wing == null)
+        {
+            mapCanvas.DrawRect(new Rect2(-8,-8,16,3), Colors.White);
+            mapCanvas.DrawRect(new Rect2(-8,5,16,3), Colors.White);
+            mapCanvas.DrawRect(new Rect2(-7,-3,12,6), icon.Skin);
+            mapCanvas.DrawLine(Vector2.Zero, new(11,0), Colors.White, 2);
+        }
+        else if (icon.Wing.Value)
+        {
+            mapCanvas.DrawColoredPolygon([new(-7,-11), new(11,0), new(-7,11), new(-3,0)], Colors.White);
+            mapCanvas.DrawLine(new(-3,0), new(5,0), icon.Skin, 3);
+        }
+        else
+        {
+            foreach (var rotor in new Vector2[] { new(-6,-6), new(-6,6), new(6,6), new(6,-6) })
+            {
+                mapCanvas.DrawLine(Vector2.Zero, rotor, Colors.White, 2);
+                mapCanvas.DrawCircle(rotor, 3, Colors.White, true, -1, true);
+            }
+            mapCanvas.DrawCircle(Vector2.Zero, 3, icon.Skin);
+        }
+        mapCanvas.DrawSetTransform(Vector2.Zero);
     }
 
     // Place captions after all visible symbols. The selected vehicle and objective
@@ -264,20 +259,22 @@ public partial class Battle
         captions.Add((point, text, color, priority));
     }
 
-    private void DrawCaptions()
+    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels,
+        List<(Vector2 At, string Text, Color Color, int Priority)> captions)
     {
+        var bounds = new Rect2(Vector2.Zero, mapCanvas.Size);
         foreach (var (at, text, color, priority) in captions.OrderByDescending(c => c.Priority))
         {
             int fontSize = priority > 0 ? 14 : 13;
             var font = AtlasUi.Bold;
             float width = Math.Clamp(font.GetStringSize(text, fontSize: fontSize).X + 18, 68, 260);
-            float x = Math.Clamp(at.X - width / 2, 34, MapSize - width - 4);
+            float x = Math.Clamp(at.X - width / 2, 34, bounds.Size.X - width - 4);
             for (int i = 0; i < 16; i++)
             {
                 bool below = (i % 2 == 0) != (priority == 2);
                 float dy = 26 + i / 2 * 27;
                 var box = new Rect2(x, below ? at.Y + dy : at.Y - dy - 23, width, 23);
-                if (!MapBounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
+                if (!bounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
                 labels.Add(box.Grow(2));
                 var edge = new Vector2(box.GetCenter().X, below ? box.Position.Y : box.End.Y);
                 if (at.DistanceTo(edge) > 34 || priority == 0)

@@ -23,6 +23,25 @@ public partial class Workshop
         return button;
     }
 
+    private void ShowUndo()
+    {
+        undoBuild.Disabled = history.Count == 0 || trial != null;
+        if (!history.TryPeek(out var last))
+        {
+            undoBuild.Text = "Отменить правку";
+            undoBuild.TooltipText = "";
+            return;
+        }
+        var hint = last.Hint;
+        string title = $"Отменить · {hint.Action}";
+        string full = hint.Change == null ? title : $"{title} {hint.Change}";
+        var font = undoBuild.GetThemeFont("font");
+        if (font.GetStringSize(full, fontSize: undoBuild.GetThemeFontSize("font_size")).X <= undoBuild.Size.X - 12)
+            title = full;
+        undoBuild.Text = $"{title}\n{hint.Subject.ReplaceLineEndings(" ")}";
+        undoBuild.TooltipText = $"{full}\n{hint.Subject}\nВернётся состояние рабочей копии до этой правки.";
+    }
+
     private void Layout()
     {
         Place(new ColorRect { Color = AtlasUi.Paper }, 0, 64, 1160, 696);
@@ -97,7 +116,9 @@ public partial class Workshop
         Place(BenchButton("+ Модуль", PartsMenu), 20, 650, 90, 39);
         Place(BenchButton("+ Платформа", NewPlatform), 115, 650, 113, 39)
             .TooltipText = "Создать новую сборку вместо текущей";
-        undoBuild = Place(BenchButton("Отменить правку", UndoBuild), 20, 699, 208, 39);
+        undoBuild = Place(BenchButton("Отменить правку", UndoBuild), 20, 696, 208, 44);
+        undoBuild.ClipText = true;
+        undoBuild.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         Place(view, 256, 156, 532, 500);
         view.Selected += Select;

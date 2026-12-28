@@ -99,8 +99,34 @@ public partial class Workshop
             Preview(next);
             return;
         }
-        Replace(next, selected);
+        Replace(next, selected, page == 0 ? PropertiesUndo(next) : new("настройки", SettingsSubject()));
         Say(report.Problem ?? "Изменения применены к рабочей копии. Сохраните её в каталоге.", report.Problem != null);
+    }
+
+    private string SettingsSubject()
+    {
+        string name = section.GetItemText(page);
+        return section.GetItemId(page) >= 10 ? name : $"{PartName(selected)} · {name}";
+    }
+
+    private UndoHint PropertiesUndo(Build next)
+    {
+        var before = Current.Profile;
+        var after = next.Design.Get(selected).Profile;
+        string subject = WorkshopNames.Part(next.Design, selected);
+        string? mass = after.MassKg == before.MassKg ? null : $"{after.MassKg} → {before.MassKg} кг";
+        bool renamed = after.Name != before.Name;
+        if (renamed) subject += $" → {PartName(selected)}";
+        // General rewrites the skin as lower-case HTML even for an unchanged colour.
+        var rest = after with { Name = before.Name, MassKg = before.MassKg, Skin = before.Skin };
+        if (rest == before && string.Equals(before.Skin, after.Skin, StringComparison.OrdinalIgnoreCase) &&
+            next.Design.CapacityKg == Design.CapacityKg &&
+            next.Design.Included.Contains(selected) == Design.Included.Contains(selected))
+        {
+            if (renamed && mass == null) return new("название", subject);
+            if (!renamed && mass != null) return new("масса", subject, mass);
+        }
+        return new("свойства", subject, mass == null ? null : $"· масса {mass}");
     }
 
     private Build Update(PartProfile p, bool? included = null, double? offset = null)
@@ -314,7 +340,7 @@ public partial class Workshop
         if (page == 3) Preview(next);
         else
         {
-            Replace(next, selected);
+            Replace(next, selected, new("удаление", SettingsSubject()));
             Say("Удалено из рабочей копии.");
         }
     }

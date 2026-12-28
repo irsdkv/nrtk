@@ -28,7 +28,17 @@ public partial class Workshop
     {
         var accepted = trial!.Build;
         trial = null;
-        Replace(accepted, selected);
+        var hint = new UndoHint("размещение", PartName(selected));
+        if (accepted.Design.Get(selected) == Current)
+        {
+            var added = accepted.Design.Connections.Except(Design.Connections).FirstOrDefault();
+            var removed = Design.Connections.Except(accepted.Design.Connections).FirstOrDefault();
+            var link = added ?? removed;
+            string action = added == null ? "отключение" : removed == null ? "подключение" : "правка линии";
+            hint = link == null ? new("примерка", PartName(selected))
+                : new(action, $"{PartName(link.From)} → {PartName(link.To)}");
+        }
+        Replace(accepted, selected, hint);
         Say(report.Problem ?? "Изменение принято в рабочей копии. Его можно отменить. Для нового боя сохраните версию.",
             report.Problem != null);
     }

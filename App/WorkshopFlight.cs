@@ -45,7 +45,7 @@ public partial class Workshop
         fields.AddChild(Button("Убрать полёт и запуск", () =>
         {
             if (!Clean()) return;
-            Replace(draft with { Flight = null, Launch = null }, selected);
+            Replace(draft with { Flight = null, Launch = null }, selected, new("удаление", "Полёт и запуск"));
             Say("Из рабочей копии удалены параметры полёта и запуска.");
         }));
         var defaults = FlightProfile.Heavy;

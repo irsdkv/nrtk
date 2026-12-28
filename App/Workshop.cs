@@ -130,11 +130,12 @@ public partial class Workshop : Control
         Say($"Имя черновика совпадает с готовой сборкой «{draft.Id}». Введите вверху имя нужной личной серии — «{personalSeries}».", true);
     }
 
-    private readonly Stack<(Build Build, string Part)> history = [];
+    private sealed record UndoHint(string Action, string Subject, string? Change = null);
+    private readonly Stack<(Build Build, string Part, UndoHint Hint)> history = [];
 
-    private void Replace(Build value, string id, bool fit = false)
+    private void Replace(Build value, string id, UndoHint hint, bool fit = false)
     {
-        history.Push((draft, selected));
+        history.Push((draft, selected, hint));
         ShowBuild(value, id, fit);
     }
 
@@ -184,7 +185,7 @@ public partial class Workshop : Control
         total.Text = Kg(assessment.MassKg);
         load.Text = $"{Amount(design.LoadKg)} из {Kg(design.CapacityKg)}";
         capacity.Text = trial == null ? "НА БОРТУ" : "ПРИМЕРКА";
-        undoBuild.Disabled = history.Count == 0 || trial != null;
+        ShowUndo();
         title.Editable = trial == null;
         view.Present(value, selected, fit, trial != null);
         Overview();
@@ -230,7 +231,8 @@ public partial class Workshop : Control
     {
         if (!Clean()) return;
         editor.Hide();
-        Replace(next, next.Design.Parts[^1].Id, true);
+        string id = next.Design.Parts[^1].Id;
+        Replace(next, id, new("добавление", WorkshopNames.Part(next.Design, id)), true);
         view.ShowLayer(null);
         Say("Модуль размещён рядом. Примерьте его на крепление или задайте точное положение в настройках.");
     }
@@ -255,7 +257,8 @@ public partial class Workshop : Control
         if (lastCamera && sensors.Length == 0) sensors = [new(SensorChannel.Visual)];
         var loads = draft.Payloads.Where(p => p?.Part != selected).ToArray();
         editor.Hide();
-        Replace(draft with { Design = design, Sensors = sensors, Payloads = loads }, design.Root.Id, true);
+        Replace(draft with { Design = design, Sensors = sensors, Payloads = loads }, design.Root.Id,
+            new("удаление", PartName(selected)), true);
         Say("Узел, его соединения, каналы и нагрузки удалены из рабочей копии.");
     }
 

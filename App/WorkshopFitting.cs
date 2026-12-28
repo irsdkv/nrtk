@@ -196,13 +196,26 @@ public partial class Workshop
     private IEnumerable<Connection> Outputs(AssemblyDesign design) =>
         design.Connections.Where(c => c.Service == Service.Power && c.From == selected);
 
+    private static int ChargeLimit(Part battery, Build build) =>
+        (battery.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, build.Assembly)).ChargeWatts;
+
     private void DescribeGenerator(WorkshopAssessment state, Part part)
     {
         var source = state.Sources.Single(s => s.Id == selected);
-        var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, (trial?.Build ?? draft).Assembly);
+        var build = trial?.Build ?? draft;
+        var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
         var wires = Outputs(state.Design).ToArray();
+        var blocked = wires.Select(c => state.Design.Get(c.To)).FirstOrDefault(p =>
+            p.Profile.Kind == PartKind.Battery && ChargeLimit(p, build) == 0);
         string status;
-        if (source.FuelMl == 0)
+        if (blocked != null)
+        {
+            string receiver = WorkshopNames.Part(state.Design, blocked.Id);
+            string generator = source.FuelMl == 0 ? "Нет топлива." :
+                wires.Length == 1 ? "Генератор подключён." : $"Выходных проводов · {wires.Length}.";
+            status = $"{generator} {receiver} не принимает заряд (0 Вт).";
+        }
+        else if (source.FuelMl == 0)
             status = wires.Length == 0 ? "Нет провода и топлива. Задайте запас и подключите выход."
                 : "Нет топлива. «Настроить узел» → «Питание».";
         else if (wires.Length == 0)
@@ -212,10 +225,10 @@ public partial class Workshop
             ? "Готов. Отдача зависит от нагрузки и заряда батареи."
             : "Готов. Отдача зависит от нагрузки.";
 
-        if (trial == null && wires.Length != 0)
+        if (trial == null && wires.Length != 0 && blocked == null)
             status = wires.Length == 1 ? $"Провод → {WorkshopNames.Part(state.Design, wires[0].To)}. {status}"
                 : $"Выходных проводов · {wires.Length}. {status}";
-        var info = CardText($"В сборке · {source.FuelMl:G29} мл топлива · до {power.OutputWatts} Вт\n{status}", !source.Running);
+        var info = CardText($"В сборке · {source.FuelMl:G29} мл топлива · до {power.OutputWatts} Вт\n{status}", !source.Running || blocked != null);
         info.MouseFilter = MouseFilterEnum.Pass;
         info.TooltipText = "В сценарии начальный запас топлива может отличаться от запаса в сборке. " +
             "Указан предел мощности генератора. Фактическая отдача зависит от потребителей и ограничений линии.";
@@ -327,7 +340,7 @@ public partial class Workshop
         // Never choose between batteries from the assembly overview. The power layer
         // still lets the player inspect alternatives and set the exact ports.
         var batteries = Design.Parts.Where(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id) &&
-            (p.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, draft.Assembly)).ChargeWatts > 0)
+            ChargeLimit(p, draft) > 0)
             .Take(2).ToArray();
         if (batteries.Length != 1) return null;
         try { return WorkshopAssessment.ProposeLink(draft, selected, batteries[0].Id, Service.Power); }

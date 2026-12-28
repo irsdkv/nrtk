@@ -321,9 +321,12 @@ public partial class Workshop : Control
                 if (source.FuelMl == 0)
                     yield return $"{name} · {(wire ? "провод есть, нет топлива" : "нет провода и топлива")}. «Настроить узел» → «Питание».";
                 else if (!wire && installed)
-                    yield return $"{name} без провода не подаёт питание. Подключите выход, если нужна зарядка.";
+                    yield return $"{name} без провода не подаёт питание. Проверьте соединения на слое «Питание».";
                 else yield return $"{name} · {(wire ? "не готов" : "выход не подключён")}.";
             }
+            else if (part.Profile.Kind == PartKind.Battery && ChargeLimit(part, draft) == 0 &&
+                Design.Connections.Any(c => c.Service == Service.Power && c.To == part.Id))
+                yield return $"{name} не принимает заряд (0 Вт). «Настроить узел» → «Питание».";
             else if (installed && !functions.Contains(part.Id) && !state.Supplied.Contains(part.Id) &&
                 part.Profile.Ports.Any(p => p.Direction != PortDirection.Out && p.Services.Contains(Service.Power)))
                 yield return $"{name} · нет питания. Проверьте вход на слое «Питание».";

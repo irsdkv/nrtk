@@ -82,7 +82,7 @@ public partial class Workshop
                 {
                     catalogForPlacement = selection != null;
                     catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back,
-                        SelectionTarget(), catalogFocus);
+                        SelectionTarget(), catalogFocus, selection == null ? PrepareTrial : null);
                     catalogFocus = null;
                 }
                 break;

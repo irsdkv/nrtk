@@ -115,7 +115,7 @@ internal partial class EquipmentCatalog
             Place(details, button, 20, 522, 296, 41).Name = "AssignBuild";
         }
         else if (prepare != null)
-            Place(details, ActionButton("Выбрать участника боя   →", () => prepare(build)), 20, 522, 296, 41)
+            Place(details, ActionButton("Подготовить пробный бой   →", () => prepare(build)), 20, 522, 296, 41)
                 .Name = "PrepareBuild";
     }
 

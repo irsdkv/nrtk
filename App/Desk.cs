@@ -617,7 +617,7 @@ public partial class Battle
             var stream = view.Streams.FirstOrDefault(s => s.Slice.Source == row.Vehicle);
             if (stream?.LastContact is { } mark && mark != view.Contact) Estimate(mark, stream.ContactReceivedUs!.Value);
             if (row.Vehicle == view.Assignment!.Vehicle)
-                Line($"Наблюдения   {view.Observations.Count}   ·   Входящие   {view.Inbox.Count}   ·   Отметки   {view.Marks.Length}", Teal);
+                Line($"Наблюдения   {view.Observations.Count}   ·   Почта   {view.Inbox.Count}   ·   Отметки   {view.Marks.Length}", Teal);
         }
     }
 
@@ -725,7 +725,8 @@ public partial class Battle
 
     private void Messages(ActorView recipient)
     {
-        Line($"Входящие   /   {recipient.Actor}   ·   {recipient.Inbox.Count}", Teal, true);
+        string mail = recipient.Inbox.Count == 0 ? "сообщений нет" : $"получено {recipient.Inbox.Count}";
+        Line($"Почта / {recipient.Actor} · {mail}", Teal, true);
         for (int i = recipient.Inbox.Count - 1; i >= 0; i--)
         {
             var m = recipient.Inbox[i];
@@ -733,17 +734,34 @@ public partial class Battle
             if (!string.IsNullOrEmpty(m.Text)) Line(m.Text);
             if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs);
         }
-        if (recipient.SelfReceivedUs is { } received) Line($"Снимок получен {At(received)}", Muted);
+
+        var own = recipient.Feeds.FirstOrDefault(f => f.Source == recipient.Assignment?.Vehicle);
+        if (own != null)
+        {
+            Line($"Телеметрия / {own.Source}", Teal, true);
+            if (recipient.Self is { } sample && recipient.SelfReceivedUs is { } received)
+                Line($"Снимок получен {At(received)} · замер {At(sample.SampleUs)}", Stale(sample.SampleUs) ? Red : Muted);
+            else if (own.Telemetry) Line("Снимок ещё не получен", Muted);
+            if (!own.Telemetry) Line("Нет доступа к новым снимкам", Red);
+        }
+
+        if (recipient.Streams.IsEmpty && !recipient.Feeds.Any(f => f.Live))
+            Line("Нет доступных потоков наблюдений", Muted);
         foreach (var stream in recipient.Streams)
         {
             var portion = stream.Slice;
-            Line($"Поток   /   {portion.Source}   ·   №{portion.Sequence}   ·   {Age(portion.SampleUs)} назад",
+            Line($"Поток / {portion.Source} · №{portion.Sequence} · {Age(portion.SampleUs)} назад",
                 Stale(portion.SampleUs) ? Red : Teal, true);
-            Line($"Получено {At(stream.ReceivedUs)}   ·   Наблюдений {portion.Observations.Length}", Muted);
+            if (!recipient.Feeds.Any(f => f.Source == portion.Source && f.Live))
+                Line("Нет доступа к новым данным потока", Red);
+            Line($"Получено {At(stream.ReceivedUs)} · наблюдений {portion.Observations.Length}", Muted);
             foreach (var observation in portion.Observations) Line(Report(observation));
             if (stream.LastContact is { } c && !portion.Observations.Any(o => o.Area == c))
                 Estimate(c, stream.ContactReceivedUs!.Value);
         }
+        foreach (var feed in recipient.Feeds)
+            if (feed.Live && !recipient.Streams.Any(s => s.Slice.Source == feed.Source))
+                Line($"{feed.Source} · данные потока ещё не получены", Muted);
     }
 
     private void Marks()

@@ -11,7 +11,8 @@ public partial class Workshop
     {
         var routes = scenario.SupplyRoutes.Where(r => r.Warehouse == warehouse).ToArray();
         provisionRow = Math.Min(provisionRow, routes.Length);
-        string Mode(SupplyRoute r) => r.Carrier is { } c ? $"перевозчик «{c.Vehicle}»" : $"путь {Seconds(r.TransportUs)} с";
+        string Mode(SupplyRoute r) => r.Carrier is { } c ? $"перевозчик «{c.Vehicle}»" :
+            r.WarehouseRepairOnly ? $"только ремонт · {Seconds(r.TransportUs)} с" : $"путь {Seconds(r.TransportUs)} с";
         Labeled($"Из «{warehouse}»", Navigate("SupplyRoute", [.. routes.Select(r =>
             $"{r.Recipient} · мест {r.Slots} · {Mode(r)}"), "+ Новый маршрут"],
             provisionRow, i => provisionRow = i));
@@ -19,8 +20,10 @@ public partial class Workshop
         var available = Fleet.Union(People).Append(warehouse).Except(routes.Select(r => r.Recipient)).ToArray();
         if (current == null && available.Length == 0) { Note("Для всех получателей уже есть маршруты."); return; }
         var to = current == null ? SelectField("Получатель", available, 0) : null;
-        var source = SelectField("Доставка", ["На карте · по времени", "Вне карты · по времени", "На карте · перевозчиком"],
-            current?.Carrier != null ? 2 : current?.External == false ? 0 : 1);
+        var source = SelectField("Доставка",
+            ["На карте · по времени", "Вне карты · по времени", "На карте · перевозчиком", "На складе · только ремонт"],
+            current?.WarehouseRepairOnly == true ? 3 : current?.Carrier != null ? 2 : current?.External == false ? 0 : 1);
+        source.GetPopup().SetItemTooltip(3, "Получатель — этот же склад. Только материалы для работы «Ремонт на складе».");
         var slots = Entry("Одновременно, заявок", (current?.Slots ?? 1).ToString());
         var prep = Entry("Подготовка, с", Seconds(current?.PreparationUs ?? 1_000_000));
         var travel = Entry("Путь в одну сторону, с", Seconds(current?.TransportUs > 0 ? current.TransportUs : 1_000_000));
@@ -40,12 +43,16 @@ public partial class Workshop
         form.AddChild(help);
         void ShowMode()
         {
+            bool sameWarehouse = (current?.Recipient ?? to!.Text) == warehouse;
+            if (!sameWarehouse && source.Selected == 3) source.Select(0);
+            source.SetItemDisabled(3, !sameWarehouse);
             bool physical = source.Selected == 2;
             ((Control)travel.GetParent()).Visible = !physical;
             ((Control)carrier.GetParent()).Visible = ((Control)reach.GetParent()).Visible = help.Visible = physical;
         }
         ShowMode();
         source.ItemSelected += _ => ShowMode();
+        if (to != null) to.ItemSelected += _ => ShowMode();
         var open = Entry("Начало приёма, с", Seconds(current?.OpenUs ?? 0));
         var close = Entry("Конец приёма, с", current?.CloseUs is long end ? Seconds(end) : "");
         Note("Место занято с начала подготовки до прибытия или на время возврата. Конец приёма можно оставить пустым. Начатые поставки и возвраты продолжаются после закрытия.");
@@ -72,7 +79,8 @@ public partial class Workshop
             var route = new SupplyRoute(warehouse, recipient, source.Selected == 1,
                 Parse<int>(slots.Text, "Число заявок"), Micros(prep, "Подготовка"),
                 transport == null ? Micros(travel, "Путь") : current?.TransportUs ?? 0,
-                Micros(open, "Начало приёма"), string.IsNullOrWhiteSpace(close.Text) ? null : Micros(close, "Конец приёма"), transport);
+                Micros(open, "Начало приёма"), string.IsNullOrWhiteSpace(close.Text) ? null : Micros(close, "Конец приёма"), transport)
+                { WarehouseRepairOnly = source.Selected == 3 };
             if (route.Slots <= 0 || route.PreparationUs <= 0)
                 throw new InvalidDataException("Число заявок и время подготовки должны быть положительными.");
             if (transport == null && route.TransportUs <= 0)
@@ -81,11 +89,13 @@ public partial class Workshop
                 throw new InvalidDataException("Начало приёма от 0 с, конец позже начала.");
             var next = scenario with { SupplyRoutes = current == null ? [.. scenario.SupplyRoutes, route] :
                 scenario.SupplyRoutes.Select(r => r == current ? route : r).ToArray() };
-            if (transport != null)
+            if (transport != null || route.WarehouseRepairOnly)
                 foreach (var d in next.Deliveries.Where(d => d.Order.Warehouse == warehouse && d.Order.Recipient == recipient))
                     if (next.Stock.FirstOrDefault(i => i.Id == d.Order.Item) is not { } item ||
                         !next.Recipients(item, catalog).Contains(recipient))
-                        throw new InvalidDataException($"Заявка «{d.Order.Id}» не подходит для перевозки. Проверьте вид и массу запаса.");
+                        throw new InvalidDataException(route.WarehouseRepairOnly
+                            ? $"Заявка «{d.Order.Id}» не относится к ремонту на складе."
+                            : $"Заявка «{d.Order.Id}» не подходит для перевозки. Проверьте вид и массу запаса.");
             UpdatePlan(next);
         };
     }

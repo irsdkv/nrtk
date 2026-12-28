@@ -76,6 +76,29 @@ static class SupplyChecks
             Deliveries = [new(0, "Альфа", vehicle), new(4_000_000, "Альфа", vehicle with { Cancel = true }),
                 new(6_500_000, "Альфа", vehicle with { Id = "2" })]
         };
+        var local = new SupplyRoute("Склад", "Склад", false, 1, 1_000_000, 1_000_000);
+        var shortcut = vehicle with { Recipient = local.Warehouse };
+        var sameAddress = equipment with
+        {
+            SupplyRoutes = [local], Stock = [.. equipment.Stock, .. scenario.Stock], Deliveries = []
+        };
+        using var generic = Episode.Load(Read("catalog.json"), Scenario.Write(sameAddress));
+        generic.RequestStock("Альфа", shortcut);
+        Check.That(generic.Inventory.Requests.Length == 1, "Existing unrestricted routes retain their recipients.");
+        var bench = sameAddress with { SupplyRoutes = [local with { WarehouseRepairOnly = true }] };
+        using var limited = Episode.Load(Read("catalog.json"), Scenario.Write(bench));
+        limited.RequestStock("Альфа", shortcut);
+        limited.RequestStock("Альфа", second with { Recipient = local.Warehouse });
+        Check.That(limited.Inventory.Requests.IsEmpty && limited.View("Альфа").Stock.Destinations.IsEmpty,
+            "An internal repair handoff cannot deploy reserve equipment or move unrelated material.");
+        try
+        {
+            using var invalid = Episode.Load(Read("catalog.json"), Scenario.Write(bench with
+                { Deliveries = [new(0, "Альфа", shortcut)] }));
+            throw new Exception("A scheduled equipment order must not bypass a repair-only route.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains("Нет маршрута")) { }
+
         using var machines = Episode.Load(Read("catalog.json"), Scenario.Write(equipment));
         Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) && machines.Loose(vehicle.Item).Length == 0,
             "A stored unit and its authored generator cannot appear before actual arrival.");

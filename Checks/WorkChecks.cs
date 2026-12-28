@@ -72,7 +72,7 @@ static class WorkChecks
         var plan = s with
         {
             DurationUs = 25 * second, Stock = [s.Stock[0] with { Quantity = 2 }, s.Stock[1]],
-            SupplyRoutes = [.. s.SupplyRoutes, new(board, board, false, 1, second, second)],
+            SupplyRoutes = [.. s.SupplyRoutes, new(board, board, false, 1, second, second) { WarehouseRepairOnly = true }],
             WorkOrders = [s.WorkOrders[2], new(repair.WorkId, site, board, replacement, WorkKind.RepairStock, 3 * second, kit)],
             Deliveries = [s.Deliveries[1]]
         };

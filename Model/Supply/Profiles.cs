@@ -1,8 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public sealed record SupplyCarrier(string Vehicle, double ReachM);
 public sealed record SupplyRoute(string Warehouse, string Recipient, bool External, int Slots,
-    long PreparationUs, long TransportUs, long OpenUs = 0, long? CloseUs = null, SupplyCarrier? Carrier = null);
+    long PreparationUs, long TransportUs, long OpenUs = 0, long? CloseUs = null, SupplyCarrier? Carrier = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WarehouseRepairOnly { get; init; }
+}
 public sealed record ScheduledDelivery(long AtUs, string Author, StockOrder Order);
 public enum TripStage { Preparing, Transit, Returning }
 public sealed record Trip(StockRef Key, TripStage Stage, long? DueUs);
@@ -56,6 +62,8 @@ public sealed partial record Scenario
         {
             string to = route.Recipient;
             if (route.Warehouse != item.Warehouse || service && Alternatives(item, to).Length == 0) continue;
+            if (route.WarehouseRepairOnly && !WorkOrders.Any(w =>
+                w.Kind == WorkKind.RepairStock && w.Vehicle == to && w.Item == item.Id)) continue;
             if (route.Carrier != null && catalog.CargoKg(item) <= 0) continue;
             if (OperatorPost(item))
             {
@@ -121,6 +129,8 @@ internal sealed partial class Supply
                 !scenario.Actors.Any(a => a.Actor == r.Recipient && a.Side == board.Side) &&
                 !scenario.Vehicles.Any(v => v.Vehicle == r.Recipient && scenario.SideOf(v.Vehicle) == board.Side))
                 throw new InvalidDataException("Проверьте склад, получателя, уникальность, время и ёмкость маршрута.");
+            if (r.WarehouseRepairOnly && (r.External || r.Warehouse != r.Recipient || r.Carrier != null))
+                throw new InvalidDataException("Для складского ремонта укажите местную передачу на том же складе без перевозчика.");
             if (r.Carrier is { } c && (r.External || scenario.WarehousePoint(r.Warehouse) == null ||
                 !double.IsFinite(c.ReachM) || c.ReachM <= 0 || c.Vehicle == r.Recipient ||
                 !scenario.Vehicles.Any(v => v.Vehicle == r.Recipient && scenario.SideOf(v.Vehicle) == board.Side) ||

@@ -90,8 +90,8 @@ public partial class Workshop
                 if (options.Count != 0)
                     target.Select(current?.Kind == operation ? options.IndexOf((current.Part, current.Item)) : 0);
                 hint.Text = options.Count == 0 ? "Нужны батарея или модуль и материал в одном разделе склада." :
-                    $"Выберите мастерскую вне карты. Добавьте маршрут «{warehouse}» → «{warehouse}» для одной единицы материала. " +
-                    "Заявка резервирует повреждённый экземпляр на складе. Ремонт восстановит прочность, заряд останется прежним.";
+                    $"Выберите мастерскую вне карты. Для передачи одной единицы материала задайте маршрут «{warehouse}» → «{warehouse}» в режиме «На складе · только ремонт». " +
+                    "Заявка резервирует повреждённый экземпляр. Ремонт восстановит прочность, заряд останется прежним.";
                 return;
             }
             if (scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle.Text) is not { } unit ||

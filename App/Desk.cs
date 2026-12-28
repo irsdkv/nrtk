@@ -213,7 +213,7 @@ public partial class Battle
             UpdateList();
             return;
         }
-        int spacing = page == Page.Guide && roster.Length > 0 && Selected.Sample?.Ground != null ? 2 : 4;
+        int spacing = page == Page.Guide && (SupplyDesk || roster.Length > 0 && Selected.Sample?.Ground != null) ? 2 : 4;
         if (panel.GetThemeConstant("line_separation") != spacing)
             panel.AddThemeConstantOverride("line_separation", spacing);
         double offset = panel.GetVScrollBar().Value;
@@ -511,7 +511,10 @@ public partial class Battle
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
         else if (SupplyDesk)
-            Line(ShownTask(view.Brief)?.Text ?? "Заявки и права выдачи смотрите в разделе «Резерв» (R).");
+        {
+            SupplyGuide(view, showTask: true);
+            return;
+        }
         else if (peer && !controls)
         {
             Line("Просмотр. Право управления не подтверждено.", Muted);
@@ -535,6 +538,35 @@ public partial class Battle
             Line($"Снабжение · «{RoleSelector}» → «{supplier.Actor}» → «Резерв» (R).", Teal);
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
+
+        if (SupplyDesk) SupplyGuide(view!, showTask: false);
+    }
+
+    private void SupplyGuide(ActorView recipient, bool showTask)
+    {
+        // A reply may be for a query or retry. Only the ledger reports progress.
+        var stock = recipient.Stock;
+        var request = stock.Requests.Where(r => r.Author == recipient.Actor).MaxBy(r => r.ChangedUs);
+        var balance = request == null ? null : stock.Balances.Single(b => b.Item.Id == request.Order.Item);
+        if (!recipient.Permissions.Any(p => p.Allowed && p.Key.Actor == recipient.Actor &&
+            p.Key.Kind == PermissionKind.IssueStock && (balance == null ||
+                p.Key.Endpoint == balance.Item.Warehouse && p.Key.Scope == balance.Item.Scope)))
+            Line("Право выдачи не подтверждено.", Red);
+
+        if (request != null && balance != null)
+        {
+            var order = request.Order;
+            Line($"Учёт на {At(balance.ObservedUs)} · {order.Warehouse}", Muted);
+            Line(request.RepairSerial is { } serial ? $"{order.Item} · ремонт {serial}" :
+                $"{order.Item} · получатель {order.Recipient}");
+            Line($"{RequestStage(request, balance.Item.Kind)} · {At(request.ChangedUs)}", Teal, true);
+            if (request.ReturnFrom != null) Line("По отчёту машина ещё не выехала.");
+        }
+        if (stock.Last is { } last)
+            Line(last.ReceivedUs is { } at ? $"Последний ответ в {At(at)} · {last.Answer}" :
+                $"Запрос в {At(last.SentUs)} · ответ не получен", Muted);
+        else if (request == null && showTask)
+            Line(ShownTask(recipient.Brief)?.Text ?? "Заявки и права выдачи смотрите в разделе «Резерв» (R).");
     }
 
     private string RoleSelector => episode.PlayerSide == null ? "Представление" : "Чьи сведения";

@@ -22,6 +22,7 @@ static class FeedbackChecks
     {
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
         var source = Scenario.Read<Scenario>(Read("pass.json"));
+        Interrupted(source, Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1));
         var actor = source.Actors[0] with { Program = new("feedback", "1", External: true), ConfirmCommands = true };
         var setup = source with
         {
@@ -57,5 +58,47 @@ static class FeedbackChecks
                 loaded.EventsFor(source.Actors[1].Actor).Any(e => e.Input?.Feedback.Any(f => f.Kind == "sent") == true),
                 "History restores the exact program inputs. Built-in agents receive their own feedback too.");
         }
+    }
+
+    private static void Interrupted(Scenario source, Build build)
+    {
+        var design = AssemblyDesign.Standard();
+        design = design with { Connections = [.. design.Connections.Select(c =>
+            c.Service == Service.Power && c.To == "radio" ? c with { From = "generator" } : c)] };
+        var actor = source.Actors[0] with { Local = true, CanDrive = false, CanUsePayload = false,
+            Addresses = [new("Группа")] };
+        var reader = actor with { Actor = "Первый", Local = false, Feeds = [new(actor.Vehicle, false)], Addresses = [] };
+        var setup = source with
+        {
+            DurationUs = 4_000_000,
+            Actors = [actor, reader, reader with { Actor = "Второй" }, source.Actors[1] with { Local = true }],
+            Groups = [new("Группа", ["Первый", "Второй"])],
+            Resources = [new("air", 512)],
+            Links = [new("a", actor.Vehicle, "Первый", ["air"], 512, 0, Multicast: true),
+                new("b", actor.Vehicle, "Второй", ["air"], 512, 0, Multicast: true)],
+            Outages = [new("b", 500_000, 3_000_000)]
+        };
+        using var run = Episode.Load(Scenario.Write(new Catalog(2, [build with { Design = design }])), Scenario.Write(setup));
+        run.SendMail(actor.Actor, "Группа", "Проверка");
+        run.Advance(1);
+        using var complete = Episode.Resume(run.Snapshot());
+        complete.RunToEnd();
+        Check.That(complete.View("Первый").Inbox.Count == 1 && complete.View("Второй").Inbox.Count == 0 &&
+            complete.EventsFor(actor.Actor).Count(e => e.Kind == "sent") == 1 &&
+            complete.EventsFor(actor.Actor).All(e => e.Kind is not ("interrupted" or "lost")),
+            "Losing one remote copy does not disclose the failure or prevent a completed multicast.");
+
+        run.SetExternalPower(actor.Vehicle, false);
+        using var resumed = Episode.Resume(run.Snapshot());
+        resumed.SetExternalPower(actor.Vehicle, true);
+        resumed.RunToEnd();
+        var log = resumed.EventsFor(actor.Actor);
+        var feedback = log.Where(e => e.Input != null).SelectMany(e => e.Input!.Feedback).ToArray();
+        Check.That(log.Count(e => e.Kind == "interrupted") == 1 &&
+            log.First(e => e.Input?.NowUs == 1_000_000).Input!.Feedback.Any(f => f.Kind == "interrupted") &&
+            feedback.Select(f => f.Kind).SequenceEqual(["queued", "sending", "interrupted"]) &&
+            feedback.All(f => !f.Detail.Contains("Первый") && !f.Detail.Contains("Второй")) &&
+            resumed.View("Первый").Inbox.Count == 0 && resumed.View("Второй").Inbox.Count == 0,
+            "Local transmitter loss reaches the next decision once after resume, without names, retries or delivery.");
     }
 }

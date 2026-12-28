@@ -161,7 +161,8 @@ internal sealed partial class Transport
             if (rate == 0)
             {
                 if (expired) Log(b, "expired", "срок доставки истёк", true);
-                else Log(b, "interrupted", "передача прервана");
+                // A lost receiver or route is not a fault observed by the transmitter.
+                else Log(b, "interrupted", "передача прервана", local: status(b.Node) != TerminalState.Ready);
                 Release(i--, completed, false);
             }
             else if (rate != a.Rate)

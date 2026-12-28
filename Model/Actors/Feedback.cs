@@ -27,9 +27,9 @@ public sealed partial class Episode
             for (; through < events.Count; through++)
             {
                 var e = events[through];
-                if (e.Kind is "queued" or "sending" or "sent" or "expired" or "overflow" or "conflict" or
-                    "ack" or "unconfirmed" or "action-refused" or "compute-wait" or "control-answer" or
-                    "board-reply" or "stock-reply")
+                if (e.Kind is "queued" or "sending" or "sent" or "interrupted" or "expired" or "overflow" or
+                    "conflict" or "ack" or "unconfirmed" or "action-refused" or "compute-wait" or
+                    "control-answer" or "board-reply" or "stock-reply")
                 {
                     added ??= pending.ToBuilder();
                     added.Add(new(e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId));

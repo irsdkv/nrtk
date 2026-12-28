@@ -317,6 +317,16 @@ static class TransportChecks
             Step(6 * Second);
             Check.That(received.Contains(1) != destroyed && received.Contains(3) && !received.Contains(2),
                 "Only power loss preserves accepted relay buffers. No transit retry or free bypass.");
+            if (destroyed) continue;
+            direct = false;
+            net.TrySend(Pair(5), 1, "a", [new("b", "b")]);
+            Step(6 * Second);
+            Step(8 * Second);
+            relay = TerminalState.Offline;
+            Step(9 * Second);
+            Check.That(journal.Entries.Last() is { Kind: "interrupted", Source: "r", Audience: null } &&
+                journal.For("a").Last().Kind == "sent",
+                "A relay losing its own transmitter cannot disclose that interruption to the original sender.");
         }
     }
 }

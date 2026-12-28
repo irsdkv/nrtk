@@ -231,7 +231,7 @@ public partial class Battle
             string ceiling = sky.Clouds > 0 ? $" от {sky.CloudBaseM:0.#} м" : "";
             MapNote($"Свет {sky.Daylight:0%}  ·  Туман {sky.Fog:0%}  ·  Облака {sky.Clouds:0%}{ceiling}");
         }
-        foreach (var (pixel, height) in relief.Labels)
+        foreach (var (pixel, height) in zoom >= 2 ? relief.DetailLabels : relief.Labels)
         {
             Vector2 at = pixel * zoom - offset;
             var space = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
@@ -318,8 +318,8 @@ public partial class Battle
                     mapCanvas.DrawLine(rect.Position + new Vector2(x * 5, 15), rect.Position + new Vector2(x * 5 + 6, 2), Bronze, 1, true);
             MapText(351, top + 17, surfaces[i].Name, 15, Ink);
         }
-        MapText(42, 290, $"Горизонтали через {Relief.Interval} м. X растёт вправо, Y вниз. Высота при наведении.", 14, Ink);
-        MapText(42, 317, "Колесо или + / − меняют масштаб. Перетащите карту мышью.", 14, Ink);
+        MapText(42, 290, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
+        MapText(42, 317, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
         MapText(42, 344, "Пунктир ведёт к точке. Залитый круг — принятый маршрут.", 14, Ink);
         MapText(42, 371, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
         if (view == null)

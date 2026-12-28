@@ -3,9 +3,22 @@ using Godot;
 namespace Nrtk;
 
 // Only the ten immutable terrain plans are shared. Never cache a session overlay here.
-internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Height)> Labels)
+internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Height)> DetailLabels)
 {
-    public const int Interval = 1;
+    public const int Interval = 1, IndexInterval = 5;
+
+    public List<(Vector2 Pixel, int Height)> Labels { get; } = Spaced(DetailLabels, 158);
+
+    private static List<(Vector2 Pixel, int Height)> Spaced(
+        IEnumerable<(Vector2 Pixel, int Height)> candidates, float distance)
+    {
+        List<(Vector2 Pixel, int Height)> result = [];
+        foreach (var label in candidates)
+            if (!result.Any(l => l.Pixel.DistanceSquaredTo(label.Pixel) < distance * distance))
+                result.Add(label);
+        return result;
+    }
+
     private const int Resolution = 768;
     private static readonly Dictionary<string, Relief> maps = [];
     private static readonly Dictionary<LandmarkKind, ImageTexture> signs = [];
@@ -23,7 +36,7 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
         }
         if (size == Resolution) return map;
         float scale = size / (float)Resolution;
-        return new(map.Texture, [.. map.Labels.Select(l => (l.Pixel * scale, l.Height))]);
+        return new(map.Texture, [.. map.DetailLabels.Select(l => (l.Pixel * scale, l.Height))]);
     }
 
     private static ImageTexture TextureFrom(byte[] pixels, int size)
@@ -51,6 +64,19 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
         return result;
     }
 
+    // Pigment varies inside a surface. Only the model determines where it ends.
+    private static float Margin(SurfaceKind[] surfaces, int x, int y)
+    {
+        const int n = Resolution;
+        int i = y * n + x;
+        var surface = surfaces[i];
+        for (int d = 1; d <= 10; d++)
+            if (x >= d && surfaces[i - d] != surface || x < n - d && surfaces[i + d] != surface ||
+                y >= d && surfaces[i - d * n] != surface || y < n - d && surfaces[i + d * n] != surface)
+                return (11 - d) / 10f;
+        return 0;
+    }
+
     private static byte[] Raster(Terrain ground, List<(Vector2 Pixel, int Height)> labels)
     {
         const int n = Resolution;
@@ -63,6 +89,18 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
 
         var pixels = new byte[n * n * 4];
         var grain = new Random(132);
+        const int grainSize = 6, stride = n / grainSize + 1;
+        var brush = new Random(531);
+        var dye = new float[stride * stride];
+        for (int i = 0; i < dye.Length; i++) dye[i] = brush.NextSingle() - .5f;
+        float Wash(int x, int y, int size)
+        {
+            int i = (y / size) * stride + x / size;
+            float u = (x % size) / (float)size, v = (y % size) / (float)size;
+            return Mathf.Lerp(Mathf.Lerp(dye[i], dye[i + 1], u), Mathf.Lerp(dye[i + stride], dye[i + stride + 1], u), v);
+        }
+
+        List<(Vector2 Pixel, int Height)> candidates = [];
         Color low = new("efe4c2"), high = new("d8c695"), contour = new("996332");
         Color grove = new("a9bc8d"), pine = new("3d6748"), gravel = new("b28a54");
         Color water = new("82bcb9"), bank = new("437679"), gap = new("63554a");
@@ -77,7 +115,7 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
             float dy = y < n - 1 ? heights[i + n] - h : h - heights[i - n];
             float slope = MathF.Sqrt(dx * dx + dy * dy);
             int level = (int)MathF.Round(h / Interval) * Interval;
-            bool major = level % 5 == 0;
+            bool major = level % IndexInterval == 0;
             float line = level == 0 || slope < 1e-6f ? 0 :
                 Math.Clamp((major ? 1.65f : 1.05f) - Math.Abs(h - level) / slope, 0, 1);
             float shade = (dx + dy) / (float)step * .12f;
@@ -90,7 +128,9 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
             switch (surface)
             {
                 case SurfaceKind.Forest:
-                    tint = tint.Lerp(grove, .78f);
+                    float shadeOfGreen = Wash(x, y, 24) + .55f * Wash(x, y, grainSize);
+                    tint = tint.Lerp(grove, .9f).Lerp(pine, .16f + .32f * shadeOfGreen);
+                    tint = tint.Lerp(low, Margin(surfaces, x, y) * (.32f - .39f * shadeOfGreen));
                     if (edge && (x + y) % 6 < 3) tint = pine;
                     strength *= .68f;
                     break;
@@ -103,8 +143,13 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
                     shade *= .3f;
                     break;
                 case SurfaceKind.Water:
-                    tint = edge ? bank : (y % 13 == 0 && (x + y * 3) % 37 < 11
-                        ? water.Lightened(.29f) : water);
+                    float ripple = Wash(x, y, grainSize);
+                    float current = Wash(x, y, 18) + .55f * ripple;
+                    tint = water.Lerp(bank, .24f + .28f * current);
+                    float coast = Margin(surfaces, x, y);
+                    tint = tint.Lerp(low, coast * (.32f - .4f * current));
+                    if (edge) tint = bank;
+                    else if ((y + (int)(ripple * 4)) % 8 == 0 && current > .09f) tint = tint.Lightened(.32f);
                     strength *= .27f;
                     shade *= .4f;
                     break;
@@ -120,10 +165,12 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
                 y % 6 != 0 || surface != SurfaceKind.Soil) continue;
             Vector2 at = new(x + .5f, y + .5f);
             Point p = new(at.X * step, at.Y * step);
-            if (!labels.Any(l => l.Pixel.DistanceSquaredTo(at) < 125 * 125) &&
-                !ground.Obstacles.Any(b => b.Center.DistanceTo(p) < b.Radius + 17 * step))
-                labels.Add((at, level));
+            if (!ground.Obstacles.Any(b => b.Center.DistanceTo(p) < b.Radius + 17 * step))
+                candidates.Add((at, level));
         }
+        // Give index contours and peaks first choice of space at either scale.
+        labels.AddRange(Spaced(candidates.OrderByDescending(l => l.Height % IndexInterval == 0)
+            .ThenByDescending(l => l.Height), 94));
 
         // Small, scattered conifers are the forest fill, not individual obstacles.
         for (int y = 0; y < n; y += 14)

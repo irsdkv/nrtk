@@ -291,7 +291,7 @@ public partial class Workshop : Control
         }
         catch (Exception error) when (error is ArgumentException or InvalidDataException)
         {
-            Say($"Версию пока нельзя сохранить. {error.Message}", true);
+            Say($"Версию пока нельзя сохранить. {error.Message}", true, untilEdit: true);
             return;
         }
 
@@ -299,7 +299,7 @@ public partial class Workshop : Control
         result += " Бой проверим в «Подготовке».";
         var notes = WorkshopNotes(report.Problem == null ? report : WorkshopAssessment.Inspect(candidate)).ToArray();
         string more = notes.Length > 1 ? $"  Ещё в подсказке · {notes.Length - 1}" : "";
-        Say(notes.Length == 0 ? result : $"{result}\n{notes[0]}{more}");
+        Say(notes.Length == 0 ? result : $"{result}\n{notes[0]}{more}", untilEdit: true);
         message.TooltipText = string.Join("\n", notes.Prepend(result).Append(
             "Здесь учтены штатные запасы. Размещение, связь и снабжение проверяются при открытии боя."));
     }
@@ -341,8 +341,17 @@ public partial class Workshop : Control
         }
     }
 
-    private void Say(string text, bool error = false)
+    private bool clearMessageOnEdit;
+
+    private void CopyEdited()
     {
+        if (clearMessageOnEdit) Guide();
+        RefreshCopy();
+    }
+
+    private void Say(string text, bool error = false, bool untilEdit = false)
+    {
+        clearMessageOnEdit = untilEdit;
         message.AddThemeColorOverride("font_color", error ? Red : Teal);
         message.Text = error ? WorkshopNames.Reason(Design, text) : text;
         message.TooltipText = message.Text;

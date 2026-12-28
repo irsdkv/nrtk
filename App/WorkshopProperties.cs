@@ -87,7 +87,7 @@ public partial class Workshop
         if (dirty) return;
         apply.Text += "   •";
         dirty = true;
-        RefreshCopy();
+        CopyEdited();
     }
 
     private void Apply()

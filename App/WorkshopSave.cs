@@ -82,8 +82,20 @@ public partial class Workshop
             AssignPublished(baseline);
             return;
         }
-        var next = Candidate();
-        if (!ready)
+        Build next;
+        Catalog? updated;
+        try
+        {
+            next = Candidate();
+            updated = ready ? versions.Publish(next) : null;
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException)
+        {
+            Say(LocalFile.Explain(error), true, untilEdit: true);
+            return;
+        }
+
+        if (updated == null)
         {
             void WriteDraft() => Store(drafts with { Builds = [.. drafts.Builds.Where(b => b.Id != next.Id), next] }, false);
             if (drafts.Builds.Any(b => b.Id == next.Id))
@@ -94,11 +106,11 @@ public partial class Workshop
             return;
         }
 
-        var updated = versions.Publish(next);
         string text = next.Version == 1 ? "В каталоге появится новая серия." : "Прежние версии останутся в каталоге.";
         text += TargetCaption is { } target
-            ? $" Назначение для «{target}» подтвердите отдельно. При отмене назначения версия останется в каталоге."
-            : " Выберите машину из подготовки и подтвердите замену отдельно. При отмене версия останется в каталоге.";
+            ? $" Назначение для «{target}» подтвердите отдельно."
+            : " Выберите машину из подготовки и подтвердите замену отдельно.";
+        text += " Если отменить назначение, версия останется в каталоге.";
         if (personalSeries != null && next.Id == draft.Id)
             text = $"Вы продолжите серию «{draft.Id}». Для личной серии укажите имя «{personalSeries}». " + text;
         ConfirmCopy("КАТАЛОГ   /   МОИ ВЕРСИИ", $"Сохранить версию {next.Version} сборки «{next.Id}»?", text,
@@ -123,7 +135,7 @@ public partial class Workshop
         Overview();
         view.Present(draft, selected);
         Say(ready ? $"Версия «{Caption(draft)}» сохранена в разделе «Мои версии». Сохранение не меняет машину. Для замены нажмите «Назначить в. {draft.Version}» и подтвердите выбор." :
-            $"Черновик «{draft.Id}» сохранён. Для доработки откройте «Каталог» → «Черновики». Для боя нужна версия.");
+            $"Черновик «{draft.Id}» сохранён. Для доработки откройте «Каталог» → «Черновики». Для боя нужна версия.", untilEdit: true);
         if (assign) AssignPublished(versions.Builds[^1]);
     }
 

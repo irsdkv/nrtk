@@ -51,7 +51,7 @@ public partial class Workshop
         title.AddThemeColorOverride("font_uneditable_color", Ink);
         title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
         title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
-        title.TextChanged += _ => RefreshCopy();
+        title.TextChanged += _ => CopyEdited();
         Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 84, 145, 41);
         Place(BenchButton("Проверить", Check), 590, 84, 98, 41);
         Place(BenchButton("В черновики", () => Save(false)), 696, 84, 115, 41).TooltipText =

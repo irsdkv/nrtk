@@ -37,14 +37,12 @@ public partial class Workshop
                     $"К концу минуты она должна быть в зоне с рабочей нагрузкой.\n{role} «{helper.Actor}» (Page Down).";
                 if (helper.CanDrive && functions.FirstOrDefault(f => f.Function == FunctionKind.Drive)?.Problem is { } drive)
                     roles += $" Привод на старте · {drive}.";
+                var sensors = functions.Where(f => f.Function == FunctionKind.Camera).ToArray();
+                if (sensors.All(s => s.Problem != null) && sensors.FirstOrDefault()?.Problem is { } issue)
+                    roles += $" Датчики на старте недоступны · {issue}.";
                 if (lead.Feeds.Any(f => f.Source == helper.Vehicle && f.Live))
-                {
-                    var sensors = functions.Where(f => f.Function == FunctionKind.Camera).ToArray();
-                    if (sensors.All(s => s.Problem != null) && sensors.FirstOrDefault()?.Problem is { } issue)
-                        roles += $" Датчики на старте недоступны · {issue}.";
                     roles += $"\n\n«{lead.Actor}» → «Сообщения». «Снимок получен» — телеметрия машины «{lead.Vehicle}». " +
                         $"Если появится «Поток / {helper.Vehicle}», проверьте время получения и число наблюдений. Их может быть 0.";
-                }
                 summary.Text = $"{roles}\n\n«{helper.Vehicle}» · {AssignmentCaption(build)}\n{trial.Brief}\n\n" +
                     "Подготовка не запускает бой. Предыдущий план можно вернуть отменой правки.";
                 summary.ScrollToLine(0);

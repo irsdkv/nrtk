@@ -116,14 +116,19 @@ public partial class Battle : Control
             var actor = scenario.Actors[i];
             if (selected.TryGetValue(actor.Actor, out var path))
             {
-                var spec = await LocalProgram.ProbeAsync(path, actor.Role, token);
-                scenario.Actors[i] = actor with { Program = spec };
+                var (spec, digest) = await LocalProgram.ProbeAsync(path, actor.Role, token);
+                scenario.Actors[i] = actor with
+                {
+                    Program = spec,
+                    OpponentFileSha256 = scenario.PlayerSide != null && actor.Side != scenario.PlayerSide ? digest : null
+                };
             }
         }
         var next = Episode.Load(catalogJson, Scenario.Write(scenario), cutReturnUs);
         try
         {
-            var prepared = await LocalProgram.PrepareAsync(next.Scenario.Actors, selected, next.Cycle.Memory, token);
+            var prepared = next.Finished ? [] :
+                await LocalProgram.PrepareAsync(next.Scenario.Actors, selected, next.Cycle.Memory, token);
             token.ThrowIfCancellationRequested();
             Install(next, prepared);
         }
@@ -252,7 +257,7 @@ public partial class Battle : Control
         {
             try
             {
-                Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)));
+                if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
                 Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
             }
             catch (Exception error)

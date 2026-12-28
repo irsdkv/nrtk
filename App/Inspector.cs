@@ -187,7 +187,11 @@ public partial class Battle
 
     private void Play()
     {
-        if (episode.Finished) Restart();
+        if (episode.Finished)
+        {
+            Restart();
+            if (episode.Finished) return;
+        }
         if (NeedsProgram)
         {
             ShowSession();
@@ -217,8 +221,14 @@ public partial class Battle
 
     private void Restart() => ConfirmReplacement(() => Open(episode.Restart(), actor: view?.Actor));
 
-    private void Open(Episode next, Dictionary<string, LocalProgram>? prepared = null, string? actor = null)
+    private bool Open(Episode next, Dictionary<string, LocalProgram>? prepared = null, string? actor = null)
     {
+        if (!next.Finished && next.UnverifiedOpponent)
+        {
+            next.Dispose();
+            ExplainNavigation("Нельзя проверить исходную программу другой стороны. Подготовьте новый бой.");
+            return false;
+        }
         next.Paused = true;
         if (episode == null)
         {
@@ -236,6 +246,7 @@ public partial class Battle
             ResetFeed();
         }
         ReturnToMap();
+        return true;
     }
 
     private void ChangeRole(int index)

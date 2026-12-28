@@ -74,8 +74,7 @@ public partial class Battle
         var statuses = cycle.Status;
         bool Pending(ActorProfile profile) => cycle.TechnicalPause &&
             statuses.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
-        // Recovery identifies programs by the user's session access. A player
-        // may restore an opponent's process through an anonymous slot only.
+        // A hidden slot allows reapproval of its original file or retry of a bound program.
         var actors = episode.Scenario.Actors.Where(a => VisibleToUser(a) || Missing(a) || Pending(a)).ToArray();
         ShowSheet("Сеанс   /   Программы и восстановление");
         view = null;
@@ -112,11 +111,12 @@ public partial class Battle
             Name = "ProgramSlot", FitToLongestItem = false, ClipText = true
         }, x, 155, width, 42);
         Paint(choice, Ink, Colors.White);
-        var external = episode.Scenario.Actors.Where(a => a.Program.External).ToArray();
+        int anonymous = 0;
         foreach (var actor in actors)
         {
-            string name = VisibleToUser(actor) ? actor.Actor : $"Внешняя программа {Array.IndexOf(external, actor) + 1}";
-            choice.AddItem($"{name}   /   {actor.Program.Id} · в. {actor.Program.Version}");
+            choice.AddItem(VisibleToUser(actor)
+                ? $"{actor.Actor}   /   {actor.Program.Id} · в. {actor.Program.Version}"
+                : $"Программа другой стороны {++anonymous}");
         }
         int focus = Array.FindIndex(actors, a => Missing(a) || Pending(a));
         if (focus < 0) focus = Array.FindIndex(actors, a => a.Actor == selectedActor);
@@ -167,7 +167,8 @@ public partial class Battle
         choice.ItemSelected += _ => { path.Clear(); result.Text = ""; };
         retry.Pressed += () =>
         {
-            if (cycle.Retry(actors[choice.Selected].Actor))
+            var actor = actors[choice.Selected];
+            if (checking == null && !Missing(actor) && cycle.Retry(actor.Actor))
             {
                 result.AddThemeColorOverride("font_color", Teal);
                 result.Text = "Повторный вызов отправлен. Бой на паузе.";
@@ -176,6 +177,7 @@ public partial class Battle
         connect.Pressed += async () =>
         {
             var actor = actors[choice.Selected];
+            if (checking != null || !episode.CanBind(actor.Actor)) return;
             using var token = checking = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             result.AddThemeColorOverride("font_color", Teal);
             result.Text = "Проверяем программу и восстановление памяти…";
@@ -184,7 +186,7 @@ public partial class Battle
             try
             {
                 next = await LocalProgram.OpenAsync(path.Text, actor, cycle.Memory(actor.Actor), token.Token);
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 episode.Bind(actor.Actor, next);
                 if (programs.Remove(actor.Actor, out var previous)) previous.Dispose();
                 programs[actor.Actor] = next;
@@ -195,9 +197,10 @@ public partial class Battle
             }
             catch (Exception error)
             {
-                if (token.IsCancellationRequested) return;
+                if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 result.AddThemeColorOverride("font_color", Red);
-                result.Text = VisibleToUser(actor) ? error.Message : "Не удалось подключить программу. Проверьте файл и версию.";
+                result.Text = VisibleToUser(actor) ? error.Message :
+                    "Не удалось подключить программу. Выберите исходный файл без изменений.";
             }
             finally
             {
@@ -215,13 +218,15 @@ public partial class Battle
             bool disabled = checking != null || episode.Finished;
             choice.Disabled = checking != null;
             retry.Disabled = disabled || !pending || Missing(actor);
-            path.Editable = !disabled && actor.Program.External && (!cycle.Opened || pending);
+            path.Editable = !disabled && episode.CanBind(actor.Actor);
             browse.Disabled = !path.Editable;
             connect.Disabled = !path.Editable || string.IsNullOrWhiteSpace(path.Text);
-            detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён." : Missing(actor) ? "Для продолжения выберите доверенный файл."
+            detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён."
+                : Missing(actor) && !VisibleToUser(actor) ? "Для продолжения нужен исходный файл без изменений. Подтвердите доверие повторно."
+                : Missing(actor) ? "Для продолжения выберите доверенный файл."
                 : call == null ? "Открытого вызова нет."
                 : call.Error != null ? $"Сбой программы · {(VisibleToUser(actor) ? call.Error : "ошибка вызова")}"
-                : !VisibleToUser(actor) ? "Восстановление программы"
+                : !VisibleToUser(actor) ? (pending ? "Можно повторить вызов без замены программы." : "Программа подключена.")
                 : $"Цикл {call.Id.Cycle} · попытка {call.Id.Attempt} · " +
                     (call.Ready ? "ответ получен и удержан" : "ожидается ответ");
         };

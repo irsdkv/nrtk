@@ -27,12 +27,26 @@ public sealed partial class Episode
     private readonly Dictionary<string, IActorProgram> programs = [];
     public DecisionCycle Cycle { get; }
 
-    // Loading a checkpoint does not execute anything named by the file.
+    public bool UnverifiedOpponent => actors.Values.Any(a => a.Program.External && Opponent(a) &&
+        (a.OpponentFileSha256 is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)));
+
+    private bool Opponent(ActorProfile actor) => PlayerSide != null && PlayerSide != actor.Side;
+
+    public bool CanBind(string actor)
+    {
+        var profile = Actor(actor);
+        if (Finished || !profile.Program.External) return false;
+        if (Opponent(profile) && (programs.ContainsKey(actor) || UnverifiedOpponent)) return false;
+        return !Cycle.Opened || Cycle.TechnicalPause && Cycle.Status.Any(s => s.Id.Actor == actor && !s.Ready);
+    }
+
+    // A player may reapprove the original opponent after loading, never replace it.
     public void Bind(string actor, IActorProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
-        if (!Actor(actor).Program.External || Cycle.Opened && !Cycle.TechnicalPause)
-            throw new InvalidOperationException("Нельзя заменить программу во время решения.");
+        var profile = Actor(actor);
+        if (!CanBind(actor) || Opponent(profile) && profile.OpponentFileSha256 != program.FileSha256)
+            throw new InvalidOperationException("Подключение этой программы недоступно.");
         programs[actor] = program;
     }
 

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -15,6 +16,7 @@ public sealed class LocalProgram : IActorProgram, IDisposable
     private readonly CancellationTokenRegistration owner;
     private readonly SemaphoreSlim gate = new(1);
     private Connection? connection;
+    public string? FileSha256 { get; private set; }
 
     private LocalProgram(string executable, ActorProfile actor, CancellationToken token)
     {
@@ -25,11 +27,21 @@ public sealed class LocalProgram : IActorProgram, IDisposable
         owner = token.Register(closed.Cancel);
     }
 
-    public static Task<ProgramSpec> ProbeAsync(string executable, ActorRole role, CancellationToken token = default) =>
+    private static string Digest(string executable)
+    {
+        if (!Path.IsPathFullyQualified(executable) || !File.Exists(executable))
+            throw new InvalidDataException("Укажите полный путь к исполняемому файлу программы.");
+        using var file = File.OpenRead(executable);
+        return Convert.ToHexString(SHA256.HashData(file));
+    }
+
+    public static Task<(ProgramSpec Spec, string FileSha256)> ProbeAsync(string executable, ActorRole role,
+        CancellationToken token = default) =>
         Task.Run(async () =>
         {
+            string digest = Digest(executable);
             using var probe = new Connection(executable, token);
-            return await probe.Initialize(role, token);
+            return (await probe.Initialize(role, token), digest);
         }, token);
 
     public static Task<LocalProgram> OpenAsync(string executable, ActorProfile actor, string? memory,
@@ -81,6 +93,14 @@ public sealed class LocalProgram : IActorProgram, IDisposable
         Connection? pipe = null;
         try
         {
+            // Recheck on every process launch, including reconnects after a failed attempt.
+            if (actor.OpponentFileSha256 is { } original)
+            {
+                string actual = Digest(executable);
+                if (actual != original)
+                    throw new InvalidDataException("Выберите исходный файл программы без изменений.");
+                FileSha256 = actual;
+            }
             pipe = new Connection(executable, closed.Token);
             await pipe.Initialize(actor.Role, token, actor.Program, memory);
             return pipe;

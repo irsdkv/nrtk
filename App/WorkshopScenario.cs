@@ -266,7 +266,12 @@ public partial class Workshop
         foreach (var item in scenario.Stock)
             if (item.Kind == StockKind.Module && item.Spare is { EnergyUj: > 0 } spare && !sources.ContainsKey(spare.Model))
                 throw new InvalidDataException($"«{item.Id}» · нет сборки для модуля с энергией. Верните версию сборки или замените модуль в «Склад и резерв».");
-        return Episode.Load(Scenario.Write(catalog), Scenario.Write(scenario), cutReturnUs);
+        var actors = scenario.Actors.Select(a => a with
+        {
+            OpponentFileSha256 = scenario.PlayerSide != null && a.Side != scenario.PlayerSide &&
+                trusted.TryGetValue(a.Actor, out var file) ? file.FileSha256 : null
+        }).ToArray();
+        return Episode.Load(Scenario.Write(catalog), Scenario.Write(scenario with { Actors = actors }), cutReturnUs);
     }
 
     private void Alert(string text, bool error = false)

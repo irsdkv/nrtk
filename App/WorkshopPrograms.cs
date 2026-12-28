@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Workshop
 {
     // Authority to execute a file belongs to the current editor session, never to a serialized plan.
-    private readonly Dictionary<string, (ActorRole Role, ProgramSpec Program, string Path)> trusted = [];
+    private readonly Dictionary<string, (ActorRole Role, ProgramSpec Program, string Path, string FileSha256)> trusted = [];
     private CancellationTokenSource? preflight;
 
     private void ProgramForm(ActorProfile actor)
@@ -62,11 +62,11 @@ public partial class Workshop
             string file = path.Text;
             CheckPrograms(async token =>
             {
-                var offered = await LocalProgram.ProbeAsync(file, actor.Role, token);
+                var (offered, digest) = await LocalProgram.ProbeAsync(file, actor.Role, token);
                 token.ThrowIfCancellationRequested();
                 if (actor.Side == scenario.PlayerSide && !offered.AcceptsText)
                     throw new InvalidDataException($"Программа «{offered.Id}» не поддерживает текст, необходимый игроку.");
-                trusted[actor.Actor] = (actor.Role, offered, file);
+                trusted[actor.Actor] = (actor.Role, offered, file, digest);
                 UpdatePlan(WithActor(actor with { Program = offered }), approvedActor: actor.Actor);
             });
         }, Teal, true));

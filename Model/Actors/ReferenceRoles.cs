@@ -105,7 +105,8 @@ public sealed partial class ReferenceProgram
                 if (stock.Spare is { } spare && (spare.Durability == 0 || spare.OutageUntilUs > view.NowUs)) continue;
                 var route = view.Stock.Destinations.FirstOrDefault(d => d.Item == stock.Id);
                 if (route == null) continue;
-                var order = new StockOrder($"{view.Actor} · {item.Id}", stock.Warehouse, stock.Id, route.Recipient);
+                var order = new StockOrder($"{view.Actor} · {item.Id}", stock.Warehouse, stock.Id, route.Recipient)
+                    { WorkId = route.WorkId };
                 actions.Add(new() { Stock = order });
                 answer = "Запрос выдачи подготовлен. Ожидается подтверждение склада.";
                 break;

@@ -18,15 +18,37 @@ public sealed partial record Scenario
         return terminal?.Station is { Position: var p } ? new(p.X, p.Y) : null;
     }
 
+    // Equipment has an ordered intake plan. A kit or spare pays for one selected job.
+    internal WorkOrder[] Alternatives(StockItem item, string recipient) => item.Kind == StockKind.Equipment
+        ? [] : [.. WorkOrders.Where(w => w.Item == item.Id && w.Vehicle == recipient)];
+
+    public IEnumerable<StockDestination> WorkDestinations(StockItem item, string recipient, Catalog catalog,
+        bool showSingle = false)
+    {
+        var options = Alternatives(item, recipient);
+        if (options.Length == 0 || options.Length == 1 && !showSingle)
+        {
+            yield return new(item.Id, recipient);
+            yield break;
+        }
+        var placement = Vehicles.Single(v => v.Vehicle == recipient);
+        var build = catalog.Builds.FirstOrDefault(b => b.Id == placement.BuildId && b.Version == placement.Version);
+        foreach (var w in options)
+        {
+            var name = build?.Design.Parts.FirstOrDefault(p => p.Id == w.Part)?.Profile.Name;
+            yield return new(item.Id, recipient, w.Id, WorkOrder.Label(w.Kind) + (name == null ? "" : $" · {name}"));
+        }
+    }
+
     // The editor and the warehouse use the same pinned equipment profiles.
     // Damage and free capacity are checked later, at physical handover.
     public IEnumerable<string> Recipients(StockItem item, Catalog catalog)
     {
+        bool service = item.Kind != StockKind.Equipment && WorkOrders.Any(w => w.Item == item.Id);
         foreach (var route in SupplyRoutes)
         {
             string to = route.Recipient;
-            if (route.Warehouse != item.Warehouse || item.Kind != StockKind.Equipment &&
-                WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != to)) continue;
+            if (route.Warehouse != item.Warehouse || service && Alternatives(item, to).Length == 0) continue;
             if (route.Carrier != null && catalog.CargoKg(item) <= 0) continue;
             if (OperatorPost(item))
             {
@@ -61,6 +83,10 @@ internal sealed partial class Supply
         var item = scenario.Stock.FirstOrDefault(i => i.Id == order.Item && i.Warehouse == order.Warehouse);
         if (item == null || !scenario.Recipients(item, catalog).Contains(order.Recipient))
             return "Нет маршрута для этого ресурса и получателя";
+        var options = scenario.Alternatives(item, order.Recipient);
+        if (order.WorkId == null && options.Length > 1) return "Выберите работу для этой поставки";
+        if (order.WorkId != null && !options.Any(w => w.Id == order.WorkId))
+            return "Этот запас не подходит для выбранной работы или машины";
         return null;
     }
 
@@ -96,10 +122,12 @@ internal sealed partial class Supply
         foreach (var d in scenario.Deliveries)
         {
             if (d?.Order is not { } order || string.IsNullOrWhiteSpace(order.Id) ||
-                d.AtUs < 0 || order.Quantity <= 0 || Check(scenario, order, catalog) != null ||
+                d.AtUs < 0 || order.Quantity <= 0 ||
                 !scenario.Actors.Any(a => a.Actor == d.Author &&
                     scenario.Boards.Any(b => b.Address == order.Warehouse && b.Side == a.Side)))
                 throw new InvalidDataException("Проверьте время, автора, ресурс и маршрут поставки по расписанию.");
+            if (Check(scenario, order, catalog) is { } problem)
+                throw new InvalidDataException($"Заявка «{order.Id}» · {problem}");
         }
     }
 }

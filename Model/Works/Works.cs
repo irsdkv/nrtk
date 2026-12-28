@@ -23,9 +23,13 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
     }
 
     // Only the next operation enters the queue, in declaration order for this particular shipment.
-    private WorkOrder? NextStep(string item, WorkOrder? previous)
+    private WorkOrder? NextStep(StockOrder order, WorkOrder? previous)
     {
-        var steps = scenario.WorkOrders.Where(w => w.Item == item);
+        var item = stock.Item(order.Item);
+        if (item.Kind != StockKind.Equipment)
+            return previous == null ? scenario.Alternatives(item, order.Recipient)
+                .SingleOrDefault(w => order.WorkId == null || order.WorkId == w.Id) : null;
+        var steps = scenario.WorkOrders.Where(w => w.Item == order.Item);
         if (previous != null) steps = steps.SkipWhile(w => w != previous).Skip(1);
         return steps.FirstOrDefault();
     }
@@ -34,7 +38,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
 
     private bool Enqueue(StockRef key, WorkOrder? previous)
     {
-        var order = NextStep(stock.Find(key)!.Order.Item, previous);
+        var order = NextStep(stock.Find(key)!.Order, previous);
         if (order == null) return false;
         jobs.Add(new(order, key, WorkStage.Waiting, now()));
         return true;
@@ -191,7 +195,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 var prior = last.GetValueOrDefault(key);
                 if (w.Item == null || stock.Find(key) is not { } delivery || delivery.Order.Item != w.Item ||
                     delivery.Stage is StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Cancelled ||
-                    NextStep(w.Item, prior?.Order) != w ||
+                    NextStep(delivery.Order, prior?.Order) != w ||
                     prior != null && (prior.Stage != WorkStage.Completed || prior.EndUs != j.QueuedUs)) throw Invalid();
                 last[key] = j;
             }
@@ -228,14 +232,14 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         foreach (var r in stock.Requests)
         {
             var j = last.GetValueOrDefault(r.Order.Key);
-            var firstStep = NextStep(r.Order.Item, null);
+            var firstStep = NextStep(r.Order, null);
             if (firstStep == null) continue;
             if (r.Stage == StockStage.Arrived && j?.Stage is not (WorkStage.Waiting or WorkStage.Working) ||
-                j?.Stage == WorkStage.Completed && NextStep(r.Order.Item, j.Order) != null) throw Invalid();
+                j?.Stage == WorkStage.Completed && NextStep(r.Order, j.Order) != null) throw Invalid();
             // A previous single charge can have ended as cancelled when a full battery was fitted.
             if (r.Stage == StockStage.Ready && stock.Item(r.Order.Item).Kind == StockKind.Equipment &&
                 j?.Stage != WorkStage.Completed && !(j is { Order.Kind: WorkKind.Charge, PreviousWorker: not null } &&
-                    firstStep == j.Order && NextStep(r.Order.Item, j.Order) == null)) throw Invalid();
+                    firstStep == j.Order && NextStep(r.Order, j.Order) == null)) throw Invalid();
         }
         if (workers.Count > 0 || initial.Count != scenario.WorkOrders.Count(w => w.Item == null) ||
             sites.Values.Any(s => jobs.Count(j => j.Stage == WorkStage.Working && j.Order.Site == s.Id) > s.Slots))

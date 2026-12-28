@@ -47,7 +47,8 @@ public partial class Workshop
     {
         var schedule = scenario.Deliveries.Where(d => d.Order.Warehouse == warehouse).ToArray();
         string Label(ScheduledDelivery d) =>
-            $"{Seconds(d.AtUs)} с · {(d.Order.Cancel ? "отмена · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}";
+            $"{Seconds(d.AtUs)} с · {(d.Order.Cancel ? "отмена · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
+            (d.Order.WorkId == null ? "" : $" · {d.Order.WorkId}");
         provisionRow = Math.Min(provisionRow, schedule.Length + 1);
         Labeled($"Расписание · {warehouse}", Navigate("Schedule",
             [.. schedule.Select(Label), "+ Поставка", "+ Отмена или возврат"], provisionRow, i => provisionRow = i));
@@ -66,7 +67,9 @@ public partial class Workshop
         var targets = (from item in scenario.Stock
                        where item.Warehouse == warehouse
                        from recipient in scenario.Recipients(item, catalog)
-                       select (Item: item, Recipient: recipient)).ToArray();
+                       from option in scenario.WorkDestinations(item, recipient, catalog,
+                           order?.WorkId != null && order.Item == item.Id && order.Recipient == recipient)
+                       select (Item: item, Target: option)).ToArray();
         if (targets.Length == 0) { Note("Укажите запас и маршрут к подходящему получателю."); return; }
 
         Func<StockOrder> readOrder;
@@ -82,21 +85,22 @@ public partial class Workshop
         else
         {
             var name = Entry("Название заявки", order?.Id ?? "");
-            var target = SelectField("Позиция → получатель", targets.Select(t =>
-                $"{t.Item.Id} · {t.Item.Quantity} {t.Item.Unit} → {t.Recipient}"),
-                order == null ? 0 : Array.FindIndex(targets, t => t.Item.Id == order.Item && t.Recipient == order.Recipient));
+            var target = SelectField("Позиция → получатель и работа", targets.Select(t =>
+                $"{t.Item.Id} · {t.Item.Quantity} {t.Item.Unit} → {t.Target.Label}"),
+                order == null ? 0 : Array.FindIndex(targets, t => t.Item.Id == order.Item &&
+                    t.Target.Recipient == order.Recipient && t.Target.WorkId == order.WorkId));
             var quantity = Entry("Количество к выдаче", (order?.Quantity ?? 1).ToString());
-            if (target.Selected < 0) Note("Маршрут больше не подходит. Проверьте работы и сборку получателя.");
+            if (target.Selected < 0) Note("Уточните получателя и работу для этой поставки.");
             readOrder = () =>
             {
                 if (target.Selected < 0) throw new InvalidDataException("Выберите позицию и получателя.");
-                var (item, recipient) = targets[target.Selected];
+                var (item, choice) = targets[target.Selected];
                 int amount = Parse<int>(quantity.Text, "Количество");
                 if (amount <= 0) throw new InvalidDataException("Укажите положительное количество.");
                 string id = name.Text.Trim();
                 if (id == "" || schedule.Any(d => !ReferenceEquals(d, current) && !d.Order.Cancel && d.Order.Id == id))
                     throw new InvalidDataException("Введите свободное название заявки на этом складе.");
-                var next = new StockOrder(id, warehouse, item.Id, recipient, amount);
+                var next = new StockOrder(id, warehouse, item.Id, choice.Recipient, amount) { WorkId = choice.WorkId };
                 if (linked && next != order) throw new InvalidDataException("Сначала удалите отмену или возврат по этой заявке.");
                 return next;
             };

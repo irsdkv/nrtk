@@ -67,6 +67,50 @@ static class WorkChecks
             settled.Machines.Single(m => m.Vehicle == other).Camera,
             "A single swap restores power and returns the original damaged cell unchanged.");
 
+        // One kit can serve different jobs, but each shipment funds only its selected repair.
+        var repairs = s with
+        {
+            Vehicles = [s.Vehicles[0] with { Conditions = [new("camera", 0), new("drive", 0)] }, .. s.Vehicles.Skip(1)],
+            WorkOrders = [s.WorkOrders[1], new("Ходовая", site, v, "drive", WorkKind.Repair, 2 * second, kit),
+                new("Ячейка", site, other, battery, WorkKind.Repair, 2 * second, kit)],
+            Deliveries = []
+        };
+        using var choose = Episode.Load(catalog, Scenario.Write(repairs));
+        var options = choose.View(actor).Stock.Destinations.Where(d => d.Item == kit).ToArray();
+        Check.That(options.Select(d => d.WorkId).SequenceEqual(["Ремонт", "Ходовая", null]) &&
+            options[2].Recipient == other, "Only an ambiguous recipient needs an explicit work choice.");
+        var issue = s.Deliveries[0].Order;
+        var supplier = choose.View(actor) with
+        {
+            Brief = Organization.Initial(s.Actors[0] with { Role = ActorRole.Supply, Charter = "" }),
+            Addresses = [new("Пост")], Inbox = [new(1, "Пост", 0, 0, "Заявка на снабжение", null)]
+        };
+        var scripted = new ReferenceProgram().DecideAsync(new(default, supplier, "{}"), default).Result;
+        Check.That(scripted.Actions.Any(a => a.Stock is { Recipient: v, WorkId: "Ремонт" }),
+            "The supplier sends the actual recipient and work choice from its own report.");
+        try
+        {
+            using var invalid = Episode.Load(catalog, Scenario.Write(repairs with { Deliveries = [s.Deliveries[0]] }));
+            throw new Exception("An ambiguous scheduled repair cannot start.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains("Выберите работу")) { }
+        choose.RequestStock(actor, issue);
+        Check.That(choose.View(actor).Stock.Last?.Answer == "Выберите работу для этой поставки",
+            "An unspecified repair cannot silently select the first damaged part.");
+        choose.RequestStock(actor, issue with { WorkId = "Ячейка" });
+        Check.That(choose.Inventory.Requests.Length == 0 && choose.Inventory.Balances[0].Free == 1,
+            "A job on a different recipient cannot claim this kit.");
+        var selected = issue with { WorkId = options[1].WorkId };
+        choose.RequestStock(actor, selected);
+        choose.Advance(3);
+        using var chosen = Episode.Resume(choose.Snapshot());
+        chosen.RequestStock(actor, selected);
+        chosen.RunToEnd();
+        Check.That(chosen.Jobs is [{ Order.Id: "Ходовая", Stage: WorkStage.Completed }] &&
+            chosen.PartState(v, "drive").Durability > 0 && chosen.PartState(v, "camera").Durability == 0 &&
+            chosen.Inventory.Requests is [{ Stage: StockStage.Used, Remaining: 0 }],
+            "The chosen repair survives resume and retry without healing the other part or spending a second kit.");
+
         // The repair loses its worker before a second workshop can exchange the same cell.
         var full = spare with { Durability = build.Design.Get(battery).Profile.Resistance.Durability };
         using var superseded = Episode.Load(catalog, Scenario.Write(s with

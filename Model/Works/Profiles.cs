@@ -95,7 +95,7 @@ internal sealed partial class Works
                 site.Vehicle != null && s.SideOf(site.Vehicle) != site.Side)
                 throw new InvalidDataException("Проверьте название, сторону, число мест, время передачи и размещение мастерской.");
 
-        HashSet<string> ids = [], items = [];
+        HashSet<string> ids = [];
         foreach (var w in s.WorkOrders)
         {
             if (w == null || string.IsNullOrWhiteSpace(w.Id) || !ids.Add(w.Id) || !Enum.IsDefined(w.Kind) ||
@@ -111,9 +111,9 @@ internal sealed partial class Works
             if (w.Item != null)
             {
                 item = s.Stock.FirstOrDefault(i => i.Id == w.Item);
-                if (item == null || item.Kind != StockKind.Equipment && !items.Add(w.Item) ||
+                if (item == null ||
                     !s.Boards.Any(b => b.Address == item.Warehouse && b.Side == site.Side))
-                    throw new InvalidDataException($"Укажите отдельную складскую позицию своей стороны для «{w.Id}».");
+                    throw new InvalidDataException($"Укажите складскую позицию своей стороны для «{w.Id}».");
             }
             if (!WorkOrder.Accepts(build, part, w.Kind, item, w.Vehicle, catalog))
                 throw new InvalidDataException($"«{w.Id}» · проверьте узел, крепление, материал и совместимость запасной части.");

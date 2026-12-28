@@ -70,8 +70,7 @@ public partial class Workshop
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         form.AddChild(hint);
         var catalog = new Catalog(supplied.Format, ReadyBuilds);
-        var items = scenario.Stock.Where(i => scenario.Boards.Any(b => b.Side == Side && b.Address == i.Warehouse) &&
-            (i.Kind == StockKind.Equipment || !jobs.Any(w => w != current && w.Item == i.Id))).ToArray();
+        var items = scenario.Stock.Where(i => scenario.Boards.Any(b => b.Side == Side && b.Address == i.Warehouse)).ToArray();
         var options = new List<(string Part, string? Item)>();
         void Choices()
         {
@@ -105,6 +104,8 @@ public partial class Workshop
             };
             if (options.Count == 0) hint.Text = "Нет подходящей части или свободного запаса. " + hint.Text;
             else if (index < 0) hint.Text = "Прежняя часть или поставка не подходит. Выберите другую.";
+            if (operation is WorkKind.Repair or WorkKind.Replace)
+                hint.Text += " Если запас подходит для нескольких работ, выберите одну в заявке на поставку.";
             if (reserve && operation is WorkKind.Install or WorkKind.Charge or WorkKind.Inspect)
                 hint.Text += " Приёмка идёт по порядку списка. Новая работа встанет в конец. Машина готова после последнего этапа.";
         }
@@ -124,7 +125,8 @@ public partial class Workshop
             if (target.Selected < 0) throw new InvalidDataException("Выберите совместимую часть и поставку.");
             var (part, item) = options[target.Selected];
             if (item != null && !items.Any(i => i.Id == item && i.Kind == StockKind.Equipment) &&
-                scenario.Deliveries.Any(d => d.Order.Item == item && d.Order.Recipient != vehicle.Text))
+                scenario.Deliveries.Any(d => d.Order.Item == item && d.Order.Recipient != vehicle.Text &&
+                    !jobs.Any(w => w != current && w.Item == item && w.Vehicle == d.Order.Recipient)))
                 throw new InvalidDataException("В расписании выберите получателем этой поставки обслуживаемую машину.");
             var job = new WorkOrder(id, site.Text, vehicle.Text, part, kinds[kind.Selected], duration, item);
             UpdatePlan(scenario with { WorkOrders = current == null ? [.. scenario.WorkOrders, job] :

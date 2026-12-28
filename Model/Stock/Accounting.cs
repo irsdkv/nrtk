@@ -5,7 +5,7 @@ internal sealed partial class Stock
     private readonly Dictionary<string, StockView> knowledge = [];
 
     private IEnumerable<StockDestination> Destinations(StockItem item) =>
-        (recipients?.Invoke(item) ?? []).Select(to => new StockDestination(item.Id, to));
+        (recipients?.Invoke(item) ?? []).SelectMany(to => scenario.WorkDestinations(item, to, Catalog));
 
     public StockView View(string actor) => knowledge.GetValueOrDefault(actor, StockView.Empty);
 

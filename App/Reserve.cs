@@ -47,7 +47,7 @@ public partial class Battle
         var resource = Choice("StockItem", 24, 201, 418);
         CaptionAt("Кто распоряжается запасом", 24, 251, 418, 26, Ink);
         var issuer = Choice("StockActor", 24, 280, 418);
-        CaptionAt("Получатель", 24, 330, 418, 26, Ink);
+        var recipientLabel = CaptionAt("Получатель", 24, 330, 418, 26, Ink);
         var destination = Choice("StockRecipient", 24, 359, 418);
         var quantity = CaptionAt("Количество", 24, 409, 155, 26, Ink);
         CaptionAt("Номер заявки", 188, 409, 254, 26, Ink);
@@ -86,6 +86,7 @@ public partial class Battle
 
         StockBalance[] goods = [];
         StockRequest[] requests = [];
+        StockDestination[] destinations = [];
         StockBalance? SelectedBalance() => resource.Disabled ? null : goods[resource.Selected];
         StockRequest? SelectedRequest() => orders.Disabled ? null : requests[orders.Selected];
 
@@ -123,7 +124,9 @@ public partial class Battle
         {
             var balance = SelectedBalance();
             var item = balance?.Item;
-            Fill(destination, ledger.Destinations.Where(d => d.Item == item?.Id).Select(d => d.Recipient), "Нет маршрутов");
+            destinations = [.. ledger.Destinations.Where(d => d.Item == item?.Id)];
+            recipientLabel.Text = destinations.Any(d => d.WorkId != null) ? "Получатель и работа" : "Получатель";
+            Fill(destination, destinations.Select(d => d.Label), "Нет маршрутов");
             quantity.Text = item == null ? "Количество" : $"Кол-во, {item.Unit}";
             count.Text = "1";
             id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
@@ -157,6 +160,7 @@ public partial class Battle
                     id.Text = number;
                     count.Text = amount;
                     destination.Select(recipient);
+                    destination.TooltipText = destination.Text;
                 }
             }
             var reply = actor == null && !issuer.Disabled ? episode.View(issuer.Text).Stock.Last : ledger.Last;
@@ -177,7 +181,9 @@ public partial class Battle
                 Submit("Укажите целое положительное количество и номер заявки.", null);
                 return;
             }
-            var order = new StockOrder(id.Text, item.Warehouse, item.Id, destination.Text, amount);
+            var target = destinations[destination.Selected];
+            var order = new StockOrder(id.Text, item.Warehouse, item.Id, target.Recipient, amount)
+                { WorkId = target.WorkId };
             int closed = Array.FindIndex(requests, r => r.Order == order &&
                 r.Stage is StockStage.Cancelled or StockStage.Returned or StockStage.Used);
             if (closed >= 0)
@@ -197,6 +203,7 @@ public partial class Battle
         section.ItemSelected += _ => ChooseSection();
         resource.ItemSelected += _ => ChooseResource();
         issuer.ItemSelected += _ => Render();
+        destination.ItemSelected += _ => destination.TooltipText = destination.Text;
         orders.ItemSelected += _ => Render();
         ChooseSection();
         if (!resource.Disabled) resource.GrabFocus();
@@ -239,6 +246,7 @@ public partial class Battle
                 var o = request.Order;
                 Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
                 Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
+                if (o.WorkId != null) Line($"Работа · {o.WorkId}");
                 string action = item.Kind switch
                 {
                     StockKind.Person => "Потери",

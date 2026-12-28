@@ -59,6 +59,8 @@ public readonly record struct StockRef(string Warehouse, string Id);
 
 public sealed record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WorkId { get; init; }
     [JsonIgnore] public StockRef Key => new(Warehouse, Id);
 }
 
@@ -91,7 +93,12 @@ public sealed record StockBalance(StockItem Item, int Stored, int Reserved, long
     [JsonIgnore] public int Free => Stored - Reserved;
 }
 
-public sealed record StockDestination(string Item, string Recipient);
+public sealed record StockDestination(string Item, string Recipient,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? WorkId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Service = null)
+{
+    [JsonIgnore] public string Label => WorkId == null ? Recipient : $"{Recipient} · {Service} · {WorkId}";
+}
 
 public sealed record StockReceipt(string Warehouse, string Id, long SentUs, string? Answer = null, long? ReceivedUs = null);
 

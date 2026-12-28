@@ -28,7 +28,7 @@ public partial class Battle
     private bool detailed;
     private VehicleRow Selected => roster[selected];
     private static (string Title, string Marker) PayloadState(bool present, bool available, int charges, double? durability = null) =>
-        !present ? ("Нет на борту", " · без модуля нагрузки") : available ? ("доступен", "") :
+        !present ? ("Нет на борту", " · без модуля нагрузки") : available ? ("исправен", "") :
         durability == 0 ? ("повреждён", " · модуль нагрузки повреждён") :
         charges == 0 ? ("нет зарядов", " · нет зарядов") : ("недоступен", " · модуль нагрузки недоступен");
 

@@ -800,7 +800,7 @@ public partial class Battle
             if (!button.Visible) continue;
             any = true;
             string payload = row.HasPayload == null ? "" : row.HasPayload == false ? " · без модуля нагрузки" :
-                row.Payload == true ? " · модуль нагрузки доступен" : " · модуль нагрузки недоступен";
+                row.Payload == true ? " · модуль нагрузки исправен" : " · модуль нагрузки недоступен";
             string ground = row.GroundCue is { } cue ? cue + "\n" : "";
             string control = row.Control is { } detail ? $"    ·    {detail}" : "";
             button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}{control}\n" +
@@ -990,7 +990,8 @@ public partial class Battle
         {
             bool camera = device.Function == FunctionKind.Camera;
             string name = camera ? $"Датчик {++sensor}" : $"{device.Load} · зарядов {device.Charges}";
-            string state = device.Problem ?? (camera ? "включён" : "доступно");
+            string state = device.Problem ?? (camera ? "включён" :
+                device.BusyUntilUs > sample.SampleUs ? $"по снимку занято до {Seconds(device.BusyUntilUs)}" : "доступно");
             if (camera && !device.Enabled && state == "Датчик выключен") state = "выключен";
             if (device.WorkReachM > 0) name += $" · вылет {Measure(device.WorkReachM)}\u00a0м";
             Line($"{name} · {state}", device.Problem == null ? Teal : Red);

@@ -45,8 +45,9 @@ public partial class Workshop
                     intro += $"\nДатчики на старте недоступны · {issue}.";
                 string details = brief[1];
                 if (lead.Feeds.Any(f => f.Source == helper.Vehicle && f.Live))
-                    details += $"\n«{lead.Actor}» → «Сообщения». «Снимок получен» — телеметрия машины «{lead.Vehicle}». " +
-                        $"Если появится «Поток / {helper.Vehicle}», проверьте время получения и число наблюдений. Их может быть 0.";
+                    details += $"\n«{lead.Actor}» → «Сообщения». Состояние машин — «Телеметрия / {lead.Vehicle}» и «Телеметрия / {helper.Vehicle}». " +
+                        $"Если появится «Поток / {helper.Vehicle} → {lead.Actor}», проверьте время получения последнего пакета и число наблюдений. " +
+                        "«Наблюдений 0» означает, что пакет пришёл без наблюдений.";
                 summary.Text = $"{intro}\n\nПодробности ↓\n{details}\nВернуть прежний план можно отменой правки.";
                 summary.ScrollToLine(0);
             }

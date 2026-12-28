@@ -146,13 +146,25 @@ public sealed partial class Episode
         if (EndedEarly && (!Results.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
             !Results.SequenceEqual(Scenario.Goals.Select(Evaluate))))
             throw new InvalidDataException("Не подтверждена цель досрочно завершённого боя.");
+        // The receipt records the paid operation. Its device may have moved, been
+        // replaced or lost power since admission, so do not test readiness again.
+        var pending = new HashSet<long>();
         foreach (var effect in saved.Effects)
         {
-            if (effect.DueUs <= NowUs || !roster.Any(u => u.Vehicle == effect.Command.Vehicle &&
-                actors.GetValueOrDefault(effect.Command.Actor)?.Side == u.Side &&
-                effect.Command.Part != null && effect.Command.Load != null &&
-                u.Equipment.SelectPayload(effect.Command.Part, effect.Command.Load)?.Effect == effect.Profile))
-                throw new InvalidDataException("Неверный срок или источник ожидающего воздействия.");
+            if (effect?.Command is not { Function: FunctionKind.Payload } command || !pending.Add(command.Id) ||
+                effect.DueUs <= NowUs || !machines.TryGetValue(command.Vehicle, out var unit) ||
+                actors.GetValueOrDefault(command.Actor)?.Side != unit.Side)
+                throw new InvalidDataException("Неверная или повторная команда ожидающего воздействия.");
+
+            var receipt = saved.Delivery.Received.FirstOrDefault(r => r.Message.Id == command.Id);
+            if (receipt?.Message.Body.Command is not { } issued || receipt.Result.Action is not { Accepted: true } paid ||
+                paid.AtUs != receipt.ReceivedUs || paid.AtUs < issued.IssuedUs || paid.AtUs >= issued.ExpiresUs ||
+                unit.Equipment.SelectPayload(issued.Part, issued.Load) is not { } option ||
+                paid.Part != option.Part || paid.Load != option.Effect.Load.Name ||
+                command != (issued with { Part = paid.Part, Load = paid.Load }) ||
+                effect.Profile != option.Effect || effect.Profile.Impact.WorkReachM > 0 ||
+                effect.DueUs - paid.AtUs != option.Effect.Delivery.DelayUs)
+                throw new InvalidDataException("Ожидающее воздействие не соответствует принятой команде или сроку доставки.");
             effects.Add(effect);
         }
     }

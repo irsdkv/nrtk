@@ -140,13 +140,48 @@ static class DeviceChecks
         var corrupt = JsonNode.Parse(saved)!;
         corrupt["Units"]![0]!["Equipment"]!["Stocks"]![0]!["Part"] = "second";
         Reject(() => Episode.Resume(corrupt.ToJsonString()));
-        corrupt = JsonNode.Parse(saved)!;
-        corrupt["Effects"]![0]!["Command"]!["Part"] = "second";
-        Reject(() => Episode.Resume(corrupt.ToJsonString()));
+        void RejectPending(Action<JsonArray, JsonNode> edit)
+        {
+            var altered = JsonNode.Parse(saved)!;
+            var pending = altered["Effects"]!.AsArray();
+            var id = pending[0]!["Command"]!["Id"]!.GetValue<long>();
+            var receipt = altered["Delivery"]!["Received"]!.AsArray()
+                .Single(r => r!["Message"]!["Id"]!.GetValue<long>() == id)!;
+            edit(pending, receipt);
+            Reject(() => Episode.Resume(altered.ToJsonString()));
+        }
+        RejectPending((pending, _) => pending.Add(pending[0]!.DeepClone()));
+        RejectPending((pending, _) => pending[0]!["DueUs"] = pending[0]!["DueUs"]!.GetValue<long>() + 1);
+        RejectPending((pending, _) => pending[0]!["Command"]!["Part"] = "second");
+        RejectPending((pending, _) => pending[0]!["Command"]!["Target"]!["X"] = 52);
+        RejectPending((_, receipt) => receipt["Result"]!["Action"]!["Accepted"] = false);
+        RejectPending((_, receipt) => receipt.Parent!.AsArray().Remove(receipt));
         battle.RunToEnd();
         resumed.RunToEnd();
         Check.That(resumed.Snapshot() == battle.Snapshot() && battle.Events.Count(e => e.Kind == "zone.start") == 1,
             "A resumed delayed effect retains the chosen load. No repeated expense or second application.");
+
+        // Legacy senders omit selectors. A radio delay shifts the delivery instant
+        // relative to issuance, and cutting power afterwards cannot recall a launch.
+        var single = basis with
+        {
+            Id = at.BuildId, Effect = light,
+            Design = design with { Connections = design.Connections.Select(c =>
+                c.To == "payload" && c.Service == Service.Power ? c with { Line = "feed" } : c).ToArray() }
+        };
+        var remote = new Orders(Use(null, null));
+        using var launched = Start(single, remote, setup with { Actors = [actor with { Local = false }, other] });
+        launched.Advance(2);
+        var accepted = launched.Events.Single(e => e.Kind == "accepted");
+        launched.CutLine(at.Vehicle, "feed");
+        using var afterCut = Episode.Resume(launched.Snapshot());
+        afterCut.Bind(actor.Actor, remote);
+        launched.RunToEnd();
+        afterCut.RunToEnd();
+        Check.That(accepted.TimeUs > 1_000_000 && !afterCut.Machines[0].Payload &&
+            afterCut.Events.Single(e => e.Kind == "zone.start").TimeUs == accepted.TimeUs + light.Delivery.DelayUs &&
+            afterCut.Snapshot() == launched.Snapshot(),
+            "A launch stays paid even when the device has no power at restore.");
 
         using var unavailable = Start(build, new(Use("second", "Свет")));
         unavailable.CutLine(at.Vehicle, "second-control");

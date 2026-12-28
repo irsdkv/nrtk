@@ -35,6 +35,15 @@ static class RestockChecks
         Check.That(cameraSwap == new StockExchange(workshop.PartState("Пост С", "camera").Serial, broken.Serial,
             workshop.Jobs.Single(j => j.Request == swapCamera.Key).EndUs!.Value),
             "A successful exchange identifies both serials and the work completion time, distinct from return.");
+        var transposed = System.Text.Json.Nodes.JsonNode.Parse(workshop.Snapshot())!;
+        transposed["Works"]!["Serials"]![broken.Serial] = broken.Serial;
+        transposed["Inventory"]!["Spares"]![camera]!["Serial"] = cameraSwap!.InstalledSerial;
+        try
+        {
+            using var swapped = Episode.Resume(transposed.ToJsonString());
+            throw new Exception("Two unique cameras of the same model cannot trade places without a replacement job.");
+        }
+        catch (InvalidDataException) { }
         workshop.RequestStock(actor, fix with { RepairSerial = camera });
         Check.That(workshop.Inventory.Requests.Length == 2, "Stale shelf knowledge must not authorize work on a different camera.");
         var report = workshop.View(supplier).Stock;

@@ -312,15 +312,15 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             (installed[slot], shelves[item]) = (shelves[item], installed[slot]);
         }
         // Every serial keeps its source profile, even when a compatible slot has a different key.
-        var expected = slotModels.Concat(spareModels).ToDictionary();
+        var sourceModels = slotModels.Concat(spareModels).ToDictionary();
         if (serials.Keys.Any(k => !slotModels.ContainsKey(k))) throw Invalid();
-        foreach (var (slot, model) in slotModels)
-            if (!expected.Remove(serials.GetValueOrDefault(slot, slot), out var source) ||
-                !stock.Catalog.Interchangeable(source, model)) throw Invalid();
-        foreach (var item in scenario.Stock.Where(i => i.Spare != null))
+        foreach (var (slot, serial) in installed)
+            if (serials.GetValueOrDefault(slot, slot) != serial ||
+                !stock.Catalog.Interchangeable(sourceModels[serial], slotModels[slot])) throw Invalid();
+        foreach (var (item, serial) in shelves)
         {
-            var spare = stock.Item(item.Id).Spare!;
-            if (!expected.Remove(spare.Serial, out var source) || source != spare.Model) throw Invalid();
+            var spare = stock.Item(item).Spare!;
+            if (spare.Serial != serial || spare.Model != sourceModels[serial]) throw Invalid();
         }
     }
 }

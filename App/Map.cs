@@ -204,12 +204,10 @@ public partial class Battle
 
         if (showTask)
         {
-            if (view == null)
-            {
-                foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
-                    Objective(goal.Center, goal.RadiusM);
-            }
-            else if (view.Objective is { } goal) Objective(goal.Center, goal.RadiusM);
+            var zones = view == null ? WorldZones(episode) :
+                view.Objective is { } goal ? KnownZones(goal) : [];
+            foreach (var zone in zones)
+                Caption(DrawZone(Plane, zone, labels), zone.Text, zone.Tint, 2);
         }
 
         var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;
@@ -280,9 +278,6 @@ public partial class Battle
             Caption(destination, label, Teal);
         }
     }
-
-    private void Objective(Point center, double radius) =>
-        Caption(Plane.Objective(center, radius), "Зона цели", Bronze, 2);
 
     private void MapNote(string text)
     {

@@ -7,10 +7,7 @@ public partial class Battle
     private enum SummaryKind { Zone, Publication, Estimate, Unit }
 
     private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
-        Color Tint, bool Old = false, MapIcon? Icon = null);
-
-    private static SummaryMark Zone(GoalBrief goal) =>
-        new(SummaryKind.Zone, goal.Center, goal.RadiusM, "Зона цели", Bronze);
+        Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false);
 
     private static string Measurement(long ageUs, double error, bool old) =>
         $"{(old ? "архив · " : "")}{ageUs / 1e6:0.#} с назад" + (error > 0 ? $" · ±{Measure(error)} м" : "");
@@ -25,7 +22,7 @@ public partial class Battle
 
     // The side service has no collective telemetry, private reports or actor-specific expiry.
     private static List<SummaryMark> SideSymbols(SideView side) =>
-        [Zone(side.Objective), .. side.Marks.Select(m => Publication(m, side.NowUs))];
+        [.. KnownZones(side.Objective), .. side.Marks.Select(m => Publication(m, side.NowUs))];
 
     private static Control CreateSideMap(SideView side)
     {
@@ -33,9 +30,20 @@ public partial class Battle
         void Key(string name, int y, Color tint) =>
             AtlasUi.Place(frame, AtlasUi.Text(name, 13, tint, true), 602, y, 100, 28)
                 .HorizontalAlignment = HorizontalAlignment.Center;
-        Key("ЗОНА ЦЕЛИ", 108, Bronze);
-        Key($"{side.Objective.RadiusM:0.#} м", 136, Ink);
-        Key("Радиус", 162, Muted);
+        var goal = side.Objective;
+        if (goal.Contest?.Kind == BattleKind.Elimination) Key("БЕЗ ЗОНЫ", 136, Bronze);
+        else if (goal.Contest?.Kind == BattleKind.Flag)
+        {
+            Key("РАДИУС БАЗ", 108, Bronze);
+            Key($"Атака {goal.Contest.HomeRadiusM:0.#} м", 136, Teal);
+            Key($"Оборона {goal.RadiusM:0.#} м", 162, Red);
+        }
+        else
+        {
+            Key(goal.Contest == null ? "ЗОНА ЦЕЛИ" : "ПОЗИЦИЯ", 108, Bronze);
+            Key($"{goal.RadiusM:0.#} м", 136, Ink);
+            Key("Радиус", 162, Muted);
+        }
         Key("ПУБЛИКАЦИИ", 259, new Color("5a4485"));
         Key($"{side.Marks.Length}", 287, Ink);
         Key("±  Ошибка", 337, Ink);
@@ -56,9 +64,7 @@ public partial class Battle
 
         var scenario = episode.Scenario;
         var map = new MapBrief(scenario.Map, scenario.Environment.StartSecond, scenario.DurationUs);
-        List<SummaryMark> symbols = [];
-        foreach (var goal in scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
-            symbols.Add(new(SummaryKind.Zone, goal.Center, goal.RadiusM, "Зона цели", Bronze));
+        List<SummaryMark> symbols = [.. WorldZones(episode)];
         foreach (var machine in episode.Machines)
         {
             bool first = machine.Side == scenario.Goals[0].Side;
@@ -72,7 +78,8 @@ public partial class Battle
     private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient)
     {
         long lifetime = recipient.Assignment!.MaxAgeUs;
-        if (recipient.Objective is { } goal) yield return Zone(goal);
+        if (recipient.Objective is { } goal)
+            foreach (var zone in KnownZones(goal)) yield return zone;
         foreach (var entry in recipient.Marks) yield return Publication(entry.Mark, recipient.NowUs, lifetime);
         foreach (var (area, type) in KnownEstimates(recipient))
         {
@@ -156,7 +163,7 @@ public partial class Battle
             {
                 if (s.Kind == SummaryKind.Zone)
                 {
-                    tags.Add((plane.Objective(s.Center, s.Radius), s.Text, s.Tint, 2));
+                    tags.Add((DrawZone(plane, s, occupied), s.Text, s.Tint, 2));
                     continue;
                 }
                 plane.Region(s.Center, s.Radius, new Color(s.Tint, .25f));

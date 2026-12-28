@@ -270,6 +270,10 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             var firstStep = NextStep(r, null);
             if (r.RepairSerial != null && (r.Stage == StockStage.Used) != (j?.Stage == WorkStage.Completed))
                 throw Invalid();
+            if (r.Exchange != null && (r.Stage is not (StockStage.Returning or StockStage.Returned) ||
+                j is not { Stage: WorkStage.Completed, Order.Kind: WorkKind.Replace, Worker: not null } ||
+                j.EndUs != r.Exchange.AtUs || r.ChangedUs < r.Exchange.AtUs || r.Service?.Worker != j.Worker))
+                throw Invalid();
             if (firstStep == null) continue;
             if (r.ServiceStage == StockStage.Arrived && r.Service is { } assignment && (j == null ||
                 assignment.WorkId != j.Order.Id || assignment.Worker != (j.Worker ?? j.RequestedWorker) ||
@@ -291,6 +295,19 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             var build = unit(w.Vehicle).Build;
             if (!WorkOrder.Accepts(build, build.Design.Get(w.Part), w.Kind, stock.Item(w.Item!), w.Vehicle, stock.Catalog))
                 throw Invalid();
+        }
+        // A later swap can move either serial again. Verify receipts in completion order,
+        // including moves from older saves where the exchange has no receipt.
+        var installed = slotModels.Keys.ToDictionary(slot => slot);
+        var shelves = scenario.Stock.Where(i => i.Spare != null).ToDictionary(i => i.Id, i => i.Spare!.Serial);
+        foreach (var job in jobs.Where(j => j.Stage == WorkStage.Completed && j.Order.Kind == WorkKind.Replace)
+                     .OrderBy(j => j.EndUs))
+        {
+            string slot = Spare.OriginalSerial(job.Order.Vehicle, job.Order.Part);
+            string item = job.Order.Item!;
+            if (stock.Find(job.Request!.Value)!.Exchange is { } swap &&
+                (swap.InstalledSerial != shelves[item] || swap.RemovedSerial != installed[slot])) throw Invalid();
+            (installed[slot], shelves[item]) = (shelves[item], installed[slot]);
         }
         // Every serial keeps its source profile, even when a compatible slot has a different key.
         var expected = slotModels.Concat(spareModels).ToDictionary();

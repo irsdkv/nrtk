@@ -31,6 +31,10 @@ static class RestockChecks
             ledger.Destinations.Any(d => d.Item == kit && d.Recipient == generator) &&
             ledger.Destinations.Single(d => d.Recipient == warehouse) is { Item: kit, RepairSlot: camera },
             "A warehouse job preserves direct kit destinations and identifies the removed camera in the ledger.");
+        var cameraSwap = ledger.Requests.Single(r => r.Order == swapCamera).Exchange;
+        Check.That(cameraSwap == new StockExchange(workshop.PartState("Пост С", "camera").Serial, broken.Serial,
+            workshop.Jobs.Single(j => j.Request == swapCamera.Key).EndUs!.Value),
+            "A successful exchange identifies both serials and the work completion time, distinct from return.");
         workshop.RequestStock(actor, fix with { RepairSerial = camera });
         Check.That(workshop.Inventory.Requests.Length == 2, "Stale shelf knowledge must not authorize work on a different camera.");
         var report = workshop.View(supplier).Stock;
@@ -45,7 +49,8 @@ static class RestockChecks
         using var repaired = Episode.Resume(workshop.Snapshot());
         repaired.RunToEnd();
         var scheduled = repaired.Inventory.Requests.Single(q => q.Order == fix);
-        Check.That(scheduled.Stage == StockStage.Used && scheduled.RepairSerial == broken.Serial &&
+        Check.That(repaired.View(actor).Stock.Requests.Single(r => r.Order == swapCamera).Exchange == cameraSwap &&
+            scheduled.Stage == StockStage.Used && scheduled.RepairSerial == broken.Serial &&
             repaired.Inventory.Balances.Single(b => b.Item.Id == kit).Free == 1 &&
             repaired.Inventory.Balances.Single(b => b.Item.Id == camera).Item.Spare == (broken with { Durability = 12 }) &&
             repaired.Jobs.Single(j => j.Order.Id == fix.WorkId).Stage == WorkStage.Completed,

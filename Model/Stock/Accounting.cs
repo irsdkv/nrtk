@@ -180,7 +180,10 @@ internal sealed partial class Stock
                         item.Warehouse, Scope: item.Scope))) throw Damage();
             // Reports may lag physical custody, but cannot reference a different order.
             if (view.Requests.Any(r => !known.Contains(r.Order.Item) || Find(r.Order.Key) is not { } actual ||
-                    actual.Order != r.Order || actual.Author != r.Author || r.ChangedUs > actual.ChangedUs) ||
+                    actual.Order != r.Order || actual.Author != r.Author || r.ChangedUs > actual.ChangedUs ||
+                    r.Exchange != null && (r.Exchange != actual.Exchange || r.ChangedUs < r.Exchange.AtUs ||
+                        r.ChangedUs > view.Balances.Single(b => b.Item.Id == r.Order.Item).ObservedUs ||
+                        r.Service != actual.Service || r.Stage != StockStage.Returning && r != actual)) ||
                 view.Destinations.Any(d => !known.Contains(d.Item)) ||
                 view.Technicians.Any(c => !known.Contains(c.Item) ||
                     !scenario.WorkOrders.Any(w => w.Id == c.WorkId && w.Item == c.Item) ||

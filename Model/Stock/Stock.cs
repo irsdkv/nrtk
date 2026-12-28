@@ -269,7 +269,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             items.Values.Any(i => i.Spare?.Serial == removed.Serial))
             throw new InvalidOperationException("Несовместимый или уже учтённый модуль.");
         items[item.Id] = item with { Spare = removed };
-        Move(r, StockStage.Returning);
+        Move(r with { Exchange = new(spare.Serial, removed.Serial, now()) }, StockStage.Returning);
         return spare;
     }
 }

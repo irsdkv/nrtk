@@ -60,6 +60,7 @@ public readonly record struct StockRef(string Warehouse, string Id);
 public sealed record ReturnDisconnect(long Revision, string Connections);
 public sealed record WorkChange(long Revision, string WorkId, string? Worker = null);
 public sealed record WorkAssignment(long Revision, string WorkId, string? Worker, bool Working, bool Handover, long HandoverUs);
+public sealed record StockExchange(string InstalledSerial, string RemovedSerial, long AtUs);
 public sealed record WorkCandidate(string Item, string WorkId, string Worker);
 
 public sealed record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
@@ -84,6 +85,10 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkAssignment? Service { get; init; }
+
+    // Only a completed swap changes which serial travels back under this request.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StockExchange? Exchange { get; init; }
 
     // Only a machine still at its destination can withdraw this return.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

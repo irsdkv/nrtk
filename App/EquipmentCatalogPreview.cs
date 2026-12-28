@@ -16,7 +16,7 @@ internal partial class EquipmentCatalog
         return b.Design.Owner(FunctionKind.Radio) != null ? "Связь" : "Стационарная сборка";
     }
 
-    private void Preview(EquipmentFamily family, Build build, bool comparing)
+    private void Preview(EquipmentFamily family, Build build, bool comparing, long? price)
     {
         Clear(details);
         bool field = family.Source == Field, draft = family.Source == Draft;
@@ -59,12 +59,19 @@ internal partial class EquipmentCatalog
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
+        void StandardPrice()
+        {
+            if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
+            else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
+        }
+
         if (field)
         {
             var preset = FieldCatalog.Find(basis!.BuildId, basis.Version)!;
             Note($"{build.Id} · в. {build.Version}", true);
             Note($"{basis.Country} · {EquipmentIndex.FrameName(preset.Frame)}");
             Note(basis.Variant == null ? basis.Role : $"{basis.Variant} · {basis.Role}", true, Teal);
+            StandardPrice();
             Note(basis.Basis);
             RuleLine();
             Note("Игровые характеристики", true);
@@ -82,6 +89,7 @@ internal partial class EquipmentCatalog
         {
             var design = build.Design;
             Note((draft ? "Черновик" : $"Версия {build.Version}") + $" · {Purpose(build)}", true);
+            StandardPrice();
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
             Note($"На борту {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
             RuleLine();
@@ -102,6 +110,9 @@ internal partial class EquipmentCatalog
                     Note($"Зарядов · {assessment.Functions.Sum(d => (long)d.Charges)}");
             }
         }
+
+        if (!draft)
+            Note("В цену входят все узлы сборки, в том числе стоящие рядом, и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
         Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, draft)),
             20, bottom, 296, 41).Name = "EditBuild";

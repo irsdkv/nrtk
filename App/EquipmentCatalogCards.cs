@@ -71,8 +71,23 @@ internal partial class EquipmentCatalog
             else sub += $" · {Purpose(build)}";
             Line(card, title, 11, height - 53, 238, 26, 17, Ink, true);
             Line(card, sub, 11, height - 29, 238, 23, 14, Muted);
-            card.TooltipText = $"{title}\n{sub}" + (multiple ? "\nСравнить варианты" : "");
-            if (selected != null) Preview(family, build, false);
+            string price = "Цена не рассчитана";
+            long? exact = null;
+            if (source != Draft)
+            {
+                exact = Prices.Quote(build).Total;
+                long minimum = exact.Value;
+                foreach (var variant in family.Variants)
+                    if (!ReferenceEquals(variant, build)) minimum = Math.Min(minimum, Prices.Quote(variant).Total);
+                price = (multiple ? "от " : "") + $"{minimum} кр.";
+            }
+            int width = 14 + (int)Math.Ceiling(Bold.GetStringSize(price, fontSize: 13).X);
+            var tag = Line(card, price, (selected != null ? 222 : 252) - width, 8, width, 24, 13, Teal, true);
+            tag.HorizontalAlignment = HorizontalAlignment.Center;
+            tag.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = White });
+            card.TooltipText = $"{title}\n{sub}\n" + (source == Draft ? price : $"Со штатным запасом · {price}")
+                + (multiple ? "\nСравнить варианты" : "");
+            if (selected != null) Preview(family, build, false, exact);
         }
         Pager(page, pages.Length, next => { page = next; Cards(pages[next][0].Variants[0]); });
     }
@@ -90,11 +105,14 @@ internal partial class EquipmentCatalog
         Line(grid, "Скорость", 345, 38, 88, 24, 13, Muted, true);
         Line(grid, "Ресурс", 447, 38, 83, 24, 13, Muted, true);
         int row = 0;
+        long? selectedPrice = null;
         foreach (var variant in variants.Skip(number * PageSize).Take(PageSize))
         {
             var origin = variant.Origin!;
             var preset = FieldCatalog.Find(origin.BuildId, origin.Version)!;
             bool active = ReferenceEquals(variant, selection);
+            long price = Prices.Quote(variant).Total;
+            if (active) selectedPrice = price;
             var color = active ? White : Ink;
             var button = ActionButton("", () => Compare(family, variant), active ? Deep : White, color);
             button.Name = $"Variant{row}";
@@ -102,11 +120,12 @@ internal partial class EquipmentCatalog
             Place(grid, button, 0, 68 + row++ * 77, 532, 71);
             Line(button, (active ? "✓  " : "") + (origin.Variant ?? origin.Name), 12, 6, 236, 26, 16, color, true);
             Line(button, origin.Role, 12, 33, 236, 25, 14, active ? White : Muted);
-            Line(button, $"{preset.MassKg:0.##} кг", 257, 0, 87, 71, 15, color);
-            Line(button, preset.SpeedMps > 0 ? $"{preset.SpeedMps:g} м/с" : "—", 345, 0, 96, 71, 15, color);
-            Line(button, $"{preset.Minutes} мин", 447, 0, 82, 71, 15, color);
+            Line(button, $"{preset.MassKg:0.##} кг", 257, 6, 87, 26, 15, color);
+            Line(button, preset.SpeedMps > 0 ? $"{preset.SpeedMps:g} м/с" : "—", 345, 6, 96, 26, 15, color);
+            Line(button, $"{preset.Minutes} мин", 447, 6, 82, 26, 15, color);
+            Line(button, $"Со штатным запасом · {price} кр.", 257, 33, 266, 25, 14, active ? White : Teal, true);
         }
         Pager(number, (variants.Length + PageSize - 1) / PageSize, n => Compare(family, variants[n * PageSize]));
-        Preview(family, selection, true);
+        Preview(family, selection, true, selectedPrice);
     }
 }

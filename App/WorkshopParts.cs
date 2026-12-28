@@ -25,10 +25,22 @@ public partial class Workshop
             });
     }
 
-    private static void DescribeFit(Build next, Action<string, Color, bool> note)
+    private void DescribeFit(Build next, Action<string, Color, bool> note)
     {
         var design = next.Design;
         var part = design.Parts[^1];
+        var state = WorkshopAssessment.Inspect(next);
+        if (report.Problem == null && state.Problem == null)
+            note(PreviewCost(() =>
+            {
+                var before = Prices.Quote(draft);
+                var after = Prices.Quote(next);
+                return $"Штатная цена сборки · {before.Total} → {after.Total} кр. ({after.Delta(before):+0;-0;0} кр.)";
+            }), AtlasUi.Teal, true);
+        else note(report.Problem != null
+            ? "Нет расчёта цены. Исправьте ошибки в рабочей копии."
+            : "Нет расчёта цены. Сборка с новым узлом не проходит проверку.", AtlasUi.Muted, false);
+
         var choices = MountChoices(design, part, out var blocked);
         if (choices.Count == 0)
             note("Нет свободного совместимого крепления. " + (blocked == null
@@ -43,7 +55,6 @@ public partial class Workshop
                 note($"{choice.Name}  ·  {load}", AtlasUi.Ink, false);
             }
         }
-        var state = WorkshopAssessment.Inspect(next);
         if (state.Problem != null)
             note($"До сохранения версии · {WorkshopNames.Reason(design, state.Problem)}", AtlasUi.Rust, false);
         else

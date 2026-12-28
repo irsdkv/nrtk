@@ -217,11 +217,12 @@ public partial class Workshop
                     next.Design.Validate(false);
                     candidate = snapshot?.Bind(draft, next, next.Design.Parts[^1].Id) ?? next;
                     DescribeFit(candidate, Note);
-                    hint.Text = "Узел появится рядом с машиной. Крепление и провода выберите в конструкторе. Сохранение и назначение — отдельные действия.";
+                    hint.Text = "Узел появится рядом с машиной и войдёт в цену со штатным запасом. Установка, подключение и назначение — отдельные действия.";
                     accept.Disabled = false;
                 }
-                else if (openedConstructor)
-                    hint.Text = "Для добавления вернитесь в конструктор и завершите правки или примерку.";
+                else hint.Text = openedConstructor
+                    ? "Для расчёта цены и добавления узла завершите правки или примерку в конструкторе."
+                    : "Изменение цены зависит от сборки, в которую вы добавите узел.";
                 DescribePart(profile, snapshot, Note);
             }
             catch (Exception error)

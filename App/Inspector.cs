@@ -254,7 +254,8 @@ public partial class Battle
         if (!saveRequested) hideNotice.Start(error ? 8 : 4);
     }
 
-    private void Restart() => ConfirmReplacement(() => Open(episode.Restart(), actor: view?.Actor));
+    private void Restart() =>
+        ConfirmReplacement(() => Open(episode.Restart(), actor: view?.Actor), Replacement.Restart);
 
     private bool Open(Episode next, Dictionary<string, LocalProgram>? prepared = null, string? actor = null)
     {

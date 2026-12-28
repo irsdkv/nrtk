@@ -57,7 +57,9 @@ public partial class Battle
         else Notify(message, true);
     }
 
-    private void ConfirmReplacement(Action proceed, string? loadTime = null)
+    private enum Replacement { NewBattle, Restart, Load }
+
+    private void ConfirmReplacement(Action proceed, Replacement action = Replacement.NewBattle)
     {
         if (!HasSession || episode.Finished)
         {
@@ -71,17 +73,51 @@ public partial class Battle
             RefreshControls();
             if (saveRequested) SavePending();
         }
+        var (section, title, confirm) = action switch
+        {
+            Replacement.Load => ("СОХРАНЁННЫЙ БОЙ", "Загрузить бой из файла?", "Загрузить из файла"),
+            Replacement.Restart => ("ПОВТОР БОЯ", "Вернуть исходные условия боя?", "Начать сначала"),
+            _ => ("НОВЫЙ БОЙ", "Заменить текущий бой новым?", "Открыть новый бой")
+        };
         var dialog = new ConfirmationDialog
         {
-            Title = loadTime == null ? "Заменить текущий бой?" : $"Загрузить бой с отметки {loadTime}?",
-            OkButtonText = "Заменить бой", CancelButtonText = "Отмена"
+            Title = title, OkButtonText = confirm, CancelButtonText = "Отмена"
         };
-        var body = AtlasUi.DialogText(620, 84);
-        body.Text = saveRequested
-            ? "Сохранение ещё не завершено. При замене запрос будет отменён.\nЧтобы сохранить бой, вернитесь на карту и продолжите его."
-            : "Несохранённый ход боя будет потерян.\nСохранение на диске не изменится.";
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", 14);
+        var positions = new HBoxContainer();
+        positions.AddThemeConstantOverride("separation", 12);
+        body.AddChild(positions);
+        positions.AddChild(PositionCard(episode.Cycle.TechnicalPause ? "Техническая пауза" : "Сейчас на паузе",
+            CurrentPosition, AtlasUi.White));
+        if (action == Replacement.Load)
+            positions.AddChild(PositionCard("В файле F9", savedPosition, AtlasUi.Sage));
+
+        var warning = AtlasUi.DialogText(620, saveRequested ? 112 : 56);
+        warning.Text = "Несохранённые изменения текущего боя будут потеряны.\nСохранение на диске не изменится.";
+        if (saveRequested)
+            warning.Text += "\nЗапись не завершена. При замене запрос будет отменён.\n" + PendingSaveHint();
+        body.AddChild(warning);
         dialog.Confirmed += proceed;
-        AtlasUi.ShowDialog(this, dialog, body, loadTime == null ? "НОВЫЙ БОЙ" : "СОХРАНЁННЫЙ БОЙ");
+        AtlasUi.ShowDialog(this, dialog, body, section);
+    }
+
+    private static ColorRect PositionCard(string title, BattlePosition? position, Color fill)
+    {
+        var card = new ColorRect
+        {
+            Color = fill, CustomMinimumSize = new(304, 106), SizeFlagsHorizontal = SizeFlags.ExpandFill
+        };
+        AtlasUi.Place(card, AtlasUi.Text(title, 16, AtlasUi.Ink, true), 16, 10, 272, 24);
+        string mark = position is { } p ? $"{p.Time} · {p.Role}" : "Отметка неизвестна";
+        int size = AtlasUi.Display.GetStringSize(mark, fontSize: 20).X <= 272 ? 20 : 17;
+        var value = AtlasUi.Place(card, AtlasUi.Heading(mark, size), 16, 36, 272, 30);
+        value.ClipText = true;
+        value.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        card.TooltipText = position?.Detail ?? mark;
+        string map = position?.Map ?? "Подробности после загрузки";
+        AtlasUi.Place(card, AtlasUi.Text(map, 15, AtlasUi.Muted), 16, 69, 272, 24);
+        return card;
     }
 
     private void ShowWorkshop(bool prepare = false) =>

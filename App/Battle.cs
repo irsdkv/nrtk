@@ -305,7 +305,7 @@ public partial class Battle : Control
 
     private string PendingSaveHint()
     {
-        if (home?.Visible == true)
+        if (home?.Visible == true || workshop?.Visible == true)
             return episode.Cycle.TechnicalPause
                 ? "Вернитесь в бой и откройте «Сеанс»."
                 : "Вернитесь в бой и нажмите «Продолжить».";
@@ -379,7 +379,7 @@ public partial class Battle : Control
                     : LocalFile.Explain(error);
                 ExplainNavigation($"Не удалось загрузить бой. {detail}");
             }
-        }, savedPosition?.Time);
+        }, Replacement.Load);
     }
 
     private Stream ReportFile(string path) =>

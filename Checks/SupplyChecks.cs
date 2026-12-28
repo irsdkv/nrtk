@@ -108,5 +108,21 @@ static class SupplyChecks
             granted.View("Альфа").Stock.Balances.IsEmpty && denied.Inventory.Requests.IsEmpty &&
             denied.View("Альфа").Inbox.Any(m => m.Text == "Нет права на выдачу запасов"),
             "A delivered request authorises no stock by itself. Only the supplier may issue once through the warehouse.");
+
+        var build = Scenario.Read<Catalog>(Read("catalog.json")).Builds[0];
+        StockItem Battery(string id, double health, long outage = 0) =>
+            new(id, first.Warehouse, "тыл", StockKind.Battery,
+                Spare: new(id, WorkOrder.Model(build, "battery"), health, OutageUntilUs: outage));
+        using var choice = Episode.Load(Read("catalog.json"), Scenario.Write(request with
+        {
+            Stock = [Battery("Сломана", 0), Battery("Отказ", 5, request.DurationUs), Battery("Исправна", 5)]
+        }));
+        choice.Advance(7);
+        Check.That(choice.Inventory.Requests is [{ Order.Item: "Исправна" }],
+            "The supplier skips broken or temporarily unavailable spares when filling a general request.");
+        choice.RequestStock(supplier.Actor, first with { Item = "Сломана" });
+        choice.RunToEnd();
+        Check.That(choice.Inventory.Requests is [{ Order.Item: "Исправна" }, { Order.Item: "Сломана" }],
+            "The warehouse must honor an explicit choice of item without substituting another spare.");
     }
 }

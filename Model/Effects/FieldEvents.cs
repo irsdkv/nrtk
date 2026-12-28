@@ -37,6 +37,8 @@ public sealed partial class Episode
                 if (Entry(unit, site) == null) continue;
                 var detail = unit.Payload.Receive(unit.Design.Root, hazard.DamagePerEnergy,
                     hazard.OutageUs, NowUs, hazard.Material);
+                if (hazard.DamagePerEnergy > 0)
+                    ObserveMaterialImpact(unit.Position, unit.Vehicle, unit.Design.Root.Id);
                 journal.Add(NowUs, "hazard", site.Id, $"{unit.Vehicle} · {detail}");
                 Fields.Remove(site);
                 break;
@@ -73,19 +75,21 @@ public sealed partial class Episode
         ResolveImpact(effect);
     }
 
-    private void ResolveImpact(PendingEffect effect)
+    private void ResolveImpact(PendingEffect effect, bool contactObserved = false)
     {
-        effect.Resolve(ImpactTargets(), Terrain, random, journal, Fields);
+        effect.Resolve(ImpactTargets(), Terrain, random, journal, Fields,
+            contactObserved ? null : ObserveMaterialImpact);
     }
 
     private void Interrupted(PendingEffect effect, string reason) =>
         journal.Add(NowUs, "effect.interrupted", effect.Command.Vehicle,
             $"Подготовка прервана · {reason}", effect.Command.Id);
 
-    // Continuous work belongs to the removed tool. Already launched effects travel independently.
-    private void InterruptToolWork(string vehicle, string part)
+    // The old module takes its pending measurements and continuous work with it.
+    private void OnPartReplaced(string vehicle, string part)
     {
         var owner = Unit(vehicle);
+        owner.Impacts.RemoveAll(s => s.Part == part);
         if (owner.Drop is { } drop && owner.Design.Get(drop.DropPart!).Parent is { } holder &&
             (drop.Command.Part == part || holder == part))
             CancelDrop(owner, $"Замена устройства «{part}»");
@@ -105,7 +109,10 @@ public sealed partial class Episode
     private void CheckWork()
     {
         foreach (var unit in units)
+        {
             if (unit.Drop != null) CheckDrop(unit);
+            if (unit.Impacts.Count > 0) unit.DiscardInterruptedImpacts();
+        }
         for (int i = effects.Count - 1; i >= 0; i--)
         {
             var effect = effects[i];

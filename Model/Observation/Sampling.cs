@@ -134,6 +134,8 @@ public sealed partial class Episode
                             Record(sensor, Measure(u, sensor, target, paths.Between(u, id, target)));
                     if (sensor.Channel is SensorChannel.Sound or SensorChannel.Vibration)
                     {
+                        foreach (var pulse in u.Impacts)
+                            if (pulse.Part == id && pulse.Channel == sensor.Channel) Record(sensor, pulse);
                         machinery ??= [.. OperatingMachines()];
                         foreach (var (source, part, kind) in machinery)
                         {
@@ -164,7 +166,11 @@ public sealed partial class Episode
             SubmitReading(u, reading);
         }
 
-        foreach (var u in units) u.Intercepts.Clear();
+        foreach (var u in units)
+        {
+            u.Intercepts.Clear();
+            u.Impacts.Clear();
+        }
     }
 
     private IEnumerable<(BattleUnit Unit, string Part, string Kind)> OperatingMachines()

@@ -201,7 +201,7 @@ internal static partial class Contacts
         return new(root, first, us, z, -path.Velocity(time).Z, hit, path);
     }
 
-    internal static void DamageLoad(BattleUnit unit, Drop drop, BattleUnit[] units, Terrain terrain, Journal journal, long nowUs,
+    internal static bool DamageLoad(BattleUnit unit, Drop drop, BattleUnit[] units, Terrain terrain, Journal journal, long nowUs,
         Command? source = null)
     {
         var hit = drop.Hit!;
@@ -219,6 +219,7 @@ internal static partial class Contacts
             Apply(receiver, part);
         }
         Apply(unit, hit.Part);
+        return v.X != 0 || v.Y != 0 || v.Z != 0;
 
         void Apply(BattleUnit owner, Part part)
         {
@@ -255,7 +256,7 @@ public sealed partial class Episode
     }
 
     partial void OnLoadImpact(string vehicle, string part, Transform3 position, long timeUs,
-        string? receiver, string? receiverPart);
+        string? receiver, string? receiverPart, bool contactObserved = false);
 
     // Carrier motion sees loose shapes as obstacles. Bind a struck shape to
     // its part before updating its pose, so one contact damages both sides.
@@ -272,9 +273,12 @@ public sealed partial class Episode
             // Only the first support struck by the actual released load belongs
             // to its command. A later fall or a loose body is ordinary contact.
             var source = step.First && owner.Drop?.DropPart == step.Root.Id ? owner.Drop.Command : null;
-            Contacts.DamageLoad(owner, step, units, Terrain, journal, NowUs, source);
+            bool impact = Contacts.DamageLoad(owner, step, units, Terrain, journal, NowUs, source);
+            if (impact)
+                ObserveImpact(hit.Point, hit.Ground || hit.Receiver != null && GroundCoupled(hit.Receiver, hit.Other!.Id),
+                    owner, hit.Part.Id);
             if (step.First)
-                OnLoadImpact(owner.Vehicle, step.Root.Id, hit.Point, NowUs, hit.Receiver?.Vehicle, hit.Other?.Id);
+                OnLoadImpact(owner.Vehicle, step.Root.Id, hit.Point, NowUs, hit.Receiver?.Vehicle, hit.Other?.Id, impact);
         }
     }
 

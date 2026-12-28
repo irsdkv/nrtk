@@ -132,7 +132,7 @@ public sealed partial class Episode
     }
 
     partial void OnLoadImpact(string vehicle, string part, Transform3 position, long timeUs,
-        string? receiver, string? receiverPart)
+        string? receiver, string? receiverPart, bool contactObserved)
     {
         var u = Unit(vehicle);
         if (u.Drop is not { } drop || drop.DropPart != part) return;
@@ -141,6 +141,6 @@ public sealed partial class Episode
         {
             Command = drop.Command with { Target = new(position.X, position.Y), TargetZ = position.Z },
             DueUs = timeUs, Surface = receiver != null && receiverPart != null ? (receiver, receiverPart) : null
-        });
+        }, contactObserved);
     }
 }

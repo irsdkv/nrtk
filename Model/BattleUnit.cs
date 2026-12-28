@@ -129,6 +129,7 @@ internal sealed partial class BattleUnit
         if (order.Enabled) Equipment.SetSensor(order.Part, true);
         string? problem = ControlProblem(Design.Get(order.Part), Allocate(), sensor: true);
         Equipment.SetSensor(order.Part, problem == null ? order.Enabled : previous);
+        if (problem == null && !order.Enabled) Impacts.RemoveAll(s => s.Part == order.Part);
         return problem;
     }
 

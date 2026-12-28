@@ -47,6 +47,7 @@ public sealed partial class Episode
 
         u.Contact = new();
         u.Intercepts.Clear();
+        u.Impacts.Clear();
         u.LeftLoose = u.Mechanics.LooseParts.Any();
         u.Ready = u.Present = false;
         units = roster.Where(v => v.Present).ToArray();

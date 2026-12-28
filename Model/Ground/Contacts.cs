@@ -237,8 +237,9 @@ internal static partial class Contacts
     }
 
     public static void Resolve(BattleUnit[] units, Terrain terrain, long nowUs, Journal journal,
-        IReadOnlyList<Obstacle> obstacles)
+        IReadOnlyList<Obstacle> obstacles, Action<BattleUnit, Hit>? onImpact = null)
     {
+        HashSet<(string, string?, Obstacle?)>? heard = null;
         // Every pair sees the same pre-reaction velocities. A receiver gets
         // the maximum severity per pair and the sum of those damage amounts.
         foreach (var u in units)
@@ -258,8 +259,18 @@ internal static partial class Contacts
             if (blocked)
             {
                 var fresh = u.Hits.Where(h => !held.Contains(h.Key));
-                foreach (var hit in fresh.Where(h => h.Load != null))
-                    DamageLoad(hit.Other!, hit.Load!, units, terrain, journal, nowUs);
+                foreach (var hit in fresh)
+                {
+                    bool impact = hit.Load != null
+                        ? DamageLoad(hit.Other!, hit.Load, units, terrain, journal, nowUs)
+                        : hit.Key.Surface != "edge" && Severity(u, hit, units, terrain) > 0;
+                    if (!impact || onImpact == null) continue;
+                    // Opposite sides and multiple parts of one collision share one pulse.
+                    var a = Assembly(u);
+                    var b = hit.Other == null ? null : Assembly(hit.Other);
+                    if (b != null && string.CompareOrdinal(a, b) > 0) (a, b) = (b, a);
+                    if ((heard ??= []).Add((a, b, hit.Key.Solid))) onImpact(u, hit);
+                }
                 foreach (var receiver in fresh.Where(h => h.Load == null).GroupBy(h => h.Part))
                 {
                     var profile = receiver.Key.Profile.Resistance.Contact;

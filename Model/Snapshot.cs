@@ -24,7 +24,8 @@ public sealed partial class Episode
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
         InterruptedTransition? Interrupted = null, GroundOrder? Ground = null, int ComputeCursor = 0,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LeftLoose = false);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool LeftLoose = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Signal[]? Impacts = null);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -50,7 +51,8 @@ public sealed partial class Episode
             u.SampleProblem, u.Intercepts, u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
-            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground, u.ComputeCursor, u.LeftLoose)).ToArray();
+            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground, u.ComputeCursor, u.LeftLoose,
+            u.Impacts.Count == 0 ? null : [.. u.Impacts])).ToArray();
         return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. PendingDeliveries()],
@@ -143,6 +145,16 @@ public sealed partial class Episode
             u.Control = state.Control;
             u.ValidateDropStock(state.Equipment);
             u.Equipment.Restore(state.Equipment);
+            foreach (var pulse in state.Impacts ?? [])
+            {
+                if (!u.Present || !u.Ready || pulse is not { Environmental: true, Kind: "Удар", Part: { } receiver,
+                        Channel: SensorChannel.Sound or SensorChannel.Vibration, Raw: > 0 and <= 1, ErrorM: > 0 } ||
+                    pulse.SampleUs > NowUs || pulse.SampleUs < sampleUs - Second ||
+                    !u.Equipment.SensorEnabled(receiver) || !u.Build.Sensors.Any(s =>
+                        s.Channel == pulse.Channel && u.Build.SensorPart(s) == receiver))
+                    throw new InvalidDataException("Неверный датчик, время или канал наблюдения удара.");
+                u.Impacts.Add(pulse);
+            }
             u.Payload.Restore(state.Damage, NowUs);
             if (u.Payload.CarrierSpent && !u.Equipment.Options.Any(o =>
                 o.Effect.Delivery.Mode == DeliveryMode.SingleUse && u.Equipment.Stock(o) == 0))

@@ -21,7 +21,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
     internal (string Vehicle, string Part)? Surface { get; init; }
 
     public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal,
-        FieldEffects? fields = null)
+        FieldEffects? fields = null, Action<Transform3, string, string>? onImpact = null)
     {
         Point point = Command.Target;
         double startZ = OriginZ ?? terrain.HeightAt(Origin) + 1;
@@ -52,6 +52,8 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
                 energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs, Profile.Impact.Material, Command);
             journal.Add(DueUs, "effect.hit", Command.Vehicle,
                 $"{Profile.Delivery.Method} · {Profile.Load.Name} · {target.Id} · {detail}", Command.Id);
+            if (!affected && energy * Profile.Impact.DamagePerEnergy > 0)
+                onImpact?.Invoke(new(point.X, point.Y, endZ), target.Id, part.Id);
             affected = true;
         }
         if (!affected) Miss("Точка пуста");

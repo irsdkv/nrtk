@@ -13,6 +13,7 @@ static class ContactChecks
             new(scenario.Actors[0].Side, scenario.Vehicles[0] with { Vehicle = name },
                 build, terrain) { Position = new(x, 80, z) };
         long now = 0;
+        int impacts = 0;
         long Step(BattleUnit[] units, long us, Obstacle[] obstacles, Func<BattleUnit, double>? speed = null)
         {
             while (true)
@@ -39,7 +40,7 @@ static class ContactChecks
             }
             foreach (var u in units) (u.Position, u.Velocity) = (u.Path.End, u.Path.After);
             now += us;
-            Contacts.Resolve(units, terrain, now, journal, obstacles);
+            Contacts.Resolve(units, terrain, now, journal, obstacles, (_, _) => impacts++);
             Contacts.Refresh(units, terrain, obstacles);
             return us;
         }
@@ -57,10 +58,10 @@ static class ContactChecks
             left.Position.X == 28 && right.Position.X == 32 && left.Velocity == default &&
             Math.Abs(Health(center) - (before - 2 * damage)) < 1e-9 &&
             Math.Abs(Health(left) - (before - damage)) < 1e-9 && Health(left) == Health(right) &&
-            journal.Entries.Count == 3, "Stop at the simultaneous swept contact and apply each receiver's total once.");
+            journal.Entries.Count == 3 && impacts == 2, "Stop at the simultaneous swept contact and apply each receiver's total once.");
         center.Contact = Scenario.Read<ContactState>(Scenario.Write(center.Contact));
         Check.That(Step([right, center, left], 500_000, [], Approach) == 500_000 &&
-            left.Position.X == 28 && journal.Entries.Count == 3, "Pressure against an existing contact cannot repeat damage.");
+            left.Position.X == 28 && journal.Entries.Count == 3 && impacts == 2, "Pressure against an existing contact cannot repeat damage.");
         foreach (long us in new long[] { 250, 1250 }) // 0.5 mm and 2.5 mm at 2 m/s
         {
             Step([left, center, right], us, [], u => -Approach(u));
@@ -70,7 +71,7 @@ static class ContactChecks
         }
         Step([left, center, right], 2000, [], u => -Approach(u)); // 4 mm
         Step([right, center, left], 2000, [], Approach);
-        Check.That(journal.Entries.Count == 6 && Math.Abs(Health(center) - (before - 4 * damage)) < 1e-9,
+        Check.That(journal.Entries.Count == 6 && impacts == 4 && Math.Abs(Health(center) - (before - 4 * damage)) < 1e-9,
             "After separation a new encounter must register, independent of traversal order.");
 
         var rider = Unit("rider", 22);

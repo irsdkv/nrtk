@@ -99,7 +99,7 @@ public sealed partial class Episode
 
     private void ResolveMotion()
     {
-        Contacts.Resolve(units, Terrain, NowUs, journal, Obstacles());
+        Contacts.Resolve(units, Terrain, NowUs, journal, Obstacles(), ObserveCollision);
         foreach (var u in units)
         {
             if (u.Contact.Blocked || u.Contact.Landed) continue;

@@ -13,6 +13,7 @@ public partial class Battle
     private ScrollContainer scroll = null!;
     private VBoxContainer list = null!;
     private ActorView? view;
+    private IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> directivePhrases = [];
     private IReadOnlyList<Machine> machines = [];
     private VehicleRow[] roster = [];
 
@@ -60,7 +61,13 @@ public partial class Battle
 
     private void ReadDesk()
     {
+        var previous = view;
         view = perspectives[role] is { } actor ? episode.View(actor.Actor) : null;
+        if (view?.Brief is not { Role: ActorRole.Operator or ActorRole.Onboard, Directive: { } directive } ||
+            perspectives[role]!.Program != ProgramSpec.Reference)
+            directivePhrases = [];
+        else if (!ReferenceEquals(previous?.Brief.Directive, directive))
+            directivePhrases = ReferenceProgram.Preview(directive.Text, episode.Terrain);
         if (view == null)
         {
             machines = episode.Machines;
@@ -219,6 +226,8 @@ public partial class Battle
             panel.AddThemeConstantOverride("line_separation", spacing);
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
+        if (page == Page.Card && view?.Brief is { Directive: { } order, Role: ActorRole.Operator or ActorRole.Onboard } brief)
+            Line($"Указание №{brief.DirectiveRevision} · {At(order.ChangedUs)} · «{order.Text}»", Ink, true);
         if (page == Page.Guide) Guide();
         else if (view == null && roster.Length == 0)
             Line("На карте нет техники. Проверьте сроки поставок на складе.", Muted);
@@ -559,16 +568,11 @@ public partial class Battle
         else if (view.Brief.DirectiveRevision > 0)
         {
             var brief = view.Brief;
-            string text = brief.Directive == null ? "Снято" : $"«{brief.Directive.Text}»";
-            if (brief.Directive != null && brief.Role is ActorRole.Operator or ActorRole.Onboard &&
-                AnswerFor(brief) is { Input: { } input, Decision.Reply: { } reply })
-            {
-                if (reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload))
-                    text += " · есть запрос на нагрузку";
-                else if (input.Controls.Any(c => c.Actor == input.Actor && c.Function == FunctionKind.Payload))
-                    text += " · нет запроса на нагрузку";
-            }
-            Line($"Указание №{brief.DirectiveRevision} · {Receipt(brief)}\n{text}", Teal, true);
+            Line($"Указание №{brief.DirectiveRevision} · {Receipt(brief)}", Teal, true);
+            if (brief.Directive == null) Line("Снято", Teal, true);
+            else if (brief.Role is ActorRole.Operator or ActorRole.Onboard &&
+                perspectives[role]!.Program == ProgramSpec.Reference) DirectiveHint(view, brief.Directive);
+            else Line($"«{brief.Directive.Text}»", Teal, true);
         }
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
@@ -621,6 +625,31 @@ public partial class Battle
 
         if (SupplyDesk) SupplyGuide(view!, showTask: false);
         else if (ShiftDesk) ShiftGuide(view!);
+    }
+
+    private void DirectiveHint(ActorView actor, ActiveDirective order)
+    {
+        var phrases = directivePhrases;
+        int recognized = phrases.Count(p => p.Syntax == ReferenceSyntax.Command);
+        if (phrases.Any(p => p.Syntax == ReferenceSyntax.OutsideMap))
+            Line("Точка вне карты. Текст в «Деталях».", Red, true);
+        else if (phrases.Any(p => p.Syntax == ReferenceSyntax.Invalid))
+            Line("Ошибка формата. Текст в «Деталях».", Red, true);
+        else if (recognized == 0)
+            Line(roster.Length > 0 && Selected.Sample?.Ground != null && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive)
+                ? "В тексте нет команд. Стоп — «Остановись»."
+                : "В тексте нет команд. См. «Детали».", Red, true);
+        else if (recognized < phrases.Count)
+            Line($"Фраз с командами · {recognized} из {phrases.Count}. См. «Детали».", Red, true);
+        else if (phrases.Count == 1 && phrases[0].Phrase.Equals("Жди", StringComparison.OrdinalIgnoreCase))
+            Line("«Жди» · движение может продолжаться.", Muted);
+        else if (phrases.Any(p => p.Phrase.Equals("Без воздействия", StringComparison.OrdinalIgnoreCase)) &&
+            AnswerFor(actor.Brief) is { Decision.Reply: { } reply })
+            Line(reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload)
+                ? "В ответе есть запрос на нагрузку."
+                : phrases.Count == 1 ? "«Без воздействия» · нет запроса на нагрузку."
+                : "В ответе нет запроса на нагрузку.", Teal, true);
+        else Line($"«{order.Text}»", Teal, true);
     }
 
     private void SupplyGuide(ActorView recipient, bool showTask)

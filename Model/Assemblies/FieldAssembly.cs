@@ -30,21 +30,49 @@ public static partial class FieldCatalog
             if (cradle) links.Add(new("controller", "bus", id, "bus", Service.Control));
         }
 
-        // Keep plug compatibility, local positions and mount clearances in the same scale.
+        // Wings, rotors and stand feet contribute to the full footprint. Only the central
+        // deck supports equipment. Move its sockets and resize their loads together.
+        var (deckLength, deckWidth) = p.Frame switch
+        {
+            FrameKind.Copter or FrameKind.Helicopter => (.42, .42),
+            FrameKind.Wing or FrameKind.Vtol => (.68, .18),
+            FrameKind.Handheld or FrameKind.Tripod or FrameKind.Mast or FrameKind.Array => (.52, .52),
+            _ => (1d, 1d)
+        };
         double x = p.LengthM / template.Root.Profile.LengthM, y = p.WidthM / template.Root.Profile.WidthM;
-        double z = Math.Clamp(Math.Min(x, y), .2, 2);
+        double z = Math.Clamp(Math.Min(x, y), deckLength < 1 ? 0 : .2, 2);
+        double hullHeight = p.Frame switch
+        {
+            FrameKind.Tripod or FrameKind.Mast or FrameKind.Array => p.LengthM * 1.5,
+            FrameKind.Handheld => p.LengthM * .45,
+            _ => template.Root.Profile.HeightM * z
+        };
+        double driveHeight = p.SpeedMps == 0 ? 0 :
+            p.Frame == FrameKind.Legs ? p.LengthM * .45 : template.Get("drive").Profile.HeightM * z;
+        double cargoHeight = .4 * z;
+        double deckLoadHeight = p.Kit is KitKind.Cargo or KitKind.Rescue ? cargoHeight :
+            (parts.FirstOrDefault(part => part.Mount == "deck")?.Profile.HeightM ?? template.Root.Profile.HeightM) * z;
         double span = Math.Max(x, Math.Max(y, z));
         double mass = p.MassKg / parts.Sum(part => part.Profile.MassKg);
-        Transform3 Scale(Transform3 at) => new(at.X * x, at.Y * y, at.Z * z, at.Yaw);
         Port Socket(Port port)
         {
             if (port.Services.Contains(Service.Power)) return port with { Watts = output };
             if (!port.Services.Contains(Service.Mount) || port.Direction == PortDirection.In) return port;
-            var at = port.Id == "deck" ? new Transform3(0, 0, .4) : port.At;
+            // Root sockets are relative to the hull centre. A module's own top socket
+            // is relative to that module, independent of the stand below it.
+            var at = port.At;
+            Transform3 position = port.Id switch
+            {
+                "drive" => new(0, 0, -(hullHeight + driveHeight) / 2),
+                "tow" or "top" => new(at.X * x, at.Y * y, at.Z * z),
+                "deck" => new(0, 0, (hullHeight + deckLoadHeight) / 2),
+                _ => new(at.X * x * deckLength, at.Y * y * deckWidth,
+                    hullHeight / 2 + (at.Z - template.Root.Profile.HeightM / 2) * z, at.Yaw)
+            };
             bool rack = port.Id is "deck" or "tow" || port.Id == "top" && p.Kit == KitKind.Carrier;
             return port with
             {
-                At = Scale(at), MaxSizeM = port.MaxSizeM * span,
+                At = position, MaxSizeM = port.MaxSizeM * span,
                 MaxKg = port.MaxKg * mass + (rack ? p.CapacityKg : 0)
             };
         }
@@ -60,13 +88,19 @@ public static partial class FieldCatalog
                 PartKind.Payload => delivery,
                 _ => profile.Name
             };
+            bool chassis = profile.Kind is PartKind.Platform or PartKind.Drive;
             parts[i] = part with
             {
-                Local = Scale(part.Local),
+                Local = profile.Kind == PartKind.Platform ? new(0, 0, driveHeight + hullHeight / 2) : part.Local,
                 Profile = profile with
                 {
-                    Name = name, MassKg = profile.MassKg * mass, LengthM = profile.LengthM * x,
-                    WidthM = profile.WidthM * y, HeightM = profile.HeightM * z,
+                    Name = name, MassKg = profile.MassKg * mass,
+                    LengthM = profile.LengthM * x * (chassis ? 1 : deckLength),
+                    WidthM = profile.WidthM * y * (chassis ? 1 : deckWidth),
+                    HeightM = profile.Kind switch
+                    {
+                        PartKind.Platform => hullHeight, PartKind.Drive => driveHeight, _ => profile.HeightM * z
+                    },
                     Ports = [.. profile.Ports.Select(Socket)],
                     Skin = profile.Kind == PartKind.Platform ? p.Skin : profile.Skin,
                     Power = profile.Kind == PartKind.Controller ? new(DemandWatts: 2) : profile.Power
@@ -85,7 +119,8 @@ public static partial class FieldCatalog
             var cargo = PartTemplates.Create(PartKind.Cargo) with
             {
                 Name = p.Kit switch { KitKind.Rescue => "Носилки", KitKind.Tow => "Прицеп", _ => "Контейнер" },
-                MassKg = p.CapacityKg * .6, LengthM = p.LengthM * .56, WidthM = p.WidthM * .72, HeightM = .4 * z
+                MassKg = p.CapacityKg * .6, LengthM = p.LengthM * deckLength * .56,
+                WidthM = p.WidthM * deckWidth * .72, HeightM = cargoHeight
             };
             parts.Add(new("cargo", cargo, "hull", trailer ? "tow" : "deck", default, Cargo: true));
         }

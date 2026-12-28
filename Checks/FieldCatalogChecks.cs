@@ -56,6 +56,28 @@ static class FieldCatalogChecks
             Name = "Разведчик", Frame = FrameKind.Copter, Kit = KitKind.Scout,
             LengthM = .4, WidthM = .4, MassKg = 1.5, CapacityKg = .5, SpeedMps = 8
         }));
+        foreach (var specimen in new[]
+        {
+            carrier with { Frame = FrameKind.Handheld, Kit = KitKind.Detector, SpeedMps = 0,
+                LengthM = .09, WidthM = .045, MassKg = .12, CapacityKg = 0, Channels = [SensorChannel.Radio] },
+            carrier with { Frame = FrameKind.Tripod, Kit = KitKind.Combined, SpeedMps = 0 },
+            carrier with { Frame = FrameKind.Array, Kit = KitKind.Jammer, SpeedMps = 0, Channels = [] },
+            carrier with { Frame = FrameKind.Trailer, Kit = KitKind.Detector, SpeedMps = 0 },
+            carrier with { Frame = FrameKind.Legs, Kit = KitKind.Scout },
+            carrier with { Frame = FrameKind.Copter, Kit = KitKind.Scout, LengthM = .09, WidthM = .08,
+                MassKg = .045, CapacityKg = 0 },
+            carrier with { Frame = FrameKind.Wing, Kit = KitKind.Drop, Charges = 2, LengthM = .21, WidthM = .7,
+                MassKg = .42, CapacityKg = .08, Style = BodyStyle.TwinBoom },
+            carrier with { Frame = FrameKind.Vtol, Kit = KitKind.Cargo, LengthM = 4, WidthM = 7,
+                MassKg = 240, CapacityKg = 160, SpeedMps = 18 }
+        })
+        {
+            var build = FieldCatalog.Create(specimen);
+            Exercise(specimen, build, examples);
+            var reskin = FieldCatalog.Create(specimen with { Style = BodyStyle.Open, Count = 6 });
+            Check.That(Scenario.Write(build.Design) == Scenario.Write(reskin.Design),
+                "Skin details cannot move equipment or change its interaction volume.");
+        }
         var personal = frame with { Id = "Своя сборка", Version = 2, Appearance = null };
         var edited = new Catalog(2, [frame]).Publish(personal).Get(personal.Id, 2);
         Check.That(edited.Origin == frame.Origin && edited.Appearance == null &&
@@ -117,10 +139,42 @@ static class FieldCatalogChecks
             && episode.Events.Any(e => e.Kind == "release"), "The mounted aircraft must detach and fly on its own.");
     }
 
+    private static void Geometry(FieldPreset p, AssemblyDesign design)
+    {
+        const double tolerance = 1e-8;
+        var hull = design.Root;
+        double top = hull.Local.Z + hull.Profile.HeightM / 2;
+        var support = design.Owner(FunctionKind.Drive) ?? hull;
+        Check.That(Math.Abs(design.PoseOf(support.Id).Z - support.Profile.HeightM / 2) < tolerance &&
+            Math.Abs(hull.Profile.LengthM - p.LengthM) < tolerance && Math.Abs(hull.Profile.WidthM - p.WidthM) < tolerance,
+            $"{p.Name}: the frame must touch the ground and retain its footprint.");
+        if (p.Frame is FrameKind.Tripod or FrameKind.Mast or FrameKind.Array)
+            Check.That(hull.Profile.HeightM > p.LengthM, "The stand supports the receiver above the base.");
+        if (p.Frame == FrameKind.Legs)
+            Check.That(support.Profile.HeightM > hull.Profile.HeightM, "Legs require clearance under the body.");
+        var (length, width) = p.Frame switch
+        {
+            FrameKind.Wing or FrameKind.Vtol => (.70, .20),
+            FrameKind.Copter or FrameKind.Helicopter => (.45, .45),
+            FrameKind.Handheld or FrameKind.Tripod or FrameKind.Mast or FrameKind.Array => (.55, .55),
+            _ => (1d, 1d)
+        };
+        foreach (var part in design.Parts.Where(part => part.Parent == hull.Id &&
+                     part.Profile.Kind != PartKind.Drive && !design.Towed(part.Id)))
+        {
+            var at = design.PoseOf(part.Id);
+            Check.That(Math.Abs(at.Z - part.Profile.HeightM / 2 - top) < tolerance &&
+                2 * Math.Abs(at.X) + part.Profile.LengthM <= length * p.LengthM + tolerance &&
+                2 * Math.Abs(at.Y) + part.Profile.WidthM <= width * p.WidthM + tolerance,
+                $"{p.Name}: {part.Id} is not seated on the equipment deck.");
+        }
+    }
+
     private static void Exercise(FieldPreset p, Build build, Scenario example)
     {
         build.Validate();
         var design = build.Design;
+        Geometry(p, design);
         var first = example.Vehicles[0] with { BuildId = build.Id, Version = build.Version, Start = new(new(25, 80), 0) };
         var terrain = new Terrain(example.Map);
         var unit = new BattleUnit(example.Actors[0].Side, first, build, terrain);

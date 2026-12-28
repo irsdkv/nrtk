@@ -19,6 +19,20 @@ public sealed partial class ReferenceProgram
     public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text, Terrain terrain,
         out ReferenceWait wait) => ReferenceIntent.Preview(text, terrain, out wait);
 
+    public static bool CanName(string name) =>
+        name.Trim() == name && name.IndexOfAny([';', '\n', '\r']) < 0;
+
+    // A trailing " /" also starts the separator if another field follows.
+    public static string? PayloadName(string part, string? load, DeliveryMode mode, bool unique)
+    {
+        static bool Fits(string name, bool last) => CanName(name) && !name.Contains(" / ") &&
+            (last || !name.EndsWith(" /", StringComparison.Ordinal));
+
+        bool drop = mode == DeliveryMode.Drop;
+        if (load != null && Fits(part, false) && Fits(load, drop)) return $"{part} / {load}";
+        return unique && Fits(part, drop) ? part : null;
+    }
+
     public static KnownTask? SelectTask(ActorBrief brief)
     {
         string? bound = brief.Directive?.TaskId;

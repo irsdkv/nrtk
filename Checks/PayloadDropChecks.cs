@@ -36,6 +36,18 @@ static class PayloadDropChecks
             { Part: "payload", Load: "Метка", TargetZ: null } && directed.Machines[0].Charges == 1 &&
             directed.Events.Count(e => e.Kind == "drop.release") == 1 && resumedOrder.Snapshot() == directed.Snapshot(),
             "One revision operates one selected physical load, including after a resume.");
+
+        const string custom = "Метка; Остановись";
+        var named = carrier with { Effect = carrier.Effect with { Load = carrier.Effect.Load with { Name = custom } } };
+        string? target = ReferenceProgram.PayloadName("payload", custom, DeliveryMode.Drop, unique: true);
+        var driver = operatorProfile with { CanDrive = true, Directive = new($"Сбрось {target}") };
+        using var example = Episode.Load(Scenario.Write(new Catalog(2, [named, basis])),
+            Scenario.Write(scenario with { Actors = [driver, other] }));
+        example.Advance(1);
+        Check.That(example.EventsFor(actor.Actor).Single(e => e.Request != null).Request is
+            { Function: FunctionKind.Payload, Part: "payload", Load: custom },
+            "A load name must not turn a suggested drop into a stop command.");
+
         // Issue from reserve with one armed and one inert object. Recall while the slide is moving.
         const string depot = "Склад";
         var entry = new StockOrder("Ввод", depot, id, id);

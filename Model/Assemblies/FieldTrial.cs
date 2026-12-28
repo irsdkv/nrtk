@@ -16,6 +16,9 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         bool Mounted(Part p) => build.Design.Installed(p.Id);
         var loads = build.PayloadOptions();
         var load = loads.FirstOrDefault(p => build.Design.Installed(p.Part));
+        string? PayloadName(PayloadProfile item) => ReferenceProgram.PayloadName(item.Part, item.Effect.Load.Name,
+            item.Effect.Delivery.Mode, !loads.Any(p => p.Part == item.Part &&
+                p.Effect.Delivery.Mode == item.Effect.Delivery.Mode && p != item));
         bool work = load?.Effect.Impact.WorkReachM > 0;
         bool mobile = build.Design.Owner(FunctionKind.Drive) is { } drive && Mounted(drive);
         var suppressors = build.Design.Parts.Where(p => p.Profile.Suppression != null && Mounted(p));
@@ -109,15 +112,19 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.Drop })
         {
             purpose = $"Проверьте отделение груза у точки ({destination.X}, {destination.Y}).";
-            action = $"После остановки или зависания дайте указание «Сбрось {load.Part} / {load.Effect.Load.Name}». " +
-                "Груз действует при приземлении. Каждый сброс требует нового указания.";
+            action = PayloadName(load) is { } name
+                ? $"После остановки или зависания дайте указание «Сбрось {name}». " +
+                    "Груз действует при приземлении. Каждый сброс требует нового указания."
+                : "Имя устройства или нагрузки не подходит для команды.";
             lead = $"Сбросом груза машины «{Vehicle}» управляет оператор «{Support}».";
         }
         else if (load is { Charges: > 0, Effect.Delivery.Mode: DeliveryMode.SingleUse })
         {
             purpose = "Проверьте одноразовое применение. Машину нельзя будет восстановить.";
-            action = $"Укажите «Примени {load.Part} / {load.Effect.Load.Name} / X Y Z». " +
-                $"Замените X, Y, Z координатами точки в пределах {load.Effect.Delivery.ReachM} м от устройства.";
+            action = PayloadName(load) is { } name
+                ? $"Укажите «Примени {name} / X Y Z». " +
+                    $"Замените X, Y, Z координатами точки в пределах {load.Effect.Delivery.ReachM} м от устройства."
+                : "Имя устройства или нагрузки не подходит для команды.";
             lead = $"Машина «{Vehicle}» рассчитана на одно применение.";
         }
         else if (cargo && mobile)

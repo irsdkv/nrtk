@@ -61,8 +61,7 @@ internal static class ReferenceHints
 
     internal const string VehicleNameWarning = "Имя машины не подходит для команд.";
 
-    internal static bool CanName(string name) =>
-        name.Trim() == name && name.IndexOfAny([';', '\n', '\r']) < 0;
+    internal static bool CanName(string name) => ReferenceProgram.CanName(name);
 
     // «Передай» splits on the first slash. The candidate may contain another one.
     internal static bool CanNameTransferVehicle(string name) => CanName(name) && !name.Contains('/');

@@ -481,8 +481,11 @@ public partial class Battle
             foreach (var device in sample.Devices)
             {
                 if (device.Use is not { } use) continue;
-                string name = $"{device.Part} / {device.Load}";
-                if (use.Mode == DeliveryMode.Drop)
+                bool unique = !sample.Devices.Any(d => d.Part == device.Part && d.Use?.Mode == use.Mode && d.Load != device.Load);
+                string? name = ReferenceProgram.PayloadName(device.Part, device.Load, use.Mode, unique);
+                if (name == null)
+                    info.AddText("Имя устройства или нагрузки не подходит для команды.\n");
+                else if (use.Mode == DeliveryMode.Drop)
                 {
                     Example($"Сбрось {name}");
                     info.AddText("Остановитесь на опоре или зависните. Груз срабатывает при приземлении. Пополнение со склада недоступно.\n");

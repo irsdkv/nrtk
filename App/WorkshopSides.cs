@@ -113,6 +113,7 @@ public partial class Workshop
                     LaunchAction.Vertical or LaunchAction.Runway when placement?.Mount != null => "Снимите крепление",
                     LaunchAction.Guide when placement?.Mount?.Guide == null => "Нужна направляющая",
                     LaunchAction.Release when placement?.Mount == null => "Нужен носитель",
+                    LaunchAction.Release when placement?.Mount?.Guide != null => "Выберите направляющую",
                     _ => null
                 };
                 plan.AddItem($"{launch} · {mode} · " + (warning ?? $"{order.Speed:G3} м/с · высота {altitude:G3} м"));

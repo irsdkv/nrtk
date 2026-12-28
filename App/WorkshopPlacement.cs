@@ -85,13 +85,18 @@ public partial class Workshop
         foreach (var v in scenario.Vehicles)
         {
             if (v.Side != Side || v == craft || v.Mount != null || Stored(v) || Pinned(v) is not { } source) continue;
-            if (source.Flight == null) carriers.Add((v.Vehicle, source.Design, null, v.Vehicle));
-            else foreach (var seat in source.Design.AirMounts(v.Vehicle))
+            foreach (var seat in source.Design.AirMounts(v.Vehicle))
             {
                 if (scenario.Vehicles.Any(other => other != craft && other.Mount?.Carrier == v.Vehicle &&
                     other.Mount.Cradle == seat.Cradle)) continue;
                 var part = source.Design.Get(seat.Cradle!);
                 carriers.Add((v.Vehicle, source.Design, seat, $"{v.Vehicle} · {part.Profile.Name} ({part.Id})"));
+            }
+            if (source.Flight == null)
+            {
+                bool guideOnly = source.Design.HasLaunchCradle();
+                if (!guideOnly || build?.Launch?.Guide == true && source.Design.Owner(FunctionKind.Drive) != null)
+                    carriers.Add((v.Vehicle, source.Design, null, guideOnly ? $"{v.Vehicle} · Направляющая" : v.Vehicle));
             }
         }
         var kind = SelectField("Крепление", ["Без крепления", "Направляющая", "Отделение от носителя"],
@@ -128,11 +133,11 @@ public partial class Workshop
         }
         SupplyOptions();
         carrier.ItemSelected += _ => SupplyOptions();
-        int airStart = form.GetChildCount();
-        Note("На воздушном носителе выберите отделение без направляющей. Положение и пределы задаёт крепление узла. " +
+        int seatStart = form.GetChildCount();
+        Note("Для узла отделения выберите «Отделение от носителя». Положение и пределы задаёт крепление узла. " +
             "Для отложенного старта задайте пилоту аппарата устав «Жди». В нужный момент дайте указание «Действуй». " +
             "Разведите маршруты или высоты, чтобы избежать столкновения.");
-        int groundStart = form.GetChildCount();
+        int offsetStart = form.GetChildCount();
         Note("Смещение от носителя. X вдоль курса, Y поперёк, Z вверх. Поворот от +X к +Y задаёт курс аппарата и направляющей.");
         Func<double> Input(string label, double value)
         {
@@ -158,10 +163,10 @@ public partial class Workshop
         var limit = Input("Предел скорости, м/с", run.Limit);
         void ShowFields()
         {
-            bool air = carrier.Selected >= 0 && carriers[carrier.Selected].Seat != null;
+            bool fixedSeat = carrier.Selected >= 0 && carriers[carrier.Selected].Seat != null;
             for (int i = mountStart; i < form.GetChildCount(); i++)
-                form.GetChild<Control>(i).Visible = kind.Selected != 0 && (i < airStart ||
-                    (air ? i < groundStart : i >= groundStart && (kind.Selected == 1 || i < railStart)));
+                form.GetChild<Control>(i).Visible = kind.Selected != 0 && (i < seatStart ||
+                    (fixedSeat ? i < offsetStart : i >= offsetStart && (kind.Selected == 1 || i < railStart)));
         }
         ShowFields();
         kind.ItemSelected += _ => ShowFields();
@@ -179,9 +184,11 @@ public partial class Workshop
             var source = carriers[carrier.Selected];
             if (source.Seat != null)
             {
-                if (guide) throw new InvalidDataException("На воздушном носителе выберите отделение без направляющей.");
+                if (guide) throw new InvalidDataException("Для узла отделения выберите «Отделение от носителя».");
                 return source.Seat with { Feed = feed };
             }
+            if (!guide && source.Design.HasLaunchCradle())
+                throw new InvalidDataException("Для отделения выберите свободный узел носителя вместо направляющей.");
             if (guide && source.Design.Owner(FunctionKind.Drive) == null)
                 throw new InvalidDataException($"Для направляющей нужен движитель на «{source.Vehicle}».");
             double path = guide ? length() : 0;

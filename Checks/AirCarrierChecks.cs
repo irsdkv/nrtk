@@ -11,6 +11,17 @@ static class AirCarrierChecks
         run.Paused = false;
     }
 
+    private sealed class RetryRelease : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            var release = new Request(FunctionKind.Drive, new(110, 80))
+                { Flight = new(AirMode.Hover, 1, 1, LaunchAction.Release) };
+            return ValueTask.FromResult(new ProgramReply(call.Id.Cycle is 1 or 4 ? [new() { Command = release }] : [],
+                "Две явные команды отделения"));
+        }
+    }
+
     public static void Run()
     {
         var template = Scenario.Read<Scenario>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "pass.json")));
@@ -31,7 +42,8 @@ static class AirCarrierChecks
             var input = template with
             {
                 PlayerSide = actor.Side, DurationUs = 8_000_000,
-                Actors = [attached, actor with { Flight = source.Flight!.Hover != null ?
+                Actors = [attached, actor with { CanDrive = source.Flight != null,
+                    Flight = source.Flight == null ? null : source.Flight.Hover != null ?
                     new(AirMode.Hover, 2, 1, LaunchAction.Vertical) : new(AirMode.Wing, 13, 1, LaunchAction.Runway),
                     Destination = new(110, 80) },
                     template.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false }],
@@ -55,6 +67,12 @@ static class AirCarrierChecks
                 child.Flight?.Carrier == id && Math.Abs(child.Z - parent.Z - socket.Offset.Z) < 1e-8 &&
                 child.Pose.Position.DistanceTo(parent.Pose.Position) < 1e-8,
                 "The mounted aircraft follows its actual socket through flight or runway motion, even when listed first.");
+            run.Advance(3);
+            GiveOrder(run);
+            run.Advance(1);
+            Check.That(run.Events.Single(e => e.Kind == "release").TimeUs == 6_000_000 &&
+                run.Machines[0].Flight is { Carrier: null } && run.Machines[1].Z > 0,
+                "SAKA releases from each deployed flying carrier.");
         }
 
         var seat = mother.Design.AirMounts(id).Single();
@@ -132,7 +150,7 @@ static class AirCarrierChecks
         {
             try { using var invalid = Start(source, candidate, edit: edit); }
             catch (InvalidDataException e) when (e.Message.Contains(reason, StringComparison.OrdinalIgnoreCase)) { return; }
-            throw new InvalidOperationException("An invalid airborne mounting was accepted.");
+            throw new InvalidOperationException("An invalid carrier mounting was accepted.");
         }
         Reject(copy, seat);
         Reject(mother, seat with { Offset = new(0, 0, 5) });
@@ -147,6 +165,86 @@ static class AirCarrierChecks
             Vehicles = [s.Vehicles[0], s.Vehicles[1] with { Mount = seat with { Carrier = Small } }, s.Vehicles[2]]
         });
         Reject(saka with { Id = "Наблюдатель" }, seat);
+
+        var ground = FieldCatalog.All.Where(p => p.Domain == FieldDomain.Ground && p.Kit == KitKind.Carrier)
+            .Select(p => FieldCatalog.Create(p)).ToArray();
+        Check.That(ground.Length == 6, "Exercise all six ground carriers.");
+        foreach (var source in ground)
+        {
+            var socket = source.Design.AirMounts(id).Single();
+            using var run = Start(source, socket);
+            run.Advance(1);
+            GiveOrder(run);
+            run.Advance(2);
+            Check.That(run.Events.Single(e => e.Kind == "release").TimeUs == 2_000_000 &&
+                run.Machines[0].Flight is { Carrier: null, Mode: AirMode.Hover } && run.Machines[0].Z > socket.Offset.Z,
+                "SAKA must release and climb from the selected ground socket.");
+        }
+
+        var truck = ground[0];
+        var fixedSeat = truck.Design.AirMounts(id).Single();
+        var plain = fixedSeat with { Cradle = null };
+        var rail = plain with { Guide = new(40, 2, 1, 10), LengthM = 4, Offset = new(0, 2, 2) };
+        Reject(truck, plain);
+        Reject(truck, rail with { Guide = new(0, 2, 1, 10) }, "мощность");
+        Reject(truck, fixedSeat with { Offset = new(0, 0, 5) });
+        Reject(truck, rail with { Cradle = fixedSeat.Cradle });
+        Reject(truck, fixedSeat, "уже занят", s => s with
+        {
+            Vehicles = [.. s.Vehicles, s.Vehicles[0] with { Vehicle = "Второй", Side = s.PlayerSide }]
+        });
+
+        var simpleCarrier = Scenario.Read<Catalog>(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json"))).Builds[0];
+        using var simple = Start(simpleCarrier, plain with { Offset = new(0, 0, 2) });
+        GiveOrder(simple);
+        simple.Advance(2);
+        Check.That(simple.Machines[0].Flight is { Carrier: null, Mode: AirMode.Hover },
+            "A plain ground mount remains usable on carriers without a dedicated release module.");
+
+        using var bypass = Start(truck, rail);
+        GiveOrder(bypass);
+        bypass.RunToEnd();
+        Check.That(bypass.Events.Count(e => e.Kind == "refused" && e.Source == Small) == 1 &&
+            bypass.Machines[0].Flight?.Carrier == id && !bypass.Events.Any(e => e.Kind == "release"),
+            "A direct release cannot bypass a guide.");
+
+        PartCondition[] outage = [new(fixedSeat.Cradle!, OutageUntilUs: 2_000_000)];
+        using var retry = Start(truck, fixedSeat, outage, s => s with
+        {
+            Actors = [s.Actors[0] with { Program = new("pilot", "1", External: true) }, .. s.Actors.Skip(1)]
+        });
+        retry.Bind("Пилот", new RetryRelease());
+        retry.Advance(3);
+        Check.That(retry.Events.Single(e => e.Kind == "refused" && e.Source == Small).TimeUs == 1_000_000 &&
+            retry.Machines[0].Flight?.Carrier == id, "Recovery alone must leave the aircraft attached.");
+        using var replay = Episode.Resume(retry.Snapshot());
+        replay.Bind("Пилот", new RetryRelease());
+        retry.RunToEnd();
+        replay.RunToEnd();
+        Check.That(retry.Events.Single(e => e.Kind == "release").TimeUs == 4_000_000 &&
+            retry.Snapshot() == replay.Snapshot(), "A fresh request opens the repaired ground cradle once.");
+
+        // The guide is powered by the drive independently of the release module.
+        using var mixed = Start(truck, rail,
+            [new(truck.Design.Owner(FunctionKind.Drive)!.Id, OutageUntilUs: 3_000_000),
+                new(fixedSeat.Cradle!, OutageUntilUs: 7_000_000)], s => s with
+        {
+            Actors = [s.Actors[0] with { Flight = s.Actors[0].Flight! with { Launch = LaunchAction.Guide } },
+                .. s.Actors.Skip(1)],
+            Vehicles = [.. s.Vehicles, s.Vehicles[0] with { Vehicle = "Второй", Side = s.PlayerSide,
+                Mount = rail with { Offset = new(0, -2, 2) } },
+                s.Vehicles[0] with { Vehicle = "Третий", Side = s.PlayerSide, Mount = fixedSeat }]
+        });
+        var start = mixed.Machines[0].Pose;
+        GiveOrder(mixed);
+        mixed.Advance(3);
+        Check.That(mixed.Machines[0].Pose == start && mixed.Machines[0].Flight?.Active == LaunchAction.Guide,
+            "A guide with no drive power holds the aircraft in place.");
+        mixed.RunToEnd();
+        Check.That(mixed.Events.Single(e => e.Kind == "release") is { Source: Small, TimeUs: 5_000_000 } &&
+            mixed.Machines.Count(m => m.Flight?.Carrier == id) == 2,
+            "A ground carrier supports two independent rails alongside the occupied release module.");
     }
 
     private static void MountedData(Scenario input, Build parent, Build child)

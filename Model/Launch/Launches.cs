@@ -31,15 +31,14 @@ internal static partial class Launches
                     state.Distance >= mount.LengthM || u.Build.Launch?.Guide != true ||
                     state.Action is not (LaunchAction.None or LaunchAction.Guide)))
                 throw new InvalidDataException("Проверьте крепление аппарата и способ отделения.");
-            if (carrier.Build.Flight != null)
+            if (carrier.Build.Flight != null || mount.Cradle != null ||
+                mount.Guide == null && carrier.Build.Design.HasLaunchCradle())
             {
                 if (mount.Guide != null || carrier.Design.AirMounts(carrier.Vehicle)
                         .SingleOrDefault(s => s.Cradle == mount.Cradle) is not { } socket ||
                     mount.Offset != socket.Offset || mount.MaxMassKg > socket.MaxMassKg || mount.MaxSizeM > socket.MaxSizeM)
-                    throw new InvalidDataException("Выберите свободный узел отделения воздушного носителя и проверьте его пределы.");
+                    throw new InvalidDataException("Выберите свободный узел отделения без направляющей и проверьте его пределы.");
             }
-            else if (mount.Cradle != null)
-                throw new InvalidDataException("Крепление на узле отделения требует воздушного носителя.");
             mount.Guide?.Validate();
             var design = u.Design;
             if (!double.IsFinite(mount.MaxMassKg + mount.MaxSizeM) ||
@@ -60,8 +59,8 @@ internal static partial class Launches
         foreach (var carrier in units)
         {
             carrier.Riders = units.Where(u => u.Launch.Mount?.Carrier == carrier.Vehicle).ToArray();
-            if (carrier.Build.Flight != null && carrier.Riders.Select(c => c.Launch.Mount!.Cradle)
-                    .Distinct().Count() != carrier.Riders.Length)
+            if (carrier.Riders.Where(c => c.Launch.Mount!.Cradle != null)
+                    .GroupBy(c => c.Launch.Mount!.Cradle).Any(group => group.Count() > 1))
                 throw new InvalidDataException("Узел отделения уже занят другим аппаратом.");
             if (carrier.Riders.Any(r => r.Launch.Mount!.Feed != null))
             {
@@ -100,6 +99,8 @@ internal static partial class Launches
             order.Launch == LaunchAction.Release && state.Mount == null ||
             order.Launch is LaunchAction.Runway or LaunchAction.Vertical && state.Mount != null)
             return "Крепление несовместимо со способом старта";
+        if (order.Launch == LaunchAction.Release && state.Mount?.Guide != null)
+            return state.Outcome = "Аппарат отделяется на выходе из направляющей";
         if (order.Launch == LaunchAction.Release && state.Mount is { Cradle: { } id } mount &&
             !units.Single(c => c.Vehicle == mount.Carrier).CradleReady(id))
             return state.Outcome = "Узел отделения недоступен";

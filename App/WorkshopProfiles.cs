@@ -16,7 +16,7 @@ public partial class Workshop
             FunctionKind.Radio => "Связь", _ => throw new ArgumentOutOfRangeException()
         };
         var functions = possible.ToDictionary(f => f, f => Tick(Label(f), p.Functions.Contains(f)));
-        var cradle = p.Kind == PartKind.Module ? Tick("Узел отделения воздушного носителя", p.LaunchCradle) : null;
+        var cradle = p.Kind == PartKind.Module ? Tick("Узел отделения аппарата", p.LaunchCradle) : null;
         if (cradle != null)
             Hint("Нужны одно свободное съёмное крепление, питание с расходом выше нуля и управление от контроллера.");
         var slots = p.Functions.Contains(FunctionKind.Controller) ? Number("Решений за интервал", draft.ComputeSlots) : null;

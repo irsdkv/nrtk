@@ -174,14 +174,12 @@ static class FieldCatalogChecks
     private static void Release(Scenario example, Build carrier, Build child)
     {
         var parent = example.Vehicles[0] with { BuildId = carrier.Id, Start = new(new(25, 80), 0) };
-        var top = carrier.Design.PortOf("cradle", "top");
         var pilot = example.Actors[0] with
         {
             Actor = "Пилот", Vehicle = "Борт", Local = true, CanUsePayload = false,
             CruiseAltitudeM = 8, Flight = new(AirMode.Hover, 4, 1, LaunchAction.Release)
         };
-        var mount = new LaunchMount(parent.Vehicle, carrier.Design.MountPose("cradle", "top"),
-            top.MaxKg, top.MaxSizeM);
+        var mount = carrier.Design.AirMounts(parent.Vehicle).Single();
         var setup = example with
         {
             DurationUs = 2_500_000,

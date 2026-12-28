@@ -81,6 +81,9 @@ public sealed partial record AssemblyDesign
         }
     }
 
+    // A declared release mechanism still binds its carrier when its socket is unavailable.
+    public bool HasLaunchCradle() => Parts.Any(p => p.Profile.LaunchCradle && Installed(p.Id));
+
     // Each fixed release module supports one aircraft on its own free socket.
     public IEnumerable<LaunchMount> AirMounts(string carrier)
     {

@@ -159,7 +159,7 @@ public partial class Battle
         var landmark = ground.Landmarks.FirstOrDefault(l => p.DistanceTo(l.Body.Center) <= l.Body.Radius);
         if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
         if (view == null)
-            foreach (var machine in machines)
+            foreach (var machine in episode.Scenario.Vehicles)
             foreach (var part in episode.Detached(machine.Vehicle))
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
                     info += $"\n{machine.Vehicle} · {part.Name} · {part.Id} · {PositionText(part.Body.Center)}";

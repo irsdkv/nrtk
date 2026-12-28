@@ -17,7 +17,7 @@ public sealed partial class Episode : IDisposable
     private readonly Journal journal;
     private readonly EpisodeRandom random;
     // The roster holds the same instances through storage and transport.
-    // World geometry, motion, sensors and goals use only deployed units.
+    // Only a deployed machine acts. Loose parts can outlast its deployment.
     private readonly BattleUnit[] roster;
     private BattleUnit[] units;
     private readonly Dictionary<string, BattleUnit> machines;
@@ -184,12 +184,15 @@ public sealed partial class Episode : IDisposable
         Scenario.DurationUs - NowUs < Scenario.IntervalUs ? long.MaxValue : NowUs + Scenario.IntervalUs;
 
     public Obstacle[] Footprint(string vehicle) => Unit(vehicle).Present ? Unit(vehicle).Bodies() : [];
-    public Obstacle[] Loose(string vehicle) => Unit(vehicle).Present ? [.. Unit(vehicle).Mechanics.LooseBodies] : [];
+    public Obstacle[] Loose(string vehicle) => [.. Detached(vehicle).Select(p => p.Body)];
+
+    private IEnumerable<BattleUnit> FieldOwners => roster.Where(u => u.PartsOnMap);
 
     private Obstacle[] OtherBodies(BattleUnit u) =>
-        [.. Fields.Obstacles, .. units.Where(v => v != u).SelectMany(v => v.Bodies().Concat(v.Mechanics.LooseBodies))];
+        [.. Fields.Obstacles, .. FieldOwners.Where(v => v != u)
+            .SelectMany(v => (v.Present ? v.Bodies() : []).Concat(v.Mechanics.LooseBodies))];
 
-    private Obstacle[] Obstacles() => [.. Fields.Obstacles, .. units.SelectMany(u => u.Mechanics.LooseBodies)];
+    private Obstacle[] Obstacles() => [.. Fields.Obstacles, .. FieldOwners.SelectMany(u => u.Mechanics.LooseBodies)];
 
     private long PlanStep()
     {

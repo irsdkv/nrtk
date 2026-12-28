@@ -21,6 +21,7 @@ public sealed partial class Episode
         u.Z = GroundMotion.StandingHeight(pose, Terrain, u.Design);
         u.Path = new(u.Position, u.Position, default, default, 0);
         u.Present = true;
+        u.LeftLoose = false;
         units = roster.Where(v => v.Present).ToArray();
         ProcessHazards();
         return null;
@@ -46,6 +47,7 @@ public sealed partial class Episode
 
         u.Contact = new();
         u.Intercepts.Clear();
+        u.LeftLoose = u.Mechanics.LooseParts.Any();
         u.Ready = u.Present = false;
         units = roster.Where(v => v.Present).ToArray();
         return null;
@@ -59,6 +61,9 @@ public sealed partial class Episode
             var request = stock.Requests.LastOrDefault(r => r.Order.Item == u.Vehicle &&
                 r.Stage is StockStage.Arrived or StockStage.Ready or StockStage.Returning);
             bool present = !reserve || request != null && !Trips.Any(t => t.Key == request.Order.Key);
+            if (u.LeftLoose && (present || !u.Mechanics.LooseParts.Any() ||
+                !stock.Requests.Any(r => r.Order.Item == u.Vehicle && r.Stage is StockStage.Returning or StockStage.Returned)))
+                throw new InvalidDataException($"Проверьте оставленные на местности части «{u.Vehicle}».");
             if (u.Present != present || !present && u.Ready ||
                 present && request?.Stage != StockStage.Returning && u.Ready != (!reserve || request?.Stage == StockStage.Ready) ||
                 !present && (u.Contact.Falling || u.Launch.Occupied || u.Flight?.Airborne == true ||

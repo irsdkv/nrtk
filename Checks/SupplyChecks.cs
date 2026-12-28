@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Nrtk;
 
 static class SupplyChecks
@@ -70,11 +72,13 @@ static class SupplyChecks
             Vehicles = [.. baseline.Vehicles, backup],
             Goals = [baseline.Goals[0] with { Vehicles = ["Атлас"] }, baseline.Goals[1]],
             Stock = [new(vehicle.Item, "Склад", "тыл", StockKind.Equipment)],
+            Impacts = [new(vehicle.Warehouse, 5_000_000, new(25, 86), 2, 3, 1)],
             Deliveries = [new(0, "Альфа", vehicle), new(4_000_000, "Альфа", vehicle with { Cancel = true }),
                 new(6_500_000, "Альфа", vehicle with { Id = "2" })]
         };
         using var machines = Episode.Load(Read("catalog.json"), Scenario.Write(equipment));
-        Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item), "A stored unit must not be deployed.");
+        Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) && machines.Loose(vehicle.Item).Length == 0,
+            "A stored unit and its authored generator cannot appear before actual arrival.");
         Check.That(machines.SendMail(onboard.Actor, "Связист", "До ввода") == null &&
             machines.View("Связист").Inbox.IsEmpty, "Stored controllers cannot exchange local mail.");
         machines.Advance(3);
@@ -84,18 +88,29 @@ static class SupplyChecks
         Check.That(Math.Abs(generator.Bottom(machines.Terrain) - machines.Terrain.HeightAt(generator.Center)) < 1e-9,
             "The reserve generator must stand on its own ground at the receiving gate.");
         long charge = machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj;
+        var power = machines.PartState(vehicle.Item, "generator");
+        var hull = machines.PartState(vehicle.Item, "hull");
         machines.Advance(1);
         Check.That(!machines.Machines.Any(m => m.Vehicle == vehicle.Item) &&
-            machines.Inventory.Balances.Single().Free == 0, "Departure precedes the return credit.");
+            machines.Inventory.Balances.Single().Free == 0 && machines.Footprint(vehicle.Item).Length == 0 &&
+            machines.Detached(vehicle.Item).Single().Body == generator,
+            "Only the generator remains in the field while the carrier returns.");
         Check.That(machines.SendMail(onboard.Actor, "Связист", "В пути") == null &&
             machines.View("Связист").Inbox.Count == 1, "Withdrawal stops new dispatches but keeps earlier reports.");
-        machines.Advance(5);
-        Check.That(machines.Loose(vehicle.Item).Single() == generator &&
+        using var returning = Episode.Resume(machines.Snapshot());
+        machines.Advance(2);
+        Check.That(machines.PartState(vehicle.Item, "generator") == power with { Durability = power.Durability - 2.7 } &&
+            machines.PartState(vehicle.Item, "hull") == hull && machines.Loose(vehicle.Item).Single() == generator,
+            "An impact on the field reaches the original loose serial, not its absent carrier.");
+        machines.Advance(3);
+        returning.Advance(5);
+        Check.That(machines.Snapshot() == returning.Snapshot() && machines.Loose(vehicle.Item).Single() == generator &&
             machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
             "Reissue must keep the same machine and the energy it actually spent.");
 
         var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
         var model = catalog.Get(backup.BuildId, backup.Version);
+        Reentry(model, equipment, backup);
         foreach (var at in new Transform3[] { new(0, 0, .2), new(0, 2, .2), new(0, -3, -.2) })
         {
             // Only the stored unit has the extra box, inside its hull, generator or the ground.
@@ -112,6 +127,9 @@ static class SupplyChecks
             saved.Advance(1);
             Check.That(saved.Snapshot() == gate.Snapshot() && saved.Trips is [{ Stage: TripStage.Returning }],
                 "A blocked arrival still holds the trip across save and cancellation.");
+            gate.Advance(2);
+            Check.That(gate.Inventory.Requests.Single().Stage == StockStage.Returned &&
+                gate.Detached(backup.Vehicle).Length == 0, "A diverted trip cannot leave equipment on the map.");
         }
 
         var supplier = new ActorProfile("Север", "Снабженец", "", default, false, false, 1, false)
@@ -148,5 +166,47 @@ static class SupplyChecks
         choice.RunToEnd();
         Check.That(choice.Inventory.Requests is [{ Order.Item: "Исправна" }, { Order.Item: "Сломана" }],
             "The warehouse must honor an explicit choice of item without substituting another spare.");
+    }
+
+    private static void Reentry(Build model, Scenario equipment, Placement backup)
+    {
+        // Isolate the gate from the return policy. Start with an actual
+        // departed reserve and put its removable crate in the saved field.
+        var crate = new Part("crate", PartTemplates.Create(PartKind.Cargo), "hull", "deck", default, Cargo: true);
+        var carrier = model with { Id = "Транспорт", Design = model.Design with { Parts = [.. model.Design.Parts, crate] } };
+        var setup = equipment with
+        {
+            Vehicles = [.. equipment.Vehicles[..^1], backup with { BuildId = carrier.Id }],
+            Impacts = []
+        };
+        string id = backup.Vehicle;
+        using var run = Episode.Load(Scenario.Write(new Catalog(2, [model, carrier])), Scenario.Write(setup));
+        run.Advance(4);
+        var serial = run.PartState(id, crate.Id).Serial;
+        var state = JsonNode.Parse(run.Snapshot())!;
+        var unit = state["Units"]!.AsArray()[^1]!;
+        var box = unit["Parts"]!.AsArray()[^1]!;
+        box["Parent"] = box["Mount"] = null;
+        box["Cargo"] = false;
+        foreach (bool blocked in new[] { false, true })
+        {
+            var center = blocked ? backup.Start.Position : new Point(35, 80);
+            var world = new Transform3(center.X, center.Y, run.Terrain.HeightAt(center) + crate.Profile.HeightM / 2);
+            // In the clear case the previous support has just moved away.
+            var start = blocked ? world : world with { Z = world.Z + 3 };
+            box["Local"] = System.Text.Json.JsonSerializer.SerializeToNode(start);
+            unit["Mechanics"]!["AboveGround"] = blocked ? null : new JsonObject { [crate.Id] = 0 };
+            using var resumed = Episode.Resume(state.ToJsonString());
+            resumed.Advance(1);
+            var body = resumed.Detached(id).Single(p => p.Id == crate.Id).Body;
+            Check.That(body.Center == center && Math.Abs(body.BaseZ!.Value - run.Terrain.HeightAt(center)) < 1e-7,
+                "Unsupported equipment settles while its carrier is outside the field.");
+            resumed.Advance(4);
+            Check.That(resumed.Detached(id).Single(p => p.Id == crate.Id).Body == body &&
+                resumed.PartState(id, crate.Id).Serial == serial &&
+                resumed.Machines.Any(m => m.Vehicle == id) == !blocked &&
+                (resumed.Inventory.Requests.Last().Reason == "Место прибытия занято") == blocked,
+                "The same crate stays at its actual pose and can obstruct its own carrier's return.");
+        }
     }
 }

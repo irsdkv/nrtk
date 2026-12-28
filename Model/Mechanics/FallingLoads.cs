@@ -78,7 +78,8 @@ internal static partial class Contacts
         }
     }
 
-    internal static List<Support> Supports(BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> sites)
+    internal static List<Support> Supports(BattleUnit[] units, IEnumerable<BattleUnit> owners, Terrain terrain,
+        IReadOnlyList<Obstacle> sites)
     {
         List<Support> result = [.. terrain.Obstacles.Concat(sites).Select(o => new Support(o))];
         foreach (var b in Bodies(units, terrain))
@@ -86,7 +87,7 @@ internal static partial class Contacts
             var at = b.At(0);
             result.Add(new(new(new(at.X, at.Y), b.Radius, b.Height, at.Z), b.Unit, b.Part, b.At, b.Error));
         }
-        foreach (var unit in units)
+        foreach (var unit in owners)
             foreach (var p in unit.Mechanics.Detached())
                 result.Add(new(p.Body, unit, unit.Design.Get(p.Id)));
         return result;
@@ -203,10 +204,10 @@ public sealed partial class Episode
     private long LimitDrops(long us)
     {
         drops.Clear();
-        if (!units.Any(u => u.Mechanics.HasLoads)) return us;
-        var supports = Contacts.Supports(units, Terrain, Fields.Obstacles);
+        if (!roster.Any(u => u.PartsOnMap && u.Mechanics.HasLoads)) return us;
+        var supports = Contacts.Supports(units, FieldOwners, Terrain, Fields.Obstacles);
         long limit = us;
-        foreach (var u in units)
+        foreach (var u in FieldOwners)
             foreach (var (root, speed, first) in u.Mechanics.Loads())
             {
                 var step = Contacts.PlanDrop(u.Mechanics, Terrain, root, speed, first, us, supports);

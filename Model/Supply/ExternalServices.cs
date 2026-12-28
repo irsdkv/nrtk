@@ -74,9 +74,7 @@ public sealed partial class Episode
             var order = new Command(id, e.Source, e.Source, FunctionKind.Payload, e.Center, NowUs, NowUs);
             var profile = new EffectProfile(new("Внешнее воздействие", 1, 1, e.Chance),
                 new("Событие сценария", 1, 1), new(e.Damage, 0, e.RadiusM));
-            new PendingEffect(order, e.Center, NowUs, profile).Resolve(
-                units.Select(u => new ImpactTarget(u.Vehicle, u.Design, u.World, u.Payload)),
-                Terrain, random, journal, Fields);
+            new PendingEffect(order, e.Center, NowUs, profile).Resolve(ImpactTargets(), Terrain, random, journal, Fields);
         }
     }
 

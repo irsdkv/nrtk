@@ -22,8 +22,14 @@ public sealed partial class Episode
         List<Obstacle> occupied = [.. OtherBodies(u)];
         foreach (var group in u.Mechanics.LooseGroups())
         {
-            if (group.Any(body => !Terrain.CanStand(body, occupied) ||
-                body.Bottom(Terrain) < Terrain.HeightAt(body.Center) - 1e-9)) return false;
+            foreach (var body in group)
+            {
+                if (!Terrain.CanStand(body, occupied)) return false;
+                double bottom = body.Bottom(Terrain);
+                // A retained body may be on the lower side of a vertical lip.
+                double floor = u.LeftLoose ? Terrain.ContactHeight(body.Center, bottom) : Terrain.HeightAt(body.Center);
+                if (bottom < floor - 1e-9) return false;
+            }
             occupied.AddRange(group);
         }
         return u.Launch.Mount == null

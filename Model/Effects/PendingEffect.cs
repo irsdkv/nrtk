@@ -1,6 +1,16 @@
 namespace Nrtk;
 
-public sealed record ImpactTarget(string Id, AssemblyDesign Design, Func<string, Transform3> World, Payload Payload);
+public sealed record ImpactTarget(string Id, AssemblyDesign Design, Func<string, Transform3> World, Payload Payload)
+{
+    internal IEnumerable<Part> Parts { get; init; } = Design.Parts;
+}
+
+public sealed partial class Episode
+{
+    private IEnumerable<ImpactTarget> ImpactTargets() =>
+        FieldOwners.Select(u => new ImpactTarget(u.Vehicle, u.Design, u.World, u.Payload)
+            { Parts = u.Present ? u.Design.Parts : u.Mechanics.LooseParts });
+}
 
 public sealed record PendingEffect(Command Command, Point Origin, long DueUs, EffectProfile Profile,
     double? OriginZ = null)
@@ -52,7 +62,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         double top = double.NegativeInfinity;
         double radius = Profile.Impact.RadiusM;
         foreach (var target in targets)
-        foreach (var part in target.Design.Parts)
+        foreach (var part in target.Parts)
         {
             var pose = target.World(part.Id);
             var size = part.Profile;

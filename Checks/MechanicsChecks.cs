@@ -117,6 +117,10 @@ static class MechanicsChecks
         try { player.Detached(b.Vehicle); }
         catch (InvalidOperationException) { denied = true; }
         Check.That(denied, "Player sessions must not expose a researcher's equipment projection.");
+        denied = false;
+        try { player.Loose(b.Vehicle); }
+        catch (InvalidOperationException) { denied = true; }
+        Check.That(denied, "Raw loose footprints have the same visibility as detached equipment.");
 
         var legal = WithParts(box with { Local = new(0, 2, .8) }, loose, child, child with { Id = "right" });
         using var placed = Episode.Load(Scenario.Write(new Catalog(2, [legal])), Scenario.Write(scenario));

@@ -8,6 +8,6 @@ public sealed partial class Episode
     {
         if (PlayerSide != null) throw new InvalidOperationException("Положение отделённых частей доступно исследователю.");
         var unit = Unit(vehicle);
-        return unit.Present ? unit.Mechanics.Detached() : [];
+        return unit.PartsOnMap ? unit.Mechanics.Detached() : [];
     }
 }

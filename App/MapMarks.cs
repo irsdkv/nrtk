@@ -39,7 +39,7 @@ public partial class Battle
             Caption(MapPoint(zone.Center), $"{(lit ? "Свет" : "Завеса")} · {(zone.UntilUs - episode.NowUs) / 1e6:0.0} с", lit ? Bronze : Muted);
         }
 
-        foreach (var machine in machines)
+        foreach (var machine in episode.Scenario.Vehicles)
         {
             foreach (var part in episode.Detached(machine.Vehicle))
             {

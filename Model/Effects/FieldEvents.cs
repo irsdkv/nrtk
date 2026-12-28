@@ -65,8 +65,7 @@ public sealed partial class Episode
             journal.Add(NowUs, "carrier.spent", unit.Vehicle, $"Одноразовый носитель израсходован · {detail}", command.Id);
             effect = effect with { Origin = origin, OriginZ = at.Z };
         }
-        effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
-            u.World, u.Payload)), Terrain, random, journal, Fields);
+        effect.Resolve(ImpactTargets(), Terrain, random, journal, Fields);
     }
 
     private void Interrupted(PendingEffect effect, string reason) =>

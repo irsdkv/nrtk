@@ -6,6 +6,10 @@ internal sealed partial class BattleUnit
     public readonly string Side;
     public readonly string Vehicle;
     public bool Present = true;
+    // A reserve may never have arrived. Only actual departure leaves loose
+    // equipment at its current field coordinates, including authored roots.
+    public bool LeftLoose;
+    public bool PartsOnMap => Present || LeftLoose;
     public bool Ready = true;
     public readonly Build Build;
     public string[] OnboardPrograms = [];

@@ -57,7 +57,7 @@ public sealed partial class Mechanics
                 yield return Subtree(root.Id).Select(LooseBody).ToArray();
     }
 
-    private IEnumerable<Part> LooseParts =>
+    internal IEnumerable<Part> LooseParts =>
         !Design.Parts.Any(p => p.Parent == null && p.Profile.Kind != PartKind.Platform) ? [] : Design.Parts
         .Where(p => !Design.OnBoard(p.Id) && !Design.Towed(p.Id));
 

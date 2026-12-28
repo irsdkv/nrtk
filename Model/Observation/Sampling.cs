@@ -12,9 +12,8 @@ public sealed partial class Episode
 {
     // Reuse contact geometry across channels at a single instant. A loose part
     // can obscure its original carrier, so it remains in every path.
-    private sealed class SensorPaths(BattleUnit[] units, IReadOnlyList<Obstacle> sites)
+    private sealed class SensorPaths(BattleUnit[] units, Obstacle[] shared)
     {
-        private readonly Obstacle[] shared = [.. sites, .. units.SelectMany(v => v.Mechanics.LooseBodies)];
         private readonly Dictionary<BattleUnit, Obstacle[]> bodies = units.Length > 2
             ? units.ToDictionary(v => v, v => v.Bodies()) : [];
         private readonly Dictionary<(BattleUnit, BattleUnit), Obstacle[]> paths = [];
@@ -56,7 +55,7 @@ public sealed partial class Episode
                     u.Build.SensorPart(receiver) is not { } id ||
                     u.Intercepts.TryGetValue(id, out var signals) && signals.ContainsKey(source.Id) ||
                     u.DeviceProblem(FunctionKind.Camera, u.Power, id) != null) continue;
-                paths ??= new(units, Fields.Obstacles);
+                paths ??= new(units, Obstacles());
                 if (CaptureSignal(u, receiver, source.Position, source.Signature.Radio, "Передача данных",
                     paths.Between(u, id, source.Unit, source.Part)) is not { } signal) continue;
                 if (signals == null) u.Intercepts[id] = signals = [];
@@ -91,7 +90,7 @@ public sealed partial class Episode
             ready.Add((u, cameras, cameras.Count == 0 ? problem : null));
         }
 
-        var paths = new SensorPaths(units, Fields.Obstacles);
+        var paths = new SensorPaths(units, Obstacles());
         (BattleUnit Unit, string Part, string Kind)[]? machinery = null;
         foreach (var (u, cameras, problem) in ready)
         {

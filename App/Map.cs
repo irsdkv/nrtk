@@ -158,14 +158,23 @@ public partial class Battle
         string info = $"{surface}   ·   X {p.X:0.0}   Y {p.Y:0.0}   Z {ground.HeightAt(p):0.0} м";
         var landmark = ground.Landmarks.FirstOrDefault(l => p.DistanceTo(l.Body.Center) <= l.Body.Radius);
         if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
+        // Native tooltips can stay open while the simulation advances.
+        string details = "";
         foreach (var row in roster)
-            if (row.Position is { } at && ground.Contains(at) && p.DistanceTo(at) * ScaleM <= 18)
-                info += $"\n{MachineLabel(row).Text}";
+        {
+            if (row.Position is not { } at || !ground.Contains(at) || p.DistanceTo(at) * ScaleM > 18) continue;
+            var (label, old) = MachineLabel(row);
+            if (row.Sample is { } sample && PositionTime(sample) is { } time)
+                label = old ? $"{row.Vehicle} · архив · позиция в {Seconds(time)}"
+                    : $"{label} · снимок в {Seconds(sample.SampleUs)}";
+            details += $"\n{label}";
+        }
         if (view == null)
         {
             foreach (var (part, label) in DetachedLabels())
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
-                    info += $"\n{label} · {PositionText(part.Body.Center)}";
+                    details += $"\n{label} · {PositionText(part.Body.Center)}";
+            if (details != "") info += $"\nСостояние на {Seconds(episode.NowUs)}";
         }
         else
         {
@@ -176,14 +185,14 @@ public partial class Battle
                     if (!Stale(area.SampleUs) || !ground.Contains(area.Estimate)) continue;
                     string source = area.Source.ReplaceLineEndings(" ");
                     if (source.Length > 24) source = source[..23] + "…";
-                    yield return (MapPoint(area.Estimate), $"{type} · архив · {Age(area.SampleUs)} назад\n" +
+                    yield return (MapPoint(area.Estimate), $"{type} · архив · замер в {Seconds(area.SampleUs)}\n" +
                         $"{PositionText(area.Estimate)}{HeightText(area.AltitudeM)} · ±{Measure(area.ErrorM)} м · по данным «{source}»");
                 }
             }
             string hint = ArchiveHint(atPosition - Origin, Archive());
-            if (hint != "") info += "\n" + hint;
+            if (hint != "") details += "\n" + hint;
         }
-        return info;
+        return info + details;
     }
 
     private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false)

@@ -208,7 +208,8 @@ public sealed partial class Episode
     }
 
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
-        .View(NowUs) with { Addresses = delivery.Addresses(actor),
+        .View(NowUs) with { Map = mapBrief, Objective = objectives[actor],
+            Addresses = delivery.Addresses(actor),
             Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs,
             DecisionIntervalUs = Scenario.IntervalUs }));
 

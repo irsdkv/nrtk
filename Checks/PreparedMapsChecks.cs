@@ -8,6 +8,20 @@ static class PreparedMapsChecks
         Check.That(maps.Length == 10 && maps.DistinctBy(m => m.MapId).Count() == 10 &&
             maps.DistinctBy(m => m.Name).Count() == 10 && maps.All(m => !string.IsNullOrWhiteSpace(m.Name)),
             "Every prepared map must be identifiable in the picker and in saved scenarios.");
+        foreach (var map in maps)
+        {
+            var geography = Scenario.Read<MapGeography>(Scenario.Write(map.Geography()));
+            Check.That(geography.MapId == map.MapId && geography.Grid == Terrain.Grid &&
+                geography.GapDepth == Terrain.GapDepth && geography.Surfaces.SequenceEqual(map.Surfaces) &&
+                geography.Landmarks.SequenceEqual(map.Landmarks) &&
+                geography.Heights.Length == 1 + map.Height / Terrain.Grid &&
+                geography.Heights.All(row => row.Length == 1 + map.Width / Terrain.Grid),
+                "The external program receives the same fixed relief, obstacles and ordered surface layers as the map.");
+            for (int y = 0; y < geography.Heights.Length; y++)
+            for (int x = 0; x < geography.Heights[y].Length; x++)
+                Check.That(geography.Heights[y][x] == map.DeckHeightAt(new(x * Terrain.Grid, y * Terrain.Grid)),
+                    "Geography rows must start in the north and match the simulation's triangular mesh.");
+        }
         try
         {
             _ = new Terrain("missing");

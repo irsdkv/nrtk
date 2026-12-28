@@ -165,6 +165,7 @@ public sealed class LocalProgram : IActorProgram, IDisposable
         private readonly CancellationTokenRegistration shutdown;
         private readonly byte[] buffer = new byte[4096];
         private int start, end;
+        private string? knownMap;
 
         public Connection(string executable, CancellationToken closed)
         {
@@ -238,7 +239,15 @@ public sealed class LocalProgram : IActorProgram, IDisposable
 
         public async Task<ProgramReply> Decide(ProgramCall call, ProgramSpec spec, CancellationToken token)
         {
-            await Write(call, spec.MaxInputBytes, token);
+            // A new process (including a retry after disconnect) has no map cache.
+            // Count its initial geography against the same input limit as the decision.
+            if (call.Input.Map is { } map && knownMap != map.MapId)
+            {
+                var first = new { call.Id, call.Input, call.Memory, Geography = new Terrain(map.MapId).Geography() };
+                await Write(first, spec.MaxInputBytes, token);
+                knownMap = map.MapId;
+            }
+            else await Write(call, spec.MaxInputBytes, token);
             while (true)
             {
                 var response = await Read<Response>(token);

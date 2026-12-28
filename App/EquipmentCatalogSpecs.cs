@@ -46,13 +46,13 @@ internal partial class EquipmentCatalog
         var p = stats.Preset;
         void Row(string value, bool bold = false)
         {
-            int size = (bold ? Bold : Body).GetStringSize(value, fontSize: 15).X > 296 ? 14 : 15;
-            Line(details, value, 20, top, 296, 22, size, bold ? Teal : Ink, bold);
+            int size = (bold ? Bold : Body).GetStringSize(value, fontSize: 15).X > 324 ? 14 : 15;
+            Line(details, value, 20, top, 324, 22, size, bold ? Teal : Ink, bold);
             top += 22;
         }
         string frameName = EquipmentIndex.FrameName(p.Frame);
         string country = $"{p.Country} · {frameName}";
-        if (Body.GetStringSize(country, fontSize: 14).X > 296)
+        if (Body.GetStringSize(country, fontSize: 14).X > 324)
         {
             Row(p.Country);
             Row(frameName);
@@ -71,7 +71,7 @@ internal partial class EquipmentCatalog
             if (stats.Observation is { } observation) Row($"Обзор до {observation} м", true);
             if (stats.Suppression is { } suppression) Row($"Подавление до {suppression} м", true);
         }
-        Place(details, new ColorRect { Color = Rule }, 20, top + 5, 296, 1);
+        Place(details, new ColorRect { Color = Rule }, 20, top + 5, 324, 1);
         return top + 12;
     }
 }

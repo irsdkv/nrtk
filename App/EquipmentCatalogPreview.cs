@@ -25,8 +25,8 @@ internal partial class EquipmentCatalog
         {
             string caption = series == null ? $"Сравнить варианты  ·  {family.Variants.Length}   ›" :
                 $"Сравнить · {family.Variants.Length}";
-            Place(details, ActionButton(caption, () => Compare(family, build), White, Teal),
-                20, top, series == null ? 296 : 144, 32).Name = "CompareVariants";
+            Place(details, ActionButton(caption, () => Compare(family, build), AtlasAction.Secondary),
+                20, top, series == null ? 324 : 158, 32).Name = "CompareVariants";
         }
         if (series != null)
         {
@@ -46,9 +46,9 @@ internal partial class EquipmentCatalog
                 }
                 Compare(series, build, returnToMatches: Return);
             }
-            var button = ActionButton((narrow ? "Вся серия" : "Сравнить серию") + $" · {series.Variants.Length}", Expand, White, Teal);
+            var button = ActionButton((narrow ? "Вся серия" : "Сравнить серию") + $" · {series.Variants.Length}", Expand, AtlasAction.Secondary);
             button.TooltipText = "Сравнить серию без текста поиска. Остальные фильтры сохранятся.";
-            Place(details, button, narrow ? 170 : 20, top, narrow ? 146 : 296, 32).Name = "CompareSeries";
+            Place(details, button, narrow ? 186 : 20, top, narrow ? 158 : 324, 32).Name = "CompareSeries";
         }
         return narrow || series != null ? top + 36 : top;
     }
@@ -59,49 +59,52 @@ internal partial class EquipmentCatalog
         var placement = draft ? null : target?.Assess(build);
         ClearPreview(placement);
         var basis = build.Origin;
-        string title = field ? basis!.Original : build.Id;
-        string shelf = Library(family.Source).ToUpperInvariant();
-        if (placement != null && !field) shelf += $" · ВЕРСИЯ {build.Version}";
-        Line(details, shelf, 20, 13, field ? 128 : 296, 26, 13, Muted, true);
-        int width = field ? 190 : 296;
-        int size = title.Length > 18 ? 21 : 27;
-        if (Display.GetStringSize(title, fontSize: size).X > width) size = 17;
-        var heading = Line(details, title, 20, 35, width, field ? 74 : 44, size, Ink);
+        string title = field && basis!.BuildId == build.Id ? basis.Name : build.Id;
+        string shelf = field ? "ИГРОВОЙ АНАЛОГ" : Library(family.Source).ToUpperInvariant();
+        var stats = field ? new Specs(build) : null;
+        Line(details, shelf, 20, 10, 150, 24, 13, Muted, true);
+        string version = draft ? "Черновик" : $"в. {build.Version}";
+        Line(details, version, 174, 10, 170, 24, 14, Muted, true).HorizontalAlignment = HorizontalAlignment.Right;
+        Place(details, MachinePortrait.Create(build), 16, 38, 102, 80);
+        int size = Display.GetStringSize(title, fontSize: 24).X > 220 ? 18 : 24;
+        int height = Display.GetStringSize(title, fontSize: size).X > 220 ? 48 : 32;
+        var heading = Line(details, title, 124, 36, 220, height, size, Ink);
         heading.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         heading.AddThemeFontOverride("font", Display);
-        heading.TooltipText = title;
-        heading.MouseFilter = MouseFilterEnum.Pass;
-        var stats = field ? new Specs(build) : null;
-        int top = field ? 116 : 226;
-        if (field) Place(details, MachinePortrait.Create(build), 216, 36, 100, 74);
-        else Place(details, MachinePortrait.Create(build), 20, 80, 296, 140);
+        string subtitle = field ? basis!.Original + (basis.Variant == null ? "" : $" · {basis.Variant}") : Purpose(build);
+        bool longSub = Body.GetStringSize(subtitle, fontSize: 15).X > 220;
+        int subHeight = longSub ? 48 : 24;
+        var description = Line(details, subtitle, 124, 38 + height, 220, subHeight, 15, Muted);
+        description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        int top = Math.Max(120, 42 + height + subHeight);
+        string amount = price.HasValue ? $"Штатная цена · {price} кр." : "Цена не рассчитана";
+        Line(details, amount, 20, top, 324, 26, 16, price.HasValue ? Teal : Muted, true);
+        top += 30;
         if (stats != null)
         {
             top = ComparisonActions(family, build, comparing, top);
-            Line(details, $"Штатная цена · {price} кр.", 148, 13, 168, 26, 13, Teal, true)
-                .HorizontalAlignment = HorizontalAlignment.Right;
-            string identity = $"{build.Id} · в. {build.Version}";
-            int height = Bold.GetStringSize(identity, fontSize: 15).X > 296 ? 44 : 22;
-            Line(details, identity, 20, top, 296, height, 15, Ink, true).AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            top += height;
-            Line(details, basis!.Variant ?? basis.Role, 20, top, 296, 22, 15, Teal, true);
-            top = Summary(stats, top + 22);
+            top = Summary(stats, top);
         }
 
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : placement?.Rejection;
-        bool second = target != null || prepare != null || draft;
-        int bottom = second ? 470 : 522;
-        int end = bottom - 10;
+        bool editOnly = rejection != null || target == null && prepare == null;
+        int end = 510;
+        if (!editOnly)
+        {
+            end -= 42;
+            Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, false), AtlasAction.Secondary),
+                20, end, 324, 42).Name = "EditBuild";
+        }
         if (!draft && components != null)
         {
-            end -= 40;
-            Place(details, ActionButton("Комплектующие этой сборки", () => components(build), White, Teal),
-                20, end, 296, 34).Name = "BrowseParts";
+            end -= 42;
+            Place(details, ActionButton("Комплектующие сборки   ›", () => components(build), AtlasAction.Link),
+                20, end, 324, 38).Name = "BrowseParts";
         }
         var scroll = Place(details, new ScrollContainer
         {
             Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        }, 20, top, 309, end - top);
+        }, 20, top, 334, end - top - 8);
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(text);
@@ -113,8 +116,13 @@ internal partial class EquipmentCatalog
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
+        if (target != null && Body.GetStringSize(target.Caption, fontSize: 14).X > 530) Note($"Выбор для «{target.Caption}»", true);
+        if (rejection != null && Bold.GetStringSize(rejection, fontSize: 14).X > 630) Note(rejection, true, Rust);
+        if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
+        if (description.GetVisibleLineCount() < description.GetLineCount()) Note(subtitle);
         if (placement?.Startup is { } startup) Note($"На старте · {startup}", true);
-        if (placement?.Warnings.FirstOrDefault() is { } warning) Note(warning, false, Rust);
+        if (placement != null)
+            foreach (var warning in placement.Warnings) Note(warning, false, Rust);
         if (stats != null)
         {
             var p = stats.Preset;
@@ -122,7 +130,7 @@ internal partial class EquipmentCatalog
                 Note($"Прицеп идёт отдельно и увеличивает сопротивление. Лимит {p.CapacityKg:g} кг относится к платформе. У прицепа нет отдельной грузоподъёмности.", true);
             else if (p.CapacityKg > 0)
                 Note($"Машина с оборудованием {p.MassKg:g} кг · груз на борту {Math.Max(0, build.Design.MassKg(build.Design.Root.Id) - p.MassKg):0.###} кг.");
-            if (p.Variant != null) Note(p.Role, true);
+            Note(p.Role, true);
             if (stats.Observation is { } range)
                 Note((p.Domain == FieldDomain.Device ? "Каналы · " : $"Обзор до {range} м · ") + string.Join(", ", p.Channels.Select(Channel)));
             if (p.SingleUse) Note("Одноразовый носитель");
@@ -147,10 +155,7 @@ internal partial class EquipmentCatalog
         else
         {
             var design = build.Design;
-            string version = draft ? "Черновик" : $"Версия {build.Version}";
-            Note(placement == null ? $"{version} · {Purpose(build)}" : Purpose(build), true);
-            if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
-            else Note("Проверьте сборку в конструкторе, чтобы рассчитать цену.", false, Muted);
+            if (!price.HasValue) Note("Проверьте сборку в конструкторе, чтобы рассчитать цену.", false, Muted);
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
             Note($"Масса машины {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
             var loose = design.Parts.Where(p => p.Parent == null && p != design.Root).ToArray();
@@ -162,7 +167,6 @@ internal partial class EquipmentCatalog
                 Note(wires == 0 ? "Выход не подключён" : $"Выходных проводов · {wires}");
             }
             if (price.HasValue && loose.Length > 0) Note("В цену входят и отдельные узлы.", false, Muted);
-            if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
             RuleLine();
             Note("Установлено", true);
             Note(string.Join(", ", design.Parts.Where(p => design.Installed(p.Id)).Select(p => WorkshopNames.Part(design, p.Id))));
@@ -184,27 +188,23 @@ internal partial class EquipmentCatalog
             Note("В цену входят все узлы сборки и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
         if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
-        Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, draft)),
-            20, bottom, 296, 41).Name = "EditBuild";
-        if (rejection != null)
-        {
-            var reason = Text(rejection, 14, Rust, true);
-            reason.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            reason.ClipText = true;
-            reason.MouseFilter = MouseFilterEnum.Pass;
-            reason.TooltipText = rejection;
-            Place(details, reason, 20, 515, 296, 61);
-        }
+        string info = rejection ?? (target != null ? $"Выбор для «{target.Caption}»" :
+            prepare != null ? "Сначала выберите сторону. Откроется подготовка без запуска боя." : "Откройте рабочую копию для изменений.");
+        Line(actions, info, 0, 0, 630, 28, 14, rejection == null ? Muted : Rust, rejection != null);
+        Line(actions, $"{build.Id} · {version}", 0, 28, 630, 27, 15, Ink, true);
+        if (editOnly)
+            Place(actions, ActionButton("Открыть в конструкторе   →", () => edit(build, draft), AtlasAction.Primary),
+                653, 7, 300, 46).Name = "EditBuild";
         else if (target != null)
         {
-            var button = ActionButton($"Назначить · {target.Caption}", () => target.Assign(build));
-            button.ClipText = true;
-            button.TooltipText = button.Text;
-            Place(details, button, 20, 522, 296, 41).Name = "AssignBuild";
+            string assign = $"Назначить для «{target.Caption}»   →";
+            if (Bold.GetStringSize(assign, fontSize: 16).X > 280) assign = "Назначить сборку   →";
+            Place(actions, ActionButton(assign, () => target.Assign(build), AtlasAction.Primary),
+                653, 7, 300, 46).Name = "AssignBuild";
         }
-        else if (prepare != null)
-            Place(details, ActionButton("Подготовить пробный бой   →", () => prepare(build)), 20, 522, 296, 41)
-                .Name = "PrepareBuild";
+        else
+            Place(actions, ActionButton("Подготовить пробный бой   →", () => prepare!(build), AtlasAction.Primary),
+                653, 7, 300, 46).Name = "PrepareBuild";
     }
 
     private static string Channel(SensorChannel channel) => channel switch

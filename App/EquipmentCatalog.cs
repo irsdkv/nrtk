@@ -15,12 +15,13 @@ internal partial class EquipmentCatalog : Control
     private Action<Build>? prepare, components;
     private CatalogTarget? target;
     private Label? goal;
+    private OptionButton? scope;
     private LineEdit search = null!;
     private OptionButton country = null!, frame = null!;
-    private Control menu = null!, grid = null!, details = null!;
+    private Control menu = null!, grid = null!, details = null!, actions = null!;
     private EquipmentSource source;
     private FieldDomain? domain;
-    private bool preferred;
+    private bool Preferred => scope?.Selected == 0;
     private EquipmentFamily[][] pages = [];
     private int page;
     private Build? explicitChoice;
@@ -44,56 +45,69 @@ internal partial class EquipmentCatalog : Control
             .FirstOrDefault(f => f.Variants.Any(b => ReferenceEquals(b, focus)));
         source = focused?.Source ?? (target == null ? Field : Example);
         domain = source == Field ? focused?.Domain ?? FieldDomain.Ground : null;
-        preferred = target?.Preferred is { } kind && (focused == null || Kind(focus!) == kind);
 
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
         Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
-        Place(this, Heading("Каталог техники", 33), 24, 73, 408, 46);
-        goal = null;
+        string title = target == null ? "Каталог техники" : $"Выбор сборки для «{target.Caption}»";
+        var heading = Place(this, Heading(title, Display.GetStringSize(title, fontSize: 33).X > 650 ? 26 : 33),
+            24, 73, 650, 46);
+        heading.ClipText = true;
+        heading.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         if (target == null)
             Line(this, $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога.",
-                24, 117, 750, 28, 15, Muted);
-        else
+                24, 119, 760, 28, 15, Muted);
+        goal = target == null ? null : Line(this, "", 24, 119, 760, 28, 15, Muted);
+        if (goal != null) goal.Name = "CatalogGoal";
+
+        scope = null;
+        if (target?.Preferred is { } filter)
         {
-            var participant = Line(this, $"Выбор для «{target.Caption}»", 24, 118, 368, 32, 16, Ink, true);
-            participant.TooltipText = participant.Text;
-            participant.MouseFilter = MouseFilterEnum.Pass;
-            goal = Line(this, "", 408, 118, 728, 32, 15, Ink, true);
-            goal.Name = "CatalogGoal";
-            goal.MouseFilter = MouseFilterEnum.Pass;
-            goal.HorizontalAlignment = HorizontalAlignment.Right;
+            scope = Place(this, new OptionButton { Name = "TypeFilter", FitToLongestItem = false }, 684, 79, 192, 40);
+            StyleChoice(scope);
+            scope.AddItem(filter switch
+            {
+                FieldDomain.Ground => "Только наземная",
+                FieldDomain.Air => "Только воздушная",
+                _ => "Только без привода"
+            });
+            scope.AddItem("Все типы");
+            scope.Select(focused == null || Kind(focus!) == filter ? 0 : 1);
+            scope.ItemSelected += _ => Filter();
         }
         search = Place(this, new LineEdit
         {
-            Name = "CatalogSearch", PlaceholderText = "Название, страна, роль или шасси",
+            Name = "CatalogSearch", PlaceholderText = scope == null ? "Название, страна, роль или шасси" : "Поиск по каталогу…",
             ClearButtonEnabled = true, MaxLength = 100
-        }, 790, target == null ? 86 : 74, 346, target == null ? 46 : 42);
+        }, scope == null ? 790 : 888, 79, scope == null ? 346 : 248, 40);
         StyleField(search, 16, 12);
         search.TextChanged += _ => Filter();
 
-        Place(this, new ColorRect { Color = Rule }, 239, 156, 1, 584);
-        menu = Place(this, new Control(), 0, 0, 780, 515);
+        Place(this, new ColorRect { Color = Rule }, 225, 152, 1, 524);
+        menu = Place(this, new Control(), 0, 0, 225, 512);
         menu.MouseFilter = MouseFilterEnum.Ignore;
         country = FilterList("Country", "Все страны", FieldCatalog.All.SelectMany(p => p.Countries)
-            .Distinct().OrderBy(s => s, StringComparer.Create(new("ru-RU"), false)), 537);
-        frame = FilterList("Frame", "Все типы шасси", Enum.GetValues<FrameKind>().Select(EquipmentIndex.FrameName), 583);
-        Place(this, ActionButton("Сбросить фильтры", Reset, AtlasAction.Link), 20, 626, 207, 36).Name = "ResetFilters";
-        Place(this, new ColorRect { Color = Rule }, 20, 673, 207, 1);
-        var previous = Place(this, ActionButton(target == null ? "←  Назад" : "←  К подготовке", back, Paper, Teal),
-            20, 686, 207, 42);
+            .Distinct().OrderBy(s => s, StringComparer.Create(new("ru-RU"), false)), 522);
+        frame = FilterList("Frame", "Все типы шасси", Enum.GetValues<FrameKind>().Select(k =>
+            k == FrameKind.Vtol ? "Самолёт · верт. взлёт" : EquipmentIndex.FrameName(k)), 568);
+        Place(this, ActionButton("Сбросить фильтры", Reset, AtlasAction.Link), 24, 618, 192, 38).Name = "ResetFilters";
+        Place(this, new ColorRect { Color = Rule }, 24, 688, 1112, 1);
+        var previous = Place(this, ActionButton(target == null ? "←  Назад" : "←  К подготовке", back, AtlasAction.Link),
+            24, 702, 145, 46);
         previous.Name = "CatalogBack";
         previous.Alignment = HorizontalAlignment.Left;
-        grid = Place(this, new Control(), 256, 156, 532, 584);
-        details = Place(this, new ColorRect { Color = Pale }, 804, 156, 336, 584);
+        grid = Place(this, new Control(), 240, 152, 516, 524);
+        details = Place(this, new ColorRect { Color = Pale }, 772, 152, 364, 524);
+        actions = Place(this, new Control(), 183, 695, 953, 60);
         Filter(focus);
     }
 
     private void ClearPreview(PlacementAssessment? placement = null)
     {
         Clear(details);
+        Clear(actions);
+        details.Visible = true;
         if (goal == null) return;
         goal.Text = placement?.GoalHint ?? "";
-        goal.TooltipText = placement == null ? "" : string.Join("\n", placement.Warnings);
     }
 
     private static void Clear(Control parent)
@@ -121,7 +135,7 @@ internal partial class EquipmentCatalog : Control
         choice.AddItem(title);
         foreach (var option in options) choice.AddItem(option);
         choice.ItemSelected += _ => Filter();
-        return Place(this, choice, 20, y, 207, 38);
+        return Place(this, choice, 24, y, 192, 38);
     }
 
     private void Reset()
@@ -129,7 +143,7 @@ internal partial class EquipmentCatalog : Control
         search.Text = "";
         country.Select(0);
         frame.Select(0);
-        preferred = false;
+        scope?.Select(1);
         Filter();
     }
 
@@ -156,7 +170,7 @@ internal partial class EquipmentCatalog : Control
 
     private IEnumerable<EquipmentFamily> Results(EquipmentSource shelf, string query)
     {
-        bool Matches(Build build) => (!preferred || Kind(build) == target!.Preferred) &&
+        bool Matches(Build build) => (!Preferred || Kind(build) == target!.Preferred) &&
             (shelf != Field || frame.Selected <= 0 || build.Appearance?.Frame == (FrameKind)(frame.Selected - 1));
         string? origin = shelf == Field && country.Selected > 0 ? country.Text : null;
         foreach (var family in index.Find(shelf, query: query, country: origin))
@@ -171,38 +185,29 @@ internal partial class EquipmentCatalog : Control
         country.Visible = frame.Visible = source == Field;
         var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s, search.Text).ToArray());
         Clear(menu);
-        if (target?.Preferred is { } kind)
-        {
-            void Mode(string caption, bool value, int x, int width)
-            {
-                var button = ActionButton(caption, () => { preferred = value; Filter(); },
-                    preferred == value ? Deep : Pale, preferred == value ? White : Ink);
-                Place(menu, button, x, 77, width, 38).Name = value ? "Preferred" : "ShowAll";
-            }
-            Mode(kind == FieldDomain.Device ? "Без привода" : Category(kind), true, 450, 190);
-            Mode("Все типы", false, 644, 129);
-        }
         void Tab(EquipmentSource shelf, FieldDomain? type, int y)
         {
             var active = shelf == source && type == domain;
-            var color = active ? White : Ink;
-            var button = ActionButton("", () => OpenSection(shelf, type), active ? Deep : Paper, color);
+            var button = ActionButton("", () => OpenSection(shelf, type), active ? AtlasAction.Selected : AtlasAction.Link);
             button.Name = type?.ToString() ?? shelf.ToString();
-            Place(menu, button, 20, y, 207, 42);
-            Line(button, shelf == Field ? Category(type) : Library(shelf), 9, 0, 161, 42, 15, color, active);
+            Place(menu, button, 24, y, 192, 39);
+            string title = shelf == Field ? Category(type) : Library(shelf);
             int count = entries[shelf].Count(f => type == null || f.Domain == type);
-            Line(button, count.ToString(), 168, 0, 30, 42, 14, color, true).HorizontalAlignment = HorizontalAlignment.Right;
+            button.AccessibilityName = $"{title} · {count}";
+            Line(button, title, 9, 0, 149, 39, 14, active ? Deep : Ink, true);
+            Line(button, count.ToString(), 158, 0, 27, 39, 14, Ink, true).HorizontalAlignment = HorizontalAlignment.Right;
         }
-        Line(menu, "ОБРАЗЦЫ РАЗНЫХ СТРАН", 25, 156, 200, 28, 13, Muted, true);
-        Tab(Field, null, 187);
-        Tab(Field, FieldDomain.Ground, 230);
-        Tab(Field, FieldDomain.Air, 273);
-        Tab(Field, FieldDomain.Device, 316);
-        Place(menu, new ColorRect { Color = Rule }, 20, 367, 207, 1);
-        Line(menu, "ИГРА И МАСТЕРСКАЯ", 25, 371, 200, 28, 13, Muted, true);
-        Tab(Example, null, 399);
-        Tab(Published, null, 442);
-        Tab(Draft, null, 485);
+        Line(menu, "ОБРАЗЦЫ РАЗНЫХ СТРАН", 24, 149, 192, 25, 13, Muted, true);
+        Tab(Field, null, 178);
+        Tab(Field, FieldDomain.Ground, 219);
+        Tab(Field, FieldDomain.Air, 260);
+        Tab(Field, FieldDomain.Device, 301);
+        Place(menu, new ColorRect { Color = Rule }, 24, 347, 192, 1);
+        Line(menu, "ИГРА И МАСТЕРСКАЯ", 24, 353, 192, 25, 13, Muted, true);
+        Tab(Example, null, 380);
+        Tab(Published, null, 421);
+        Tab(Draft, null, 462);
+        Place(menu, new ColorRect { Color = Rule }, 24, 511, 192, 1);
 
         pages = entries[source].Where(f => domain == null || f.Domain == domain)
             .GroupBy(f => f.Domain).SelectMany(group => group.Chunk(PageSize)).ToArray();
@@ -222,8 +227,21 @@ internal partial class EquipmentCatalog : Control
     {
         Clear(grid);
         ClearPreview();
+        details.Visible = Preferred;
+        if (Preferred)
+        {
+            Line(details, "ФИЛЬТР ПО ТИПУ", 20, 16, 324, 26, 14, Muted, true);
+            Line(details, scope!.Text, 20, 50, 324, 34, 20, Ink, true);
+            Line(details, "Фильтр действует во всех разделах. Снимите его, чтобы искать среди других типов техники.",
+                20, 94, 324, 100, 16, Ink).AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            Place(details, ActionButton("Показать все типы", () =>
+            {
+                scope.Select(1);
+                Filter();
+            }, AtlasAction.Secondary), 20, 202, 324, 42).Name = "ShowAll";
+        }
         string section = source == Field ? Category(domain) : Library(source);
-        Line(grid, section, 0, 0, 524, 28, 16, Ink, true);
+        Line(grid, section, 0, 0, 516, 28, 16, Ink, true);
         int total = entries.Values.Sum(shelf => shelf.Length);
         bool emptyLibrary = source is Draft or Published && !index.Find(source).Any();
         string query = search.Text.Trim();
@@ -231,18 +249,18 @@ internal partial class EquipmentCatalog : Control
         if (missingVersion) message = "Исходная версия недоступна";
         else if (total == 0) message = "Совпадений нет ни в одном разделе";
         else if (emptyLibrary) message = source == Draft ? "Черновиков пока нет" : "Сохранённых версий пока нет";
-        else if (query.Length == 0 || Bold.GetStringSize(message, fontSize: 24).X > 520)
+        else if (query.Length == 0 || Bold.GetStringSize(message, fontSize: 24).X > 508)
             message = $"Найдено в других разделах · {total}";
-        Line(grid, message, 6, 62, 520, 44, 24, Ink, true);
+        Line(grid, message, 6, 62, 508, 44, 24, Ink, true);
         if (total == 0)
         {
-            Line(grid, "Измените запрос или сбросьте фильтры.", 6, 114, 520, 34, 16, Muted);
+            Line(grid, "Измените запрос или сбросьте фильтры.", 6, 114, 508, 34, 16, Muted);
             Place(grid, ActionButton("Сбросить и показать все аналоги", () =>
             {
                 source = Field;
                 domain = null;
                 Reset();
-            }), 6, 166, 307, 42).Name = "ResetSearch";
+            }, AtlasAction.Primary), 6, 166, 330, 42).Name = "ResetSearch";
             return;
         }
 
@@ -250,12 +268,13 @@ internal partial class EquipmentCatalog : Control
             !emptyLibrary ? $"В разделе «{section}» совпадений нет." :
             source == Draft ? "Откройте сборку в конструкторе и нажмите «В черновики»." :
             "В конструкторе нажмите «Сохранить версию для боя».";
-        Line(grid, hint, 6, 114, 520, 34, 16, Muted);
+        Line(grid, hint, 6, 114, 508, 34, 16, Muted);
         int y = 166;
         void Link(EquipmentSource shelf, FieldDomain? type, int count)
         {
             string caption = shelf == Field ? Category(type) : Library(shelf);
-            var button = ActionButton($"Открыть «{caption}»  ·  {count}   →", () => OpenSection(shelf, type));
+            var button = ActionButton($"Открыть «{caption}»  ·  {count}   →", () => OpenSection(shelf, type),
+                y == 166 ? AtlasAction.Primary : AtlasAction.Secondary);
             Place(grid, button, 6, y, 356, 42).Name = $"Matches{type?.ToString() ?? shelf.ToString()}";
             y += 52;
         }

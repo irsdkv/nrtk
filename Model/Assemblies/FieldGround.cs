@@ -133,7 +133,7 @@ public static partial class FieldCatalog
             FrameKind.Tracks, KitKind.Engineer, 4.3, 2.05, 5400, 70, 1.1, 260, 95, [Visual],
             Charges: 26, Skin: "#444E3B", Variant: "Катковый инструмент", Style: BodyStyle.Enclosed),
         new("uran6", "Уран-6", "Россия", "Базальт Фреза", "Расчистка",
-            "Для фрезы принята повышенная нагрузка на питание. Число циклов и время работы снижены.",
+            "В игре у машины с фрезой меньше циклов расчистки и короче расчётное время работы, чем у версии с катками.",
             FrameKind.Tracks, KitKind.Engineer, 4.3, 2.05, 5050, 100, 1.3, 175, 105, [Visual],
             Charges: 14, Skin: "#636D45", Variant: "Фреза", Style: BodyStyle.Enclosed),
         new("uran6", "Уран-6", "Россия", "Базальт Отвал", "Расчистка",

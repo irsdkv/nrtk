@@ -200,7 +200,7 @@ public partial class Workshop
         {
             list.Clear();
             Build? source = shelf == PartShelf.Assembly ? builds.ElementAtOrDefault(donor.Selected) : null;
-            if (!ReferenceEquals(source, focus))
+            if (source != null && !ReferenceEquals(source, focus))
             {
                 picked = null;
                 donorPicked = false;

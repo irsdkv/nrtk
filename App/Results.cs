@@ -262,10 +262,27 @@ public partial class Battle
             }
             foreach (var z in episode.Fields.Zones)
                 Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
+            string FunctionName(FunctionKind kind) => kind == FunctionKind.Payload ? "Устройство нагрузки" : FunctionProfile.Label(kind);
             Title($"\nСмена управления   ·   незавершённых передач {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
-                Line($"{h.Request.Vehicle} · {FunctionProfile.Label(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
+                Line($"{h.Request.Vehicle} · {FunctionName(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
                     $" · с {Seconds(h.StartedUs)} до {Seconds(h.DueUs)}");
+            var final = report.Equipment.ToDictionary(m => m.Vehicle, m => m.Control);
+            var humans = scenario.Actors.Where(a => a.Human).Select(a => a.Actor).ToHashSet();
+            string Holder(string? name) => name == null ? "не назначен" : $"{name} ({(humans.Contains(name) ? "человек" : "автоматика")})";
+            var changes = new List<string>();
+            foreach (var f in scenario.ExplicitControl().Functions)
+            {
+                var grant = final[f.Vehicle].For(f.Function);
+                if (grant.Number > 1)
+                    changes.Add($"{f.Vehicle} · {FunctionName(f.Function)} · №1 {Holder(f.Actor)} → №{grant.Number} {Holder(grant.Actor)}");
+            }
+            if (changes.Count > 0)
+            {
+                Title("Назначения, которые менялись   ·   старт → финиш");
+                foreach (string change in changes) Line(change);
+                Line("Промежуточные изменения ищите в «Журнале» по машине и номеру назначения.");
+            }
             Title($"\nВыносные узлы   ·   незавершённых операций {report.NodeJobs.Length}");
             foreach (var j in report.NodeJobs)
                 Line($"{j.Vehicle} · {(j.Deploy ? "развёртывание узла" : "переключение на узел")} {j.Part} · " +

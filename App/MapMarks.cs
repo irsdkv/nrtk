@@ -116,6 +116,10 @@ public partial class Battle
     private static long? PositionTime(Telemetry self) =>
         self.NavigationUs ?? (self.NavigationAvailable ? self.SampleUs : null);
 
+    private static string? ArchivedPosition(ActorView? actor, long time) =>
+        actor?.Objective?.Contest?.Kind is BattleKind.Elimination or BattleKind.Endurance
+            ? $"позиция в {Seconds(time)}" : null;
+
     private void DrawPublications()
     {
         if (view == null && roster.Length == 0) return;
@@ -223,7 +227,10 @@ public partial class Battle
     {
         if (row.Sample is { } sample && PositionTime(sample) is { } time &&
             (!sample.NavigationAvailable || Stale(time)))
-            return ($"{row.Vehicle} · архив · {Age(time)}", true);
+        {
+            var position = episode.Finished ? ArchivedPosition(view, time) : null;
+            return ($"{row.Vehicle} · архив · {position ?? Age(time)}", true);
+        }
 
         string title = row.Vehicle;
         if ((row.World?.Ground ?? row.Sample?.Ground) == GroundOrder.Off) title += " · привод выключен";

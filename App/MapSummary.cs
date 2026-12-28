@@ -9,8 +9,9 @@ public partial class Battle
     private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
         Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false);
 
-    private static string Measurement(long ageUs, double error, bool old) =>
-        $"{(old ? "архив · " : "")}{ageUs / 1e6:0.#} с назад" + (error > 0 ? $" · ±{Measure(error)} м" : "");
+    private static string Measurement(long ageUs, double error, bool old, string? position = null) =>
+        (old ? "архив · " : "") + (position ?? $"{ageUs / 1e6:0.#} с назад") +
+        (error > 0 ? $" · ±{Measure(error)} м" : "");
 
     private static SummaryMark Publication(BoardRevision mark, long now, long? lifetime = null)
     {
@@ -97,8 +98,9 @@ public partial class Battle
                 sample.Flight == null ? null : sample.Flight.Mode == AirMode.Wing, Colors.White);
             bool flag = ReportedCarrier(recipient)?.Vehicle == sample.Vehicle;
             string label = flag ? $"{sample.Vehicle} · флаг" : sample.Vehicle;
+            var position = old ? ArchivedPosition(recipient, time) : null;
             yield return new(SummaryKind.Unit, sample.Pose.Position, sample.ErrorM,
-                $"{label} · {Measurement(age, sample.ErrorM, old)}", old ? Muted : Teal, old, icon, flag);
+                $"{label} · {Measurement(age, sample.ErrorM, old, position)}", old ? Muted : Teal, old, icon, flag);
         }
     }
 

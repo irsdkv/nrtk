@@ -10,9 +10,9 @@ static class ContestPresetChecks
         var personal = supplied.Builds[0] with { Id = "Парк · Флюорит" };
         var catalog = FieldCatalog.Extend(supplied, new(2, [personal]));
 
-        Episode Start(string? player)
+        Episode Start(string? player, BattleKind kind = BattleKind.Position)
         {
-            var plan = ContestPresets.Create(pass, catalog, BattleKind.Position, player).ExplicitControl();
+            var plan = ContestPresets.Create(pass, catalog, kind, player).ExplicitControl();
             Check.That(plan.Vehicles[0].BuildId != personal.Id && pass.Contest == null &&
                 pass.Vehicles[0].BuildId == "Гранит", "Use the bundled version even after a collision, leaving classic intact.");
             return Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan));
@@ -38,5 +38,23 @@ static class ContestPresetChecks
         attack.RunToEnd();
         Check.That(attack.Results is [{ Side: "Север", Achieved: false }] && !attack.EndedEarly,
             "Without action by the attacker the defender can deny control.");
+
+
+        using var target = Start(null, BattleKind.Elimination);
+        target.RunToEnd();
+        var platform = target.Inspect("Вега");
+        Check.That(target.EndedEarly && target.NowUs > 20_000_000 && target.Results[0].Achieved &&
+            platform.Damage.Parts[platform.Design.Root.Id].Durability == 0,
+            "The elimination encounter allows time for a decision and reaches actual platform destruction.");
+
+        using var survive = Start("Юг", BattleKind.Elimination);
+        survive.Advance(10);
+        survive.SetDirective("Бета", new("К точке 78 80"));
+        survive.RunToEnd();
+        var survivor = survive.Inspect("Вега");
+        Check.That(survive.Results is [{ Side: "Юг", Achieved: true }] && !survive.EndedEarly &&
+            !survive.Machines.Single(m => m.Vehicle == "Вега").Drive &&
+            survivor.Damage.Parts[survivor.Design.Root.Id].Durability > 0,
+            "Changing the route can preserve the platform even if the drive fails.");
     }
 }

@@ -57,7 +57,11 @@ public sealed partial record Catalog
         // Some functions are configured on the build, outside of PartProfile.
         static IEnumerable<SensorProfile> Sensors(Build build, Part part) =>
             build.Sensors.Where(s => build.SensorPart(s) == part.Id)
-                .Select(s => PartSnapshot.CaptureSensor(s, build.Camera) with { Automatic = s.EffectiveProcessing });
+                .Select(s => PartSnapshot.CaptureSensor(s, build.Camera) with
+                {
+                    Automatic = s.EffectiveProcessing,
+                    Band = s.Active || s.Channel == SensorChannel.Radio ? s.Band : 1
+                });
         static IEnumerable<PayloadProfile> Loads(Build build, Part part) =>
             build.PayloadOptions().Where(p => p.Part == part.Id)
                 .Select(p => p with { Part = "", ShotUj = p.ShotUj ?? build.Assembly.ShotUj });

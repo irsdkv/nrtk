@@ -273,11 +273,14 @@ public partial class Workshop
             var input = InputField(label, value.ToString(CultureInfo.InvariantCulture));
             return () =>
             {
-                double amount = Parse<double>(input.Text, label);
-                if (amount > 0 || allowZero && amount == 0) return amount;
-                input.GrabFocus();
-                throw new ArgumentException($"«{label}» · введите число " +
-                    (allowZero ? "не меньше нуля." : "больше нуля."));
+                try
+                {
+                    double amount = Parse<double>(input.Text, label);
+                    if (amount > 0 || allowZero && amount == 0) return amount;
+                    throw new ArgumentException($"«{label}» · введите число " +
+                        (allowZero ? "не меньше нуля." : "больше нуля."));
+                }
+                catch (ArgumentException) { input.GrabFocus(); throw; }
             };
         }
 

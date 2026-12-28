@@ -64,7 +64,7 @@ public sealed partial record AssemblyDesign
         _ => false
     };
 
-    private static void CheckProfile(Part part)
+    internal static void CheckProfile(Part part)
     {
         var p = part.Profile;
         p.Suppression?.Validate(p);

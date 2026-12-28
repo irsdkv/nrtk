@@ -2,12 +2,12 @@ namespace Nrtk;
 
 public sealed record CameraProfile(double RangeMeters, double Quality, double ErrorMeters, double NavigationErrorMeters)
 {
-    public void Validate()
+    public void Validate() => Validate(RangeMeters, Quality, ErrorMeters, NavigationErrorMeters);
+
+    internal static void Validate(double? range, double? quality, double? error, double? navigationError)
     {
-        if (!double.IsFinite(RangeMeters) || RangeMeters <= 0 ||
-            !double.IsFinite(Quality) || Quality is < 0 or > 1 ||
-            !double.IsFinite(ErrorMeters) || ErrorMeters <= 0 ||
-            !double.IsFinite(NavigationErrorMeters) || NavigationErrorMeters <= 0)
+        if (range is not (> 0 and <= double.MaxValue) || quality is not (>= 0 and <= 1) ||
+            error is not (> 0 and <= double.MaxValue) || navigationError is not (null or > 0 and <= double.MaxValue))
             throw new ArgumentException("Дальность и радиусы ошибок должны быть положительными, качество камеры — от 0 до 1.");
     }
 }
@@ -28,6 +28,18 @@ public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null,
     string? Part = null, RadioFix? RadioFix = null)
 {
     internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
+
+    // A detached channel needs its own measurements. Navigation belongs to the vehicle.
+    internal void Validate(CameraProfile? defaults)
+    {
+        CameraProfile.Validate(RangeM ?? defaults?.RangeMeters, Quality ?? defaults?.Quality,
+            ErrorM ?? defaults?.ErrorMeters, defaults?.NavigationErrorMeters);
+        if (Resistance is not (>= 0 and <= 1) || Channel != SensorChannel.Radio && Resistance != 0)
+            throw new ArgumentException("Устойчивость сканера от 0 до 1 задаётся только для радиоприёма.");
+        if (RadioFix is { } fix && (Channel != SensorChannel.Radio || !Enum.IsDefined(fix)))
+            throw new ArgumentException("Выберите допустимый способ определения положения для радиоприёмника.");
+        Automatic?.Validate();
+    }
 }
 
 public sealed record SignatureProfile(double Heat = 1, double HeatMask = 0, double Sound = 1,
@@ -65,17 +77,7 @@ public sealed partial record Build
             Sensors.Any(s => s.Part != null && !cameras.Contains(s.Part) || s.Part == null && cameras.Count > 1) ||
             cameras.Except(Sensors.Select(SensorPart)).Any())
             throw new ArgumentException("Проверьте привязку каналов к датчикам, уникальность и диапазоны.");
-        foreach (var sensor in Sensors)
-        {
-            new CameraProfile(sensor.RangeM ?? Camera.RangeMeters, sensor.Quality ?? Camera.Quality,
-                sensor.ErrorM ?? Camera.ErrorMeters, Camera.NavigationErrorMeters).Validate();
-            if (sensor.Resistance is not (>= 0 and <= 1) ||
-                sensor.Channel != SensorChannel.Radio && sensor.Resistance != 0)
-                throw new ArgumentException("Устойчивость сканера от 0 до 1 задаётся только для радиоприёма.");
-            if (sensor.RadioFix is { } fix && (sensor.Channel != SensorChannel.Radio || !Enum.IsDefined(fix)))
-                throw new ArgumentException("Выберите допустимый способ определения положения для радиоприёмника.");
-            sensor.Automatic?.Validate();
-        }
+        foreach (var sensor in Sensors) sensor.Validate(Camera);
 
         Signature.Validate();
         if (Navigation.Band is <= 0 || Navigation.Resistance is not (>= 0 and <= 1) ||

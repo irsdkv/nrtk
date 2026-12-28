@@ -89,6 +89,7 @@ public partial class Workshop
         search.ClearButtonEnabled = true;
         var donor = A.Place(paper, Choice([]), 28, 216, 444, 37);
         donor.Name = "PartDonor";
+        donor.AllowReselect = true;
         var kinds = Enum.GetValues<PartKind>().Skip(1).ToArray();
         var type = A.Place(paper, Choice(kinds.Select(NameOf).Prepend("Все типы узлов")), 28, 261, 444, 37);
         type.Name = "PartKind";
@@ -123,6 +124,7 @@ public partial class Workshop
         var templates = kinds.Select(k => new PartEntry(PartTemplates.Create(k))).ToArray();
         PartEntry[] entries = [];
         PartEntry? picked = null;
+        bool donorPicked = false;
         var saved = new PartCatalog([]);
         string? readError = null;
         try { saved = ReadParts(); }
@@ -135,7 +137,11 @@ public partial class Workshop
             tabs[i] = A.Place(paper, A.ActionButton(labels[i], () => ChangeShelf(tab)), 28 + 150 * i, 118, 144, 41);
         }
         type.ItemSelected += _ => Populate();
-        donor.ItemSelected += _ => Populate();
+        donor.ItemSelected += _ =>
+        {
+            Populate();
+            donorPicked = true;
+        };
         mount.ItemSelected += _ => Populate();
         search.TextChanged += _ => Filter();
         list.ItemSelected += i => Inspect(picked = entries[i]);
@@ -172,7 +178,7 @@ public partial class Workshop
                 foreach (var build in builds)
                     donor.AddItem(build.Origin is { } origin ? $"{Caption(build)} · {origin.Variant ?? origin.Original}" : Caption(build));
                 if (builds.Length > 0)
-                    donor.Select(search.Text.Length > 0 && picked == null ? 0 :
+                    donor.Select(search.Text.Length > 0 && !donorPicked && picked == null ? 0 :
                         Math.Max(0, Array.FindIndex(builds, b => ReferenceEquals(b, focus))));
                 donor.Disabled = builds.Length == 0;
             }
@@ -194,8 +200,12 @@ public partial class Workshop
         {
             list.Clear();
             Build? source = shelf == PartShelf.Assembly ? builds.ElementAtOrDefault(donor.Selected) : null;
-            if (source != null && !ReferenceEquals(source, focus)) picked = null;
-            if (source != null) focus = source;
+            if (!ReferenceEquals(source, focus))
+            {
+                picked = null;
+                donorPicked = false;
+                focus = source;
+            }
             IEnumerable<PartEntry> all = shelf switch
             {
                 PartShelf.Templates => templates,

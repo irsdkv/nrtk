@@ -52,14 +52,21 @@ public partial class Battle
             string source = e.Kind == "start" ? episode.Terrain.Name : e.Source;
             if (view == null && e.Audience is { } recipient && recipient != source)
                 source += $" → {recipient}";
-            string heading = $"{At(e.TimeUs)}   ·   {source}   ·   {title}";
-            string tooltip = $"{heading}\n{detail}";
+            string Heading(string name) => $"{At(e.TimeUs)}   ·   {name}   ·   {title}";
+            string heading = Heading(source);
+            string tipSource = e.Live == null ? source : PreviewName(source);
+            string tooltip = $"{(tipSource == source ? heading : Heading(tipSource))}\n{detail}";
             if (e.Live is { Observations.Length: > 0 } slice)
             {
                 if (slice.Observations[0].Channel == SensorChannel.Radio)
                     detail = RadioSummary(slice.Observations[0]);
-                if (slice.Observations.Length > 1)
-                    tooltip += "\n" + string.Join("\n", slice.Observations.Skip(1).Select(o => Report(o, logged: true)));
+                // A tooltip cannot scroll. Keep complete observations and point to this exact journal entry.
+                const int preview = 3;
+                for (int i = 1; i < Math.Min(preview, slice.Observations.Length); i++)
+                    tooltip += "\n" + Report(slice.Observations[i], logged: true);
+                if (slice.Observations.Length > preview)
+                    tooltip += $"\nЕщё наблюдений · {slice.Observations.Length - preview}" +
+                        $"\n«Все записи» → «Наблюдение №{slice.Sequence}»";
             }
             else if (e.Detail != detail) tooltip += "\n" + e.Detail;
             if (e is { Kind: "decision", Input: { } input, Decision.Reply: not null })
@@ -90,6 +97,16 @@ public partial class Battle
             detail.Text = line.Detail.ReplaceLineEndings(" ");
             title.TooltipText = detail.TooltipText = line.Tooltip;
         }
+    }
+
+    private static string PreviewName(string source)
+    {
+        source = source.ReplaceLineEndings(" ");
+        if (source.Length <= 32) return source;
+        var name = new System.Globalization.StringInfo(source);
+        int length = name.LengthInTextElements;
+        return length <= 32 ? name.String :
+            name.SubstringByTextElements(0, 16) + "…" + name.SubstringByTextElements(length - 16);
     }
 
     private bool ShowRecent(Entry e)

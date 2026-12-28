@@ -58,7 +58,7 @@ public partial class Workshop
             return;
         }
         var scope = SelectField("Раздел выдачи", scopes, current == null ? 0 : Array.IndexOf(scopes, current.Scope));
-        LineEdit? name = null, amount = null;
+        LineEdit? name = null, amount = null, mass = null;
         OptionButton? member = null;
         Func<string, Spare>? spare = null;
         if (kind is StockKind.Person or StockKind.Equipment)
@@ -68,12 +68,13 @@ public partial class Workshop
             {
                 var available = crew ? scenario.ReservePersonnel(Side) :
                     scenario.Vehicles.Where(v => v.Side == Side && v.Mount == null &&
+                        !scenario.SupplyRoutes.Any(r => r.Carrier?.Vehicle == v.Vehicle) &&
                         !scenario.Personnel().Any(p => p.Vehicle == v.Vehicle)).Select(v => v.Vehicle);
                 var choices = available.Except(scenario.Stock.Select(i => i.Id)).ToArray();
                 if (choices.Length == 0)
                 {
                     Note(crew ? "Нужен техник без актора или удалённый оператор без начальных задач и назначений. В «Люди и смены» выберите «Вне карты»."
-                        : "Нужен экземпляр без людей и без носителя. Проверьте «Состав и размещение» и «Люди и смены».");
+                        : "Нужна машина без людей, без носителя и без назначения перевозчиком.");
                     return;
                 }
                 member = SelectField(crew ? "Сотрудник" : "Экземпляр", choices, 0);
@@ -89,7 +90,13 @@ public partial class Workshop
                 spare = SpareFields(kind, current?.Spare);
                 if (spare == null) return;
             }
-            else amount = Entry(kind == StockKind.Fuel ? "Количество, мл" : "Количество, шт.", (current?.Quantity ?? 1).ToString());
+            else
+            {
+                bool fuel = kind == StockKind.Fuel;
+                amount = Entry(fuel ? "Количество, мл" : "Количество, шт.", (current?.Quantity ?? 1).ToString());
+                mass = Entry(fuel ? "Масса 1 мл, кг" : "Масса 1 шт., кг", current?.UnitKg.ToString() ?? "0");
+                Note("Для перевозки машиной укажите массу единицы. При нулевой массе доступна только доставка по времени.");
+            }
         }
         Note("Права на раздел задаются в «Полномочия» → «Выдача запасов». Для поставки нужен маршрут.");
         readPlan = () =>
@@ -99,7 +106,12 @@ public partial class Workshop
                 throw new InvalidDataException("Укажите свободное название позиции, уникальное для обеих сторон.");
             int count = amount == null ? 1 : Parse<int>(amount.Text, "Количество");
             if (count <= 0) throw new InvalidDataException("Укажите положительное количество.");
-            var item = new StockItem(id, warehouse, scope.Text, kind, count, spare?.Invoke(id));
+            double kg = mass == null ? 0 : Parse<double>(mass.Text, "Масса единицы");
+            if (kg < 0 || !double.IsFinite(kg * count)) throw new InvalidDataException("Проверьте массу единицы запаса.");
+            var item = new StockItem(id, warehouse, scope.Text, kind, count, spare?.Invoke(id)) { UnitKg = kg };
+            if (current?.UnitKg > 0 && kg == 0 && scenario.Deliveries.Any(d =>
+                d.Order.Item == id && CarrierFor(warehouse, d.Order.Recipient) != null))
+                throw new InvalidDataException("Для запланированной перевозки нужна положительная масса единицы.");
             if (current == null) provisionRow = items.Length;
             UpdatePlan(scenario with { Stock = current == null ? [.. scenario.Stock, item] :
                 scenario.Stock.Select(i => i == current ? item : i).ToArray() });
@@ -121,7 +133,7 @@ public partial class Workshop
             return null;
         }
         var version = SelectField("Сборка и сменная часть", parts.Select(p =>
-            $"{Caption(p.Build)} · {WorkshopNames.Part(p.Build.Design, p.Part.Id)}"),
+            $"{Caption(p.Build)} · {WorkshopNames.Part(p.Build.Design, p.Part.Id)} · {Kg(p.Part.Profile.MassKg)}"),
             current == null ? 0 : Array.FindIndex(parts, p => p.Model == current.Model));
         if (version.Selected < 0) Note("Нет прежней версии в составе стороны. Выберите другую часть или верните сборку.");
         var durability = Entry("Прочность, ед.", current?.Durability.ToString() ?? "");

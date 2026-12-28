@@ -156,7 +156,8 @@ public partial class Workshop
             throw new InvalidDataException("Сначала уберите технику с носителя.");
         if (scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == id) ||
             scenario.WorkSites.Any(s => s.Vehicle == id) || scenario.WorkOrders.Any(o => o.Vehicle == id) ||
-            scenario.SupplyRoutes.Any(r => r.Recipient == id) || scenario.Deliveries.Any(d => d.Order.Recipient == id))
+            scenario.SupplyRoutes.Any(r => r.Recipient == id || r.Carrier?.Vehicle == id) ||
+            scenario.Deliveries.Any(d => d.Order.Recipient == id))
             throw new InvalidDataException("Сначала уберите экземпляр из запаса, работ и поставок.");
         var nodes = scenario.Terminals.Where(t => t.Vehicle == id).Select(t => t.Id).ToHashSet();
         if (nodes.Count != 0 && nodes.Count == scenario.Terminals.Length)

@@ -96,8 +96,14 @@ public partial class Workshop
         }
     }
 
-    private CatalogTarget? SelectionTarget() => selection is { } request ?
-        new(request.Caption, b => Inspect(request, b), b => Assign(request, b), request.Preferred) : null;
+    private CatalogTarget? SelectionTarget()
+    {
+        if (selection is not { } request) return null;
+        var current = request.Vehicle;
+        return new(request.Caption, b => Inspect(request, b), b => Assign(request, b), request.Preferred,
+            current, current == null ? null : PinnedBuild(current), current == null ? null : InitialDuties(current).Summary,
+            (build, next) => AssignmentPrices(current, build, next));
+    }
 
     private PlacementAssessment Inspect(Selection request, Build build)
     {

@@ -3,6 +3,8 @@ using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
+internal sealed record AssignmentEstimate(string Team, PriceQuote Before, PriceQuote After, long? Current, long Selected);
+
 public partial class Workshop
 {
     private PriceQuote PlanQuote(Scenario plan, string team) =>
@@ -26,13 +28,21 @@ public partial class Workshop
         }
     }
 
+    private AssignmentEstimate AssignmentPrices(Placement? current, Build build, Scenario next)
+    {
+        string team = current == null ? Side : scenario.SideOf(current.Vehicle);
+        var before = PlanQuote(scenario, team);
+        var selected = Prices.Quote(build, current);
+        var after = current == null
+            ? new PriceQuote([.. before.Lines, .. selected.Lines], before.Limit)
+            : ReferenceEquals(next, scenario) ? before : PlanQuote(next, team);
+        long? previous = current != null && PinnedBuild(current) is { } pin ? Prices.Quote(pin, current).Total : null;
+        return new(team, before, after, previous, selected.Total);
+    }
+
     private string AssignmentCost(Placement? current, Build build, Scenario next) => PreviewCost(() =>
     {
-        string team = current?.Side ?? Side;
-        var before = PlanQuote(scenario, team);
-        var after = current == null
-            ? new PriceQuote([.. before.Lines, .. Prices.Quote(build).Lines], before.Limit)
-            : PlanQuote(next, team);
+        var (team, before, after, _, _) = AssignmentPrices(current, build, next);
         return $"«{team}» · {before.Total} кр. → {PlanTotal(after)} ({after.Delta(before):+0;-0;0} кр.)";
     });
 

@@ -15,6 +15,76 @@ internal partial class EquipmentCatalog
         return (limit.At(load), limit.Full);
     }
 
+    // Ready builds only. These are fitted limits and standard stock, before scenario overrides.
+    internal static (double? SpeedMps, double? RangeM, long? Charges) Nominal(Build build)
+    {
+        var design = build.Design;
+        double? speed = design.Owner(FunctionKind.Drive) is { } drive && design.Installed(drive.Id)
+            ? SpeedLimits(build).Fitted : null;
+        var functions = WorkshopAssessment.Inspect(build).Functions;
+        double? range = build.Sensors.Where(s => functions.Any(f => f.Function == FunctionKind.Camera &&
+                f.Part == build.SensorPart(s) && f.Problem == null))
+            .Max(s => (double?)(s.RangeM ?? build.Camera.RangeMeters));
+        var loads = build.PayloadOptions().Where(p => design.Installed(p.Part)).ToArray();
+        return (speed, range, loads.Length == 0 ? null : loads.Sum(p => (long)p.Charges));
+    }
+
+    private int AssignmentTable(CatalogTarget request, Build choice, Scenario plan, bool same, int top, List<string> notes)
+    {
+        var next = Nominal(choice);
+        var current = same || request.Current == null ? default : Nominal(request.Current);
+        void Row(string caption, string? before, string? after, bool heading = false)
+        {
+            Line(details, caption, 20, top, 162, 22, 14, heading ? Muted : Ink, heading);
+            void Value(string value, int x, int width, bool emphasis)
+            {
+                if ((emphasis ? Bold : Body).GetStringSize(value, fontSize: 15).X > width)
+                {
+                    notes.Add($"{caption} · {(emphasis ? "выбрано" : "сейчас")} · {value}");
+                    value = "см. ниже";
+                }
+                Line(details, value, x, top, width, 22, 15, emphasis ? Teal : Ink, emphasis)
+                    .HorizontalAlignment = HorizontalAlignment.Right;
+            }
+            if (!same) Value(before ?? "—", 184, 74, false);
+            Value(after ?? "—", same ? 184 : 264, same ? 160 : 80, true);
+            top += 22;
+        }
+
+        Row(same ? "Уже назначено" : "Сравнение", "Сейчас", same ? "В плане" : "Выбрано", true);
+        Row("Скорость до, м/с", current.SpeedMps?.ToString("0.##"), next.SpeedMps?.ToString("0.##"));
+        Row("Обзор до, м", current.RangeM?.ToString("0.##"), next.RangeM?.ToString("0.##"));
+        Row("Штатных зарядов", current.Charges?.ToString(), next.Charges?.ToString());
+        try
+        {
+            var estimate = request.Estimate(choice, plan);
+            long before = estimate.Before.Total, after = estimate.After.Total;
+            long? remaining = estimate.After.Remaining;
+            Row(request.Vehicle == null ? "При добавлении, кр." : "Цена в плане, кр.",
+                estimate.Current?.ToString(), estimate.Selected.ToString());
+            Row("Смета стороны, кр.", before.ToString(), after.ToString());
+            if (remaining != null)
+            {
+                string message = remaining < 0 ? $"Не хватает {-remaining} кр. · лимит {estimate.After.Limit}" :
+                    $"Остаток · {remaining} из {estimate.After.Limit} кр.";
+                budget!.AddThemeColorOverride("font_color", remaining < 0 ? Rust : Teal);
+                if (Bold.GetStringSize(message, fontSize: 15).X > budget.Size.X)
+                {
+                    notes.Add(message);
+                    message = remaining < 0 ? "Бюджет превышен" : "В пределах бюджета";
+                }
+                budget.Text = message;
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or ArithmeticException or ArgumentException)
+        {
+            Line(details, "Нет расчёта стоимости · см. ниже", 20, top, 324, 24, 15, Rust, true);
+            top += 24;
+            notes.Add(e.Message);
+        }
+        return top;
+    }
+
     // Only original field presets have an authored cargo allowance and reference duty.
     // Mounted equipment is already included in their mass, but still loads the drive.
     private sealed class Specs(Build build)
@@ -41,15 +111,10 @@ internal partial class EquipmentCatalog
         }
     }
 
-    private int Summary(Specs stats, int top)
+    private static void Summary(Specs stats, Action<string, bool> show)
     {
         var p = stats.Preset;
-        void Row(string value, bool bold = false)
-        {
-            int size = (bold ? Bold : Body).GetStringSize(value, fontSize: 15).X > 324 ? 14 : 15;
-            Line(details, value, 20, top, 324, 22, size, bold ? Teal : Ink, bold);
-            top += 22;
-        }
+        void Row(string value, bool bold = false) => show(value, bold);
         string frameName = EquipmentIndex.FrameName(p.Frame);
         string country = $"{p.Country} · {frameName}";
         if (Body.GetStringSize(country, fontSize: 14).X > 324)
@@ -71,7 +136,5 @@ internal partial class EquipmentCatalog
             if (stats.Observation is { } observation) Row($"Обзор до {observation} м", true);
             if (stats.Suppression is { } suppression) Row($"Подавление до {suppression} м", true);
         }
-        Place(details, new ColorRect { Color = Rule }, 20, top + 5, 324, 1);
-        return top + 12;
     }
 }

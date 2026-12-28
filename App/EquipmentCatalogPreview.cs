@@ -58,13 +58,23 @@ internal partial class EquipmentCatalog
         bool field = family.Source == Field, draft = family.Source == Draft;
         var placement = draft ? null : target?.Assess(build);
         ClearPreview(placement);
+        var plan = placement?.Result;
+        bool same = plan != null && ReferenceEquals(build, target!.Current);
+        List<string> notes = [];
         var basis = build.Origin;
         string title = field && basis!.BuildId == build.Id ? basis.Name : build.Id;
         string shelf = field ? "ИГРОВОЙ АНАЛОГ" : Library(family.Source).ToUpperInvariant();
         var stats = field ? new Specs(build) : null;
         Line(details, shelf, 20, 10, 150, 24, 13, Muted, true);
         string version = draft ? "Черновик" : $"в. {build.Version}";
-        Line(details, version, 174, 10, 170, 24, 14, Muted, true).HorizontalAlignment = HorizontalAlignment.Right;
+        string badge = version;
+        if (plan != null)
+        {
+            string quoted = $"Штатно {price} кр. · {version}";
+            if (Bold.GetStringSize(quoted, fontSize: 14).X <= 170) badge = quoted;
+            else notes.Add($"Штатная цена · {price} кр.");
+        }
+        Line(details, badge, 174, 10, 170, 24, 14, Muted, true).HorizontalAlignment = HorizontalAlignment.Right;
         Place(details, MachinePortrait.Create(build), 16, 38, 102, 80);
         int size = Display.GetStringSize(title, fontSize: 24).X > 220 ? 18 : 24;
         int height = Display.GetStringSize(title, fontSize: size).X > 220 ? 48 : 32;
@@ -77,17 +87,29 @@ internal partial class EquipmentCatalog
         var description = Line(details, subtitle, 124, 38 + height, 220, subHeight, 15, Muted);
         description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         int top = Math.Max(120, 42 + height + subHeight);
-        string amount = price.HasValue ? $"Штатная цена · {price} кр." : "Цена не рассчитана";
-        Line(details, amount, 20, top, 324, 26, 16, price.HasValue ? Teal : Muted, true);
-        top += 30;
-        if (stats != null)
+        if (plan == null)
         {
-            top = ComparisonActions(family, build, comparing, top);
-            top = Summary(stats, top);
+            string amount = price.HasValue ? $"Штатная цена · {price} кр." : "Цена не рассчитана";
+            Line(details, amount, 20, top, 324, 26, 16, price.HasValue ? Teal : Muted, true);
+            top += 30;
+        }
+        if (stats != null) top = ComparisonActions(family, build, comparing, top);
+        if (plan != null) top = AssignmentTable(target!, build, plan, same, top, notes);
+        else if (stats != null)
+            Summary(stats, (value, bold) =>
+            {
+                int size = (bold ? Bold : Body).GetStringSize(value, fontSize: 15).X > 324 ? 14 : 15;
+                Line(details, value, 20, top, 324, 22, size, bold ? Teal : Ink, bold);
+                top += 22;
+            });
+        if (plan != null || stats != null)
+        {
+            Place(details, new ColorRect { Color = Rule }, 20, top + 5, 324, 1);
+            top += 12;
         }
 
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : placement?.Rejection;
-        bool editOnly = rejection != null || target == null && prepare == null;
+        bool editOnly = same || rejection != null || target == null && prepare == null;
         var browse = draft ? null : components;
         int editTop = editOnly ? 510 : 468;
         int end = browse == null ? editTop : editTop - 42;
@@ -132,12 +154,20 @@ internal partial class EquipmentCatalog
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
+        foreach (var note in notes) Note(note);
         if (target != null && Body.GetStringSize(target.Caption, fontSize: 14).X > 530) Note($"Выбор для «{target.Caption}»", true);
         if (rejection != null && Bold.GetStringSize(rejection, fontSize: 14).X > 630) Note(rejection, true, Rust);
         if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
         if (placement?.Startup is { } startup) Note($"На старте · {startup}", true);
         if (placement != null)
             foreach (var warning in placement.Warnings) Note(warning, false, Rust);
+        if (plan != null)
+        {
+            if (stats != null) Summary(stats, (value, bold) => Note(value, bold));
+            if (target!.Duties != null) Note($"Управление на старте · {target.Duties}");
+            Note(target.Vehicle == null ? "До размещения смета учитывает штатный запас топлива и зарядов." :
+                "Скорость и обзор указаны для штатной сборки. Цена в плане учитывает запас топлива и зарядов по сценарию.", false, Muted);
+        }
         if (stats != null)
         {
             var p = stats.Preset;
@@ -199,20 +229,25 @@ internal partial class EquipmentCatalog
             }
         }
 
-        if (price.HasValue)
+        if (price.HasValue && plan == null)
             Note("В цену входят все узлы сборки и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
         if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
-        string info = rejection ?? (target != null ? $"Выбор для «{target.Caption}»" :
-            prepare != null ? "Сначала выберите сторону. Откроется подготовка без запуска боя." : "Откройте рабочую копию для изменений.");
+        string info = rejection ?? (target == null
+            ? prepare != null ? "Сначала выберите сторону. Откроется подготовка без запуска боя." : "Откройте рабочую копию для изменений."
+            : target.Vehicle is not { } v ? "Новая машина · оценка до размещения. Сборка попадёт в форму."
+            : same ? $"Эта версия уже назначена для «{target.Caption}»."
+            : $"{(target.Current == null ? "Не найдена" : "Сейчас")} · {v.BuildId} · в. {v.Version}");
+        if (Body.GetStringSize(info, fontSize: 14).X > 630 && rejection == null) Note(info);
         Line(actions, info, 0, 0, 630, 28, 14, rejection == null ? Muted : Rust, rejection != null);
-        Line(actions, $"{build.Id} · {version}", 0, 28, 630, 27, 15, Ink, true);
+        string prefix = plan != null && !same ? "Выбрано · " : "";
+        Line(actions, $"{prefix}{build.Id} · {version}", 0, 28, 630, 27, 15, Ink, true);
         if (editOnly)
             Place(actions, ActionButton("Открыть в конструкторе   →", () => edit(build, draft), AtlasAction.Primary),
                 653, 7, 300, 46).Name = "EditBuild";
         else if (target != null)
         {
-            string assign = $"Назначить для «{target.Caption}»   →";
+            string assign = target.Vehicle == null ? "Выбрать для формы   →" : $"Назначить для «{target.Caption}»   →";
             if (Bold.GetStringSize(assign, fontSize: 16).X > 280) assign = "Назначить сборку   →";
             Place(actions, ActionButton(assign, () => target.Assign(build), AtlasAction.Primary),
                 653, 7, 300, 46).Name = "AssignBuild";

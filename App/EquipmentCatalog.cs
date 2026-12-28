@@ -5,7 +5,8 @@ using static Nrtk.EquipmentSource;
 namespace Nrtk;
 
 internal sealed record CatalogTarget(string Caption, Func<Build, PlacementAssessment> Assess,
-    Action<Build> Assign, FieldDomain? Preferred = null);
+    Action<Build> Assign, FieldDomain? Preferred, Placement? Vehicle, Build? Current, string? Duties,
+    Func<Build, Scenario, AssignmentEstimate> Estimate);
 
 internal partial class EquipmentCatalog : Control
 {
@@ -14,7 +15,7 @@ internal partial class EquipmentCatalog : Control
     private Action<Build, bool> edit = null!;
     private Action<Build>? prepare, components;
     private CatalogTarget? target;
-    private Label? goal;
+    private Label? goal, budget;
     private OptionButton? scope;
     private LineEdit search = null!;
     private OptionButton country = null!, frame = null!;
@@ -58,6 +59,8 @@ internal partial class EquipmentCatalog : Control
                 24, 119, 760, 28, 15, Muted);
         goal = target == null ? null : Line(this, "", 24, 119, 760, 28, 15, Muted);
         if (goal != null) goal.Name = "CatalogGoal";
+        budget = target == null ? null : Line(this, "", 790, 119, 346, 28, 15, Teal, true);
+        if (budget != null) budget.HorizontalAlignment = HorizontalAlignment.Right;
 
         scope = null;
         if (target?.Preferred is { } filter)
@@ -106,8 +109,8 @@ internal partial class EquipmentCatalog : Control
         Clear(details);
         Clear(actions);
         details.Visible = true;
-        if (goal == null) return;
-        goal.Text = placement?.GoalHint ?? "";
+        if (goal != null) goal.Text = placement?.GoalHint ?? "";
+        if (budget != null) budget.Text = "";
     }
 
     // Rebuilds remove the pressed button. Leave persistent controls (search and filters) alone.

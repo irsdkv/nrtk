@@ -18,6 +18,9 @@ public partial class Workshop
         var people = People;
         if (person == null || person != "" && !people.Contains(person)) person = people.FirstOrDefault() ?? "";
         var actor = scenario.Actors.FirstOrDefault(a => a.Actor == person);
+        if (assignmentChoice is { } choice &&
+            (actor == null || actor.Actor != choice.Actor || actor.Vehicle != choice.Primary || !Fleet.Contains(choice.Vehicle)))
+            assignmentChoice = null;
         menu.AddChild(Text("СТОРОНА И АКТОР", 14, Muted, true));
         menu.AddChild(Navigate("Side", scenario.Goals.Select(g => g.Side), side, i =>
         {
@@ -35,7 +38,7 @@ public partial class Workshop
         [
             ("Техника и режим", Versions), ("Участники", () => Participant(actor)),
             ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!)),
-            ("Связь и данные", () => Communication(actor!)), ("Управление", Assignments),
+            ("Связь и данные", () => Communication(actor!)), ("Управление", () => Assignments(actor!)),
             ("Полномочия", () => Rights(actor!)), ("Программа", () => ProgramForm(actor!))
         ];
         if (actor == null && tab > 1) tab = 1;

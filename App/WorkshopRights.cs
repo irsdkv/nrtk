@@ -4,18 +4,19 @@ namespace Nrtk;
 
 public partial class Workshop
 {
-    private int machineIndex, functionIndex, rightsTab, keyIndex;
+    private int functionIndex, rightsTab, keyIndex;
+    private (string Actor, string Primary, string Vehicle)? assignmentChoice;
     private string? stock;
 
-    private void Assignments()
+    private void Assignments(ActorProfile actor)
     {
         string[] fleet = Fleet;
         if (fleet.Length == 0) { Note("У стороны нет машин."); return; }
-        machineIndex = Math.Min(machineIndex, fleet.Length - 1);
-        string vehicle = fleet[machineIndex];
+        string vehicle = assignmentChoice?.Vehicle ?? (fleet.Contains(actor.Vehicle) ? actor.Vehicle : fleet[0]);
         var kinds = FunctionProfile.Kinds;
         var kind = kinds[functionIndex];
-        Labeled("Машина", Navigate("Machine", fleet, machineIndex, i => machineIndex = i));
+        Labeled("Машина", Navigate("Machine", fleet, Array.IndexOf(fleet, vehicle),
+            i => assignmentChoice = (actor.Actor, actor.Vehicle, fleet[i])));
         Labeled("Функция", Navigate("Function", kinds.Select(FunctionProfile.Label), functionIndex, i => functionIndex = i));
         var function = scenario.Functions.Single(f => f.Vehicle == vehicle && f.Function == kind);
         string[] people = People;
@@ -28,8 +29,12 @@ public partial class Workshop
             FunctionKind.Payload => "Управляющий применяет установленную нагрузку с учётом её состояния и доступного запаса.",
             _ => "Управляющий задаёт движение машины. Для старта аппарата проверьте план полёта в «Участниках»."
         });
-        Note("Машина принимает команды только от назначенного актора с допуском. Право сменить управляющего позволяет назначить другого допущенного актора или освободить функцию.");
-        GrantHeader("Актор", PermissionKind.Candidate, PermissionKind.ManageFunction);
+        if (vehicle != actor.Vehicle)
+            Note($"Назначение и права относятся к машине «{vehicle}». " + (actor.Vehicle == ""
+                ? $"У участника «{actor.Actor}» нет основной машины."
+                : $"Основная машина участника «{actor.Actor}» — «{actor.Vehicle}»."));
+        Note("Команды подаёт назначенный участник с допуском. Право смены позволяет назначить другого участника с допуском или освободить функцию.");
+        GrantHeader("Участник", PermissionKind.Candidate, PermissionKind.ManageFunction);
         var edits = new Dictionary<PermissionKey, OptionButton>();
         foreach (string name in people)
         {

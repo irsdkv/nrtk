@@ -139,6 +139,7 @@ public partial class Workshop
         trusted.Clear();
         scenario = data;
         tab = worldTab = 0;
+        assignmentChoice = null;
         weatherAt = null;
         side = Math.Max(0, Array.FindIndex(data.Goals, g => g.Side == data.PlayerSide));
         person = placementId = conditionPart = null;

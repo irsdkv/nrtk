@@ -12,11 +12,7 @@ public sealed record PartSnapshot(PartProfile Profile, SensorProfile[] Sensors, 
         {
             Power = profile.Power ?? PowerProfile.Standard(profile.Kind, build.Assembly)
         }, profile.Functions.Contains(FunctionKind.Camera)
-            ? [.. BoundSensors(build).Where(s => s.Part == id).Select(s => s with
-            {
-                Part = null, RangeM = s.RangeM ?? build.Camera.RangeMeters,
-                Quality = s.Quality ?? build.Camera.Quality, ErrorM = s.ErrorM ?? build.Camera.ErrorMeters
-            })] : [],
+            ? [.. BoundSensors(build).Where(s => s.Part == id).Select(s => CaptureSensor(s, build.Camera))] : [],
             profile.Functions.Contains(FunctionKind.Payload)
             ? [.. BoundLoads(build).Where(p => p.Part == id).Select(p => p with
             {
@@ -25,6 +21,12 @@ public sealed record PartSnapshot(PartProfile Profile, SensorProfile[] Sensors, 
         part.Validate();
         return part.Copy();
     }
+
+    internal static SensorProfile CaptureSensor(SensorProfile sensor, CameraProfile defaults) => sensor with
+    {
+        Part = null, RangeM = sensor.RangeM ?? defaults.RangeMeters,
+        Quality = sensor.Quality ?? defaults.Quality, ErrorM = sensor.ErrorM ?? defaults.ErrorMeters
+    };
 
     public PartSnapshot Copy() => Scenario.Read<PartSnapshot>(Scenario.Write(this));
 

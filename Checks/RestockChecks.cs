@@ -87,11 +87,13 @@ static class RestockChecks
         Check.That(!Lights(loaded) && loaded.Inventory.Balances.Single(b => b.Item.Id == fuel.Item).Free == 22,
             "The additional zone expires normally, and the return only credits untransferred fuel.");
 
-        // A disconnected deck generator holds fuel even with no draw. Its old tank
-        // travels back in the same stock slot while the new one is on the vehicle.
         var builds = Scenario.Read<Catalog>(catalog);
         int index = Array.FindIndex(builds.Builds, b => b.Id == "Гранит" && b.Version == 1);
         var truck = builds.Builds[index];
+        CatalogCamera(builds, truck, setup, new(0, actor, swapCamera));
+
+        // A disconnected deck generator holds fuel even with no draw. Its old tank
+        // travels back in the same stock slot while the new one is on the vehicle.
         builds.Builds[index] = truck with
         {
             Design = truck.Design.Move("generator", "hull", "deck", new(0, 0, 0))
@@ -397,5 +399,45 @@ static class RestockChecks
                 r.Reason != null && r.Remaining == r.Order.Quantity) && Charges(failed) == 0 &&
             failed.View(actor).Stock.Destinations.All(d => d.Item != lamp.Item || d.Recipient == light),
             "A disabled generator or broken lamp must wait. An ordinary payload cannot receive lighting stock.");
+    }
+
+    private static void CatalogCamera(Catalog builds, Build truck, Scenario setup, ScheduledDelivery swap)
+    {
+        const string id = "second";
+        var entry = new PartCatalog([]).Publish(truck, "camera", "Вторая камера").Parts.Single();
+        var design = truck.Design;
+        var copy = design.Get("camera") with { Id = id, Mount = "spare", Profile = entry.Profile };
+        var wires = design.Connections.Where(c => c.From == "camera" || c.To == "camera").Select(c => c with
+        {
+            From = c.From == "camera" ? id : c.From, To = c.To == "camera" ? id : c.To
+        });
+        // Only the first camera still inherits the receiving machine's range.
+        var pair = entry.Bind(truck, truck with
+        {
+            Version = 3, Camera = truck.Camera with { RangeMeters = 90 },
+            Design = design with { Parts = [.. design.Parts, copy], Connections = [.. design.Connections, .. wires] }
+        }, id);
+        string post = swap.Order.Recipient;
+        var test = setup with
+        {
+            Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == post
+                ? v with { Version = pair.Version, Conditions = [new(id, 0)] } : v)],
+            WorkOrders = [.. setup.WorkOrders.Select(w => w.Item == swap.Order.Item ? w with { Part = id } : w)],
+            Deliveries = [swap]
+        };
+        var catalog = builds with { Builds = [.. builds.Builds, pair] };
+        using var run = Episode.Load(Scenario.Write(catalog), Scenario.Write(test));
+        var spare = setup.Stock.Single(i => i.Id == swap.Order.Item).Spare;
+        var first = run.PartState(post, "camera");
+        var removed = run.PartState(post, id);
+        run.Advance(55);
+        using var resumed = Episode.Resume(run.Snapshot());
+        Check.That(resumed.PartState(post, "camera") == first && resumed.PartState(post, id) == spare &&
+            resumed.Inventory.Balances.Single(b => b.Item.Id == swap.Order.Item).Item.Spare == removed,
+            "The catalog camera accepts the original spare without replacing its neighbor.");
+        var inaccurate = pair with { Sensors = [pair.Sensors[0], pair.Sensors[1] with { ErrorM = 2 }] };
+        var changed = builds with { Builds = [.. builds.Builds, inaccurate] };
+        Check.That(!changed.Interchangeable(WorkOrder.Model(truck, "camera"), WorkOrder.Model(inaccurate, id)),
+            "A real change to the selected sensor's error prevents replacement.");
     }
 }

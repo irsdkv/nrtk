@@ -51,7 +51,8 @@ public sealed partial record Catalog
 
         // Some functions are configured on the build, outside of PartProfile.
         static IEnumerable<SensorProfile> Sensors(Build build, Part part) =>
-            build.Sensors.Where(s => build.SensorPart(s) == part.Id).Select(s => s with { Part = null });
+            build.Sensors.Where(s => build.SensorPart(s) == part.Id)
+                .Select(s => PartSnapshot.CaptureSensor(s, build.Camera));
         static IEnumerable<PayloadProfile> Loads(Build build, Part part) =>
             build.PayloadOptions().Where(p => p.Part == part.Id)
                 .Select(p => p with { Part = "", ShotUj = p.ShotUj ?? build.Assembly.ShotUj });
@@ -61,7 +62,7 @@ public sealed partial record Catalog
         // A generic module may provide several functions on the same physical part.
         return x.Functions.All(function => function switch
         {
-            FunctionKind.Camera => a.Build.Camera == b.Build.Camera && a.Build.Assembly.SampleUj == b.Build.Assembly.SampleUj &&
+            FunctionKind.Camera => a.Build.Assembly.SampleUj == b.Build.Assembly.SampleUj &&
                 Sensors(a.Build, a.Part).SequenceEqual(Sensors(b.Build, b.Part)),
             FunctionKind.Payload => Loads(a.Build, a.Part).SequenceEqual(Loads(b.Build, b.Part)),
             FunctionKind.Radio => a.Build.Radio == b.Build.Radio && Radio(a.Build.Signature) == Radio(b.Build.Signature) &&

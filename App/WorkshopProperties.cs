@@ -67,6 +67,7 @@ public partial class Workshop
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
         dirty = false;
+        RefreshCopy();
         apply.Text = section.GetItemId(page) is 1 or 3 ? "Примерить" : "Применить";
     }
 
@@ -83,8 +84,10 @@ public partial class Workshop
 
     private void Changed()
     {
-        if (!dirty) apply.Text += "   •";
+        if (dirty) return;
+        apply.Text += "   •";
         dirty = true;
+        RefreshCopy();
     }
 
     private void Apply()

@@ -67,6 +67,9 @@ public partial class Workshop
         benchHeader!.Visible = bench.Visible;
         switch (destination)
         {
+            case AtlasPage.Constructor:
+                RefreshCopy();
+                break;
             case AtlasPage.Setup:
                 if (selection == null) Prepare();
                 else
@@ -104,15 +107,10 @@ public partial class Workshop
             replace();
             return;
         }
-        var dialog = new ConfirmationDialog
-        {
-            Title = "Заменить рабочую копию?", OkButtonText = "Заменить", CancelButtonText = "Отмена",
-            DialogText = "Несохранённые правки в конструкторе будут потеряны.\nЧтобы оставить их, отмените замену и сохраните черновик."
-        };
-        AddChild(dialog);
-        dialog.Confirmed += () => { dialog.QueueFree(); replace(); };
-        dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered();
+        string step = trial != null ? "Примерка не завершена. " : dirty ? "В полях остались правки. " : "";
+        ConfirmCopy("КОНСТРУКТОР", "Заменить рабочую копию?",
+            $"{step}Несохранённые изменения в «{title.Text}» будут потеряны. " +
+            "Чтобы оставить их, отмените замену и сохраните черновик.", "Заменить", replace);
     }
 
     public override void _UnhandledKeyInput(InputEvent input)

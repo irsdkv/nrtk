@@ -9,7 +9,8 @@ public partial class Workshop
     private readonly VBoxContainer overview = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly ScrollContainer card = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
     private readonly VBoxContainer actions = new() { Alignment = BoxContainer.AlignmentMode.End };
-    private Button undoBuild = null!;
+    private Button undoBuild = null!, publish = null!;
+    private Label address = null!;
 
     private static string Amount(double value) => value.ToString(value is > 0 and < .01 or >= 10000 ? "g3" : "0.##");
     private static string Kg(double value) => $"{Amount(value)} кг";
@@ -31,14 +32,22 @@ public partial class Workshop
         title.AddThemeColorOverride("font_uneditable_color", Ink);
         title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
         title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
-        title.TextChanged += _ => confirmOriginal = false;
+        title.TextChanged += _ => RefreshCopy();
         subtitle = Place(AtlasUi.Text("", 14, AtlasUi.Muted), 24, 120, 403, 23);
-        subtitle.ClipText = true;
         Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 90, 154, 41);
         Place(BenchButton("Проверить", Check), 599, 90, 108, 41);
         Place(BenchButton("В черновики", () => Save(false)), 715, 90, 129, 41);
-        Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 90, 174, 41);
+        publish = Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 90, 174, 41);
         Place(BenchButton("←  Назад", Back), 1034, 90, 106, 41).TooltipText = "Вернуться на предыдущий экран";
+
+        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 437, 132, 703, 22);
+        address.HorizontalAlignment = HorizontalAlignment.Right;
+        foreach (var line in new[] { subtitle, address })
+        {
+            line.ClipText = true;
+            line.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            line.MouseFilter = MouseFilterEnum.Pass;
+        }
 
         Place(new ColorRect { Color = AtlasUi.Rule }, 239, 156, 1, 584);
         composition = Place(AtlasUi.Text("", 13, AtlasUi.Muted, true), 20, 156, 209, 27);

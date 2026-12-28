@@ -20,7 +20,6 @@ public partial class Workshop : Control
     private long? cutReturnUs;
     private Build draft = null!, baseline = null!;
     private string? personalSeries;
-    private bool confirmOriginal;
     private string selected = "";
     private AssemblyDesign Design => draft.Design;
     private Part Current => Design.Get(selected);
@@ -170,7 +169,7 @@ public partial class Workshop : Control
                 string mark = part.Cargo ? " · груз" : parent == null && part != design.Root ? " · вне" : "";
                 row.SetText(0, name + mark);
                 row.SetText(1, Kg(part.Profile.MassKg));
-                row.SetTextAlignment(1, HorizontalAlignment.Right);
+                row.SetTextAlignment(1, HorizontalAlignment.Center);
                 row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(design, part)}  ·  {Kg(part.Profile.MassKg)}");
                 Branch(row, part.Id);
             }
@@ -265,42 +264,12 @@ public partial class Workshop : Control
     {
         if (!Clean()) return;
         Candidate().Validate();
-        Say("Сборка прошла проверку. Сохраните версию для выбора в бою.");
-    }
-
-    private void Save(bool ready)
-    {
-        if (!Clean()) return;
-        var next = Candidate();
-        if (ready && personalSeries != null && next.Id == draft.Id && !confirmOriginal)
-        {
-            Say($"Чтобы продолжить серию «{draft.Id}», нажмите «Сохранить версию» ещё раз. Для личной серии введите её имя вверху — «{personalSeries}».", true);
-            confirmOriginal = true;
-            return;
-        }
-        Catalog updated;
-        if (ready) updated = versions.Publish(next);
-        else updated = drafts with { Builds = [.. drafts.Builds.Where(b => b.Id != next.Id), next] };
-        LocalFile.Write(ready ? "versions-v3" : "drafts-v3", Scenario.Write(updated), json => ReadLibrary(json, ready));
-        if (ready) versions = updated;
-        else drafts = updated;
-        if (ready || next.Id != draft.Id)
-        {
-            personalSeries = null;
-            title.TooltipText = "Имя сборки. Измените его, чтобы создать отдельную серию версий.";
-        }
-        // Publish stores a deep copy. Keep the library's exact object for the catalog.
-        catalogFocus = baseline = draft = updated.Builds[^1];
-        title.Text = draft.Id;
-        Overview();
-        view.Present(draft, selected);
-        Say(ready ? $"Сохранена версия «{Caption(next)}». Она доступна в новом бою." :
-            $"Сохранён черновик «{next.Id}». Чтобы взять его в бой, сохраните версию.");
+        Say(SavedVersion && !HasWorkshopChanges ? "Сборка прошла проверку. Версия доступна в каталоге." :
+            "Сборка прошла проверку. Сохраните версию для выбора в бою.");
     }
 
     private void Say(string text, bool error = false)
     {
-        confirmOriginal = false;
         message.AddThemeColorOverride("font_color", error ? Red : Teal);
         message.Text = error ? WorkshopNames.Reason(Design, text) : text;
         message.TooltipText = message.Text;

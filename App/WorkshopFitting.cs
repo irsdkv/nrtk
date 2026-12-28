@@ -98,8 +98,7 @@ public partial class Workshop
 
     private void Overview()
     {
-        subtitle.Text = (drafts.Builds.Contains(baseline) ? "Черновик" : $"Версия {baseline.Version}") +
-            (trial == null ? "    /    Рабочая копия" : "    /    Примерка · ещё не применено");
+        RefreshCopy();
         actions.Visible = card.Visible = !editor.Visible;
         if (editor.Visible) return;
         foreach (var parent in new Container[] { overview, actions })

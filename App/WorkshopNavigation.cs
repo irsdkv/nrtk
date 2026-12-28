@@ -21,8 +21,7 @@ public partial class Workshop
         firstMap = map;
         if (benchHeader == null || hasSession != session)
         {
-            if (benchHeader == null) AddChild(modes);
-            else
+            if (benchHeader != null)
             {
                 RemoveChild(benchHeader);
                 benchHeader.QueueFree();

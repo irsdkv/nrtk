@@ -36,6 +36,7 @@ public partial class Workshop : Control
         AddChild(bench);
         AddChild(setup);
         AddChild(catalogPage);
+        AddChild(modes);
         Layout();
         supplied = Scenario.Read<Catalog>(catalog);
         cutReturnUs = cut;

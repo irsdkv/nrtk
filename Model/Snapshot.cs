@@ -13,7 +13,9 @@ public sealed partial class Episode
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
         string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        long? HeldSinceUs = null);
+        long? HeldSinceUs = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        Loss[]? Losses = null);
     private sealed record SavedUnit(bool Present, bool Ready, Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Dictionary<string, Signal>> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
@@ -53,7 +55,8 @@ public sealed partial class Episode
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), actualResults, Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
-            ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs);
+            ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs,
+            Losses: Scenario.Budget == null ? null : [.. losses.Select(pair => new Loss(pair.Key, pair.Value))]);
     }
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
@@ -79,7 +82,6 @@ public sealed partial class Episode
             feedback.Add(actor.Actor, new(offset));
         boundaryUs = NowUs;
         sampleUs = NowUs - NowUs % Second + Second;
-        SetResults(saved.Results);
         foreach (var (u, state) in roster.Zip(saved.Units))
         {
             int maxCursor = u.OnboardPrograms.Length > u.Build.ComputeSlots ? u.OnboardPrograms.Length - 1 : 0;
@@ -161,6 +163,8 @@ public sealed partial class Episode
         supply.Restore(saved.Supply);
         ValidatePresence();
         works.Restore(saved.Works);
+        RestoreLosses(saved);
+        SetResults(saved.Results);
         transport.Restore(saved.Transport);
         ValidateWork();
         RestoreContest(saved.HeldSinceUs);
@@ -173,8 +177,8 @@ public sealed partial class Episode
         foreach (var effect in saved.Effects)
         {
             if (effect?.Command is not { Function: FunctionKind.Payload } command || !pending.Add(command.Id) ||
-                (effect.DropPart == null) != (effect.DueUs > NowUs) || !machines.TryGetValue(command.Vehicle, out var unit) ||
-                actors.GetValueOrDefault(command.Actor)?.Side != unit.Side)
+                losses.ContainsValue(command.Id) || (effect.DropPart == null) != (effect.DueUs > NowUs) ||
+                !machines.TryGetValue(command.Vehicle, out var unit) || actors.GetValueOrDefault(command.Actor)?.Side != unit.Side)
                 throw new InvalidDataException("Неверная или повторная команда ожидающего воздействия.");
 
             var receipt = saved.Delivery.Received.FirstOrDefault(r => r.Message.Id == command.Id);

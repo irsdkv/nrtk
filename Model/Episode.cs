@@ -1,8 +1,13 @@
+using System.Text.Json.Serialization;
 using static System.FormattableString;
 
 namespace Nrtk;
 
-public sealed record Outcome(string Side, bool Achieved, string Reason);
+public sealed record Outcome(string Side, bool Achieved, string Reason)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MaterialScore? Material { get; init; }
+}
 public sealed partial record Machine(string Vehicle, string Side, Pose Pose, long EnergyUj, int Charges,
     bool Drive, bool Camera, bool Payload, double Durability, bool HasBattery = true, bool HasPayload = true,
     double Z = 0, string Skin = "", bool Wing = false)
@@ -103,6 +108,7 @@ public sealed partial class Episode : IDisposable
             order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
         works = new(scenario, Unit, staff, stock, journal, () => NowUs, InterruptToolWork);
+        if (scenario.Budget != null) TrackLosses();
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));
@@ -347,12 +353,15 @@ public sealed partial class Episode : IDisposable
     private void SetResults(Outcome[] outcomes)
     {
         actualResults = outcomes;
-        if (PlayerSide == null || outcomes.Length == 0)
+        var visible = PlayerSide == null || outcomes.Length == 0 ? outcomes : [PublicVerdict(PlayerSide)];
+        // Only the final scoreboard receives the aggregate. PublicVerdict also
+        // feeds actor reports, which must not reveal hidden battle damage.
+        if (visible.Length > 0 && Scenario.Budget is { } budget)
         {
-            Results = Array.AsReadOnly(outcomes);
-            return;
+            var score = Score(budget.Side);
+            visible = [.. visible.Select(o => o.Side == (PlayerSide ?? budget.Side) ? o with { Material = score } : o)];
         }
-        Results = [PublicVerdict(PlayerSide)];
+        Results = Array.AsReadOnly(visible);
     }
 
     private Outcome PublicVerdict(string side)

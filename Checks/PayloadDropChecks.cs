@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Nrtk;
 
 static class PayloadDropChecks
@@ -116,6 +118,56 @@ static class PayloadDropChecks
         Check.That(hit.Detail.Contains(plan.Vehicles[1].Vehicle + " · hull") && hit.TimeUs > 3_000_000 &&
             moving.Events.Count(e => e.Kind == "contact") == 3,
             "First support is the moving receiver's hull. Falling again after it leaves cannot reapply the effect.");
+
+        // The contact itself breaks a weak hull. A stronger hull survives the
+        // impact and is disabled by the same command's subsequent effect.
+        var budget = new Budget(plan.Actors[0].Side, 500);
+        var lethal = source with { Effect = source.Effect with { Load = new("Предмет", 100, 1) } };
+        var weak = setup.Vehicles[1] with { Conditions = [new("hull", 1)] };
+        var victim = weak.Vehicle;
+        long hull = Prices.Quote(receiver).Lines.Single(l => l.Serial == Spare.OriginalSerial(receiver.Id, "hull")).Amount;
+        foreach (var recipient in new[] { weak, setup.Vehicles[1] })
+        {
+            var game = setup with { Vehicles = [setup.Vehicles[0], recipient], Budget = budget };
+            using var flight = Episode.Load(Scenario.Write(new Catalog(2, [lethal, receiver])), Scenario.Write(game));
+            flight.Bind(plan.Actors[1].Actor, pilot);
+            flight.Advance(2);
+            var release = flight.Events.Single(e => e.Kind == "drop.release");
+            Check.That(flight.PlayerScore == null && !flight.Events.Any(e => e.Kind == "contact") &&
+                flight.PartState(victim, "hull").Durability > 0, "The physical load is still in flight.");
+            var checkpoint = flight.Snapshot();
+            var premature = JsonNode.Parse(checkpoint)!;
+            var losses = premature["Losses"]!.AsArray();
+            Check.That(losses.Count == 0, "A pending command has not disabled any hardware.");
+            losses.Add(new JsonObject { ["Serial"] = Spare.OriginalSerial(victim, "hull"), ["CommandId"] = release.CommandId });
+            try
+            {
+                using var broken = Episode.Resume(premature.ToJsonString());
+                throw new Exception("The same command cannot have earned credit and still be in flight.");
+            }
+            catch (InvalidDataException) { }
+            using var restored = Episode.Resume(checkpoint);
+            restored.Bind(plan.Actors[1].Actor, pilot);
+            flight.RunToEnd();
+            restored.RunToEnd();
+            var impact = restored.Events.Single(e => e.Kind == "effect.hit");
+            Check.That(impact.CommandId == release.CommandId && restored.PartState(victim, "hull").Durability == 0 &&
+                restored.PlayerScore == new MaterialScore(budget.Side, hull, 0) && restored.Snapshot() == flight.Snapshot(),
+                "A released load earns the actual moving receiver's hull once, across contact and effect.");
+        }
+
+        var inert = plan with
+        {
+            Budget = budget,
+            Vehicles = [plan.Vehicles[0], weak with { Start = new(new(50, 84), 0) }],
+            Actors = [plan.Actors[0], plan.Actors[1] with { CanDrive = false, Program = plan.Actors[0].Program }]
+        };
+        using var passive = Episode.Load(Scenario.Write(new Catalog(2, [carrier, receiver])), Scenario.Write(inert));
+        Check.That(passive.RequestMechanical(plan.Vehicles[0].Vehicle, new(cargo.Id, MechanicalAction.Release)) == null,
+            "Release the same unarmed body without a payload command.");
+        passive.RunToEnd();
+        Check.That(passive.PartState(victim, "hull").Durability == 0 && passive.PlayerScore?.Destroyed == 0,
+            "A neutral mechanical contact can disable a part without earning any credit.");
 
         parts[Array.FindIndex(parts, p => p.Id == cargo.Id)] = cargo with
         {

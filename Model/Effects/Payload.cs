@@ -21,6 +21,7 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
             part.Profile.Resistance.Validate();
     }
 
+    internal Action<string, Command?>? PartDestroyed { get; set; }
     internal Action? RootDestroyed { get; set; }
     private readonly Dictionary<string, long> cooldowns = design.Providers(FunctionKind.Payload)
         .ToDictionary(p => p.Id, p => 0L);
@@ -122,16 +123,16 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
     }
 
     internal string Receive(Part part, double damage, long outageUs, long nowUs,
-        MaterialClass material = MaterialClass.Standard)
+        MaterialClass material = MaterialClass.Standard, Command? source = null)
     {
         var resistance = part.Profile.Resistance;
         long duration = (long)decimal.Ceiling(outageUs * (1 - (decimal)resistance.OutageResistance));
-        return Apply(part, damage * (1 - resistance.ArmorFor(material)), duration, nowUs);
+        return Apply(part, damage * (1 - resistance.ArmorFor(material)), duration, nowUs, source);
     }
 
-    public string ReceiveContact(Part part, double damage) => Apply(part, damage, 0, 0);
+    public string ReceiveContact(Part part, double damage, Command? source = null) => Apply(part, damage, 0, 0, source);
 
-    private string Apply(Part part, double damage, long duration, long nowUs)
+    private string Apply(Part part, double damage, long duration, long nowUs, Command? source = null)
     {
         var before = parts[part.Id];
         double durability = Math.Max(0, before.Durability - damage);
@@ -144,6 +145,7 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
         if (before.Durability > 0 && durability == 0)
         {
             detail += " · узел выведен из строя";
+            PartDestroyed?.Invoke(part.Id, source);
             if (part.Id == design.Root.Id) RootDestroyed?.Invoke();
         }
         else if (until > nowUs)

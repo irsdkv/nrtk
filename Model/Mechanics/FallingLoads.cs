@@ -170,7 +170,8 @@ internal static partial class Contacts
         return new(root, first, us, z, -path.Velocity(time).Z, hit);
     }
 
-    internal static void DamageLoad(BattleUnit unit, Drop drop, BattleUnit[] units, Terrain terrain, Journal journal, long nowUs)
+    internal static void DamageLoad(BattleUnit unit, Drop drop, BattleUnit[] units, Terrain terrain, Journal journal, long nowUs,
+        Command? source = null)
     {
         var hit = drop.Hit!;
         double kg = unit.Design.MassKg(drop.Root.Id);
@@ -191,7 +192,7 @@ internal static partial class Contacts
         {
             double severity = kg * (v.X * v.X + v.Y * v.Y + v.Z * v.Z);
             double damage = part.Profile.Resistance.Contact.Damage(severity);
-            var detail = owner.Payload.ReceiveContact(part, damage);
+            var detail = owner.Payload.ReceiveContact(part, damage, owner == unit ? null : source);
             journal.Add(nowUs, "contact", owner.Vehicle, Invariant($"Удар груза · {detail} · урон {damage:0.###}"));
         }
     }
@@ -232,7 +233,10 @@ public sealed partial class Episode
         foreach (var (owner, step) in drops)
         {
             if (step.Hit is not { } hit) continue;
-            Contacts.DamageLoad(owner, step, units, Terrain, journal, NowUs);
+            // Only the first support struck by the actual released load belongs
+            // to its command. A later fall or a loose body is ordinary contact.
+            var source = step.First && owner.Drop?.DropPart == step.Root.Id ? owner.Drop.Command : null;
+            Contacts.DamageLoad(owner, step, units, Terrain, journal, NowUs, source);
             if (step.First)
                 OnLoadImpact(owner.Vehicle, step.Root.Id, hit.Point, NowUs, hit.Receiver?.Vehicle, hit.Other?.Id);
         }

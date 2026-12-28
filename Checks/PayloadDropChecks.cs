@@ -1,0 +1,174 @@
+namespace Nrtk;
+
+static class PayloadDropChecks
+{
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var pass = Scenario.Read<Scenario>(Read("pass.json"));
+        var basis = Scenario.Read<Catalog>(Read("catalog.json")).Builds[0];
+        var actor = pass.Actors[0] with { Local = true, CanDrive = false, FieldTarget = new(54, 80, 1) };
+        var other = pass.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false };
+        string id = actor.Vehicle;
+        var carrier = Carrier(basis);
+        var scenario = pass with
+        {
+            DurationUs = 10_000_000, Actors = [actor, other],
+            Vehicles = [new(id, carrier.Id, 1, new(new(40, 80), 0)), new(other.Vehicle, basis.Id, 1, new(new(54, 80), 0))]
+        };
+        Episode Start(int charges = 1) => Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])),
+            Scenario.Write(scenario with { Vehicles = [scenario.Vehicles[0] with { Charges = charges }, scenario.Vehicles[1]] }));
+
+        var machine = new BattleUnit(actor.Side, scenario.Vehicles[0], carrier, new Terrain(pass.Map));
+        Check.That(!machine.Mechanisms().Any(m => m.Releasable && m.Part is "payload" or "slide" or "first" or "second"),
+            "The generic mechanism operator cannot release either the application device or its reserved children.");
+
+        using var run = Start();
+        var initial = run.Inspect(id);
+        Check.That(initial.ArmedDrops is ["first"] && initial.Design.OnBoard("second") &&
+            run.RequestMechanical(id, new("first", MechanicalAction.Release)) != null &&
+            run.RequestMechanical(id, new("slide", MechanicalAction.Release)) != null &&
+            !WorkOrder.MountAllows(carrier, carrier.Design.Get("first"), WorkKind.Install),
+            "One loaded slot, one inert physical object, no generic release or installation bypass.");
+        run.Advance(1);
+        run.SetControl(id, FunctionKind.Payload, false);
+        using var preparing = Episode.Resume(run.Snapshot());
+        run.Advance(2);
+        Check.That(run.Inspect(id).Mechanics.Active is { PartId: "first" } && run.Machines[0].Charges == 1 &&
+            run.Inspect(id).Design.LoadKg == initial.Design.LoadKg, "Powered travel alone cannot spend or release a load.");
+        using var sliding = Episode.Resume(run.Snapshot());
+        using var cancelled = Episode.Resume(run.Snapshot());
+        Check.That(cancelled.RequestMechanical(id, new("first", MechanicalAction.Cancel)) == null, "Cancel before separation.");
+        cancelled.RunToEnd();
+        Check.That(cancelled.Machines[0].Charges == 1 && cancelled.Inspect(id).ArmedDrops is ["first"] &&
+            cancelled.Loose(id).Length == 0 && cancelled.Events.Count(e => e.Kind == "effect.interrupted") == 1,
+            "Cancellation retains the object and its stock, with no delayed effect.");
+        run.Advance(1);
+        Check.That(run.Events.Single(e => e.Kind == "drop.release").TimeUs == 4_000_000 &&
+            run.Inspect(id).Design.LoadKg == initial.Design.LoadKg - .25 && run.Machines[0].Charges == 0 &&
+            run.Loose(id).Single().BaseZ > .5 && run.Fields.Zones.Count == 0, "Spend and transfer mass at actual separation.");
+        var forged = System.Text.Json.Nodes.JsonNode.Parse(run.Snapshot())!;
+        forged["Units"]![0]!["Equipment"]!["Stocks"]![0]!["Charges"] = 1;
+        try
+        {
+            using var invalid = Episode.Resume(forged.ToJsonString());
+            throw new InvalidOperationException("A released object cannot remain in stock.");
+        }
+        catch (InvalidDataException) { }
+        using var falling = Episode.Resume(run.Snapshot());
+        using var cut = Episode.Resume(run.Snapshot());
+        cut.CutLine(id, "device");
+        cut.RunToEnd();
+        run.RunToEnd();
+        foreach (var resumed in new[] { preparing, sliding, falling })
+        {
+            resumed.RunToEnd();
+            Check.That(resumed.Snapshot() == run.Snapshot(), "Resume the exact physical operation without a replay.");
+        }
+        Check.That(run.Events.Single(e => e.Kind == "zone.start").TimeUs is > 4_000_000 and < 5_000_000 &&
+            run.Fields.Zones.Single().Center.DistanceTo(new(39.8, 81.6)) < 1e-8 &&
+            Math.Abs(run.Fields.Zones.Single().Z - run.Terrain.HeightAt(new(39.8, 81.6))) < 1e-8
+            && cut.Fields.Zones.SequenceEqual(run.Fields.Zones) &&
+            run.Inspect(id).ArmedDrops.Length == 0 && run.Inspect(id).Design.OnBoard("second"),
+            "Only first contact at the actual world position acts, even if the source later loses power.");
+        using var both = Start(2);
+        both.RunToEnd();
+        Check.That(both.Events.Count(e => e.Kind == "drop.release") == 2 && both.Fields.Zones.Count == 2 &&
+            both.Loose(id).Length == 2 && both.Machines[0].Charges == 0,
+            "Consecutive charges release distinct physical objects once.");
+        using var empty = Start(0);
+        empty.RunToEnd();
+        Check.That(empty.Loose(id).Length == 0 && empty.Fields.Zones.Count == 0 &&
+            empty.Inspect(id).Design.LoadKg == initial.Design.LoadKg, "Empty stock cannot create a free effect or mass change.");
+    }
+
+    // Use the same moving support and clearance as the mechanical drop checks.
+    internal static void Direct(Scenario plan, Build carrier, Build receiver, Part cargo, IActorProgram pilot)
+    {
+        var frame = carrier.Design;
+        var provider = frame.Get("payload");
+        var at = frame.PoseOf(cargo.Id);
+        var socket = new Port("rack", "deck", [Service.Mount], PortDirection.Out,
+            new(0, 4, at.Z - frame.PoseOf(provider.Id).Z), MaxKg: 4, MaxSizeM: 2);
+        var parts = frame.Parts.Select(p => p == provider ? p with
+        {
+            Profile = p.Profile with { Ports = [.. p.Profile.Ports, socket] }
+        } : p == cargo ? p with { Parent = provider.Id, Mount = socket.Id } : p == frame.Root ? p with
+        {
+            Profile = p.Profile with { Ports = [.. p.Profile.Ports.Select(port =>
+                port.Id == "payload" ? port with { MaxSizeM = 50, MaxKg = 8 } : port)] }
+        } : p).ToArray();
+        var source = carrier with
+        {
+            Assembly = carrier.Assembly with { Charges = 1 }, Design = frame with { Parts = parts },
+            Effect = new(new("Условный", 1, 1, 1, DeliveryMode.Drop, ReleaseMount: socket.Id),
+                new("Предмет", 1, 1), new(1, 0))
+        };
+        var setup = plan with
+        {
+            Actors = [plan.Actors[0] with { CanUsePayload = true, FieldTarget = new(60, 85, 1) }, plan.Actors[1]],
+            Vehicles = [plan.Vehicles[0], plan.Vehicles[1] with { Start = new(new(44, 84), 0) }]
+        };
+        using var moving = Episode.Load(Scenario.Write(new Catalog(2, [source, receiver])), Scenario.Write(setup));
+        moving.Bind(plan.Actors[1].Actor, pilot);
+        moving.RunToEnd();
+        var hit = moving.Events.Single(e => e.Kind == "effect.hit");
+        Check.That(hit.Detail.Contains(plan.Vehicles[1].Vehicle + " · hull") && hit.TimeUs > 3_000_000 &&
+            moving.Events.Count(e => e.Kind == "contact") == 3,
+            "First support is the moving receiver's hull. Falling again after it leaves cannot reapply the effect.");
+
+        parts[Array.FindIndex(parts, p => p.Id == cargo.Id)] = cargo with
+        {
+            Parent = provider.Id, Mount = socket.Id, Local = new(0, 0, cargo.Profile.HeightM / 2 - at.Z)
+        };
+        parts[Array.FindIndex(parts, p => p.Id == provider.Id)] = provider with
+        {
+            Profile = provider.Profile with { Ports = [.. provider.Profile.Ports, socket with { MaxSizeM = 50 }] }
+        };
+        using var supported = Episode.Load(Scenario.Write(new Catalog(2, [source, receiver])), Scenario.Write(setup));
+        supported.Bind(plan.Actors[1].Actor, pilot);
+        supported.RunToEnd();
+        Check.That(supported.Events.Single(e => e.Kind == "effect.miss").TimeUs ==
+            supported.Events.Single(e => e.Kind == "drop.release").TimeUs,
+            "Immediate ground support consumes one point effect at separation, without hitting its own body.");
+    }
+
+    private static Build Carrier(Build basis)
+    {
+        var parts = basis.Design.Parts.Where(p => p.Id != "generator").ToList();
+        var root = basis.Design.Root;
+        parts[parts.IndexOf(root)] = root with { Profile = root.Profile with
+        {
+            Ports = [.. root.Profile.Ports.Select(p => p.Id == "payload" ? p with { MaxSizeM = 6, MaxKg = 10 } : p)]
+        } };
+        var provider = basis.Design.Get("payload");
+        parts[parts.IndexOf(provider)] = provider with { Profile = provider.Profile with
+        {
+            Ports = [.. provider.Profile.Ports, new("rack", "deck", [Service.Mount], PortDirection.Out, default,
+                MaxSizeM: 6, MaxKg: 3)]
+        } };
+        var rail = PartTemplates.Create(PartKind.Joint);
+        parts.Add(new("slide", rail with
+        {
+            Joint = new(JointAxis.Slide, 0, 1.6, .8, 30),
+            Ports = [.. rail.Ports.Select(p => p.Id == "top" ? p with { Mode = "deck", At = default, Slots = 2 } : p)]
+        }, "payload", "rack", default));
+        var box = PartTemplates.Create(PartKind.Cargo) with { MassKg = .25, WidthM = .15, LengthM = .15, HeightM = .15 };
+        parts.Add(new("first", box, "slide", "top", new(-.2, 0, 0), true));
+        parts.Add(new("second", box, "slide", "top", new(.2, 0, 0), true));
+        return basis with
+        {
+            Id = "Устройство", Assembly = basis.Assembly with { Charges = 2 },
+            Design = basis.Design with
+            {
+                Parts = [.. parts],
+                Connections = [.. basis.Design.Connections.Select(c => c.To == "payload" && c.Service == Service.Power
+                    ? c with { Line = "device" } : c),
+                    new("battery", "out", "slide", "in", Service.Power),
+                    new("controller", "bus", "slide", "bus", Service.Control)]
+            },
+            Effect = new(new("Тест", 1_000_000, 4_000_000, 1, DeliveryMode.Drop, ReleaseMount: "rack"),
+                new("Метка", 1, 1), new(0, 0, 1, new(20_000_000, .5, 1)))
+        };
+    }
+}

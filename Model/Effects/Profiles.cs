@@ -2,10 +2,10 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public enum DeliveryMode { Timed, SingleUse }
+public enum DeliveryMode { Timed, SingleUse, Drop }
 
 public sealed record DeliveryProfile(string Method, long DelayUs, long BusyUs, double HitChance,
-    DeliveryMode Mode = DeliveryMode.Timed, double ReachM = 0)
+    DeliveryMode Mode = DeliveryMode.Timed, double ReachM = 0, string? ReleaseMount = null)
 {
     internal bool InReach(Command command, Point origin, double z, Terrain terrain) =>
         double.Hypot(origin.DistanceTo(command.Target), z - (command.TargetZ ?? terrain.HeightAt(command.Target) + 1))
@@ -54,10 +54,12 @@ public sealed record EffectProfile(DeliveryProfile Delivery, LoadProfile Load, I
         if (Delivery.HitChance is not (>= 0 and <= 1) || Load.TransmissionPerM is not (>= 0 and <= 1))
             throw new ArgumentException("Вероятность и пропускание должны быть от 0 до 1.");
         if (!Enum.IsDefined(Delivery.Mode) || !double.IsFinite(Delivery.ReachM) ||
-            (Delivery.Mode == DeliveryMode.SingleUse
-                ? Delivery.ReachM <= 0 || Delivery.BusyUs < Delivery.DelayUs || Impact.WorkReachM > 0
-                : Delivery.ReachM != 0))
-            throw new ArgumentException("Одноразовому носителю нужны положительная дальность и занятость на весь срок подготовки. Инженерные работы несовместимы с одноразовым применением.");
+            (Delivery.Mode == DeliveryMode.SingleUse ? Delivery.ReachM <= 0 : Delivery.ReachM != 0))
+            throw new ArgumentException("Укажите способ доставки. Дальность нужна только одноразовому носителю.");
+        if (Delivery.Mode == DeliveryMode.Drop ? string.IsNullOrWhiteSpace(Delivery.ReleaseMount) : Delivery.ReleaseMount != null)
+            throw new ArgumentException("Для сброса укажите крепление переносимых предметов на устройстве.");
+        if (Delivery.Mode != DeliveryMode.Timed && (Delivery.BusyUs < Delivery.DelayUs || Impact.WorkReachM > 0))
+            throw new ArgumentException("Сбросу и одноразовому носителю нужна занятость на весь срок подготовки. Инженерные работы несовместимы с ними.");
         Impact.Validate();
         if (Load.Energy <= 0 || !double.IsFinite(Load.Energy * Impact.DamagePerEnergy))
             throw new ArgumentException("Укажите положительную энергию и конечный урон.");

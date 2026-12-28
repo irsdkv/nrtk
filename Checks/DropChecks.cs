@@ -49,6 +49,7 @@ static class DropChecks
         string a = setup.Vehicles[0].Vehicle, b = actor.Vehicle;
         using var run = Episode.Load(Scenario.Write(new Catalog(2, [carrier, recipient])), Scenario.Write(setup));
         var pilot = new Receiver();
+        PayloadDropChecks.Direct(setup, carrier, recipient, cargo, pilot);
         run.Bind(actor.Actor, pilot);
         var box = run.PartState(a, cargo.Id);
         var hull = run.PartState(b, "hull");

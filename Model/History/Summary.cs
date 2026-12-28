@@ -143,7 +143,7 @@ public sealed partial class Episode
                 jobs.Count(j => sites.Contains(j.Order.Site) && j.Stage == WorkStage.Waiting),
                 jobs.Count(j => sites.Contains(j.Order.Site) && j.Stage == WorkStage.Working));
         }
-        return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(), [.. effects],
+        return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(), [.. PendingDeliveries()],
             journal.Index.Highlights(), new(journal.Index.Actions), new(journal.Index.Missed),
             Finished && Scenario.Contest == null ? [.. Scenario.Goals.SelectMany(Candidates)] : [], [.. nodeJobs]);
     }

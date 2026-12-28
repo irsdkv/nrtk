@@ -39,7 +39,7 @@ public sealed partial record Scenario
                 if (catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version) is not { } build)
                     continue;
                 if (item.Kind == StockKind.Light && !build.PayloadOptions().Any(p =>
-                    p.Effect.Impact.Zone is { Light: > 0 } && p.Charges > 0)) continue;
+                    p.Effect.Delivery.Mode != DeliveryMode.Drop && p.Effect.Impact.Zone is { Light: > 0 } && p.Charges > 0)) continue;
                 if (item.Kind == StockKind.Fuel && !build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Generator &&
                     (p.Profile.Power ?? PowerProfile.Standard(PartKind.Generator, build.Assembly)).FuelMl >= 1)) continue;
             }

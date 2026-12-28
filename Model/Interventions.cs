@@ -4,6 +4,7 @@ public sealed record MachineInfo(Build Build, AssemblyDesign Design, bool Extern
     IReadOnlyList<SourceState> Sources, MechanicalState Mechanics, PayloadState Damage,
     IReadOnlyDictionary<FunctionKind, string?> Unavailable, bool MechanicalWaiting)
 {
+    public string[] ArmedDrops { get; init; } = [];
     public System.Collections.Immutable.ImmutableArray<DeviceStatus> Devices { get; init; } = [];
 }
 
@@ -21,7 +22,10 @@ public sealed partial class Episode
             Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)) with { StockKg = unit.Design.StockKg },
             unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
             unit.Payload.Capture(), reasons, unit.Mechanics.RequiresStop &&
-                !unit.Mechanics.Requests.Keys.Any(power.HasPower)) { Devices = [.. unit.Devices(power)] };
+                !unit.Mechanics.Requests.Keys.Any(power.HasPower)) {
+                Devices = [.. unit.Devices(power)],
+                ArmedDrops = [.. unit.Equipment.Options.SelectMany(unit.ArmedDrops).Select(p => p.Id)]
+            };
     }
 
     private void EnsureBoundary()
@@ -60,6 +64,9 @@ public sealed partial class Episode
         if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true ||
             command.Action is MechanicalAction.Release or MechanicalAction.Place && unit.ReleaseBlocked(command.PartId))
             return "Размещением выносного узла управляет контроллер.";
+        if (command.Action is MechanicalAction.Release or MechanicalAction.Place &&
+            unit.Drop?.DropPart != command.PartId && unit.CarriesDrop(command.PartId))
+            return "Этим грузом управляет устройство сброса.";
         bool hover = command.Action == MechanicalAction.Release &&
             unit.Design.Parts.Any(p => p.Id == command.PartId && p.Cargo) &&
             unit.Flight is { Airborne: true, Mode: AirMode.Hover, Passive: false, Progress: null, Order.Climb: 0 } flight &&

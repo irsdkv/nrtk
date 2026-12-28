@@ -89,7 +89,12 @@ public sealed partial class Episode : IDisposable
             if (!unit.Present || unit.Payload.Destroyed(unit.Design.Root.Id))
                 throw new InvalidDataException($"Нельзя разместить «{person.Id}» на отсутствующей или разрушенной машине.");
         }
-        foreach (var u in roster) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
+        foreach (var u in roster)
+        {
+            u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
+            if (u.Equipment.Options.Any(o => o.Effect.Delivery.Mode == DeliveryMode.Drop))
+                u.Mechanics.BeforeRelease = (part, at) => PayDrop(u, part, at);
+        }
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
         ValidateQueueCapacity();
         catalog = catalog.ForScenario(scenario);
@@ -450,6 +455,8 @@ public sealed partial class Episode : IDisposable
             u.Result = u.AdmitGround(command, power, NowUs);
         else if (u.Equipment.SelectPayload(command.Part, command.Load) is not { } option)
             u.Result = new(command.Id, false, "Нагрузка недоступна · укажите устройство и нагрузку", NowUs);
+        else if (u.DropBusy(option))
+            u.Result = new(command.Id, false, "Сброс занят", NowUs);
         else if (u.DeviceProblem(FunctionKind.Payload, power, option.Part, option) is { } problem)
             u.Result = new(command.Id, false, $"Нагрузка недоступна · {problem}", NowUs);
         else

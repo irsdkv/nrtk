@@ -157,7 +157,8 @@ internal sealed partial class BattleUnit
             foreach (var option in Equipment.Options)
                 yield return new(option.Part, FunctionKind.Payload, option.Effect.Load.Name,
                     Equipment.Stock(option), Payload.BusyUntil(option.Part),
-                    DeviceProblem(FunctionKind.Payload, power, option.Part, option), option.Effect.Impact.WorkReachM);
+                    DropBusy(option) ? "Сброс занят" : DeviceProblem(FunctionKind.Payload, power, option.Part, option),
+                    option.Effect.Impact.WorkReachM);
     }
 
     public string? DeviceProblem(FunctionKind function, PowerPlan power, string? id = null, PayloadProfile? option = null)

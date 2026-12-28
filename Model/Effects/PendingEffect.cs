@@ -15,6 +15,11 @@ public sealed partial class Episode
 public sealed record PendingEffect(Command Command, Point Origin, long DueUs, EffectProfile Profile,
     double? OriginZ = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DropPart { get; init; }
+
+    internal (string Vehicle, string Part)? Surface { get; init; }
+
     public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal,
         FieldEffects? fields = null)
     {
@@ -22,7 +27,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         double startZ = OriginZ ?? terrain.HeightAt(Origin) + 1;
         double endZ = Command.TargetZ ?? terrain.HeightAt(point) + 1;
         bool hit = random.NextDouble() < Profile.Delivery.HitChance;
-        bool blocked = !terrain.ClearRay(Origin, startZ, point, endZ, fields?.Obstacles);
+        bool blocked = DropPart == null && !terrain.ClearRay(Origin, startZ, point, endZ, fields?.Obstacles);
         if (blocked || !hit)
         {
             Miss(blocked ? "Помешало препятствие" : "Промах");
@@ -61,6 +66,17 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         (ImpactTarget, Part)? highest = null;
         double top = double.NegativeInfinity;
         double radius = Profile.Impact.RadiusM;
+        // A physical point load touches the receiver reported by the motion solver,
+        // never its own detached body or an unrelated overlapping box.
+        if (DropPart != null && radius == 0)
+        {
+            if (Surface is { } surface)
+            {
+                var receiver = targets.Single(t => t.Id == surface.Vehicle);
+                yield return (receiver, receiver.Design.Get(surface.Part));
+            }
+            yield break;
+        }
         foreach (var target in targets)
         foreach (var part in target.Parts)
         {

@@ -46,6 +46,11 @@ public sealed partial class Episode
 
     private void DeliverEffect(PendingEffect effect)
     {
+        if (effect.Profile.Delivery.Mode == DeliveryMode.Drop)
+        {
+            StartDrop(effect);
+            return;
+        }
         if (effect.Profile.Delivery.Mode == DeliveryMode.SingleUse)
         {
             var command = effect.Command;
@@ -65,6 +70,11 @@ public sealed partial class Episode
             journal.Add(NowUs, "carrier.spent", unit.Vehicle, $"Одноразовый носитель израсходован · {detail}", command.Id);
             effect = effect with { Origin = origin, OriginZ = at.Z };
         }
+        ResolveImpact(effect);
+    }
+
+    private void ResolveImpact(PendingEffect effect)
+    {
         effect.Resolve(ImpactTargets(), Terrain, random, journal, Fields);
     }
 
@@ -75,7 +85,11 @@ public sealed partial class Episode
     // Continuous work belongs to the removed tool. Already launched effects travel independently.
     private void InterruptToolWork(string vehicle, string part)
     {
-        foreach (var effect in effects.Where(e => e.Profile.Delivery.Mode == DeliveryMode.SingleUse &&
+        var owner = Unit(vehicle);
+        if (owner.Drop is { } drop && owner.Design.Get(drop.DropPart!).Parent is { } holder &&
+            (drop.Command.Part == part || holder == part))
+            CancelDrop(owner, $"Замена устройства «{part}»");
+        foreach (var effect in effects.Where(e => e.Profile.Delivery.Mode != DeliveryMode.Timed &&
             e.Command.Vehicle == vehicle && e.Command.Part == part).ToArray())
         {
             effects.Remove(effect);
@@ -90,10 +104,12 @@ public sealed partial class Episode
 
     private void CheckWork()
     {
+        foreach (var unit in units)
+            if (unit.Drop != null) CheckDrop(unit);
         for (int i = effects.Count - 1; i >= 0; i--)
         {
             var effect = effects[i];
-            if (effect.Profile.Delivery.Mode != DeliveryMode.SingleUse) continue;
+            if (effect.Profile.Delivery.Mode == DeliveryMode.Timed) continue;
             var command = effect.Command;
             var unit = Unit(command.Vehicle);
             var option = unit.Equipment.SelectPayload(command.Part, command.Load)!;

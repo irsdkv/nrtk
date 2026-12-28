@@ -49,7 +49,7 @@ public sealed partial class Episode
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground, u.ComputeCursor, u.LeftLoose)).ToArray();
         return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
-            random.Capture(), states, [.. effects],
+            random.Capture(), states, [.. PendingDeliveries()],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), actualResults, Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
@@ -137,6 +137,7 @@ public sealed partial class Episode
             }
             u.Intercepts = state.Intercepts;
             u.Control = state.Control;
+            u.ValidateDropStock(state.Equipment);
             u.Equipment.Restore(state.Equipment);
             u.Payload.Restore(state.Damage, NowUs);
             if (u.Payload.CarrierSpent && !u.Equipment.Options.Any(o =>
@@ -172,7 +173,7 @@ public sealed partial class Episode
         foreach (var effect in saved.Effects)
         {
             if (effect?.Command is not { Function: FunctionKind.Payload } command || !pending.Add(command.Id) ||
-                effect.DueUs <= NowUs || !machines.TryGetValue(command.Vehicle, out var unit) ||
+                (effect.DropPart == null) != (effect.DueUs > NowUs) || !machines.TryGetValue(command.Vehicle, out var unit) ||
                 actors.GetValueOrDefault(command.Actor)?.Side != unit.Side)
                 throw new InvalidDataException("Неверная или повторная команда ожидающего воздействия.");
 
@@ -185,13 +186,32 @@ public sealed partial class Episode
                 effect.Profile != option.Effect || effect.Profile.Impact.WorkReachM > 0 ||
                 effect.DueUs - paid.AtUs != option.Effect.Delivery.DelayUs)
                 throw new InvalidDataException("Ожидающее воздействие не соответствует принятой команде или сроку доставки.");
-            if (effect.Profile.Delivery.Mode == DeliveryMode.SingleUse &&
+            if (effect.DropPart is { } body)
+            {
+                if (!unit.Present || unit.Drop != null || effect.Profile.Delivery.Mode != DeliveryMode.Drop ||
+                    !unit.Build.DropParts(option).Any(p => p.Id == body) ||
+                    unit.Mechanics.Capture().Active is not { Action: MechanicalAction.Release, PartId: var id } || id != body)
+                    throw new InvalidDataException("Нет механизма или груза для сохранённого сброса.");
+                var part = unit.Design.Get(body);
+                if (part.Parent == null
+                    ? effect.Origin != new Point(part.Local.X, part.Local.Y) || effect.OriginZ is not double z ||
+                      !double.IsFinite(z) || z < part.Local.Z
+                    : unit.ArmedDrops(option).FirstOrDefault()?.Id != body)
+                    throw new InvalidDataException("Неверное положение или состояние сбрасываемого груза.");
+                unit.Drop = effect;
+                continue;
+            }
+            if (effect.Profile.Delivery.Mode != DeliveryMode.Timed &&
                 (!unit.Present || unit.Payload.CarrierSpent || unit.Equipment.Stock(option) == 0 ||
                  unit.Payload.BusyUntil(option.Part) != paid.AtUs + option.Effect.Delivery.BusyUs ||
                  effects.Any(e => e.Command.Vehicle == unit.Vehicle && e.Command.Part == option.Part &&
-                     e.Profile.Delivery.Mode == DeliveryMode.SingleUse)))
-                throw new InvalidDataException("Неверное состояние подготовки одноразового носителя.");
+                     e.Profile.Delivery.Mode != DeliveryMode.Timed)))
+                throw new InvalidDataException("Неверное состояние подготовки нагрузки.");
             effects.Add(effect);
         }
+        foreach (var unit in roster)
+            if (unit.Drop == null && unit.Mechanics.Capture().Active is { Action: MechanicalAction.Release } op &&
+                unit.Build.IsDropPart(op.PartId))
+                throw new InvalidDataException("Для сбрасываемого груза не найдена команда.");
     }
 }

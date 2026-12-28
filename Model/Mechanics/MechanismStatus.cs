@@ -30,7 +30,7 @@ internal sealed partial class BattleUnit
             if (part.Parent == null || Build.RemoteNodes?.Parts.Contains(part.Id) == true) continue;
             var joint = Design.Installed(part.Id) ? part.Profile.Joint : null;
             bool releasable = !Design.Included.Contains(part.Id) && Design.PortOf(part.Parent, part.Mount!).Releasable &&
-                (Design.OnBoard(part.Id) || Design.Towed(part.Id)) && !ReleaseBlocked(part.Id);
+                (Design.OnBoard(part.Id) || Design.Towed(part.Id)) && !ReleaseBlocked(part.Id) && !CarriesDrop(part.Id);
             if (joint == null && !releasable) continue;
             bool place = releasable && Design.Get(part.Parent).Profile.Joint?.Axis == JointAxis.Winch && Design.OnBoard(part.Id);
             bool operating = active?.PartId == part.Id;

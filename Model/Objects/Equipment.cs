@@ -206,7 +206,7 @@ public sealed class Equipment
             for (int i = 0; i < Options.Length && accepted < available; i++)
             {
                 var option = Options[i];
-                if (option.Effect.Impact.Zone is not { Light: > 0 } ||
+                if (option.Effect.Delivery.Mode == DeliveryMode.Drop || option.Effect.Impact.Zone is not { Light: > 0 } ||
                     Owner(FunctionKind.Payload, option.Part) == null) continue;
                 int add = Math.Min(available - accepted, option.Charges - stocks[i].Charges);
                 stocks[i] = stocks[i] with { Charges = stocks[i].Charges + add };

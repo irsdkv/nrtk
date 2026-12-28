@@ -13,7 +13,8 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
     public static bool MountAllows(Build build, Part part, WorkKind kind)
     {
         // The kit controller deploys its spares. They never become installed parts.
-        if (!build.Design.OnBoard(part.Id) || build.RemoteNodes?.Parts.Contains(part.Id) == true) return false;
+        if (!build.Design.OnBoard(part.Id) || build.RemoteNodes?.Parts.Contains(part.Id) == true ||
+            build.IsDropPart(part.Id)) return false;
         return kind switch
         {
             WorkKind.Install => part.Cargo && build.Design.Installed(part.Parent!),

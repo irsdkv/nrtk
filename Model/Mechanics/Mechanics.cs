@@ -41,6 +41,8 @@ public sealed partial class Mechanics
 
     public bool RequiresStop => active != null && !Falling(active);
 
+    // A conditional load is paid for only after the actual separation pose clears.
+    internal Func<Part, Transform3, string?>? BeforeRelease { get; set; }
     internal Func<double>? SupportZ { get; init; }
 
     public Transform3 World(Pose carrier, string id) => Design.OnBoard(id) || Design.Towed(id)
@@ -139,6 +141,7 @@ public sealed partial class Mechanics
                     if (!terrain.CanStand(body, fixedBodies)) return "Освобождаемый груз пересекает препятствие.";
                     supported |= fixedBodies.Concat(terrain.Obstacles).Any(o => Contacts.RestsOn(body, o, terrain));
                 }
+                if (BeforeRelease?.Invoke(part, world) is { } reason) return reason;
                 if (clearance > 1e-9)
                 {
                     if (supported) aboveGround[part.Id] = 0;

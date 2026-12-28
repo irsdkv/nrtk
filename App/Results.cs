@@ -179,7 +179,10 @@ public partial class Battle
                     (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Seconds(w.DueUs)}");
             Title($"\nВоздействия в пути   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
             foreach (var e in report.Effects)
-                Line($"{e.Command.Vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · результат в {Seconds(e.DueUs)}");
+                Line($"{e.Command.Vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · " +
+                    (e.DropPart != null ? $"груз «{e.DropPart}» · ожидается контакт" :
+                        e.Profile.Delivery.Mode == DeliveryMode.Drop ? $"подготовка до {Seconds(e.DueUs)}" :
+                        $"результат в {Seconds(e.DueUs)}"));
             foreach (var z in episode.Fields.Zones)
                 Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
             Title($"\nСмена управления   ·   {episode.Preparations.Count}");

@@ -96,15 +96,17 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
 
         long dueUs = checked(nowUs + profile.Delivery.DelayUs);
         long busyUntilUs = checked(nowUs + profile.Delivery.BusyUs);
-        if (profile.Delivery.Mode == DeliveryMode.SingleUse)
+        if (profile.Delivery.Mode != DeliveryMode.Timed)
         {
-            if (!profile.Delivery.InReach(command, origin, originZ ?? terrain.HeightAt(origin) + 1, terrain))
+            if (profile.Delivery.Mode == DeliveryMode.SingleUse &&
+                !profile.Delivery.InReach(command, origin, originZ ?? terrain.HeightAt(origin) + 1, terrain))
                 return Result(false, "Точка вне досягаемости одноразового носителя");
             if (!equipment.Available(FunctionKind.Payload, option.Part, option))
                 return Result(false, "Нагрузка недоступна или исчерпаны запасы");
             cooldowns[option.Part] = busyUntilUs;
             pending = new(command, origin, dueUs, profile, originZ);
-            return Result(true, "Начата подготовка одноразового носителя");
+            return Result(true, profile.Delivery.Mode == DeliveryMode.Drop
+                ? "Начата подготовка сброса" : "Начата подготовка одноразового носителя");
         }
         if (!equipment.TryFire(option))
             return Result(false, "Нагрузка недоступна или исчерпаны запасы");

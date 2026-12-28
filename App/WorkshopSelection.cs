@@ -73,32 +73,93 @@ public partial class Workshop
             new(null, "Нужна сохранённая версия сборки.", []);
     }
 
-    private void Assign(Selection request, Build build)
+    private void Assign(Selection? request, Build build)
     {
-        var check = Inspect(request, build);
-        if (check.Rejection != null) { SelectionProblem(check.Rejection); return; }
-        var current = request.Vehicle;
-        if (current != null && ReferenceEquals(check.Result, scenario)) { Go(AtlasPage.Setup); return; }
-        var text = $"{request.Caption}\n{Caption(build)}\n\n";
-        if (current == null) text += "Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
-        else text += $"Заменит «{current.BuildId} · в. {current.Version}» только у этой машины. Назначения и цели сохранятся.";
-        if (scenario.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
-        if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
-        if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
-        text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";
+        var plan = scenario;
+        var current = request?.Vehicle;
+        PlacementAssessment Check()
+        {
+            if (request != null) return Inspect(request, build);
+            if (current == null || selection != null || pendingFields || !ReferenceEquals(plan, scenario) ||
+                !ReferenceEquals(build, baseline) || !CanAssignCopy)
+                return new(null, "Подготовка или сборка изменилась. Выберите машину заново.", []);
+            return PlacementAssessment.Inspect(plan, current, build, ReadyBuilds);
+        }
+
+        var initial = request == null ? null : Check();
+        if (initial?.Rejection is { } reason) { SelectionProblem(reason); return; }
+        if (current != null && ReferenceEquals(initial?.Result, scenario)) { Go(AtlasPage.Setup); return; }
         var dialog = new ConfirmationDialog
         {
-            Title = "Назначить сборку?", CancelButtonText = "Отмена",
-            OkButtonText = check.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить"
+            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить"
         };
-        dialog.AddChild(new RichTextLabel { Text = text, CustomMinimumSize = new(532, 270) });
+        var content = new VBoxContainer();
+        dialog.AddChild(content);
+        var preview = new RichTextLabel { CustomMinimumSize = new(555, request == null ? 328 : 270), SelectionEnabled = true };
+        if (request == null)
+        {
+            var heading = $"Подготовка · {planName.Text}   /   {Caption(build)}";
+            content.AddChild(new Label { Text = heading, TooltipText = heading, ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
+            var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(555, 125), FixedColumnWidth = 525 };
+            list.AddThemeConstantOverride("v_separation", 10);
+            foreach (var v in plan.Vehicles)
+            {
+                string row = $"{v.Side} · {v.Vehicle}   /   {v.BuildId} · в. {v.Version}";
+                list.SetItemTooltip(list.AddItem(row), row);
+            }
+            list.ItemSelected += i =>
+            {
+                current = plan.Vehicles[i];
+                Preview(Check());
+            };
+            content.AddChild(list);
+            preview.Text = plan.Vehicles.Length > 0 ? "Выберите машину, у которой нужно заменить сборку." :
+                "В подготовке нет машин. Сначала добавьте машину в разделе «Подготовка».";
+            dialog.GetOkButton().Disabled = true;
+        }
+        content.AddChild(preview);
+        if (initial != null) Preview(initial);
+
+        void Preview(PlacementAssessment check)
+        {
+            bool same = current != null && ReferenceEquals(check.Result, plan);
+            dialog.GetOkButton().Disabled = check.Rejection != null || same;
+            dialog.OkButtonText = check.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить";
+            string caption = request?.Caption ?? $"{current!.Side} · {current.Vehicle}";
+            string text = $"{caption}  →  {Caption(build)}\n\n";
+            if (check.Rejection != null) text += check.Rejection;
+            else if (same) text += "Эта версия уже назначена.";
+            else
+            {
+                if (current == null) text += "Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
+                else text += $"Заменит «{current.BuildId} · в. {current.Version}» только у этой машины. Назначения и цели сохранятся.";
+                if (request == null || plan.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
+                if (request == null)
+                    text += "\n\nНазначение перезапишет черновик подготовки. Если нужен прежний, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";
+                if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
+                if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
+                text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";
+            }
+            preview.Text = text;
+            preview.ScrollToLine(0);
+        }
+
         AddChild(dialog);
         dialog.Canceled += dialog.QueueFree;
         dialog.Confirmed += () =>
         {
             dialog.QueueFree();
-            var final = Inspect(request, build);
+            var final = Check();
             if (final.Rejection != null) { SelectionProblem(final.Rejection); return; }
+            if (request == null)
+            {
+                if (ReferenceEquals(final.Result, plan)) return;
+                Go(AtlasPage.Setup);
+                UpdatePlan(final.Result!, focus: current);
+                planOverview.FindChild("OverviewVersion", true, false)?.CallDeferred(Control.MethodName.GrabFocus);
+                return;
+            }
             if (request.Stage != null) request.Stage(build);
             else UpdatePlan(final.Result!);
             Go(AtlasPage.Setup);
@@ -108,11 +169,12 @@ public partial class Workshop
 
     private void AssignPublished(Build published)
     {
-        if (selection == null || HasWorkshopChanges || !ReferenceEquals(published, baseline))
+        if (!CanAssignCopy || !ReferenceEquals(published, baseline))
         {
-            SelectionProblem("Выберите машину в подготовке и сохраните текущую версию.");
+            SelectionProblem("Сначала сохраните текущую версию.");
             return;
         }
+        if (scenario == null) Prepare();
         Assign(selection, published);
     }
 

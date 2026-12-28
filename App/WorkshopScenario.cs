@@ -176,10 +176,16 @@ public partial class Workshop
         Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
     }
 
-    private void UpdatePlan(Scenario next, string? approvedActor = null)
+    private void UpdatePlan(Scenario next, string? approvedActor = null, Placement? focus = null)
     {
-        undo.Push((new(planName.Text, scenario), currentName, approvedActor, null));
+        undo.Push((new(planName.Text, scenario), currentName, approvedActor, focus == null ? null : (Side, placementId)));
         scenario = next;
+        if (focus != null)
+        {
+            planEditor.Hide();
+            showActors = false;
+            SelectSide(focus.Side!, focus.Vehicle);
+        }
         RecordPlan();
     }
 

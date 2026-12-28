@@ -9,6 +9,9 @@ public partial class Workshop
     private bool SavedVersion => supplied.Builds.Any(b => ReferenceEquals(b, baseline)) ||
         versions.Builds.Any(b => ReferenceEquals(b, baseline));
 
+    private bool CanAssignCopy => !HasWorkshopChanges &&
+        (TargetCaption != null ? SavedVersion : versions.Builds.Any(b => ReferenceEquals(b, baseline)));
+
     private void RefreshCopy()
     {
         bool ready = SavedVersion;
@@ -26,12 +29,11 @@ public partial class Workshop
         address.Text = address.TooltipText = TargetCaption is { } target
             ? $"Для машины · {target}  /  Назад · {caller}" : $"Назад   ·   {caller}";
 
-        bool exact = ready && !HasWorkshopChanges;
-        publish.Disabled = exact && TargetCaption == null && versions.Builds.Any(b => ReferenceEquals(b, baseline));
-        publish.Text = exact && TargetCaption != null ? $"Назначить в. {baseline.Version}" :
-            publish.Disabled ? "Версия сохранена" : "Сохранить версию";
-        publish.TooltipText = publish.Disabled ? "Измените сборку или её имя, чтобы сохранить новую версию." :
-            exact && TargetCaption != null ? $"Назначить «{Caption(baseline)}» для «{TargetCaption}»" : "Создать новую версию в каталоге";
+        bool assign = CanAssignCopy;
+        publish.Text = assign ? $"Назначить в. {baseline.Version}" : "Сохранить версию";
+        publish.TooltipText = !assign ? "Создать новую версию в каталоге" : TargetCaption != null
+            ? $"Назначить «{Caption(baseline)}» для «{TargetCaption}»"
+            : $"Выбрать машину в подготовке для «{Caption(baseline)}»";
     }
 
     private void ShowPrice(bool ready, bool savedDraft)
@@ -73,7 +75,7 @@ public partial class Workshop
     private void Save(bool ready)
     {
         if (!Clean()) return;
-        if (ready && SavedVersion && !HasWorkshopChanges && TargetCaption != null)
+        if (ready && CanAssignCopy)
         {
             AssignPublished(baseline);
             return;
@@ -94,13 +96,12 @@ public partial class Workshop
         string text = next.Version == 1 ? "В каталоге появится новая серия." : "Прежние версии останутся в каталоге.";
         text += TargetCaption is { } target
             ? $" Назначение для «{target}» подтвердите отдельно. При отмене назначения версия останется в каталоге."
-            : " Выбрать эту версию для нового боя можно в разделе «Подготовка».";
+            : " Выберите машину из подготовки и подтвердите замену отдельно. При отмене версия останется в каталоге.";
         if (personalSeries != null && next.Id == draft.Id)
             text = $"Вы продолжите серию «{draft.Id}». Для личной серии укажите имя «{personalSeries}». " + text;
         ConfirmCopy("КАТАЛОГ   /   МОИ ВЕРСИИ", $"Сохранить версию {next.Version} сборки «{next.Id}»?", text,
-            TargetCaption == null ? "Сохранить версию" : "Сохранить и перейти к назначению",
-            () => Store(updated, true, TargetCaption != null),
-            TargetCaption == null ? null : () => Store(updated, true));
+            TargetCaption == null ? "Сохранить и выбрать машину" : "Сохранить и перейти к назначению",
+            () => Store(updated, true, assign: true), () => Store(updated, true));
     }
 
     private void Store(Catalog updated, bool ready, bool assign = false)
@@ -119,7 +120,7 @@ public partial class Workshop
         title.Text = draft.Id;
         Overview();
         view.Present(draft, selected);
-        Say(ready ? $"Сохранена версия «{Caption(draft)}». Найти её можно в каталоге в разделе «Мои версии»." :
+        Say(ready ? $"«{Caption(draft)}» сохранена в разделе «Мои версии». Для выбора машины нажмите «Назначить в. {draft.Version}»." :
             $"Сохранён черновик «{draft.Id}». Чтобы взять его в бой, сохраните версию.");
         if (assign) AssignPublished(versions.Builds[^1]);
     }

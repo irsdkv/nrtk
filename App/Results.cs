@@ -8,8 +8,9 @@ public partial class Battle
     private static string Hours(long us) => us < 3_600_000_000 ? Seconds(us) : $"{us / 3.6e9:0.###} ч";
     private static string Device(FunctionKind f) => f switch
     {
-        FunctionKind.Drive => "Движение", FunctionKind.Camera => "Камера",
-        FunctionKind.Controller => "Контроллер", FunctionKind.Payload => "Нагрузка", _ => "Связь"
+        FunctionKind.Drive => "Движение", FunctionKind.Camera => "Датчики",
+        FunctionKind.Controller => "Контроллер", FunctionKind.Payload => "Нагрузка",
+        FunctionKind.Radio => "Связь", FunctionKind.Mechanics => "Механизмы", _ => "Неизвестная функция"
     };
 
     private void ShowResults()
@@ -145,7 +146,16 @@ public partial class Battle
                     if (state.Durability == 0 || state.OutageUntilUs > 0)
                         Line($"{id} · " + (state.Durability == 0 ? "выведен из строя" : $"временный отказ до {Seconds(state.OutageUntilUs)}"));
                 if (m.Target is { } target) Line($"Движение к {PositionText(target)}");
-                if (m.Mechanics.Active is { } active) Line($"Механическая операция · {active.PartId}");
+                if (m.Damage.CarrierSpent) Line("Одноразовый носитель израсходован.");
+                if (m.Mechanics.Active is { } active)
+                {
+                    var info = m.Present ? episode.Inspect(m.Vehicle) : null;
+                    var part = info?.Design.Get(active.PartId);
+                    string operation = part is { Parent: null } && active.Action == MechanicalAction.Release
+                        ? $"падение груза «{active.PartId}»" : MechanicalText(active, part?.Profile.Joint);
+                    Line($"Не завершено · {operation}" +
+                        (info?.MechanicalWaiting == true ? " · ожидание питания или канала управления" : ""));
+                }
                 Line("");
             }
         }
@@ -195,17 +205,28 @@ public partial class Battle
             foreach (var w in episode.Fields.Capture().Work)
                 Line($"{w.Vehicle} · работы на участке {w.Site} · команда №{Message.Number(w.CommandId)}" +
                     (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Seconds(w.DueUs)}");
-            Title($"\nВоздействия в пути   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
+            Title($"\nНезавершённые воздействия   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
             foreach (var e in report.Effects)
-                Line($"{e.Command.Vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · " +
-                    (e.DropPart != null ? $"груз «{e.DropPart}» · ожидается контакт" :
-                        e.Profile.Delivery.Mode == DeliveryMode.Drop ? $"подготовка до {Seconds(e.DueUs)}" :
-                        $"результат в {Seconds(e.DueUs)}"));
+            {
+                string vehicle = e.Command.Vehicle;
+                string stage = e.Profile.Delivery.Mode switch
+                {
+                    DeliveryMode.SingleUse => $"подготовка одноразового носителя до {Seconds(e.DueUs)}",
+                    DeliveryMode.Drop when e.DropPart == null => $"подготовка сброса до {Seconds(e.DueUs)}",
+                    DeliveryMode.Drop => $"груз «{e.DropPart}» · " +
+                        (report.Equipment.Any(m => m.Vehicle == vehicle && m.Present) &&
+                         episode.Inspect(vehicle).Design.Get(e.DropPart).Parent != null
+                            ? "ещё на креплении" : "ожидается контакт"),
+                    _ => $"в пути · расчёт результата в {Seconds(e.DueUs)}"
+                };
+                Line($"{vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · {stage}");
+            }
             foreach (var z in episode.Fields.Zones)
                 Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
-            Title($"\nСмена управления   ·   {episode.Preparations.Count}");
+            Title($"\nСмена управления   ·   незавершённых передач {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
-                Line($"{h.Request.Vehicle} · {FunctionProfile.Label(h.Request.Function)} → {h.Request.Candidate} · до {Seconds(h.DueUs)}");
+                Line($"{h.Request.Vehicle} · {FunctionProfile.Label(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
+                    $" · с {Seconds(h.StartedUs)} до {Seconds(h.DueUs)}");
             Title($"\nВыносные узлы   ·   незавершённых операций {report.NodeJobs.Length}");
             foreach (var j in report.NodeJobs)
                 Line($"{j.Vehicle} · {(j.Deploy ? "развёртывание узла" : "переключение на узел")} {j.Part} · " +
@@ -264,7 +285,8 @@ public partial class Battle
             status.Text = $"В журнале {episode.Events.Count} событий";
             next.Disabled = back.Disabled = true;
             Title("Решения, вмешательства, отказы и последствия");
-            Line("По каждому типу и источнику показаны первое и последнее события. Откройте номер для просмотра журнала.\n");
+            Line("Нажмите номер события, чтобы открыть журнал. Здесь собраны первые и последние события по типам и источникам.");
+            Line("Сверьте записи с одним ключом. После приёма команды машина может ждать питания, а действие — прерваться.\n");
             foreach (var h in report.Highlights)
             {
                 text.PushColor(Teal);
@@ -272,7 +294,7 @@ public partial class Battle
                 text.AddText($"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {h.Source}");
                 text.Pop();
                 text.Pop();
-                Line($"   {h.Detail}");
+                Line($"   {JournalDetail(h.Kind, h.Detail)}");
             }
         }
         void BrowseJournal(int number)
@@ -296,7 +318,7 @@ public partial class Battle
                 Title($"№{i}   ·   {Seconds(e.TimeUs)}   ·   {e.Source}" +
                     (e.Audience != null && e.Audience != e.Source ? $" → {e.Audience}" : "") +
                     (e.CommandId is long id ? $"   ·   ключ {id}" : ""));
-                Line(e.Detail);
+                Line(JournalDetail(e.Kind, e.Detail));
                 if (e.Input is { } input && e.Decision is { } decision)
                 {
                     var brief = input.Brief;
@@ -347,11 +369,72 @@ public partial class Battle
         SelectTab(0);
     }
 
+    private static string JournalDetail(string kind, string detail) => kind switch
+    {
+        "decision" => "Программа · " + detail,
+        "accepted" => "Принято · " + detail,
+        "refused" or "action-refused" => "Отказ · " + detail,
+        "effect.hit" => "Попадание · " + detail,
+        "effect.miss" => "Без попадания · " + detail,
+        "work.interrupted" => "Работа прервана · " + detail,
+        "zone.start" => "Зона действует · " + detail,
+        _ => detail
+    };
+
+    private static string MechanicalText(MechanicalCommand operation, JointProfile? joint)
+    {
+        string part = $"«{operation.PartId}»";
+        string unit = joint == null ? "" : joint.Axis == JointAxis.Yaw ? " рад" : " м";
+        return operation.Action switch
+        {
+            MechanicalAction.Move => $"переместить {part} до {operation.Target}{unit}",
+            MechanicalAction.Release => $"освободить {part}",
+            MechanicalAction.Place => $"установить {part} лебёдкой",
+            MechanicalAction.Cancel => $"отменить операцию с {part}",
+            _ => $"операция с {part}"
+        };
+    }
+
+    private static string RequestText(Request request, string? vehicle, ActorView input)
+    {
+        // Match the operator's own input, including a selected secondary machine.
+        var sample = input.Self?.Vehicle == vehicle ? input.Self :
+            input.Peers.FirstOrDefault(p => p.State.Vehicle == vehicle)?.State;
+        if (request.Sensor is { } sensor)
+            return $"{(sensor.Enabled ? "включить" : "выключить")} датчик «{sensor.Part}»";
+        if (request.Mechanical is { } op)
+            return MechanicalText(op, sample?.Mechanisms.FirstOrDefault(m => m.Part == op.PartId)?.Joint);
+        if (request.Remote is { } node)
+            return $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»";
+        if (request.Ground == GroundOrder.Stop) return "остановиться";
+        if (request.Ground == GroundOrder.Off) return "выключить привод";
+        if (request.Flight?.Launch == LaunchAction.Cancel) return "отменить старт";
+        string target = PositionText(request.Target) + (request.TargetZ is double z ? $"   Z {z} м" : "");
+        if (request.Function == FunctionKind.Drive)
+        {
+            string move = request.Flight != null ? "полёт" : request.Ground == GroundOrder.Reverse ? "задний ход" : "движение";
+            return $"{move} · {target}";
+        }
+        if (request.Function != FunctionKind.Payload) return Device(request.Function);
+
+        // With several payloads the machine requires an explicit part, even for a unique load.
+        var devices = sample?.Devices.Where(d => d.Function == FunctionKind.Payload &&
+            (request.Part == null || d.Part == request.Part && (request.Load == null || d.Load == request.Load))).ToArray();
+        var device = devices is [var only] && (request.Load == null || only.Load == request.Load) ? only : null;
+        string choice = (request.Part == null ? "" : $" · {request.Part}") +
+            (request.Load == null ? "" : $" · {request.Load}");
+        return device switch
+        {
+            { Use.Mode: DeliveryMode.Drop } => $"сбросить груз{choice}",
+            { Use.Mode: DeliveryMode.SingleUse } => $"применить одноразовый носитель{choice} · {target}",
+            { WorkReachM: > 0 } => $"расчистить участок{choice} · {target}",
+            _ => $"применить нагрузку{choice} · {target}"
+        };
+    }
+
     private static string ActionText(ActorAction a, ActorView input) => a switch
     {
-        { Command.Remote: { } node } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · " +
-            $"{(node.Deploy ? "Развернуть" : "Переключиться на")} узел {node.Part}",
-        { Command: { } c } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · {Device(c.Function)} · {PositionText(c.Target)}",
+        { Command: { } c } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · {RequestText(c, a.Vehicle ?? input.Assignment?.Vehicle, input)}",
         { Task: { } t } => $"задача {t.Id} → {t.Recipient} · {t.Text}",
         { Handover: { } h } => $"{h.Vehicle} · {FunctionProfile.Label(h.Function)} → {h.Candidate}",
         { PermissionChange: { } p } => $"{p.Key.Actor} · {Permission.Label(p.Key.Kind)} · {(p.Allow ? "разрешить" : "отозвать")}",

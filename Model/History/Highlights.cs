@@ -39,6 +39,8 @@ internal sealed class JournalIndex
             "person-lost" or "accepted" or "refused" or "action-refused" or "control-refused" or
             "handover-refused" or "unconfirmed" or "interrupted" or "sample.missed" or "depleted" or
             "contact" or "hazard" or "effect.hit" or "effect.miss" or "effect.recovered" or "launch" or
+            "mechanics" or "work.done" or "work.interrupted" or "drop.release" or "carrier.spent" or
+            "effect.interrupted" or "zone.start" or "zone.end" or "position" or "flag" or "end" or
             "service-impact" or "service-report" or "stock" or "stock-request" or "stock-received" or
             "work-wait" or "work-end" or "work-cancel" or "supply-trip" or "terminal.failed")) return;
 

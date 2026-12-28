@@ -119,6 +119,15 @@ static class PayloadDropChecks
             && cut.Fields.Zones.SequenceEqual(run.Fields.Zones) &&
             run.Inspect(id).ArmedDrops.Length == 0 && run.Inspect(id).Design.OnBoard("second"),
             "Only first contact at the actual world position acts, even if the source later loses power.");
+        var delivered = falling.ResearchResults().Highlights;
+        var stopped = cancelled.ResearchResults().Highlights;
+        var release = delivered.Single(h => h.Kind == "drop.release");
+        Check.That(release.CommandId != null && falling.Events[release.Order - 1].Kind == "drop.release" &&
+            delivered.Any(h => h.Kind == "zone.start" &&
+                h.CommandId == release.CommandId && h.TimeUs > release.TimeUs) &&
+            stopped.Any(h => h.Kind == "effect.interrupted") &&
+            stopped.All(h => h.Kind != "drop.release"),
+            "Research highlights distinguish release, subsequent contact and cancellation before release.");
         using var both = Start(2);
         both.RunToEnd();
         Check.That(both.Events.Count(e => e.Kind == "drop.release") == 2 && both.Fields.Zones.Count == 2 &&

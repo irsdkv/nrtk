@@ -23,10 +23,12 @@ public partial class Workshop
         var bottom = Entry("Отметка основания, м", current?.Body.BaseZ?.ToString() ?? "");
         bottom.PlaceholderText = "На поверхности";
         bottom.AddThemeColorOverride("font_placeholder_color", Muted);
+        var material = SelectField("Класс воздействия", MaterialNames, (int)(current?.Hazard?.Material ?? MaterialClass.Standard));
         var damage = Entry("Урон, ед.", (current?.Hazard?.DamagePerEnergy ?? 0).ToString());
         var outage = Entry("Отказ, с", Seconds(current?.Hazard?.OutageUs ?? 0));
         bool Hazard() => kinds[kind.Selected] is SiteKind.Mine or SiteKind.Trap or SiteKind.Tripwire;
-        void ShowImpact() => damage.GetParent<Control>().Visible = outage.GetParent<Control>().Visible = Hazard();
+        void ShowImpact() => material.GetParent<Control>().Visible =
+            damage.GetParent<Control>().Visible = outage.GetParent<Control>().Visible = Hazard();
         kind.ItemSelected += _ => ShowImpact();
         ShowImpact();
         Note("Заслон, завал и сетка мешают движению. Игровая опасность срабатывает при входе. Задайте положительный урон или время отказа до учёта защиты.");
@@ -41,7 +43,7 @@ public partial class Workshop
                 Parse<double>(radius.Text, "Радиус"), Parse<double>(height.Text, "Высота"),
                 string.IsNullOrWhiteSpace(bottom.Text) ? null : Parse<double>(bottom.Text, "Отметка основания"));
             var impact = Hazard() ? new ImpactProfile(Parse<double>(damage.Text, "Урон"), Micros(outage, "Отказ"),
-                Material: current?.Hazard?.Material ?? MaterialClass.Standard) : null;
+                Material: (MaterialClass)material.Selected) : null;
             if (impact is { DamagePerEnergy: 0, OutageUs: 0 })
                 throw new InvalidDataException("Для опасного участка задайте урон или время отказа больше нуля.");
             var site = new FieldSite(current?.Id ?? name!.Text.Trim(), kinds[kind.Selected], body, impact);

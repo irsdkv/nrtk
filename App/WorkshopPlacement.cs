@@ -225,6 +225,8 @@ public partial class Workshop
         });
         Note($"{Caption(build)}. Оставьте поле пустым для значения сборки. Звёздочкой отмечены изменённые части.");
         var options = build.PayloadOptions();
+        if (options.Any(o => o.Effect.Delivery.Mode == DeliveryMode.Drop))
+            Note("Для сброса заряжаются первые грузы на креплении. Остальные остаются на борту и сохраняют массу. Пополнить запас со склада нельзя.");
         var saved = vehicle.PayloadCharges;
         bool scalar = options.Length == 1 && saved.Length == 0 && (vehicle.Charges != null || build.Payloads.Length == 0);
         var stocks = options.Select(option =>

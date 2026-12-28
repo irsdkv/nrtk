@@ -52,7 +52,10 @@ public partial class Workshop
     {
         var p = Current.Profile;
         var durability = Number("Прочность > 0", p.Resistance.Durability);
-        var armor = Number("Поглощение   0…1", p.Resistance.Armor);
+        var armor = Number("Общее поглощение   0…1", p.Resistance.Armor);
+        var pulse = Optional("Импульс   0…1", p.Resistance.PulseArmor);
+        var fragment = Optional("Осколки   0…1", p.Resistance.FragmentArmor);
+        Hint("Пустое поле класса означает общее поглощение. Ноль отключает поглощение для этого класса.");
         var outage = Number("Защита от отказа   0…1", p.Resistance.OutageResistance);
         Hint("Поглощение уменьшает урон. Защита от отказа сокращает время отключения.");
         Hint("При столкновении урон зависит от массы и квадрата скорости. Учитывается только превышение порога.");
@@ -61,7 +64,8 @@ public partial class Workshop
         var damage = Number("Урон на 1 Дж ≥ 0", contact.DamagePerSeverity);
         return () => Update(p with { Resistance = p.Resistance with
         {
-            Durability = durability(), Armor = armor(), OutageResistance = outage(),
+            Durability = durability(), Armor = armor(), PulseArmor = pulse(), FragmentArmor = fragment(),
+            OutageResistance = outage(),
             Contact = new(damage(), threshold())
         } });
     }
@@ -213,10 +217,15 @@ public partial class Workshop
 
     private string DeviceName(string id) => Design.Parts.Any(p => p.Id == id) ? PartName(id) : $"Нет части «{id}»";
 
-    private Func<string> DevicePicker(string[] ids, string? current)
+    private Func<string> DevicePicker(string[] ids, string? current, Action<string?>? changed = null)
     {
         int index = current == null && ids.Length == 1 ? 0 : Array.IndexOf(ids, current);
         var picker = Pick(ids.Select(PartName).Prepend("Выберите устройство"), index + 1);
+        if (changed != null)
+        {
+            changed(index >= 0 ? ids[index] : null);
+            picker.ItemSelected += i => changed(i > 0 ? ids[i - 1] : null);
+        }
         if (ids.Length == 0) Hint("Назначьте части соответствующую функцию в разделе «Функции и управление».");
         return () => picker.Selected > 0 ? ids[picker.Selected - 1]
             : throw new ArgumentException("Выберите устройство для этой записи.");
@@ -261,11 +270,46 @@ public partial class Workshop
             var impact = Impact(e.Impact);
             return () => Save((current ?? new("", e, draft.Assembly.Charges)) with { Effect = e with { Impact = impact() } });
         }
-        var device = options.Length == 0 ? null : DevicePicker(providers, current?.Part);
+        var mount = Choice([]);
+        string[] mounts = [];
+        int Loads(string id, string port)
+        {
+            var delivery = e.Delivery with { Mode = DeliveryMode.Drop, ReleaseMount = port };
+            return draft.DropParts(new(id, e with { Delivery = delivery }, 0)).Count(p =>
+                p.Cargo && p.Profile.Kind == PartKind.Cargo && Design.OnBoard(p.Id) && Design.PortOf(p.Parent!, p.Mount!).Releasable);
+        }
+        void ShowMounts(string? id)
+        {
+            mount.Clear();
+            mounts = id == null ? [] : [.. Design.Get(id).Profile.Ports.Where(p =>
+                p.Direction != PortDirection.In && p.Services.Contains(Service.Mount)).Select(p => p.Id)];
+            mount.AddItem(id == null ? "Выберите устройство" : mounts.Length == 0
+                ? "Нет выходных креплений" : "Выберите крепление");
+            foreach (string port in mounts) mount.AddItem($"{port} · съёмных грузов {Loads(id!, port)}");
+            mount.Select(id == current?.Part ? Array.IndexOf(mounts, e.Delivery.ReleaseMount) + 1 : 0);
+        }
+        var device = options.Length == 0 ? null : DevicePicker(providers, current?.Part, ShowMounts);
+        if (device == null) ShowMounts(null);
         var load = InputField("Название нагрузки", current == null && !single ? "" : e.Load.Name, true);
         var count = Number("Число зарядов ≥ 0", current?.Charges ?? draft.Assembly.Charges);
         var shot = Micro("На применение, Дж > 0", current?.ShotUj ?? draft.Assembly.ShotUj);
-        var method = InputField("Способ доставки", e.Delivery.Method, true);
+        var method = InputField("Название способа доставки", e.Delivery.Method, true);
+        var mode = Pick(["По истечении задержки", "Одноразовый носитель", "Сброс груза"], (int)e.Delivery.Mode);
+        int singleUse = fields.GetChildCount();
+        var reach = Number("Досягаемость, м > 0", e.Delivery.ReachM);
+        Hint("Один заряд. Дальность проверяется при приёме и после подготовки. Применённый носитель нельзя восстановить.");
+        int drop = fields.GetChildCount();
+        fields.AddChild(mount);
+        mount.ItemSelected += _ => Changed();
+        Hint("На каждый заряд нужен отдельный съёмный груз на креплении устройства или на выдвижной платформе. Сброс возможен после остановки или в зависании. Пополнить запас со склада нельзя.");
+        int end = fields.GetChildCount();
+        void ShowDelivery(long choice)
+        {
+            for (int i = singleUse; i < end; i++)
+                fields.GetChild<Godot.Control>(i).Visible = choice == (int)(i < drop ? DeliveryMode.SingleUse : DeliveryMode.Drop);
+        }
+        ShowDelivery(mode.Selected);
+        mode.ItemSelected += ShowDelivery;
         var delay = Micro("Доставка, с > 0", e.Delivery.DelayUs);
         var busy = Micro("Занятость, с > 0", e.Delivery.BusyUs);
         var chance = Number("Попадание   0…1", e.Delivery.HitChance);
@@ -284,14 +328,29 @@ public partial class Workshop
             long cost = shot();
             if (string.IsNullOrWhiteSpace(load.Text) || charges < 0 || cost <= 0)
                 throw new ArgumentException("Проверьте название нагрузки, число зарядов и расход энергии.");
+            var rule = (DeliveryMode)mode.Selected;
+            string? port = null;
+            if (rule == DeliveryMode.Drop)
+            {
+                if (mount.Selected <= 0) throw new ArgumentException("Выберите крепление сброса на устройстве нагрузки.");
+                port = mounts[mount.Selected - 1];
+                int available = Loads(id, port);
+                if (available == 0 || available != charges)
+                    throw new ArgumentException($"На креплении «{port}» съёмных грузов {available}, зарядов {charges}. Для каждого заряда нужен один груз.");
+            }
+            if (rule == DeliveryMode.SingleUse && charges != 1)
+                throw new ArgumentException("Для одноразового носителя нужен один заряд.");
             var effect = e with
             {
-                Delivery = e.Delivery with { Method = method.Text, DelayUs = delay(), BusyUs = busy(), HitChance = chance() },
+                Delivery = new(method.Text, delay(), busy(), chance(), rule, rule == DeliveryMode.SingleUse ? reach() : 0, port),
                 Load = new(load.Text, energy(), factor())
             };
+            if (rule != DeliveryMode.Timed) effect.Validate();
             return Save(new(id, effect, charges, current?.ShotUj == null && cost == draft.Assembly.ShotUj ? null : cost));
         };
     }
+
+    private static readonly string[] MaterialNames = ["Общий", "Импульс", "Осколки"];
 
     private Func<ImpactProfile> Impact(ImpactProfile impact)
     {
@@ -299,6 +358,8 @@ public partial class Workshop
         var mode = Pick(["Урон или отказ", "Временная зона", "Инженерные работы"], active);
         int harm = fields.GetChildCount();
         Hint("Задайте урон, время отказа или оба значения. Нулевой радиус означает точечное воздействие.");
+        Hint("Класс воздействия определяет, какое поглощение применит получатель.");
+        var material = Pick(MaterialNames, (int)impact.Material);
         var damage = Number("Урон на единицу ≥ 0", impact.DamagePerEnergy);
         var outage = Micro("Отказ, с ≥ 0", impact.OutageUs);
         var radius = Number("Радиус, м ≥ 0", impact.RadiusM);
@@ -322,7 +383,7 @@ public partial class Workshop
         mode.ItemSelected += ShowMode;
         return () => mode.Selected switch
         {
-            0 => new(damage(), outage(), radius(), Material: impact.Material),
+            0 => new(damage(), outage(), radius(), Material: (MaterialClass)material.Selected),
             1 => new(0, 0, range(), new(duration(), light(), visibility())),
             _ => new(0, 0, WorkReachM: reach())
         };

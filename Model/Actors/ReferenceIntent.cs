@@ -3,15 +3,21 @@ using System.Globalization;
 namespace Nrtk;
 
 public enum ReferenceSyntax { Command, Text, Invalid, OutsideMap }
+public enum ReferenceWait { None, Always, WithoutTask }
 
 public sealed partial class ReferenceProgram
 {
     // This is a syntax preview, independent of the actor's role, task and permissions.
     public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text) =>
-        ReferenceIntent.Preview(text);
+        ReferenceIntent.Preview(text, null, out _);
 
     public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text, Terrain terrain) =>
-        ReferenceIntent.Preview(text, terrain);
+        ReferenceIntent.Preview(text, terrain, out _);
+
+    // Only this text is parsed. None does not rule out an inherited wait,
+    // and the preview cannot know which tasks will be active at decision time.
+    public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text, Terrain terrain,
+        out ReferenceWait wait) => ReferenceIntent.Preview(text, terrain, out wait);
 
     public static KnownTask? SelectTask(ActorBrief brief)
     {
@@ -36,7 +42,8 @@ internal sealed class ReferenceIntent
     public bool HasRoute { get; private set; } = true;
     public GroundOrder? Ground { get; private set; }
     public Point Destination { get; private set; }
-    public bool Wait { get; private set; }
+    private ReferenceWait wait;
+    public bool Wait => wait == ReferenceWait.Always || wait == ReferenceWait.WithoutTask && Task == null;
     public bool UsePayload { get; private set; } = true;
     public string? DelegateTo { get; private set; }
     public bool Cancel { get; private set; }
@@ -82,16 +89,18 @@ internal sealed class ReferenceIntent
             if (note.Forwarded is { Environmental: false } mark && view.NowUs - mark.SampleUs < assignment.MaxAgeUs &&
                 (latest == null || mark.SampleUs > latest.SampleUs)) latest = mark;
         }
-        if (latest == null) Wait = true;
+        if (latest == null) wait = ReferenceWait.Always;
         else Destination = latest.Estimate;
     }
 
     private ReferenceIntent() { }
 
-    internal static IReadOnlyList<(string, ReferenceSyntax)> Preview(string text, Terrain? terrain = null)
+    internal static IReadOnlyList<(string, ReferenceSyntax)> Preview(string text, Terrain? terrain, out ReferenceWait wait)
     {
         List<(string, ReferenceSyntax)> phrases = [];
-        new ReferenceIntent().Read(text, "", "", 0, phrases, terrain);
+        var intent = new ReferenceIntent();
+        intent.Read(text, "", "", 0, phrases, terrain);
+        wait = intent.wait;
         return phrases;
     }
 
@@ -121,9 +130,9 @@ internal sealed class ReferenceIntent
             var syntax = ReferenceSyntax.Command;
             switch (phrase.ToLowerInvariant())
             {
-                case "жди": Wait = true; break;
-                case "действуй": Wait = false; break;
-                case "жди задачи": Wait = Task == null; break;
+                case "жди": wait = ReferenceWait.Always; break;
+                case "действуй": wait = ReferenceWait.None; break;
+                case "жди задачи": wait = ReferenceWait.WithoutTask; break;
                 case "без воздействия": UsePayload = false; break;
                 case "воздействуй": UsePayload = true; break;
                 case "к отметке": Route(GroundOrder.Go, report: true); break;
@@ -151,7 +160,7 @@ internal sealed class ReferenceIntent
                         if (point.Split(' ', StringSplitOptions.RemoveEmptyEntries) is not [var x, var y] ||
                             !Number(x, out double a) || !Number(y, out double b))
                         {
-                            Wait = true;
+                            wait = ReferenceWait.Always;
                             syntax = ReferenceSyntax.Invalid;
                             break;
                         }
@@ -171,7 +180,7 @@ internal sealed class ReferenceIntent
                             request = request with { Target = new(tx, ty), TargetZ = tz };
                         if (names is < 1 or > 2 || fields.Any(string.IsNullOrEmpty) || !drop && request.TargetZ == null)
                         {
-                            Wait = true;
+                            wait = ReferenceWait.Always;
                             syntax = ReferenceSyntax.Invalid;
                             break;
                         }
@@ -203,7 +212,7 @@ internal sealed class ReferenceIntent
                             Operate(new(move[..last].TrimEnd(), MechanicalAction.Move, target));
                         else
                         {
-                            Wait = true;
+                            wait = ReferenceWait.Always;
                             syntax = ReferenceSyntax.Invalid;
                         }
                     }

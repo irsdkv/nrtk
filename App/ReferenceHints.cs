@@ -77,7 +77,8 @@ internal static class ReferenceHints
         return bare ? $"{scope}; {draft}{phrase}" : $"{draft}{scope}; {phrase}";
     }
 
-    internal static void Bind(TextEdit editor, Label hint, Terrain terrain, bool live = false)
+    internal static void Bind(TextEdit editor, Label hint, Terrain terrain, bool live = false,
+        ActorRole? directiveRole = null)
     {
         string empty = hint.Text;
         var normal = hint.GetThemeColor("font_color");
@@ -88,13 +89,20 @@ internal static class ReferenceHints
 
         void Update()
         {
-            var phrases = ReferenceProgram.Preview(editor.Text, terrain);
+            var phrases = ReferenceProgram.Preview(editor.Text, terrain, out var wait);
             hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain);
             if (live)
             {
                 bool warning = phrases.Any(p => p.Syntax != ReferenceSyntax.Command);
                 if (warning && phrases.All(p => p.Syntax == ReferenceSyntax.Text))
                     hint.Text = "Команд не распознано. Встроенная программа продолжит действовать по своим правилам.";
+                if (!warning && wait != ReferenceWait.None && directiveRole is ActorRole.Operator or ActorRole.Onboard)
+                {
+                    warning = true;
+                    hint.Text = wait == ReferenceWait.Always
+                        ? "«Жди» блокирует новые команды машине. Маршрут сохраняется. Для выхода добавьте «Действуй»."
+                        : "Без действующей задачи программа будет ждать. Принятый маршрут остаётся в силе.";
+                }
                 hint.AddThemeColorOverride("font_color", warning ? AtlasUi.Rust : normal);
                 hint.AddThemeFontOverride("font", warning ? AtlasUi.Bold : AtlasUi.Body);
             }

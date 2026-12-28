@@ -226,7 +226,7 @@ public partial class Battle
         var charterHint = CaptionAt("Постоянная инструкция только этому участнику.", 672, 630, 441, 50, Muted, 15);
         if (reference && hint != null)
         {
-            ReferenceHints.Bind(directive, hint, episode.Terrain, live: true);
+            ReferenceHints.Bind(directive, hint, episode.Terrain, live: true, directiveRole: brief.Role);
             ReferenceHints.Bind(charter, charterHint, episode.Terrain, live: true);
         }
         string? TaskId() => binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;

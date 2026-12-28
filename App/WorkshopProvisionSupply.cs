@@ -105,7 +105,7 @@ public partial class Workshop
         string Mode(string recipient) => CarrierFor(warehouse, recipient) is { } c ? $"перевозчик «{c.Vehicle}»" : "по времени";
         var schedule = scenario.Deliveries.Where(d => d.Order.Warehouse == warehouse).ToArray();
         string Label(ScheduledDelivery d) =>
-            $"{ElapsedValue(d.AtUs, " с")} · {(d.Order.Cancel ? "отмена · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
+            $"{ElapsedValue(d.AtUs, " с")} · {(d.Order.Cancel ? "отмена или возврат · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
             (d.Order.WorkId == null ? "" : $" · {d.Order.WorkId}") + $" · {Mode(d.Order.Recipient)}";
         provisionRow = Math.Min(provisionRow, schedule.Length + 1);
         Labeled($"Расписание · {warehouse}", Navigate("Schedule",

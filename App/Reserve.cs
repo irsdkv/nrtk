@@ -522,8 +522,8 @@ public partial class Battle
             var order = next.Order;
             long us = next.AtUs;
             string time = $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
-            heading($"\nПо плану   ·   подача в {time} от начала боя");
-            line($"{(order.Cancel ? "Отмена заявки" : "Заявка")} «{order.Id}»   ·   {next.Author}");
+            heading($"\nДалее по плану   ·   подача в {time} от начала боя");
+            line($"{(order.Cancel ? "Запрос на отмену или возврат" : "Заявка")} «{order.Id}»   ·   {next.Author}");
             line($"{order.Warehouse}   ·   {order.Item} → {order.Recipient}");
         }
         Group("Незавершённые поставки", open[false]);

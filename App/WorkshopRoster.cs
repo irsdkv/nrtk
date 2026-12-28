@@ -218,10 +218,10 @@ public partial class Workshop
                 control = $"{price} · {control}";
             }
             string title = $"{(current == v ? "✓ " : "")}{v.Side} · {v.Vehicle}";
-            if (ModelName(build) is { } model) title += $" · {model}";
             string version = $"в. {v.Version} · {v.BuildId}";
             if (build == null) version = "Не найдена · " + version;
             else if (build.Design.Owner(FunctionKind.Drive) == null) version += " · Без привода";
+            if (ModelName(build) is { } model) version += $"  /  {model}";
             EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version, hint);
         }
     }

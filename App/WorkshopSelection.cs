@@ -28,33 +28,43 @@ public partial class Workshop
         Color? ink = null)
     {
         var pinned = current == null ? null : PinnedBuild(current);
+        var lines = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        lines.AddThemeConstantOverride("separation", 0);
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var titleLabel = AtlasUi.Text("", 14, ink ?? Ink, true);
+        lines.AddChild(row);
+        var titleLabel = A.Text("", 14, ink ?? Ink, true);
         titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        titleLabel.ClipText = true;
-        titleLabel.AddThemeConstantOverride("line_spacing", 0);
         row.AddChild(titleLabel);
-        var suffix = AtlasUi.Text("", 14, ink ?? Ink, true);
+        var suffix = A.Text("", 14, ink ?? Ink, true);
         row.AddChild(suffix);
+        var origin = A.Text("", 14, ink ?? Ink);
+        lines.AddChild(origin);
+        foreach (var label in new[] { titleLabel, origin })
+        {
+            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            label.ClipText = true;
+            label.MaxLinesVisible = 1;
+        }
         var button = Act("", Open, edit: current == null);
         button.Name = id;
         button.CustomMinimumSize = new(0, 37);
-        button.AddChild(row);
-        row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        row.OffsetLeft = 10;
-        row.OffsetRight = -10;
+        button.AddChild(lines);
+        lines.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        lines.OffsetLeft = 10;
+        lines.OffsetRight = -10;
         ShowVersion();
         return button;
 
         void ShowVersion()
         {
             titleLabel.Text = pinned?.Id ?? (current == null ? "Выбрать сборку" : $"Не найдена · {current.BuildId}");
-            if (ModelName(pinned) is { } model) titleLabel.Text = $"{model}\n{titleLabel.Text}";
+            origin.Text = ModelName(pinned) ?? "";
+            origin.Visible = origin.Text.Length > 0;
             int? version = pinned?.Version ?? current?.Version;
             suffix.Text = (version == null ? "" : $"в. {version}   ") + "→  Каталог";
-            var choice = (Button)row.GetParent();
-            choice.AccessibilityName = choice.TooltipText = $"{titleLabel.Text}  ·  {suffix.Text}";
+            var choice = lines.GetParent<Button>();
+            choice.AccessibilityName = choice.TooltipText = $"{titleLabel.Text}  ·  {suffix.Text}" +
+                (origin.Visible ? "\n" + origin.Text : "");
         }
 
         void Open()

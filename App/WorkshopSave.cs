@@ -16,21 +16,25 @@ public partial class Workshop
     {
         bool ready = SavedVersion;
         bool savedDraft = !ready && drafts.Builds.Any(b => ReferenceEquals(b, baseline));
-        string source = ready ? $"Версия {baseline.Version}" : savedDraft ? "Черновик" : "Новая платформа";
-        string state = trial != null ? "Примерка · ещё не применено" : dirty ? "Правки в полях" :
-            HasWorkshopChanges ? "Не сохранено" : "Рабочая копия";
-        ShowPrice(ready, savedDraft);
-        subtitle.Text = subtitle.TooltipText = $"{source}  /  {state}";
-        string caller = route.Count < 2 ? "" : route[^2] switch
+        sourceVersion.Text = ready ? $"Версия {baseline.Version}" : savedDraft ? "Черновик" : "Новая сборка";
+        sourceVersion.TooltipText = ready ? Caption(baseline) : baseline.Id;
+        string state = trial != null ? "Примерка · ещё не применено" : dirty ? "Есть правки в полях" :
+            HasWorkshopChanges || !ready && !savedDraft ? "Рабочая копия не сохранена" :
+            savedDraft ? "Черновик сохранён" : "Без изменений";
+        subtitle.Text = subtitle.TooltipText = ModelName(draft) is { } model ? $"{model}   /   {state}" : state;
+        address.Text = address.TooltipText = TargetCaption is { } target ? $"Для машины · {target}" : "";
+        returnButton.Text = route.Count < 2 ? "←  Назад" : route[^2] switch
         {
-            AtlasPage.Catalog => "Каталог", AtlasPage.Setup => "Подготовка",
-            AtlasPage.Session => "Текущий бой", AtlasPage.Modes => "Типы боя", _ => "Первый бой"
+            AtlasPage.Catalog => "←  К каталогу", AtlasPage.Setup => "←  К подготовке",
+            AtlasPage.Session => "←  К бою", AtlasPage.Modes => "←  К типам боя", _ => "←  К первому бою"
         };
-        address.Text = address.TooltipText = TargetCaption is { } target
-            ? $"Для машины · {target}  /  Назад · {caller}" : $"Назад   ·   {caller}";
+        ShowMetrics(ready, savedDraft);
 
         bool assign = CanAssignCopy;
-        publish.Text = assign ? $"Назначить в. {baseline.Version}" : "Сохранить версию для боя";
+        publish.Text = assign ? TargetCaption == null ? "Выбрать машину…" : $"Назначить в. {baseline.Version}…"
+            : "Сохранить версию…";
+        A.Paint(publish, editor.Visible && !dirty ? AtlasAction.Primary : AtlasAction.Secondary);
+        A.Paint(apply, dirty ? AtlasAction.Primary : AtlasAction.Secondary);
         publish.TooltipText = !assign
             ? "Новая версия появится в разделе «Мои версии».\nНазначение машине в подготовке нужно подтвердить отдельно."
             : TargetCaption != null
@@ -38,39 +42,58 @@ public partial class Workshop
                 : $"Выбрать машину в подготовке и подтвердить назначение «{Caption(baseline)}».";
     }
 
-    private void ShowPrice(bool ready, bool savedDraft)
+    private void ShowMetrics(bool ready, bool savedDraft)
     {
-        if (dirty && trial == null)
+        var value = trial?.Build ?? draft;
+        var state = trial?.Report ?? report;
+        var before = trial == null ? baseline : draft;
+        bool raw = dirty && trial == null;
+        bool compare = !raw && !ReferenceEquals(value, before);
+        string basis = trial != null ? "Копия → примерка" : ready ? $"Версия {baseline.Version} → копия" :
+            savedDraft ? "Черновик → копия" : "Исходная сборка → копия";
+        comparison.Text = raw ? "Примените правки для расчёта цены" : compare ? basis : "";
+
+        void Mass(Label label, double current, double previous)
         {
-            price.Text = price.TooltipText = "Цена после применения правок";
+            string text = Kg(current);
+            if (compare && Amount(previous) != Amount(current)) text = $"{Amount(previous)} → {text}";
+            label.TooltipText = text;
+            label.Text = A.Bold.GetStringSize(text, fontSize: 16).X <= label.Size.X ? text : Kg(current);
+        }
+        var original = before.Design;
+        Mass(total, state.MassKg, original.MassKg(original.Root.Id));
+        Mass(free, state.FreeKg, original.CapacityKg - original.LoadKg);
+
+        if (raw)
+        {
+            price.Text = "—";
+            price.TooltipText = "Цена будет рассчитана после применения правок.";
             return;
         }
-        if ((trial?.Report ?? report).Problem is { } problem)
+        if (state.Problem is { } problem)
         {
-            price.Text = "Цена не рассчитана";
-            price.TooltipText = WorkshopNames.Reason(trial?.Build.Design ?? Design, problem);
+            price.Text = "Нет расчёта";
+            price.TooltipText = WorkshopNames.Reason(value.Design, problem);
             return;
         }
 
-        var value = trial?.Build ?? draft;
-        var before = trial == null ? baseline : draft;
-        bool compare = !ReferenceEquals(value, before) && (trial == null ? validBaseline : report.Problem == null);
-        string comparison = "";
+        string detail = "";
         price.Text = PreviewCost(() =>
         {
             var quote = Prices.Quote(value);
-            string text = $"Штатная цена · {quote.Total} кр.";
-            if (!compare) return text;
+            string text = $"{quote.Total} кр.";
+            bool priorValid = trial == null ? validBaseline : report.Problem == null;
+            if (!compare || !priorValid) return text;
             var previous = Prices.Quote(before);
             long delta = quote.Delta(previous);
-            string basis = trial != null ? "рабочей копии" : ready ? $"версии {baseline.Version}" :
-                savedDraft ? (delta == 0 ? "черновике" : "черновику") : "исходной сборке";
             string origin = trial != null ? "Рабочая копия до примерки" :
                 ready ? Caption(before) : savedDraft ? $"Черновик «{before.Id}»" : "Исходная сборка";
-            comparison = $"\n{origin} · {previous.Total} → {quote.Total} кр.";
-            return text + (delta == 0 ? $" · как в {basis}" : $" · {delta:+0;-0} к {basis}");
+            detail = $"\n{origin} · {previous.Total} → {quote.Total} кр.";
+            if (delta == 0) comparison.Text += " · цена та же";
+            return delta == 0 ? text : $"{text} ({delta:+0;-0})";
         });
-        price.TooltipText = price.Text + comparison + "\nУчтены все узлы, даже стоящие отдельно, штатное топливо и заряды." +
+        price.TooltipText = $"Штатная цена · {price.Text}{detail}" +
+            "\nУчтены все узлы, даже стоящие отдельно, штатное топливо и заряды." +
             "\nВ подготовке цена зависит от запасов конкретной машины.";
     }
 
@@ -134,7 +157,7 @@ public partial class Workshop
         title.Text = draft.Id;
         Overview();
         view.Present(draft, selected);
-        Say(ready ? $"Версия «{Caption(draft)}» сохранена в разделе «Мои версии». Сохранение не меняет машину. Для замены нажмите «Назначить в. {draft.Version}» и подтвердите выбор." :
+        Say(ready ? $"Версия «{Caption(draft)}» сохранена в разделе «Мои версии». Машина не изменилась. Для замены нажмите «{publish.Text}» и подтвердите выбор." :
             $"Черновик «{draft.Id}» сохранён. Для доработки откройте «Каталог» → «Черновики». Для боя нужна версия.", untilEdit: true);
         if (assign) AssignPublished(versions.Builds[^1]);
     }

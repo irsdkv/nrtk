@@ -163,7 +163,7 @@ public partial class Workshop : Control
 
     private void DisplayBuild(Build value, WorkshopAssessment assessment, bool fit)
     {
-        var design = value.Design;
+        var design = assessment.Design;
         rows.Clear();
         tree.Clear();
         void Branch(TreeItem root, string? parent)
@@ -178,7 +178,8 @@ public partial class Workshop : Control
                 row.SetText(0, name + mark);
                 row.SetText(1, Kg(part.Profile.MassKg));
                 row.SetTextAlignment(1, HorizontalAlignment.Center);
-                row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(design, part)}  ·  {Kg(part.Profile.MassKg)}");
+                if (AtlasUi.Body.GetStringSize(name + mark, fontSize: 14).X > 100)
+                    row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(design, part)}  ·  {Kg(part.Profile.MassKg)}");
                 Branch(row, part.Id);
             }
         }
@@ -186,9 +187,7 @@ public partial class Workshop : Control
         rows[selected].Select(0);
         tree.ScrollToItem(rows[selected]);
         composition.Text = $"СОСТАВ  ·  {rows.Count}";
-        total.Text = Kg(assessment.MassKg);
-        load.Text = $"{Amount(design.LoadKg)} из {Kg(design.CapacityKg)}";
-        capacity.Text = trial == null ? "НА БОРТУ" : "ПРИМЕРКА";
+        load.Text = load.TooltipText = $"Загрузка {Amount(design.LoadKg)} из {Kg(design.CapacityKg)}";
         ShowUndo();
         title.Editable = trial == null;
         view.Present(value, selected, fit, trial != null);

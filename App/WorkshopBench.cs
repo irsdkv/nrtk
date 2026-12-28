@@ -1,16 +1,18 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
 public partial class Workshop
 {
-    private Label composition = null!, capacity = null!, total = null!, load = null!, subtitle = null!;
-    private readonly ColorRect editor = new() { Color = AtlasUi.Paper, Visible = false };
+    private Label composition = null!, sourceVersion = null!, subtitle = null!, address = null!;
+    private Label total = null!, free = null!, load = null!, price = null!, comparison = null!;
+    private readonly ColorRect editor = new() { Color = A.Paper, Visible = false };
     private readonly VBoxContainer overview = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
     private readonly ScrollContainer card = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
     private readonly VBoxContainer actions = new() { Alignment = BoxContainer.AlignmentMode.End };
     private Button undoBuild = null!, publish = null!;
-    private Label address = null!, price = null!;
+    private Button returnButton = null!;
 
     private static string Amount(double value) => value.ToString(value is > 0 and < .01 or >= 10000 ? "g3" : "0.##");
     private static string Kg(double value) => $"{Amount(value)} кг";
@@ -18,7 +20,7 @@ public partial class Workshop
     private Button BenchButton(string label, Action pressed, bool primary = false)
     {
         var button = Button(label, pressed);
-        AtlasUi.Paint(button, primary ? AtlasUi.Teal : AtlasUi.Pale, primary ? AtlasUi.White : AtlasUi.Ink);
+        A.Paint(button, primary ? AtlasAction.Primary : AtlasAction.Secondary);
         button.AddThemeFontOverride("font", AtlasUi.Bold);
         return button;
     }
@@ -45,47 +47,47 @@ public partial class Workshop
     private void Layout()
     {
         Place(new ColorRect { Color = AtlasUi.Paper }, 0, 64, 1160, 696);
-        title = Place(Field(""), 16, 74, 411, 47);
-        title.AddThemeFontOverride("font", AtlasUi.Display);
-        title.AddThemeFontSizeOverride("font_size", 30);
+        title = Place(Field(""), 24, 74, 434, 44);
+        title.PlaceholderText = title.AccessibilityName = "Имя сборки";
+        title.AddThemeFontOverride("font", A.Display);
+        title.AddThemeFontSizeOverride("font_size", 28);
         title.AddThemeColorOverride("font_uneditable_color", Ink);
-        title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
-        title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
+        title.AddThemeColorOverride("font_placeholder_color", A.Rust);
         title.TextChanged += _ => CopyEdited();
-        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 84, 145, 41);
-        Place(BenchButton("Проверить", Check), 590, 84, 98, 41);
-        Place(BenchButton("В черновики", () => Save(false)), 696, 84, 115, 41).TooltipText =
-            "Сохранить работу, чтобы продолжить позже.\nОткройте «Каталог» → «Черновики». Для боя нужна версия.";
-        publish = Place(BenchButton("", () => Save(true), true), 819, 84, 214, 41);
-        Place(BenchButton("←  Назад", Back), 1041, 84, 99, 41).TooltipText = "Вернуться на предыдущий экран";
 
-        var summary = Place(new HBoxContainer(), 24, 129, 749, 22);
-        summary.AddThemeConstantOverride("separation", 10);
-        subtitle = AtlasUi.Text("", 14, AtlasUi.Muted);
-        subtitle.MouseFilter = MouseFilterEnum.Pass;
-        subtitle.CustomMinimumSize = new(270, 22);
-        summary.AddChild(subtitle);
-        price = AtlasUi.Text("", 14, AtlasUi.Teal, true);
-        price.HorizontalAlignment = HorizontalAlignment.Center;
-        price.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        summary.AddChild(price);
-        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 782, 129, 358, 22);
-        address.HorizontalAlignment = HorizontalAlignment.Right;
-        foreach (var line in new[] { price, address })
+        Label Line(Label label, int x, int y, int w, int h)
         {
-            line.ClipText = true;
-            line.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            line.MouseFilter = MouseFilterEnum.Pass;
+            label.ClipText = true;
+            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            label.MouseFilter = MouseFilterEnum.Pass;
+            return Place(label, x, y, w, h);
         }
 
-        Place(new ColorRect { Color = AtlasUi.Rule }, 239, 156, 1, 584);
-        composition = Place(AtlasUi.Text("", 13, AtlasUi.Muted, true), 20, 156, 209, 27);
+        sourceVersion = Line(A.Heading("", 24), 474, 75, 252, 43);
+        subtitle = Line(A.Text("", 15, A.Muted), 24, 119, 719, 25);
+        address = Line(A.Text("", 15, A.Deep, true), 755, 119, 381, 25);
+        address.HorizontalAlignment = HorizontalAlignment.Right;
+        var check = Place(BenchButton("Проверить", Check), 736, 78, 104, 40);
+        A.Paint(check, AtlasAction.Link);
+        Place(BenchButton("В черновики", () => Save(false)), 849, 78, 120, 40).TooltipText =
+            "Сохранить работу, чтобы продолжить позже.\nОткройте «Каталог» → «Черновики». Для боя нужна версия.";
+        returnButton = Place(BenchButton("", Back), 980, 78, 156, 40);
+
+        Place(new ColorRect { Color = A.Rule }, 239, 152, 1, 516);
+        composition = Place(A.Text("", 14, A.Muted, true), 24, 148, 208, 27);
+        tree.AutoTooltip = false;
         tree.Columns = 2;
         tree.SelectMode = Tree.SelectModeEnum.Row;
         tree.SetColumnExpand(1, false);
-        tree.SetColumnCustomMinimumWidth(1, 64);
+        tree.SetColumnCustomMinimumWidth(1, 70);
         tree.AddThemeStyleboxOverride("panel", new StyleBoxEmpty());
-        StylePartRows(tree, Box(AtlasUi.Deep));
+        var selectedRow = Box(A.Sage);
+        selectedRow.BorderWidthLeft = 4;
+        selectedRow.BorderColor = A.Teal;
+        StylePartRows(tree, selectedRow);
+        tree.AddThemeStyleboxOverride("hovered", Box(A.White));
+        tree.AddThemeColorOverride("font_selected_color", A.Deep);
+        tree.AddThemeColorOverride("font_hovered_selected_color", A.Deep);
         foreach (var name in new[] { "arrow", "arrow_collapsed", "arrow_collapsed_mirrored" })
         {
             using var icon = tree.GetThemeIcon(name).GetImage();
@@ -96,32 +98,23 @@ public partial class Workshop
         }
         tree.AddThemeFontOverride("font", AtlasUi.Body);
         tree.AddThemeFontSizeOverride("font_size", 14);
-        tree.AddThemeConstantOverride("v_separation", 11);
+        tree.AddThemeConstantOverride("v_separation", 9);
         tree.AddThemeConstantOverride("item_margin", 11);
-        Place(tree, 18, 188, 210, 342);
+        Place(tree, 20, 178, 210, 309);
         tree.ItemSelected += () =>
         {
             if (tree.GetSelected() is { } row) Select(row.GetMetadata(0).AsString());
         };
-        capacity = Place(AtlasUi.Text("", 13, AtlasUi.Muted, true), 20, 533, 210, 27);
-        Label Metric(string label, int y)
-        {
-            Place(new ColorRect { Color = AtlasUi.Rule }, 20, y, 204, 1);
-            Place(AtlasUi.Text(label, 14, AtlasUi.Ink), 20, y + 1, 72, 34);
-            var value = Place(AtlasUi.Text("", 14, AtlasUi.Ink, true), 95, y + 1, 129, 34);
-            value.HorizontalAlignment = HorizontalAlignment.Right;
-            return value;
-        }
-        total = Metric("Масса", 564);
-        load = Metric("Загрузка", 600);
-        Place(BenchButton("+ Модуль", PartsMenu), 20, 650, 90, 39);
-        Place(BenchButton("+ Платформа", NewPlatform), 115, 650, 113, 39)
-            .TooltipText = "Создать новую сборку вместо текущей";
-        undoBuild = Place(BenchButton("Отменить правку", UndoBuild), 20, 696, 208, 44);
+        Place(new ColorRect { Color = A.Rule }, 24, 489, 202, 1);
+        Place(BenchButton("+ Модуль", PartsMenu), 24, 502, 202, 40);
+        Place(BenchButton("Новая сборка", NewPlatform), 24, 551, 202, 40)
+            .TooltipText = "Создать сборку на новой платформе вместо текущей";
+        undoBuild = Place(BenchButton("Отменить правку", UndoBuild), 20, 600, 210, 55);
+        A.Paint(undoBuild, AtlasAction.Link);
         undoBuild.ClipText = true;
         undoBuild.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
-        Place(view, 256, 156, 532, 500);
+        Place(view, 256, 152, 532, 431);
         view.Selected += Select;
         view.Moved += (value, id) =>
         {
@@ -133,25 +126,39 @@ public partial class Workshop
             Overview();
             if (!dirty) Guide();
         };
-        Place(new ColorRect { Color = new("e0e7d8") }, 256, 663, 532, 77);
-        Place(new ColorRect { Color = AtlasUi.Teal }, 256, 663, 3, 77);
-        message = Place(AtlasUi.Text("", 15, AtlasUi.Deep, true), 273, 664, 499, 75);
-        message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        message.ClipText = true;
-        message.MouseFilter = MouseFilterEnum.Pass;
+        Place(new ColorRect { Color = A.Sage }, 256, 588, 532, 80);
+        Label Metric(string name, int x, int width)
+        {
+            Place(A.Text(name, 14, A.Muted, true), x, 592, width, 22);
+            return Line(A.Text("", 16, A.Deep, true), x, 614, width, 26);
+        }
+        total = Metric("Масса машины", 269, 172);
+        free = Metric("Свободно на борту", 446, 164);
+        price = Metric("Штатная цена", 618, 162);
+        load = Line(A.Text("", 13, A.Muted), 269, 641, 249, 22);
+        comparison = Line(A.Text("", 13, A.Muted), 522, 641, 252, 22);
+        comparison.HorizontalAlignment = HorizontalAlignment.Right;
 
-        Place(new ColorRect { Color = new("ebe7d8") }, 804, 156, 336, 584);
-        Place(card, 822, 172, 304, 426);
+        Place(new ColorRect { Color = new("ebe7d8") }, 804, 152, 332, 516);
+        Place(card, 820, 166, 304, 370);
         card.AddChild(overview);
         overview.AddThemeConstantOverride("separation", 10);
         actions.AddThemeConstantOverride("separation", 8);
-        Place(actions, 822, 607, 300, 116);
+        Place(actions, 820, 539, 300, 116);
         LayoutEditor();
+
+        Place(new ColorRect { Color = A.Rule }, 24, 685, 1112, 1);
+        message = Place(A.Text("", 15, A.Ink), 24, 686, 815, 74);
+        message.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        message.ClipText = true;
+        message.MouseFilter = MouseFilterEnum.Pass;
+        publish = Place(BenchButton("", () => Save(true), true), 855, 700, 281, 46);
+        publish.AddThemeFontSizeOverride("font_size", 16);
     }
 
     private void LayoutEditor()
     {
-        Place(editor, 804, 156, 336, 584);
+        Place(editor, 804, 152, 336, 516);
         heading = AtlasUi.Place(editor, AtlasUi.Text("", 18, Ink, true), 0, 0, 226, 35);
         heading.ClipText = true;
         AtlasUi.Place(editor, BenchButton("К обзору", CloseDetails), 234, 0, 102, 35);
@@ -162,21 +169,21 @@ public partial class Workshop
             ShowPage((int)i);
             SettingsGuide();
         };
-        AtlasUi.Place(editor, scroll, 0, 93, 336, 440);
+        AtlasUi.Place(editor, scroll, 0, 93, 336, 374);
         scroll.AddChild(fields);
-        apply = AtlasUi.Place(editor, BenchButton("Применить", Apply, true), 0, 544, 170, 39);
+        apply = AtlasUi.Place(editor, BenchButton("Применить", Apply, true), 0, 477, 170, 39);
         AtlasUi.Place(editor, BenchButton("Сбросить поля", () =>
         {
             ShowPage(page, item);
             Say("Поля восстановлены из рабочей копии.");
-        }), 178, 544, 158, 39);
+        }), 178, 477, 158, 39);
     }
 
     private void Details(int index = 0)
     {
         if (!Clean()) return;
-        Properties(index);
         editor.Show();
+        Properties(index);
         card.Hide();
         actions.Hide();
         SettingsGuide();

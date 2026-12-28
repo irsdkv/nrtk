@@ -11,6 +11,59 @@ static class PositionChecks
                 { Ground = call.Id.Cycle == 1 ? GroundOrder.Off : GroundOrder.Stop } }], "Остановить привод"));
     }
 
+    private sealed class Pending : IActorProgram
+    {
+        public readonly TaskCompletionSource<ProgramReply> Reply = new();
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) => new(Reply.Task);
+    }
+
+    private static void CheckFailedCapture(Scenario scenario, string catalog)
+    {
+        var spec = new ProgramSpec("external", "1", true, InitialMemory: "original");
+        var actors = scenario.Actors.Select(a => a with { Program = spec }).ToArray();
+        string actor = actors[0].Actor;
+        foreach (var (capture, interval) in new[] { (1, 1), (1, 2), (2, 1) })
+        {
+            var setup = scenario with
+            {
+                Actors = actors, Contest = new(BattleKind.Position, capture), IntervalUs = interval * 1_000_000
+            };
+            using var battle = Episode.Load(catalog, Scenario.Write(setup));
+            var failed = new Pending();
+            var peer = new Pending();
+            failed.Reply.SetException(new InvalidDataException("TestFailure"));
+            battle.Bind(actor, failed);
+            battle.Bind(actors[1].Actor, peer);
+            battle.Advance(.5);
+            Check.That(battle.Cycle.Status[0].Error == "TestFailure", "The failure must precede the victory.");
+            battle.SetDirective(actor, new("Новое указание"));
+            battle.RunToEnd();
+            if (capture == 2)
+            {
+                battle.Advance(0);
+                Check.That(battle.Cycle.TechnicalPause && battle.NowUs == 1_000_000 &&
+                    battle.Events.Count(e => e.Kind == "program-error") == 1 && !battle.Finished,
+                    "Without victory the same failure pauses once at the boundary.");
+                continue;
+            }
+
+            Check.That(battle.EndedEarly && battle.NowUs == 1_000_000 && battle.Results[0].Achieved &&
+                !battle.Cycle.TechnicalPause && battle.Events.Count(e => e.Kind == "call-discarded") == 2 &&
+                !battle.Events.Any(e => e.Kind == "decision" || e.Request != null),
+                "A pre-decision victory never waits for or applies the unfinished group.");
+            string saved = battle.Snapshot();
+            peer.Reply.SetException(new InvalidDataException("LateFailure"));
+            using var loaded = Episode.Resume(saved);
+            var error = loaded.Events.Single(e => e.Kind == "program-error");
+            Check.That(error.Source == actor && error.Detail == "TestFailure" && error.TimeUs == loaded.NowUs &&
+                error.Decision == new DecisionEvidence(1, 1, "original", null) && error.Input is { Brief.Directive: null } &&
+                loaded.View(actor).Brief.Directive?.Text == "Новое указание" &&
+                actors.All(a => loaded.EventsFor(a.Actor).All(e => e.Kind != "program-error")) &&
+                loaded.Snapshot() == saved && battle.Snapshot() == saved,
+                "Only the researcher retains the original failure and frozen input. Late faults cannot amend the archive.");
+        }
+    }
+
     public static void Run()
     {
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
@@ -34,6 +87,7 @@ static class PositionChecks
             throw new Exception("A contest requires an attacker and a feasible capture time.");
         }
 
+        CheckFailedCapture(scenario, catalog);
         using var early = Start(scenario);
         Check.That(early.Contest is { HeldUs: 0 } && early.View("Альфа").Objective is
             { Contest: { Attacking: true, CaptureSeconds: 2 }, Vehicles: ["Атлас"] } brief &&

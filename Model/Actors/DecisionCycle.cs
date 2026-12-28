@@ -144,6 +144,17 @@ public sealed class DecisionCycle
         }
     }
 
+    // Called under gate before an attempt can be replaced or discarded.
+    private void ReportFailures()
+    {
+        foreach (var a in calls)
+            if (a is { Error: not null, Reported: false })
+            {
+                a.Reported = true;
+                failed?.Invoke(a.Call, a.Error);
+            }
+    }
+
     public DecisionResult[]? Collect()
     {
         lock (gate)
@@ -156,13 +167,7 @@ public sealed class DecisionCycle
             if (Mode == DecisionMode.Comparison && expired || calls.Any(a => a?.Error != null && a.Received <= Limit))
                 recovering = true;
             TechnicalPause = recovering && missing;
-            if (TechnicalPause)
-                foreach (var a in calls)
-                    if (a is { Error: not null, Reported: false })
-                    {
-                        a.Reported = true;
-                        failed?.Invoke(a.Call, a.Error);
-                    }
+            if (TechnicalPause) ReportFailures();
             if (paused || TechnicalPause || missing && !expired) return null;
 
             var results = new List<DecisionResult>();
@@ -224,6 +229,7 @@ public sealed class DecisionCycle
         lock (gate)
         {
             aborted |= abort;
+            if (!abort) ReportFailures();
             var discarded = abort ? [] : calls.OfType<Attempt>().Select(a => a.Call).ToArray();
             foreach (var a in calls)
                 if (a != null) _ = a.Stop.CancelAsync();

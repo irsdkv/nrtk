@@ -6,6 +6,14 @@ public sealed partial class Knowledge(string actor, string vehicle)
     private Telemetry? self;
     private long? selfReceivedUs;
 
+    internal (Telemetry? Sample, long? ReceivedUs) Latest(string source)
+    {
+        if (source == vehicle) return (self, selfReceivedUs);
+        foreach (var peer in peers)
+            if (peer.State.Vehicle == source) return (peer.State, peer.ReceivedUs);
+        return default;
+    }
+
     public bool Receive(Reading reading, long receivedUs) =>
         ReceiveFiltered(reading.Self.Vehicle == vehicle ? reading.Self : reading.Self.ForPeer(), receivedUs);
 

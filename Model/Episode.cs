@@ -340,8 +340,13 @@ public sealed partial class Episode : IDisposable
             Results = Array.AsReadOnly(outcomes);
             return;
         }
-        var own = outcomes.Single(r => r.Side == PlayerSide);
-        Results = [own with { Reason = own.Achieved ? "Условия цели выполнены" : "Причина не установлена" }];
+        Results = [PublicVerdict(PlayerSide)];
+    }
+
+    private Outcome PublicVerdict(string side)
+    {
+        bool achieved = actualResults.Single(r => r.Side == side).Achieved;
+        return new(side, achieved, achieved ? "Условия цели выполнены" : "Причина не установлена");
     }
 
     private CandidateResult Assess(GoalBrief goal, string vehicle)
@@ -381,13 +386,19 @@ public sealed partial class Episode : IDisposable
         // A grant may have been withdrawn during transmission. Never refresh a
         // delayed report from the current holder, only filter the saved values.
         var state = Filter(actor, reading.Self);
+        var before = known.Latest(state.Vehicle).Sample;
         if (!known.ReceiveFiltered(state, NowUs)) return;
         controls.Observe(actor, state);
-        string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";
-        if (!state.Payload)
-            receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
-        journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}{receipt}",
-            state.LastResult?.CommandId, actor);
+        var change = GoalEvidence.Change(objectives[actor], before, state, NowUs);
+        var result = state.LastResult;
+        if (result != null && before?.LastResult?.CommandId == Message.Number(result.CommandId)) result = null;
+        string detail = $"Снимок №{state.Sequence}";
+        if (change != null) detail += $" · {change.Detail}";
+        if (!state.Payload && (change == null || objectives[actor]?.Function != FunctionKind.Payload) &&
+            (before?.Payload != false || before.HasPayload != state.HasPayload || before.Charges != state.Charges))
+            detail += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
+        if (result != null) detail += $" · №{Message.Number(result.CommandId)} {result.Reason}";
+        journal.Add(NowUs, "telemetry", state.Vehicle, detail, result?.CommandId, actor, change: change);
     }
 
     private void Admit(BattleUnit u, Command command)

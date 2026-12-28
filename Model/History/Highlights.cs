@@ -7,6 +7,7 @@ public sealed record Highlight(int Order, long TimeUs, string Kind, string Sourc
 
 internal sealed class JournalIndex
 {
+    public Dictionary<string, List<GoalEvidence>> Changes { get; init; } = [];
     public Dictionary<string, int> Counts { get; init; } = [];
     public Dictionary<string, int> Actions { get; init; } = [];
     public Dictionary<string, int> Missed { get; init; } = [];
@@ -17,6 +18,14 @@ internal sealed class JournalIndex
     public void Observe(Entry e)
     {
         Counts[e.Kind] = Counts.GetValueOrDefault(e.Kind) + 1;
+        // Keep the last few delivered changes per reader. Opening a report
+        // must not scan three days of compressed event pages.
+        if (e.Change != null && e.Audience is { } actor)
+        {
+            if (!Changes.TryGetValue(actor, out var recent)) Changes[actor] = recent = [];
+            if (recent.Count == 8) recent.RemoveAt(0);
+            recent.Add(e.Change);
+        }
         if (e.Kind == "decision")
         {
             if (e.Decision?.Reply is { } reply)

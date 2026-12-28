@@ -79,9 +79,15 @@ public partial class Workshop
             int index = i;
             var preset = Presets[i];
             bool current = currentName == null && planName.Text == preset.Name;
-            var b = Link((current ? "✓  " : "") + preset.Name, () => LoadPlan(Preset(index, scenario.Map, scenario.PlayerSide)),
-                20, 186 + i * 43, 202, 40, current);
+            var b = Link("", () => LoadPlan(Preset(index, scenario.Map, scenario.PlayerSide)),
+                20, 184 + i * 46, 202, 44, current);
             b.Name = $"Preset{index}";
+            var title = (current ? "✓  " : "") + preset.Name;
+            b.AccessibilityName = $"{title} · {preset.Purpose}";
+            A.Place(b, A.Text(title, 15, current ? A.White : A.Ink, true), 0, 1, 202, 22)
+                .HorizontalAlignment = HorizontalAlignment.Center;
+            A.Place(b, A.Text(preset.Purpose, 13, current ? A.Pale : A.Muted), 0, 23, 202, 20)
+                .HorizontalAlignment = HorizontalAlignment.Center;
             b.TooltipText = $"Открыть «{preset.Name}» с выбранной картой и ролью. Правки можно вернуть отменой.";
             if (!current) A.Paint(b, A.Paper, A.Ink);
         }

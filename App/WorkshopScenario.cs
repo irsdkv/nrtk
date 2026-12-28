@@ -5,9 +5,15 @@ namespace Nrtk;
 public partial class Workshop
 {
     private static readonly string[] Maps = [.. Terrain.MapIds];
-    private static readonly (string Id, string Name)[] Presets =
-        [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен"),
-            ("command", "Командование"), ("campaign", "Трое суток"), ("service", "Снабжение и замена")];
+    private static readonly (string Id, string Name, string Purpose)[] Presets =
+    [
+        ("pass", "Наземный бой", "Движение и нагрузка"),
+        ("mixed", "Земля и воздух", "Полёт и наблюдение"),
+        ("communications", "Связь и обмен", "Радиосеть и помехи"),
+        ("command", "Командование", "Передача управления · Север"),
+        ("campaign", "Трое суток", "Дежурства и поставки"),
+        ("service", "Снабжение и замена", "Замена камеры")
+    ];
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v2", PlansFile = "scenarios-v2";
@@ -110,7 +116,7 @@ public partial class Workshop
 
     private Plan Preset(int index, string? map, string? player)
     {
-        var (id, name) = Presets[index];
+        var (id, name, _) = Presets[index];
         var preset = Battle.ReadPreset(id);
         if (id == "campaign" && campaignRename != null) preset = campaignRename.Apply(preset);
         return new(name, preset with { Map = map ?? preset.Map, PlayerSide = player });

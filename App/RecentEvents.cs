@@ -210,6 +210,9 @@ public partial class Battle
             string action = request switch
             {
                 { Function: FunctionKind.Drive } => DriveText(request.Target, request.Ground, request.Flight),
+                { Function: FunctionKind.Payload } => e.Input is { } actor &&
+                    e.Decision?.Reply?.Actions is [{ Command: { Function: FunctionKind.Payload } payload }, ..]
+                        ? RequestText(payload, request.Vehicle, actor) : FunctionProfile.Label(request.Function),
                 { Sensor: { } sensor } => sensor.Enabled ? "Включить датчик" : "Выключить датчик",
                 { Mechanical.Action: MechanicalAction.Move } => "Переместить механизм",
                 { Mechanical.Action: MechanicalAction.Cancel } => "Отменить операцию",

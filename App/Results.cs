@@ -474,13 +474,18 @@ public partial class Battle
         // Match the operator's own input, including a selected secondary machine.
         var sample = input.Self?.Vehicle == vehicle ? input.Self :
             input.Peers.FirstOrDefault(p => p.State.Vehicle == vehicle)?.State;
+        if (request.Function == FunctionKind.Payload) return PayloadText(request, sample);
         if (request.Sensor is { } sensor)
             return $"{(sensor.Enabled ? "включить" : "выключить")} датчик «{sensor.Part}»";
         if (request.Mechanical is { } op)
             return MechanicalText(op, sample?.Mechanisms.FirstOrDefault(m => m.Part == op.PartId)?.Joint);
         if (request.Remote is { } node)
             return $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»";
-        if (request.Function != FunctionKind.Payload) return Device(request.Function);
+        return Device(request.Function);
+    }
+
+    private static string PayloadText(Request request, Telemetry? sample)
+    {
         string target = PositionText(request.Target) + (request.TargetZ is double z ? $"   Z {z} м" : "");
 
         // With several payloads the machine requires an explicit part, even for a unique load.

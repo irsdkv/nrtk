@@ -5,6 +5,7 @@ namespace Nrtk;
 
 public partial class Workshop
 {
+    private const string RestSelector = "StaffRest";
     private string? staffId;
     private long? restStart;
     private int staffTab;
@@ -101,6 +102,18 @@ public partial class Workshop
             people.Select(p => p.Id == next.Id ? next : p).ToArray() : [.. people, next] });
     }
 
+    private void RestoreRestSelection(Scenario previous)
+    {
+        if (restStart is not >= 0 || form.FindChild(RestSelector, true, false) is not OptionButton) return;
+        // The selected start can move to a different row when the schedule is sorted.
+        var edited = scenario.People.FirstOrDefault(p => p.Side == Side && p.Id == staffId);
+        var original = previous.People.FirstOrDefault(p => p.Id == staffId);
+        if (edited != null && original != null &&
+            edited.Rest.Except(original.Rest).ToArray() is [var moved] && moved.StartUs == restStart &&
+            original.Rest.Except(edited.Rest).ToArray() is [var restored])
+            restStart = restored.StartUs;
+    }
+
     private static string RestTime(long us) =>
         $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
 
@@ -134,7 +147,7 @@ public partial class Workshop
     {
         var current = restStart == null ? p.Rest.FirstOrDefault() : p.Rest.FirstOrDefault(r => r.StartUs == restStart);
         string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {RestTime(r.StartUs)}–{RestTime(r.EndUs)}";
-        Labeled("Интервал", Navigate("StaffRest", [.. p.Rest.Select(Label), "+ Новый интервал"],
+        Labeled("Интервал", Navigate(RestSelector, [.. p.Rest.Select(Label), "+ Новый интервал"],
             current == null ? p.Rest.Length : Array.IndexOf(p.Rest, current),
             i => restStart = i == p.Rest.Length ? -1 : p.Rest[i].StartUs));
         var kind = SelectField("Отдых", ["Перерыв", "Сон"], current?.Sleep == true ? 1 : 0);

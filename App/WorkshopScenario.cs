@@ -198,6 +198,7 @@ public partial class Workshop
         // Different files can advertise identical program metadata.
         if (approvedActor != null) trusted.Remove(approvedActor);
         currentName = source;
+        if (focus == null) RestoreRestSelection(previous.Data);
         scenario = previous.Data;
         planName.Text = previous.Name;
         if (focus is { } previousFocus)

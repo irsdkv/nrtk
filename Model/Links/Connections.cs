@@ -9,30 +9,42 @@ public sealed partial record Scenario
     public TransportLink[] Links { get; init; } = [];
     public TransportResource[] Resources { get; init; } = [];
     public LinkOutage[] Outages { get; init; } = [];
-}
 
-public sealed partial class Episode
-{
-    private readonly TerminalProfile[] nodes;
-    private readonly Terminals terminals;
-    private readonly Transport transport;
-    private readonly Delivery delivery;
-    private readonly Board board;
-    private readonly Controls controls;
+    // Freeze both sides together. Explicit stations stay at their starting positions
+    // even when the player subsequently moves a vehicle or reassigns an operator.
+    public Scenario ExplicitNetwork(Build[] ready)
+    {
+        if (Terminals.Length != 0) return this;
+        var terrain = new Terrain(Map);
+        var roster = Vehicles.Select(v => new BattleUnit(SideOf(v.Vehicle), v,
+            ready.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
+                ?? throw new InvalidDataException($"Выберите версию сборки для «{v.Vehicle}»."), terrain)).ToArray();
+        foreach (var unit in roster)
+            if (unit.Launch.Mount is { } mount)
+            {
+                var carrier = roster.FirstOrDefault(u => u.Vehicle == mount.Carrier)
+                    ?? throw new InvalidDataException($"Не найден носитель аппарата {unit.Vehicle}.");
+                unit.Position = carrier.Position.Then(mount.Offset);
+            }
+        var nodes = Nrtk.Terminals.Defaults(roster, Actors);
+        var (links, resources) = NetworkLinks(roster, nodes);
+        Transport.Validate(nodes, links, resources);
+        return this with { Terminals = nodes, Links = links, Resources = resources };
+    }
 
     // An implicit point-to-point assignment expands into ordinary directed links.
     // A kit replaces its built-in radio with separate controller cables and relays.
-    private Transport CreateTransport()
+    internal (TransportLink[] Links, TransportResource[] Resources) NetworkLinks(BattleUnit[] roster, TerminalProfile[] nodes)
     {
-        var links = Scenario.Links;
-        var resources = Scenario.Resources;
-        if (Scenario.Terminals.Length == 0 && links.Length == 0 && resources.Length == 0)
+        var links = Links;
+        var resources = Resources;
+        if (Terminals.Length == 0 && links.Length == 0 && resources.Length == 0)
         {
             var direct = new List<TransportLink>();
             foreach (var u in roster)
             {
-                var operators = Scenario.Actors.Where(a => !a.Local && a.Vehicle == u.Vehicle).ToArray();
-                if (operators.Length == 0 || terminals.Resolve(u.Vehicle) == null) continue;
+                var operators = Actors.Where(a => !a.Local && a.Vehicle == u.Vehicle).ToArray();
+                if (operators.Length == 0 || !nodes.Any(t => t.Addresses?.Contains(u.Vehicle) == true)) continue;
                 var radio = u.Build.Radio;
                 void Connect(string from, string to, string? line = null)
                 {
@@ -63,7 +75,22 @@ public sealed partial class Episode
             links = [.. direct];
             resources = [.. links.Select(l => new TransportResource(l.Id, l.BytesPerSecond))];
         }
+        return (links, resources);
+    }
+}
 
+public sealed partial class Episode
+{
+    private readonly TerminalProfile[] nodes;
+    private readonly Terminals terminals;
+    private readonly Transport transport;
+    private readonly Delivery delivery;
+    private readonly Board board;
+    private readonly Controls controls;
+
+    private Transport CreateTransport()
+    {
+        var (links, resources) = Scenario.NetworkLinks(roster, nodes);
         var network = new Transport(nodes, links, resources, terminals.State, Condition, random, journal,
             terminals.Start, terminals.Stop, id => terminals.DataRate(id, false) > 0);
         terminals.ValidateLinks(links);

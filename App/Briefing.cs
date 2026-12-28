@@ -511,17 +511,25 @@ public partial class Battle
             foreach (var device in sample.Devices.Where(d => d.Function == FunctionKind.Camera))
             {
                 info.AddText($"Датчик {++sensor} · {(device.Enabled ? "включён" : "выключен")}\n");
-                Example($"{(device.Enabled ? "Выключи" : "Включи")} датчик {device.Part}");
+                if (ReferenceHints.CanName(device.Part))
+                    Example($"{(device.Enabled ? "Выключи" : "Включи")} датчик {device.Part}");
+                else info.AddText("Идентификатор датчика не подходит для команды.\n");
             }
         }
         if (Controls(FunctionKind.Mechanics))
             foreach (var part in sample.Mechanisms)
             {
                 info.AddText($"{part.Name}\n");
+                bool canName = ReferenceHints.CanName(part.Part);
                 if (part.Joint is { } joint)
                 {
-                    Example($"Перемести {part.Part} <положение>");
+                    if (canName) Example($"Перемести {part.Part} <положение>");
                     info.AddText($"Ход от {joint.Min} до {joint.Max} {(joint.Axis == JointAxis.Yaw ? "рад" : "м")}\n");
+                }
+                if (!canName)
+                {
+                    info.AddText("Идентификатор узла не подходит для команды.\n");
+                    continue;
                 }
                 if (part.CanPlace) Example($"Установи {part.Part}");
                 if (part.Releasable) Example($"Освободи {part.Part}");

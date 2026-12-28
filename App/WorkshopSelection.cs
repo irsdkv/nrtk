@@ -10,21 +10,38 @@ public partial class Workshop
     private Selection? selection;
     private string? TargetCaption => selection?.Caption;
 
+    private Build? PinnedBuild(Placement v) => supplied.Builds.Concat(versions.Builds)
+        .FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
+
+    private string? ModelName(Build? build)
+    {
+        if (build?.Origin is not { } origin) return null;
+        string name = origin.Variant == null ? origin.Original : $"{origin.Original} · {origin.Variant}";
+        return supplied.Builds.Any(b => ReferenceEquals(b, build)) ? name : $"на основе {name}";
+    }
+
+    private string AssignmentCaption(Build build) =>
+        ModelName(build) is { } model ? $"{model} · {Caption(build)}" : Caption(build);
+
+    private string AssignmentCaption(Placement v) => PinnedBuild(v) is { } build
+        ? AssignmentCaption(build) : $"Не найдена · {v.BuildId} · в. {v.Version}";
+
     private Button BuildPicker(string id, Placement? current, LineEdit? name = null, Action<Build>? stage = null,
         Color? ink = null)
     {
-        var pinned = current == null ? null : supplied.Builds.Concat(versions.Builds)
-            .FirstOrDefault(b => b.Id == current.BuildId && b.Version == current.Version);
+        var pinned = current == null ? null : PinnedBuild(current);
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var titleLabel = AtlasUi.Text("", 14, ink ?? Ink, true);
         titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         titleLabel.ClipText = true;
+        titleLabel.AddThemeConstantOverride("line_spacing", 0);
         row.AddChild(titleLabel);
         var suffix = AtlasUi.Text("", 14, ink ?? Ink, true);
         row.AddChild(suffix);
         var button = Act("", Open, edit: current == null);
         button.Name = id;
+        button.CustomMinimumSize = new(0, 37);
         button.AddChild(row);
         row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         row.OffsetLeft = 10;
@@ -35,6 +52,7 @@ public partial class Workshop
         void ShowVersion()
         {
             titleLabel.Text = pinned?.Id ?? (current == null ? "Выбрать сборку" : $"Не найдена · {current.BuildId}");
+            if (ModelName(pinned) is { } model) titleLabel.Text = $"{model}\n{titleLabel.Text}";
             int? version = pinned?.Version ?? current?.Version;
             suffix.Text = (version == null ? "" : $"в. {version}   ") + "→  Каталог";
             var choice = (Button)row.GetParent();
@@ -98,14 +116,14 @@ public partial class Workshop
         var preview = new RichTextLabel { CustomMinimumSize = new(555, request == null ? 328 : 270), SelectionEnabled = true };
         if (request == null)
         {
-            var heading = $"Подготовка · {planName.Text}   /   {Caption(build)}";
+            var heading = $"Подготовка · {planName.Text}   /   {AssignmentCaption(build)}";
             content.AddChild(new Label { Text = heading, TooltipText = heading, ClipText = true,
                 TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
             var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(555, 125), FixedColumnWidth = 525 };
             list.AddThemeConstantOverride("v_separation", 10);
             foreach (var v in plan.Vehicles)
             {
-                string row = $"{v.Side} · {v.Vehicle}   /   {v.BuildId} · в. {v.Version}";
+                string row = $"{v.Side} · {v.Vehicle}   /   {AssignmentCaption(v)}";
                 list.SetItemTooltip(list.AddItem(row), row);
             }
             list.ItemSelected += i =>
@@ -127,13 +145,13 @@ public partial class Workshop
             dialog.GetOkButton().Disabled = check.Rejection != null || same;
             dialog.OkButtonText = check.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить";
             string caption = request?.Caption ?? $"{current!.Side} · {current.Vehicle}";
-            string text = $"{caption}  →  {Caption(build)}\n\n";
+            string text = $"{caption}  →  {AssignmentCaption(build)}\n\n";
             if (check.Rejection != null) text += check.Rejection;
             else if (same) text += "Эта версия уже назначена.";
             else
             {
                 if (current == null) text += "Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
-                else text += $"Заменит «{current.BuildId} · в. {current.Version}» только у этой машины. Назначения и цели сохранятся.";
+                else text += $"Заменит «{AssignmentCaption(current)}» только у этой машины. Назначения и цели сохранятся.";
                 if (request == null || plan.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
                 if (request == null)
                     text += "\n\nНазначение перезапишет черновик подготовки. Если нужен прежний, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";

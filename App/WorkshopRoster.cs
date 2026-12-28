@@ -79,7 +79,7 @@ public partial class Workshop
         }
         if (current != null)
         {
-            var build = ReadyBuilds.FirstOrDefault(b => b.Id == current.BuildId && b.Version == current.Version);
+            var build = PinnedBuild(current);
             var title = CaptionAt($"{Side} · {current.Vehicle}", 820, 223, 300, 36, 24);
             title.AddThemeFontOverride("font", A.Display);
             title.Name = "SelectedVehicle";
@@ -107,21 +107,23 @@ public partial class Workshop
         }, 820, 523, 302, 145);
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scroll.AddChild(list);
-        void EntryButton(string id, string title, string detail, Action select, bool selected = false)
+        void EntryButton(string id, string title, string detail, Action select, bool selected, string? version = null)
         {
             var button = A.ActionButton("", select, selected ? A.Deep : A.Paper, A.Ink);
             button.Name = id;
-            button.CustomMinimumSize = new(0, 44);
-            button.TooltipText = title + "\n" + detail;
+            button.CustomMinimumSize = new(0, version == null ? 44 : 64);
+            if (version != null) detail = $"{version}\n{detail}";
+            button.AccessibilityName = button.TooltipText = title + "\n" + detail;
             list.AddChild(button);
             var name = A.Text(title, 15, selected ? A.White : A.Ink, true);
             name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             name.ClipText = true;
-            A.Place(button, name, 8, 0, 267, 23);
+            A.Place(button, name, 8, 0, 278, 23);
             var info = A.Text(detail, 14, selected ? A.White : A.Muted);
             info.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             info.ClipText = true;
-            A.Place(button, info, 8, 22, 267, 21);
+            info.AddThemeConstantOverride("line_spacing", 1);
+            A.Place(button, info, 8, 22, 278, version == null ? 21 : 41);
             if (selected) scroll.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, button);
         }
         int n = 0;
@@ -137,14 +139,17 @@ public partial class Workshop
             var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
                 .Select(f => f.Actor).Distinct().ToArray();
             string control = assigned.Length == 0 ? "Без назначения" : $"Управление · {string.Join(", ", assigned)}";
+            var build = PinnedBuild(v);
             if (scenario.Budget != null)
             {
-                var build = ReadyBuilds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
                 string price = build == null ? "Нет сборки" : PreviewCost(() => $"{Prices.Quote(build, v).Total} кр.");
                 control = $"{price} · {control}";
             }
-            EntryButton($"Machine{n++}", $"{(current == v ? "✓  " : "")}{v.Side} · {v.Vehicle} · {v.BuildId} в. {v.Version}",
-                control, () => ChooseVehicle(v), current == v);
+            string title = $"{(current == v ? "✓ " : "")}{v.Side} · {v.Vehicle}";
+            if (ModelName(build) is { } model) title += $" · {model}";
+            string version = $"в. {v.Version} · {v.BuildId}";
+            if (build == null) version = "Не найдена · " + version;
+            EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version);
         }
     }
 }

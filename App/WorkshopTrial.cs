@@ -29,7 +29,7 @@ public partial class Workshop
             {
                 trial = FieldTrial.Prepare(pass, new(supplied.Format, ReadyBuilds), build, sides[sideChoice.Selected]);
                 var lead = trial.Plan.Actors[0];
-                summary.Text = $"«{FieldTrial.Vehicle}» · {Caption(build)}\n\n{trial.Brief}\n\n" +
+                summary.Text = $"«{FieldTrial.Vehicle}» · {AssignmentCaption(build)}\n\n{trial.Brief}\n\n" +
                     $"К концу минуты в зоне должна оказаться машина «{lead.Vehicle}» с рабочей нагрузкой. " +
                     $"Начните за «{lead.Actor}». Для пробы выберите роль «{FieldTrial.Support}» (Page Down).\n\n" +
                     "Подготовка не запускает бой. Предыдущий план можно вернуть отменой правки.";
@@ -38,7 +38,7 @@ public partial class Workshop
             catch (Exception error) when (error is InvalidDataException or ArgumentException)
             {
                 trial = null;
-                summary.Text = $"«{Caption(build)}»\n\n{error.Message}";
+                summary.Text = $"«{AssignmentCaption(build)}»\n\n{error.Message}";
             }
             dialog.GetOkButton().Disabled = trial == null;
         }

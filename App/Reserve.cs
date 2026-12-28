@@ -93,7 +93,6 @@ public partial class Battle
         var last = CaptionAt("", 24, 629, 418, 112, Muted);
         last.Name = "StockLast";
 
-        CaptionAt("Заявки по выбранному ресурсу", 490, 90, 644, 26, Teal, 17);
         var orders = Choice("StockOrders", 490, 122, 458);
         var cancel = SheetButton("Отменить", 961, 122, 173);
         var jobLabel = CaptionAt("Работа", 490, 174, 250, 26, Teal);
@@ -158,19 +157,39 @@ public partial class Battle
                 !redirect && selected == service.Worker;
         }
 
-        void ShowWork(StockRequest? request, bool allowed)
+        string[] captions = actor == null ? ["По ресурсу", "Заявки", "Работы", "Люди"] : ["По ресурсу", "Заявки"];
+        var tabs = new Button[captions.Length];
+        int stride = 652 / tabs.Length;
+        for (int i = 0; i < tabs.Length; i++)
         {
+            int index = i;
+            tabs[i] = SheetButton(captions[i], 490 + i * stride, 82, stride - 8, () => SelectTab(index));
+            tabs[i].Size = new(stride - 8, 33);
+        }
+
+        // Reading another list must not rebuild the draft or the proposed handover.
+        void SelectTab(int tab)
+        {
+            for (int i = 0; i < tabs.Length; i++)
+                Paint(tabs[i], i == tab ? Teal : new("e0ebe5"), i == tab ? Colors.White : Ink);
+            orders.Visible = cancel.Visible = tab == 0;
+            var request = SelectedRequest();
+            bool allowed = tab == 0 && !episode.Finished && !issuer.Disabled;
             bool visible = allowed && request is { Stage: StockStage.Arrived, Service.Handover: false };
             jobLabel.Visible = workerLabel.Visible = job.Visible = worker.Visible = change.Visible = visible;
             disconnect.Visible = allowed && request?.Disconnect != null;
             warning.Visible = visible || disconnect.Visible;
             if (disconnect.Visible)
                 warning.TooltipText = warning.Text = "Части останутся на месте. Соединения с машиной будут разорваны и не восстановятся при повторной выдаче.";
-            info.Position = new(490, warning.Visible ? 305 : 184);
+            info.Position = new(490, tab != 0 ? 130 : warning.Visible ? 305 : 184);
             info.Size = new(646, 735 - info.Position.Y);
-            if (!visible) return;
+            ReserveInfo(info, tab, actor == null, ledger, SelectedBalance(), request);
+            info.ScrollToLine(0);
+        }
 
-            var current = request!.Service!.WorkId;
+        void ChooseWork(StockRequest request)
+        {
+            var current = request.Service!.WorkId;
             var options = destinations.Where(d => d.Recipient == request.Order.Recipient && d.WorkId != null).ToArray();
             if (request.RepairSerial != null || !options.Any(d => d.WorkId == current)) options = [];
             jobIds = options.Length == 0 ? [current] : [.. options.Select(d => d.WorkId!)];
@@ -215,7 +234,6 @@ public partial class Battle
 
         void Render()
         {
-            var balance = SelectedBalance();
             var request = SelectedRequest();
             orders.TooltipText = orders.Text;
             bool canOrder = !episode.Finished && !issuer.Disabled;
@@ -231,8 +249,8 @@ public partial class Battle
                 $"\n{receipt.Warehouse} · {receipt.Id}";
             last.TooltipText = last.Text;
             Dispatch();
-            ShowWork(request, canOrder);
-            ReserveInfo(info, actor == null, ledger, balance, request);
+            SelectTab(0);
+            if (job.Visible) ChooseWork(request!);
         }
 
         void ChooseResource(string? orderId = null)
@@ -374,7 +392,8 @@ public partial class Battle
         else if (!read.Disabled) read.GrabFocus();
     }
 
-    private void ReserveInfo(RichTextLabel info, bool world, StockView ledger, StockBalance? balance, StockRequest? request)
+    private void ReserveInfo(RichTextLabel info, int tab, bool world, StockView ledger, StockBalance? balance,
+        StockRequest? request)
     {
         info.Clear();
         void Heading(string text)
@@ -387,6 +406,13 @@ public partial class Battle
         }
         void Line(string text) => info.AddText(text + "\n");
 
+        if (tab != 0)
+        {
+            if (tab == 1) ReserveRequests(ledger, world, Heading, Line);
+            else if (world && tab == 2) ReserveJobs(Heading, Line);
+            else if (world && tab == 3) ReservePeople(Heading, Line);
+            return;
+        }
         if (balance == null)
         {
             Heading(world ? "Нет запасов для выдачи" : "Сведений о запасе нет");
@@ -458,14 +484,63 @@ public partial class Battle
                     Line("Повтор с тем же номером не создаёт новую поставку.");
                 }
                 if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
-                    Line(trip.DueUs is long due ? $"Конец текущего этапа в {At(due)}" : "На перевозчике · до фактического прибытия");
+                    Line(TripTiming(trip));
             }
         }
+    }
 
-        if (!world) return;
-        foreach (var jobs in episode.Jobs.GroupBy(j => episode.Scenario.WorkSites.Single(s => s.Id == j.Order.Site).Side))
+    private string TripTiming(Trip trip) => trip.DueUs is not long due
+        ? "На перевозчике · до фактического прибытия"
+        : due > episode.NowUs ? $"Таймер этапа до {At(due)}" : $"Таймер этапа истёк в {At(due)}";
+
+    private void ReserveRequests(StockView ledger, bool world, Action<string> heading, Action<string> line)
+    {
+        if (!world && ledger.Balances.IsEmpty)
         {
-            Heading("\nОбслуживание стороны   /   " + jobs.Key);
+            heading("Данных о заявках нет");
+            line("Здесь видны только полученные сведения со склада.");
+            return;
+        }
+        var balances = ledger.Balances.ToDictionary(b => b.Item.Id);
+        var trips = world ? episode.Trips.ToDictionary(t => t.Key) : null;
+        var open = ledger.Requests.Where(r => r.Stage is not (StockStage.Used or StockStage.Returned or StockStage.Cancelled))
+            .OrderBy(r => r.ChangedUs).ToLookup(r => r.Stage == StockStage.Ready);
+        heading(world ? "Все склады" : "По полученным сведениям");
+        line("Выберите слева склад и ресурс, затем заявку в «По ресурсу».");
+        Group("Незавершённые поставки", open[false]);
+        Group("У получателей", open[true]);
+
+        void Group(string title, IEnumerable<StockRequest> rows)
+        {
+            heading($"\n{title}   ·   {rows.Count()}");
+            foreach (var r in rows)
+            {
+                var o = r.Order;
+                var balance = balances[o.Item];
+                line($"{o.Warehouse}   ·   {o.Item} → {o.Recipient}   ·   {r.StageLabel(balance.Item.Kind)}");
+                line($"{r.Author}   ·   {o.Id}   ·   остаток {r.Remaining} {balance.Item.Unit}");
+                string time = $"Обновлено в {At(r.ChangedUs)}";
+                if (!world) time += $"   ·   учёт на {At(balance.ObservedUs)}";
+                else if (r.ChangedUs < episode.NowUs)
+                {
+                    long elapsed = episode.NowUs - r.ChangedUs;
+                    time += $"   ·   {(elapsed < 3_600_000_000 ? At(elapsed) : Hours(elapsed))} назад";
+                }
+                if (trips != null && trips.TryGetValue(o.Key, out var trip)) time += $"   ·   {TripTiming(trip)}";
+                line(time);
+                if (r.Reason != null) line(r.Reason);
+                line("");
+            }
+        }
+    }
+
+    private void ReserveJobs(Action<string> heading, Action<string> line)
+    {
+        var all = episode.Jobs;
+        if (all.Length == 0) heading("Работ нет");
+        foreach (var jobs in all.GroupBy(j => episode.Scenario.WorkSites.Single(s => s.Id == j.Order.Site).Side))
+        {
+            heading("\nОбслуживание стороны   /   " + jobs.Key);
             foreach (var j in jobs)
             {
                 string state = j.Stage switch
@@ -473,21 +548,26 @@ public partial class Battle
                     WorkStage.Waiting => "в очереди", WorkStage.Working => "в работе",
                     WorkStage.Completed => "завершено", _ => "отменено"
                 };
-                Line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
+                line($"{j.Order.Vehicle} · {WorkOrder.Label(j.Order.Kind)} · {state}" +
                     (j.Worker == null ? "" : $" · {j.Worker}") + (j.Reason == null ? "" : $"\n{j.Reason}"));
             }
         }
+    }
+
+    private void ReservePeople(Action<string> heading, Action<string> line)
+    {
         var staff = episode.People;
-        if (staff.Length > 0) Line("\n" + WorkloadNote);
+        if (staff.Length == 0) heading("Сотрудников нет");
+        else line("\n" + WorkloadNote);
         foreach (var people in staff.GroupBy(p => p.Side))
         {
-            Heading("\nЛюди   /   " + people.Key);
+            heading("\nЛюди   /   " + people.Key);
             foreach (var p in people)
             {
-                Line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
+                line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
                     (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
                     $" · утомление {p.Fatigue:P0}");
-                if (Workload(p) is { } workload) Line(workload);
+                if (Workload(p) is { } workload) line(workload);
             }
         }
     }

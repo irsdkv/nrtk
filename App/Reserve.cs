@@ -601,18 +601,58 @@ public partial class Battle
 
     private void ReservePeople(Action<string> heading, Action<string> line)
     {
-        var staff = episode.People;
-        if (staff.Length == 0) heading("Сотрудников нет");
-        else line("\n" + WorkloadNote);
-        foreach (var people in staff.GroupBy(p => p.Side))
+        var sides = episode.People.ToLookup(p => p.Side);
+        if (sides.Count == 0)
         {
-            heading("\nЛюди   /   " + people.Key);
-            foreach (var p in people)
+            heading("Сотрудников нет");
+            return;
+        }
+
+        var profiles = episode.Scenario.Personnel().ToDictionary(p => p.Id);
+        var transfers = episode.Jobs.Where(j => j.HandoverUntilUs != null)
+            .ToDictionary(j => j.Worker!, j => j.Order.Id);
+        foreach (var side in sides)
+        {
+            heading($"{side.Key}   /   Сейчас   ·   отдых по плану от начала боя");
+            foreach (var p in side)
             {
-                line($"{p.Id} · {p.Vehicle ?? "вне карты"} · {PersonProfile.Label(p.Duty)}" +
-                    (p.Reservation != null ? $" · заявка {p.Reservation}" : p.InStock ? " · на складе" : "") +
-                    $" · утомление {p.Fatigue:P0}");
-                if (Workload(p) is { } workload) line(workload);
+                var profile = profiles[p.Id];
+                string place = p.InStock && p.Reservation == null ? "на складе" : p.Vehicle ?? "вне карты";
+                string duty = transfers.TryGetValue(p.Id, out var job) ? $"Приём работы · {job}"
+                    : p.Job ?? PersonProfile.Label(p.Duty);
+                line($"{p.Id}{(profile.Technician ? " · техник" : "")} · {place} · {duty}" +
+                    (p.Reservation == null ? "" : $" · заявка {p.Reservation}"));
+                if (p.LostUs != null) continue;
+
+                var rest = profile.Rest.FirstOrDefault(r => r.EndUs > episode.NowUs);
+                string plan = "";
+                if (rest != null)
+                {
+                    bool started = rest.StartUs <= episode.NowUs;
+                    long us = started ? rest.EndUs : rest.StartUs;
+                    string time = us < 3_600_000_000 ? Seconds(us)
+                        : $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
+                    plan = $" · {(rest.Sleep ? "сон" : "перерыв")} {(started ? "до" : "с")} {time}";
+                }
+                line($"Утомление {p.Fatigue * 100:0.###} % · недосып {p.SleepDebt * 100:0.###} %{plan}");
+            }
+            line("");
+        }
+
+        if (episode.Scenario.WorkOrders.Length > 0)
+        {
+            heading("Срок обслуживания");
+            line("При назначении к оставшейся норме добавляются половина утомления, четверть недосыпа и 25 % ночью (18:00–06:00).");
+            line("Время передачи учитывается отдельно. Сроки смотрите на вкладке «Работы».\n");
+        }
+        line(WorkloadNote);
+        foreach (var side in sides)
+        {
+            heading($"\n{side.Key}   /   За бой");
+            foreach (var p in side)
+            {
+                line($"{p.Id} · работа {Hours(p.OnMapWorkUs + p.OffMapWorkUs)} · эквивалент при полной нагрузке {Hours(p.EffortUs)}");
+                line($"Ожидание {Hours(p.WaitUs)} · перерыв {Hours(p.BreakUs)} · сон {Hours(p.SleepUs)}");
             }
         }
     }

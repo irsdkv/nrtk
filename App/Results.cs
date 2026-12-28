@@ -262,10 +262,9 @@ public partial class Battle
             }
             foreach (var z in episode.Fields.Zones)
                 Line($"{z.Vehicle} · {(z.Profile.Light > 0 ? "Свет" : "Завеса")} · ключ {z.CommandId} · действует до {Seconds(z.UntilUs)}");
-            string FunctionName(FunctionKind kind) => kind == FunctionKind.Payload ? "Устройство нагрузки" : FunctionProfile.Label(kind);
             Title($"\nСмена управления   ·   незавершённых передач {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
-                Line($"{h.Request.Vehicle} · {FunctionName(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
+                Line($"{h.Request.Vehicle} · {FunctionTitle(h.Request.Function)} → {h.Request.Candidate ?? "снять назначение"}" +
                     $" · с {Seconds(h.StartedUs)} до {Seconds(h.DueUs)}");
             var final = report.Equipment.ToDictionary(m => m.Vehicle, m => m.Control);
             var humans = scenario.Actors.Where(a => a.Human).Select(a => a.Actor).ToHashSet();
@@ -275,7 +274,7 @@ public partial class Battle
             {
                 var grant = final[f.Vehicle].For(f.Function);
                 if (grant.Number > 1)
-                    changes.Add($"{f.Vehicle} · {FunctionName(f.Function)} · №1 {Holder(f.Actor)} → №{grant.Number} {Holder(grant.Actor)}");
+                    changes.Add($"{f.Vehicle} · {FunctionTitle(f.Function)} · №1 {Holder(f.Actor)} → №{grant.Number} {Holder(grant.Actor)}");
             }
             if (changes.Count > 0)
             {

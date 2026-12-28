@@ -22,6 +22,7 @@ static class FeedbackChecks
     {
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
         var source = Scenario.Read<Scenario>(Read("pass.json"));
+        OutsideMap(source, Read("catalog.json"));
         Interrupted(source, Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1));
         var actor = source.Actors[0] with { Program = new("feedback", "1", External: true), ConfirmCommands = true };
         var setup = source with
@@ -58,6 +59,23 @@ static class FeedbackChecks
                 loaded.EventsFor(source.Actors[1].Actor).Any(e => e.Input?.Feedback.Any(f => f.Kind == "sent") == true),
                 "History restores the exact program inputs. Built-in agents receive their own feedback too.");
         }
+    }
+
+    private static void OutsideMap(Scenario source, string catalog)
+    {
+        using var battle = Episode.Load(catalog, Scenario.Write(source));
+        string actor = source.Actors[1].Actor;
+        battle.SetDirective(actor, new("К точке 200 80"));
+        battle.Advance(8);
+        battle.SetDirective(actor, new("К точке 120 80"));
+        battle.Advance(1);
+        var events = battle.EventsFor(actor);
+        var refusals = events.Where(e => e.Kind == "action-refused").ToArray();
+        Check.That(refusals.Select(e => e.TimeUs).SequenceEqual([2_000_000L, 5_000_000L, 8_000_000L]) &&
+            refusals.All(e => e.CommandId == null && e.Detail.Contains("(200, 80) вне карты · X 0…160, Y 0…160")) &&
+            events.Last(e => e.Input != null) is { CommandId: 1, Input.Feedback: [{ Kind: "action-refused" }] } &&
+            battle.EventsFor(source.Actors[0].Actor).All(e => e.Kind != "action-refused"),
+            "An out-of-map waypoint explains the local refusal to its sender without consuming a command number.");
     }
 
     private static void Interrupted(Scenario source, Build build)

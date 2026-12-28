@@ -161,6 +161,14 @@ public sealed partial class Episode
             {
                 if (SendCommand(Unit(command.Vehicle), command) != null) return;
             }
+            else if (action.Command is { Function: FunctionKind.Drive, Target: var point } && !Terrain.Contains(point))
+            {
+                string vehicle = action.Vehicle ?? Actor(actor).Vehicle;
+                if (input.Controls.Any(f => f.Vehicle == vehicle && f.Function == FunctionKind.Drive && f.Actor == actor) &&
+                    input.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor, PermissionKind.Candidate,
+                        vehicle, FunctionKind.Drive)))
+                    problem = Invariant($"Точка ({point.X}, {point.Y}) вне карты · X 0…{Terrain.Width}, Y 0…{Terrain.Height} м");
+            }
             else if (action.Handover != null || action.PermissionChange?.Key != null)
             {
                 if (controls.Send(input, action) != null) return;

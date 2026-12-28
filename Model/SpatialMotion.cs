@@ -53,7 +53,8 @@ public sealed partial class Episode
                 var target = u.Mechanics.RequiresStop || u.Unavailable(FunctionKind.Drive, u.Power) != null
                     ? null : u.Target;
                 u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
-                    u.Power.DriveWatts, elapsed, u.Design, obstacles, reverse: u.Ground == GroundOrder.Reverse, extraLoadKg: mounted);
+                    u.Power.DriveWatts, elapsed, u.Design, obstacles, reverse: u.Ground == GroundOrder.Reverse,
+                    extraLoadKg: mounted, supportZ: u.Z);
                 u.Path = GroundMotion.Path(u.Position, u.Motion, Terrain);
                 u.Watts = u.Motion.Watts;
             }
@@ -73,6 +74,7 @@ public sealed partial class Episode
         // A held drive can charge faster than the original moving proposal.
         foreach (var u in units)
         {
+            limit = Math.Min(limit, Contacts.Departure(u, Terrain));
             if (u.LiftUs > 0) limit = Math.Min(limit, Launches.SettleLift(u, elapsed));
             limit = u.Power.LimitInterval(limit, u.Watts);
         }

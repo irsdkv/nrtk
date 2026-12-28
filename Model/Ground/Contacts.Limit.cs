@@ -54,10 +54,13 @@ internal static partial class Contacts
             double reach = a.Radius + a.Error + p.DistanceTo(new(end.X, end.Y)) + Precision;
             if (moving)
             {
-                // A surface run has already been cut at the next terrain
-                // face. Its drive follows the plane, not an impact trajectory.
-                bool run = a.Part.Profile.Kind == PartKind.Drive && (u.Launch.Runway || u.Flight?.Rolling == true);
-                if (!a.Tow && !run && Surface(a.At, terrain, a.Radius, a.Error, out var face) is double ground)
+                // Surface runs already follow each plane up to a seam.
+                bool run = a.Part.Profile.Kind == PartKind.Drive && (u.Launch.Runway || u.Flight?.Rolling == true) &&
+                    !terrain.AtRim(p) && !terrain.AtRim(new(end.X, end.Y));
+                // After hitting a wall the whole assembly can descend along
+                // it. Higher parts must not catch on the same lip in turn.
+                bool alongWall = terrain.AtRim(p) && u.Z < terrain.DeckHeightAt(u.Pose.Position) - Precision;
+                if (!a.Tow && !run && Surface(a.At, terrain, a.Radius, a.Error, alongWall, out var face) is double ground)
                 {
                     var point = a.At(ground);
                     u.Hits.Add(new(a.Part, new(a.Part.Id, face, null, null, null), null, new(point.X, point.Y), ground));
@@ -169,7 +172,7 @@ internal static partial class Contacts
     // A terrain face is planar. Use the face at the midpoint to extrapolate
     // both edges so a vertical discontinuity never becomes a steep ramp.
     private static double? Surface(Func<double, Transform3> point, Terrain terrain, double radius, double error,
-        out string face)
+        bool alongWall, out string face)
     {
         string surface = "ground";
         var first = Visit(0, 1, point(0), point(1), error);
@@ -205,7 +208,8 @@ internal static partial class Contacts
                 if (!edge && terrain.Contains(p))
                 {
                     var slope = terrain.SlopeAt(p);
-                    double origin = terrain.HeightAt(p);
+                    double origin = alongWall && terrain.AtRim(p)
+                        ? terrain.DeckHeightAt(p) - Terrain.GapDepth : terrain.HeightAt(p);
                     double Clearance(double t)
                     {
                         var at = path.At(t);
@@ -213,7 +217,7 @@ internal static partial class Contacts
                     }
                     low = Clearance(left);
                     high = Clearance(right);
-                    if (Math.Min(low, high) > 2 * margin + Precision && !boundary)
+                    if (Math.Min(low, high) > 2 * margin + Precision && !boundary && !terrain.AtRim(to))
                     {
                         left = right;
                         continue;
@@ -224,6 +228,12 @@ internal static partial class Contacts
                     double mid = (start + end) / 2;
                     var m = point(mid);
                     return Visit(start, mid, a, m, margin / 4) ?? Visit(mid, end, m, b, margin / 4);
+                }
+                if (!edge && right == 1 && !terrain.HasSupport(p) && terrain.AtRim(to) &&
+                    high >= -Precision && high < Terrain.GapDepth - Precision)
+                {
+                    surface = "rim";
+                    return end;
                 }
                 if (edge || low < -Precision || high <= Precision && low > high + 1e-12)
                 {

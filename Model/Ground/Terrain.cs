@@ -18,6 +18,23 @@ public sealed partial class Terrain
     public bool IsRough(Point p) => SurfaceAt(p) == SurfaceKind.Rough;
     public bool HasSupport(Point p) => Contains(p) && gap?.Contains(p) != true;
 
+    internal bool AtRim(Point p, double tolerance = 1e-9)
+    {
+        if (gap == null) return false;
+        double inset = Math.Min(Math.Min(p.X - gap.X, gap.X + gap.Width - p.X),
+            Math.Min(p.Y - gap.Y, gap.Y + gap.Height - p.Y));
+        return Math.Abs(inset) <= tolerance;
+    }
+
+    // Both the upper lip and the floor meet the same vertical face. Placement
+    // defaults to the top, but an existing body can move along the wall below.
+    internal double ContactHeight(Point p, double bottom)
+    {
+        double deck = DeckHeightAt(p);
+        return gap?.Contains(p) == true || bottom < deck - Contacts.Precision && AtRim(p)
+            ? deck - GapDepth : deck;
+    }
+
     public bool CanStand(Point p, double radius) =>
         radius >= 0 && p.X >= radius && p.X <= Width - radius && p.Y >= radius && p.Y <= Height - radius
         && Obstacles.All(o => p.DistanceTo(o.Center) >= radius + o.Radius - 1e-9);

@@ -42,11 +42,11 @@ public static class GroundMotion
         return part;
     }
 
-    public static Transform3 World(Pose pose, Terrain terrain, AssemblyDesign design, string id)
+    public static Transform3 World(Pose pose, Terrain terrain, AssemblyDesign design, string id, double? supportZ = null)
     {
         var at = Frame(pose).Then(design.PoseOf(id));
         var root = Support(design, id);
-        if (root == design.Root) return at with { Z = at.Z + terrain.HeightAt(pose.Position) };
+        if (root == design.Root) return at with { Z = at.Z + (supportZ ?? terrain.HeightAt(pose.Position)) };
         var trailer = Frame(pose).Then(design.PoseOf(root.Id));
         double ground = terrain.HeightAt(new(trailer.X, trailer.Y));
         return at with { Z = ground + root.Profile.HeightM / 2 + at.Z - trailer.Z };
@@ -164,7 +164,8 @@ public static class GroundMotion
     // interval for another consumer or source before committing this work.
     public static GroundStep Propose(Pose pose, Point? target, Terrain terrain, DriveProfile drive,
         double maxWatts, long deltaUs, AssemblyDesign? design = null,
-        IReadOnlyList<Obstacle>? obstacles = null, bool reverse = false, double extraLoadKg = 0)
+        IReadOnlyList<Obstacle>? obstacles = null, bool reverse = false, double extraLoadKg = 0,
+        double? supportZ = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(deltaUs);
         double cap = Math.Min(maxWatts, drive.MaxWatts);
@@ -209,11 +210,11 @@ public static class GroundMotion
         double limit = 1, speedFactor = double.PositiveInfinity;
         var tracks = new List<Track>();
         if (design == null)
-            AddTrack(from, pose.Heading, mass, rolling, [(new(from, drive.RadiusM, 1), false)]);
+            AddTrack(from, pose.Heading, mass, rolling, [(new(from, drive.RadiusM, 1, supportZ), false)]);
         else
             foreach (var group in Mounted(design).GroupBy(p => Support(design, p.Id)))
             {
-                var bodies = group.Select(p => (Obstacle.From(World(pose, terrain, design, p.Id), p.Profile),
+                var bodies = group.Select(p => (Obstacle.From(World(pose, terrain, design, p.Id, supportZ), p.Profile),
                     NeedsClearance(p, group.Key))).ToArray();
                 if (group.Key == design.Root)
                     AddTrack(from, pose.Heading, mass, rolling, bodies);

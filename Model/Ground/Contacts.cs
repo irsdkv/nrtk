@@ -47,7 +47,38 @@ internal static partial class Contacts
     }
 
     public static bool OnGround(BattleUnit u, Terrain terrain) =>
-        Math.Abs(u.Z - terrain.HeightAt(u.Pose.Position)) <= Precision;
+        Math.Abs(u.Z - terrain.ContactHeight(u.Pose.Position, u.Z)) <= Precision;
+
+    // Ground paths end at the next terrain boundary. When starting exactly
+    // on a lip, cut at the first model microsecond over the opening, including
+    // an arc initially tangent to that lip. Re-propose on the shared clock.
+    internal static long Departure(BattleUnit u, Terrain terrain)
+    {
+        var path = u.Path;
+        long us = path.IntervalUs;
+        if (u.Contact.Falling || u.Flight?.Airborne == true || u.Launch.Mount != null || u.LiftUs > 0 ||
+            !terrain.AtRim(u.Pose.Position) || Math.Abs(u.Z - terrain.DeckHeightAt(u.Pose.Position)) > Precision)
+            return us;
+        bool OverGap(long time)
+        {
+            var at = path.At((double)time / us);
+            return !terrain.HasSupport(new(at.X, at.Y));
+        }
+        long left = 0, right = us;
+        // A fast span can end exactly at the opposite rim.
+        if (!OverGap(right))
+        {
+            right = (us + 1) / 2;
+            if (!OverGap(right)) return us;
+        }
+        while (right - left > 1)
+        {
+            long mid = (left + right) / 2;
+            if (OverGap(mid)) right = mid;
+            else left = mid;
+        }
+        return right;
+    }
 
     public static bool Supported(BattleUnit u, BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
     {
@@ -57,7 +88,9 @@ internal static partial class Contacts
             // velocity crosses into the gap with its original height.
             var p = u.Pose.Position;
             var v = u.Velocity;
-            if (!terrain.HasSupport(p) || terrain.HasSupport(new(p.X + v.X * 1e-6, p.Y + v.Y * 1e-6))) return true;
+            if (!terrain.AtRim(p) || u.Z < terrain.DeckHeightAt(p) - Precision ||
+                u.Build.Flight == null && u.Target == null && !u.Contact.Falling ||
+                terrain.HasSupport(new(p.X + v.X * 1e-6, p.Y + v.Y * 1e-6))) return true;
         }
         // A resting vehicle often remains on the same part for many steps.
         // A contact only suggests a candidate. Test both bodies in their current poses.
@@ -162,8 +195,9 @@ internal static partial class Contacts
         var p = body.Center;
         if (touch.Surface == "edge")
             return Math.Min(Math.Min(p.X, terrain.Width - p.X), Math.Min(p.Y, terrain.Height - p.Y)) <= body.Radius + gap;
-        if (touch.Surface is "ground" or "rim")
-            return body.Bottom(terrain) <= terrain.HeightAt(p) + gap;
+        if (touch.Surface == "rim") return terrain.AtRim(p, gap);
+        if (touch.Surface == "ground")
+            return body.Bottom(terrain) <= terrain.ContactHeight(p, body.Bottom(terrain)) + gap;
         var other = touch.Solid;
         if (other == null)
         {

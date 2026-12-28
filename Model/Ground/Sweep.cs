@@ -136,7 +136,7 @@ public sealed partial class Terrain
             Point p = support.At(t);
             var current = body with { Center = path.At(t), BaseZ = z + slope.X * p.X + slope.Y * p.Y - origin };
             if (!CanStand(current, obstacles) || checkGround &&
-                current.Bottom(this) < HeightAt(current.Center) - 1e-9) return cuts[i - 1];
+                current.Bottom(this) < ContactHeight(current.Center, current.Bottom(this)) - 1e-9) return cuts[i - 1];
         }
         return limit;
 
@@ -153,7 +153,7 @@ public sealed partial class Terrain
                 var sample = path.At((faces[i - 1] + faces[i]) / 2);
                 if (!Contains(sample)) continue; // clipped separately at the map edge
                 var grade = SlopeAt(sample);
-                double gap = z - HeightAt(sample) + grade.X * (sample.X - path.From.X)
+                double gap = z - ContactHeight(sample, z) + grade.X * (sample.X - path.From.X)
                     + grade.Y * (sample.Y - path.From.Y);
                 if (path.Turn == 0)
                 {

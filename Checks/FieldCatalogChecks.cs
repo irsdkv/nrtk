@@ -48,6 +48,7 @@ static class FieldCatalogChecks
                 LengthM = .09, WidthM = .045, MassKg = .12, CapacityKg = 0, Channels = [SensorChannel.Radio] },
             carrier with { Frame = FrameKind.Tripod, Kit = KitKind.Combined, SpeedMps = 0 },
             carrier with { Frame = FrameKind.Array, Kit = KitKind.Jammer, SpeedMps = 0, Channels = [] },
+            carrier with { Kit = KitKind.Jammer, Channels = [] },
             carrier with { Frame = FrameKind.Trailer, Kit = KitKind.Detector, SpeedMps = 0 },
             carrier with { Frame = FrameKind.Legs, Kit = KitKind.Scout },
             carrier with { Frame = FrameKind.Copter, Kit = KitKind.Scout, LengthM = .09, WidthM = .08,
@@ -69,13 +70,6 @@ static class FieldCatalogChecks
         Check.That(edited.Origin == frame.Origin && edited.Appearance == null &&
             Scenario.Write(edited.Design) == Scenario.Write(frame.Design), "Copies retain provenance without depending on a skin.");
 
-        foreach (var kit in Enum.GetValues<KitKind>())
-        {
-            bool hasPayload = kit is KitKind.Direct or KitKind.Area or KitKind.Drop or KitKind.Engineer;
-            var p = carrier with { Kit = kit, Charges = hasPayload ? 3 : 0,
-                Channels = kit == KitKind.Jammer ? [] : [SensorChannel.Visual] };
-            Exercise(p, FieldCatalog.Create(p), examples);
-        }
         foreach (var kind in new[] { FrameKind.Copter, FrameKind.Wing, FrameKind.Vtol, FrameKind.Helicopter })
         {
             var p = carrier with { Frame = kind, WidthM = .45, LengthM = .33, MassKg = .6, SpeedMps = 10,

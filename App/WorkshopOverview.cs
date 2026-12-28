@@ -46,10 +46,10 @@ public partial class Workshop
         return A.Place(planOverview, b, x, y, w, h);
     }
 
-    private void DrawOverview()
+    private void DrawOverview(bool focusMachine = false)
     {
         var focus = GetViewport().GuiGetFocusOwner();
-        string? restore = focus is Button && focus.GetParent() == planOverview ? focus.Name.ToString() : null;
+        string? restore = !focusMachine && focus is Button && focus.GetParent() == planOverview ? focus.Name.ToString() : null;
         Empty(planOverview);
         planOverview.AddChild(A.Header(AtlasPage.Setup, Go, hasSession));
         A.Paint(Link("←  Назад", Back, 1004, 88, 134, 36), AtlasAction.Secondary);
@@ -114,7 +114,7 @@ public partial class Workshop
 
         placementId = currentVehicle?.Vehicle;
         Mission(currentVehicle);
-        Roster(currentVehicle);
+        Roster(currentVehicle, focusMachine);
 
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         var launch = Link("Открыть на паузе   →", StartPlan, 887, 702, 249, 46);

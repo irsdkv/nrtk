@@ -25,19 +25,28 @@ public partial class Workshop
         ModelName(build) is { } model ? $"{model} · {Caption(build)}" : Caption(build);
 
     private Button BuildPicker(string id, Placement? current, LineEdit? name = null, Action<Build>? stage = null,
-        Color? ink = null)
+        bool overview = false)
     {
         var pinned = current == null ? null : PinnedBuild(current);
+        if (overview)
+        {
+            var catalog = Act("Выбрать сборку в каталоге  →", () => Open(null));
+            catalog.Name = id;
+            catalog.AccessibilityName = catalog.TooltipText = $"Выбрать сборку для «{current!.Vehicle}»\n" +
+                (pinned == null ? $"Не найдена · {current.BuildId} · в. {current.Version}" : AssignmentCaption(pinned));
+            A.Paint(catalog, AtlasAction.Secondary);
+            return catalog;
+        }
         var lines = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         lines.AddThemeConstantOverride("separation", 0);
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         lines.AddChild(row);
-        var titleLabel = A.Text("", 14, ink ?? Ink, true);
+        var titleLabel = A.Text("", 14, Ink, true);
         titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(titleLabel);
-        var suffix = A.Text("", 14, ink ?? Ink, true);
+        var suffix = A.Text("", 14, Ink, true);
         row.AddChild(suffix);
-        var origin = A.Text("", 14, ink ?? Ink);
+        var origin = A.Text("", 14, Ink);
         lines.AddChild(origin);
         foreach (var label in new[] { titleLabel, origin })
         {
@@ -45,7 +54,7 @@ public partial class Workshop
             label.ClipText = true;
             label.MaxLinesVisible = 1;
         }
-        var button = Act("", Open, edit: current == null);
+        var button = Act("", () => Open(current == null ? Stage : null), edit: current == null);
         button.Name = id;
         button.CustomMinimumSize = new(0, 37);
         button.AddChild(lines);
@@ -67,13 +76,13 @@ public partial class Workshop
                 (origin.Visible ? "\n" + origin.Text : "");
         }
 
-        void Open()
+        void Open(Action<Build>? stageBuild)
         {
             string vehicle = current?.Vehicle ?? name!.Text.Trim();
             string caption = $"{current?.Side ?? Side} · {(vehicle.Length == 0 ? "Новый экземпляр" : vehicle)}";
             FieldDomain? preferred = current == null || pinned == null ? null : pinned.Flight != null ? FieldDomain.Air :
                 pinned.Design.Owner(FunctionKind.Drive) != null ? FieldDomain.Ground : FieldDomain.Device;
-            selection = new(scenario, current, caption, id, current == null ? Stage : null, preferred);
+            selection = new(scenario, current, caption, id, stageBuild, preferred);
             catalogFocus = pinned;
             Go(AtlasPage.Catalog);
         }

@@ -12,7 +12,7 @@ public partial class Workshop
     {
         SelectSide(vehicle.Side!, vehicle.Vehicle);
         showActors = false;
-        DrawOverview();
+        DrawOverview(focusMachine: true);
     }
 
     private void DrawPositions(Terrain terrain, Placement? current)
@@ -99,12 +99,10 @@ public partial class Workshop
             var p = MapPixel(terrain, size, v.Start.Position);
             if (!terrain.Contains(v.Start.Position)) continue;
             var marker = new PositionMarker { Name = $"Start{Array.IndexOf(scenario.Vehicles, v)}" };
+            // Every marker has the same keyboard action in the side's roster.
+            marker.FocusMode = FocusModeEnum.None;
             if (selectVehicle) marker.Pressed += () => ChooseVehicle(v);
-            else
-            {
-                marker.MouseFilter = MouseFilterEnum.Ignore;
-                marker.FocusMode = FocusModeEnum.None;
-            }
+            else marker.MouseFilter = MouseFilterEnum.Ignore;
             var color = SideColor(v.Side);
             bool selected = current == v || current?.Mount?.Carrier == v.Vehicle;
             string location = InReserve(v) ? "Поступление из резерва" : "Старт";
@@ -123,107 +121,154 @@ public partial class Workshop
         return map;
     }
 
-    private void Roster(Placement? current)
+    private void Roster(Placement? current, bool focusMachine)
     {
         A.Place(planOverview, new ColorRect { Color = A.Pale }, 804, 152, 334, 524);
-        CaptionAt("УЧАСТНИКИ", 820, 158, 300, 25, 14, true);
+        var vehicles = scenario.Vehicles.Where(v => v.Side == Side).ToArray();
+        var actors = scenario.Actors.Where(a => a.Side == Side).ToArray();
+        CaptionAt("Чей состав смотрим", 816, 157, 198, 34, 17, true);
+        var toggle = Link(showActors ? $"Техника · {vehicles.Length}  ›" : $"Роли · {actors.Length}  ›",
+            () => { showActors = !showActors; DrawOverview(); }, 1014, 157, 112, 34);
+        toggle.Name = "RosterSwitch";
+        A.Paint(toggle, AtlasAction.Link);
         for (int i = 0; i < 2; i++)
         {
             string team = scenario.Goals[i].Side;
-            var button = Link($"{team}  ·  {scenario.Vehicles.Count(v => v.Side == team)}", () =>
+            int count = showActors ? scenario.Actors.Count(a => a.Side == team) : scenario.Vehicles.Count(v => v.Side == team);
+            var button = Link($"{(Side == team ? "✓  " : "")}{team}  ·  {count}", () =>
             {
                 SelectSide(team);
                 DrawOverview();
-            }, 820 + i * 153, 186, 149, 34, Side == team);
+            }, 816 + i * 157, 194, 153, 36, Side == team);
             button.Name = $"RosterSide{i}";
-            button.TooltipText = $"Показать технику и участников «{team}» без смены роли игрока";
-            A.Paint(button, Side == team ? (i == 0 ? A.Teal : A.Rust) : A.Paper, Side == team ? A.White : A.Ink);
+            button.TooltipText = $"Показать состав «{team}» без смены роли игрока";
         }
-        if (current != null)
-        {
-            var build = PinnedBuild(current);
-            var title = CaptionAt($"{Side} · {current.Vehicle}", 820, 223, 300, 36, 24);
-            title.AddThemeFontOverride("font", A.Display);
-            title.Name = "SelectedVehicle";
-            if (build != null)
-            {
-                var check = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
-                A.Place(planOverview, MachinePortrait.Create(build), 820, 259, 109, 83);
-                var goal = CaptionAt(check.GoalHint ?? "Оценка недоступна. Проверьте настройки.", 935, 259, 187, 83, 14, true);
-                goal.Name = "MachineGoal";
-                goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                goal.TooltipText = check.Rejection ?? string.Join("\n", [goal.Text, LocalPreview, .. check.Warnings]);
-                var status = CaptionAt(check.Startup ?? "На старте нет оценки функций.", 820, 342, 302, 26, 14);
-                status.Name = "MachineStartup";
-                status.TooltipText += "\n" + goal.TooltipText;
-            }
-            else CaptionAt("Версия не найдена. Выберите другую.", 820, 282, 300, 55);
-            var start = current.Start.Position;
-            string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :
-                $"{(InReserve(current) ? "Резерв · поступление" : "Старт")} ({start.X}, {start.Y}) м";
-            string detail = $"{at}  ·  Правок частей — {current.Conditions.Length}";
-            if (build != null && current.Conditions.Length == 0) detail = $"{at}  ·  {build.Design.MassKg(build.Design.Root.Id):0.##} кг";
-            CaptionAt(detail, 820, 370, 302, 25);
-            var picker = BuildPicker("OverviewVersion", current, ink: A.White);
-            A.Paint(picker, A.Deep, A.White);
-            A.Place(planOverview, picker, 820, 399, 302, 37);
-            A.Paint(Link("Размещение", () => ShowPlanDetails(0, 3), 820, 442, 148, 34), A.Paper, A.Ink);
-            A.Paint(Link("Состояние", () => ShowPlanDetails(0, 4), 974, 442, 148, 34), A.Paper, A.Ink);
-        }
-        else Link("Добавить машину  ›", () => ShowPlanDetails(0, 3), 820, 303, 302, 38, true);
-        var actors = scenario.Actors.Where(a => a.Side == Side).ToArray();
-        Link($"Техника  ·  {scenario.Vehicles.Length}", () => { showActors = false; DrawOverview(); }, 820, 485, 148, 34, !showActors);
-        Link($"Роли  ·  {actors.Length}", () => { showActors = true; DrawOverview(); }, 974, 485, 148, 34, showActors);
         var scroll = A.Place(planOverview, new ScrollContainer
         {
             Name = "Roster", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
-        }, 820, 523, 302, 145);
+        }, 816, 236, 310, 137);
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scroll.AddChild(list);
-        void EntryButton(string id, string title, string detail, Action select, bool selected,
-            string? version = null, string? hint = null)
+
+        Button RowButton(string id, string description, Action select, bool selected)
         {
-            var button = A.ActionButton("", select, selected ? A.Deep : A.Paper, A.Ink);
+            var button = A.ActionButton("", select, selected ? AtlasAction.Selected : AtlasAction.Choice);
             button.Name = id;
-            button.CustomMinimumSize = new(0, version == null ? 44 : 64);
-            if (version != null) detail = $"{version}\n{detail}";
-            button.AccessibilityName = button.TooltipText = title + "\n" + detail + (hint == null ? "" : "\n" + hint);
+            button.AccessibilityName = button.TooltipText = description;
+            button.CustomMinimumSize = new(0, showActors ? 44 : 65);
             list.AddChild(button);
-            var name = A.Text(title, 15, selected ? A.White : A.Ink, true);
-            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            name.ClipText = true;
-            A.Place(button, name, 8, 0, 278, 23);
-            var info = A.Text(detail, 14, selected ? A.White : A.Muted);
-            info.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            info.ClipText = true;
-            info.AddThemeConstantOverride("line_spacing", 1);
-            A.Place(button, info, 8, 22, 278, version == null ? 21 : 41);
-            if (selected) scroll.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, button);
+            if (selected)
+            {
+                // FollowFocus already scrolls to the focused row.
+                if (focusMachine) button.CallDeferred(Control.MethodName.GrabFocus);
+                else scroll.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, button);
+            }
+            return button;
         }
+
+        void RowLabel(Button button, string text, int x, int y, int right = 6, bool heading = false)
+        {
+            var label = A.Text(text, heading ? 15 : 14, heading ? A.Ink : A.Muted, heading);
+            label.ClipText = true;
+            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            button.AddChild(label);
+            label.AnchorRight = 1;
+            if (x < 0)
+            {
+                label.AnchorLeft = 1;
+                label.HorizontalAlignment = HorizontalAlignment.Right;
+            }
+            label.OffsetLeft = x;
+            label.OffsetRight = -right;
+            label.OffsetTop = y;
+            label.OffsetBottom = y + 21;
+        }
+
         int n = 0;
         if (showActors)
         {
             foreach (var a in actors)
-                EntryButton($"Actor{n++}", $"{a.Actor} · {Organization.RoleName(a.Role)}  ›",
-                    $"{(a.Human ? "Человек" : "Автоматика")}  ·  {(a.Vehicle == "" ? "Без машины" : a.Vehicle)}",
-                    () => ShowPlanDetails(1, actor: a), a.Actor == person);
+            {
+                string name = $"{a.Actor} · {Organization.RoleName(a.Role)}  ›";
+                string detail = $"{(a.Human ? "Человек" : "Автоматика")}  ·  {(a.Vehicle == "" ? "Без машины" : a.Vehicle)}";
+                var button = RowButton($"Actor{n++}", $"{name}\n{detail}", () => ShowPlanDetails(1, actor: a), a.Actor == person);
+                RowLabel(button, name, 8, 1, heading: true);
+                RowLabel(button, detail, 8, 22);
+            }
+            if (actors.Length == 0) list.AddChild(A.Text("Участников нет", 15, A.Muted));
         }
-        else foreach (var v in scenario.Vehicles.OrderBy(v => v.Side != Side))
+        else foreach (var v in vehicles)
         {
             var (control, hint) = InitialDuties(v);
             var build = PinnedBuild(v);
-            if (scenario.Budget != null)
-            {
-                string price = build == null ? "Нет сборки" : PreviewCost(() => $"{Prices.Quote(build, v).Total} кр.");
-                control = $"{price} · {control}";
-            }
-            string title = $"{(current == v ? "✓ " : "")}{v.Side} · {v.Vehicle}";
+            string price = build == null ? "" : PreviewCost(() => $"{Prices.Quote(build, v).Total} кр.");
             string version = $"в. {v.Version} · {v.BuildId}";
             if (build == null) version = "Не найдена · " + version;
             else if (build.Design.Owner(FunctionKind.Drive) == null) version += " · Без привода";
             if (ModelName(build) is { } model) version += $"  /  {model}";
-            EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version, hint);
+            string title = $"{(current == v ? "✓ " : "")}{v.Vehicle}";
+            string description = $"{Side} · {title}  {price}\n{version}\n{control}" + (hint == null ? "" : "\n" + hint);
+            var button = RowButton($"Machine{n++}", description, () => ChooseVehicle(v), current == v);
+            if (build != null) A.Place(button, MachinePortrait.Create(build), 6, 6, 49, 53);
+            RowLabel(button, title, 58, 1, 82, true);
+            RowLabel(button, version, 58, 22);
+            RowLabel(button, control, 58, 42);
+            RowLabel(button, price, -82, 1, heading: true);
         }
+        A.Place(planOverview, new ColorRect { Color = A.Rule }, 816, 379, 310, 1);
+        if (current != null) SelectedMachine(current);
+        else Link("Добавить машину  ›", () => ShowPlanDetails(0, 3), 816, 419, 310, 38);
+    }
+
+    private void SelectedMachine(Placement current)
+    {
+        var build = PinnedBuild(current);
+        var title = CaptionAt($"{Side} · {current.Vehicle}", 816, 382, 179, 34, 20);
+        title.AddThemeFontOverride("font", A.Display);
+        title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        title.Name = "SelectedVehicle";
+        var start = current.Start.Position;
+        string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :
+            $"{(InReserve(current) ? "Резерв" : "Старт")} ({start.X}, {start.Y}) м";
+        var location = CaptionAt(at, 995, 382, 131, 34, 14);
+        location.HorizontalAlignment = HorizontalAlignment.Right;
+        location.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        location.AddThemeColorOverride("font_color", A.Muted);
+        if (InReserve(current)) location.TooltipText = "Поступление из резерва · " + at;
+
+        if (build != null)
+        {
+            var check = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
+            A.Place(planOverview, MachinePortrait.Create(build), 816, 417, 108, 83);
+            var version = CaptionAt($"в. {build.Version} · {build.Id}", 930, 417, 196, 23, 15, true);
+            version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            if (ModelName(build) is { } model)
+            {
+                var origin = CaptionAt(model, 930, 440, 196, 38, 14);
+                origin.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                origin.MaxLinesVisible = 2;
+                origin.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            }
+            string detail = current.Conditions.Length > 0 ? $"Правок частей — {current.Conditions.Length}" :
+                $"{build.Design.MassKg(build.Design.Root.Id):0.##} кг";
+            CaptionAt(detail, 930, 478, 196, 22, 14).AddThemeColorOverride("font_color", A.Muted);
+            var goal = CaptionAt(check.GoalHint ?? "Оценка недоступна. Проверьте настройки.", 816, 501, 310, 56, 14, true);
+            goal.Name = "MachineGoal";
+            goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            goal.TooltipText = check.Rejection ?? string.Join("\n", [goal.Text, LocalPreview, .. check.Warnings]);
+            var status = CaptionAt(check.Startup ?? "На старте нет оценки функций.", 816, 557, 310, 24, 14);
+            status.Name = "MachineStartup";
+            status.TooltipText += "\n" + goal.TooltipText;
+        }
+        else
+        {
+            var missing = CaptionAt($"Не найдена сборка · {current.BuildId} в. {current.Version}. Выберите другую.",
+                816, 425, 310, 116, 15, true);
+            missing.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        }
+        A.Place(planOverview, BuildPicker("OverviewVersion", current, overview: true), 816, 586, 310, 40);
+        A.Paint(Link("Размещение", () => ShowPlanDetails(0, 3), 816, 631, 153, 36), AtlasAction.Link);
+        A.Paint(Link("Состояние", () => ShowPlanDetails(0, 4), 973, 631, 153, 36), AtlasAction.Link);
     }
 
     private (string Summary, string? Hint) InitialDuties(Placement v)

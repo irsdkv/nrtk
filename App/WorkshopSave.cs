@@ -5,6 +5,7 @@ namespace Nrtk;
 
 public partial class Workshop
 {
+    private bool validBaseline;
     private bool SavedVersion => supplied.Builds.Any(b => ReferenceEquals(b, baseline)) ||
         versions.Builds.Any(b => ReferenceEquals(b, baseline));
 
@@ -15,6 +16,7 @@ public partial class Workshop
             drafts.Builds.Any(b => ReferenceEquals(b, baseline)) ? "Черновик" : "Новая платформа";
         string state = trial != null ? "Примерка · ещё не применено" : dirty ? "Правки в полях" :
             HasWorkshopChanges ? "Не сохранено" : "Рабочая копия";
+        ShowPrice();
         subtitle.Text = subtitle.TooltipText = $"{source}    /    {state}";
         string caller = route.Count < 2 ? "" : route[^2] switch
         {
@@ -22,7 +24,7 @@ public partial class Workshop
             AtlasPage.Session => "Текущий бой", AtlasPage.Modes => "Типы боя", _ => "Первый бой"
         };
         address.Text = address.TooltipText = TargetCaption is { } target
-            ? $"Для машины   ·   {target}        /        Назад   ·   {caller}" : $"Назад   ·   {caller}";
+            ? $"Для машины · {target}  /  Назад · {caller}" : $"Назад   ·   {caller}";
 
         bool exact = ready && !HasWorkshopChanges;
         publish.Disabled = exact && TargetCaption == null && versions.Builds.Any(b => ReferenceEquals(b, baseline));
@@ -30,6 +32,39 @@ public partial class Workshop
             publish.Disabled ? "Версия сохранена" : "Сохранить версию";
         publish.TooltipText = publish.Disabled ? "Измените сборку или её имя, чтобы сохранить новую версию." :
             exact && TargetCaption != null ? $"Назначить «{Caption(baseline)}» для «{TargetCaption}»" : "Создать новую версию в каталоге";
+    }
+
+    private void ShowPrice()
+    {
+        if (dirty && trial == null)
+        {
+            price.Text = price.TooltipText = "Цена после применения правок";
+            return;
+        }
+        if ((trial?.Report ?? report).Problem is { } problem)
+        {
+            price.Text = "Цена не рассчитана";
+            price.TooltipText = WorkshopNames.Reason(trial?.Build.Design ?? Design, problem);
+            return;
+        }
+
+        var value = trial?.Build ?? draft;
+        var before = trial == null ? baseline : draft;
+        bool compare = !ReferenceEquals(value, before) && (trial == null ? validBaseline : report.Problem == null);
+        price.Text = PreviewCost(() =>
+        {
+            var quote = Prices.Quote(value);
+            string text = $"Штатная цена · {quote.Total} кр.";
+            if (!compare) return text;
+            long delta = quote.Delta(Prices.Quote(before));
+            return text + (delta == 0 ? " · без изменений" : $" ({delta:+0;-0})");
+        });
+        string hint = price.Text;
+        if (compare) hint += trial == null
+            ? "\nРазница с исходной сборкой при открытии или последнем сохранении."
+            : "\nРазница с рабочей копией до примерки.";
+        price.TooltipText = hint + "\nУчтены все узлы, даже стоящие отдельно, штатное топливо и заряды." +
+            "\nВ подготовке цена зависит от запасов конкретной машины.";
     }
 
     private void Save(bool ready)
@@ -77,6 +112,7 @@ public partial class Workshop
         }
         // Publish stores a deep copy. The catalog and placement picker need that exact object.
         catalogFocus = baseline = draft = updated.Builds[^1];
+        validBaseline = report.Problem == null;
         title.Text = draft.Id;
         Overview();
         view.Present(draft, selected);

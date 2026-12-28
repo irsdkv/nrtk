@@ -10,7 +10,7 @@ public partial class Workshop
     private readonly ScrollContainer card = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
     private readonly VBoxContainer actions = new() { Alignment = BoxContainer.AlignmentMode.End };
     private Button undoBuild = null!, publish = null!;
-    private Label address = null!;
+    private Label address = null!, price = null!;
 
     private static string Amount(double value) => value.ToString(value is > 0 and < .01 or >= 10000 ? "g3" : "0.##");
     private static string Kg(double value) => $"{Amount(value)} кг";
@@ -40,9 +40,10 @@ public partial class Workshop
         publish = Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 90, 174, 41);
         Place(BenchButton("←  Назад", Back), 1034, 90, 106, 41).TooltipText = "Вернуться на предыдущий экран";
 
-        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 437, 132, 703, 22);
+        price = Place(AtlasUi.Text("", 14, AtlasUi.Teal, true), 437, 132, 336, 22);
+        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 782, 132, 358, 22);
         address.HorizontalAlignment = HorizontalAlignment.Right;
-        foreach (var line in new[] { subtitle, address })
+        foreach (var line in new[] { subtitle, price, address })
         {
             line.ClipText = true;
             line.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;

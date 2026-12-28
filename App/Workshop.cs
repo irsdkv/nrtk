@@ -111,6 +111,7 @@ public partial class Workshop : Control
         string id = build.Design.Parts.FirstOrDefault(p => p.Parent == null && p != build.Design.Root)?.Id
             ?? build.Design.Root.Id;
         ShowBuild(build, id, true);
+        validBaseline = report.Problem == null;
         view.ShowLayer(null);
         Guide();
         if (!isDraft || !supplied.Builds.Any(b => b.Id == draft.Id)) return;

@@ -119,7 +119,7 @@ public partial class Workshop
         overview.AddChild(name);
 
         if (part == design.Root) CardText("Несёт оборудование. Груз и съёмные модули расходуют запас по массе.");
-        else if (part.Parent == null) CardText("Стоит отдельно. Масса узла не входит в массу машины.");
+        else if (part.Parent == null) CardText("Стоит отдельно. Входит в цену сборки, но не в массу машины.");
         else
         {
             string place = $"{WorkshopNames.Part(design, part.Parent)} / {WorkshopNames.Mount(design, part)}";

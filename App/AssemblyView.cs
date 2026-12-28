@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -20,9 +21,11 @@ public partial class AssemblyView : VBoxContainer
     private readonly TextureRect surface = new()
     {
         Name = "Projection", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-        SizeFlagsVertical = SizeFlags.ExpandFill, ClipContents = true, MouseFilter = MouseFilterEnum.Stop
+        SizeFlagsVertical = SizeFlags.ExpandFill, ClipContents = true, MouseFilter = MouseFilterEnum.Stop,
+        FocusMode = FocusModeEnum.All, AccessibilityName = "Модель сборки. Стрелки сдвигают вид."
     };
     private readonly Label angle = Caption(), hint = Caption();
+    private readonly HBoxContainer tools = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly Dictionary<string, MeshInstance3D> bodies = [];
     private readonly List<(Button Button, Service? Layer)> tabs = [];
     private bool fitting;
@@ -37,14 +40,7 @@ public partial class AssemblyView : VBoxContainer
     {
         CustomMinimumSize = new(425, 330);
         SizeFlagsHorizontal = SizeFlagsVertical = SizeFlags.ExpandFill;
-        var tools = new HBoxContainer();
-        AddChild(tools);
-        Tool(tools, "‹", () => Turn(-1));
-        tools.AddChild(angle);
-        Tool(tools, "›", () => Turn(1));
-        Tool(tools, "−", () => Zoom(1.25f));
-        Tool(tools, "+", () => Zoom(.8f));
-        Tool(tools, "Вписать", Fit);
+        AddThemeConstantOverride("separation", 6);
         AddChild(surface);
         surface.AddChild(world);
         world.AddChild(camera);
@@ -52,7 +48,30 @@ public partial class AssemblyView : VBoxContainer
         surface.Resized += Resize;
         surface.GuiInput += InputOnView;
         surface.Draw += DrawOverlay;
+        surface.FocusEntered += surface.QueueRedraw;
+        surface.FocusExited += CancelDrag;
         LightStudio();
+
+        // Share the two margins reserved by Fit with the selected and secondary captions.
+        surface.AddChild(tools);
+        tools.SetAnchorsPreset(LayoutPreset.TopRight);
+        tools.Position = new(surface.Size.X - 312, 7);
+        tools.Size = new(304, 30);
+        Tool("‹", "Предыдущий ракурс", () => Turn(-1));
+        tools.AddChild(angle);
+        Tool("›", "Следующий ракурс", () => Turn(1));
+        Tool("−", "Отдалить", () => Zoom(1.25f));
+        Tool("+", "Приблизить", () => Zoom(.8f));
+        Tool("Вписать", "Показать всю сборку", Fit);
+
+        surface.AddChild(hint);
+        hint.SetAnchorsPreset(LayoutPreset.BottomWide);
+        hint.OffsetTop = -40;
+        hint.OffsetBottom = -2;
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hint.MaxLinesVisible = 2;
+        hint.ClipText = true;
+        hint.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         var layers = new HBoxContainer();
         AddChild(layers);
@@ -61,17 +80,17 @@ public partial class AssemblyView : VBoxContainer
             { ("Сборка", null), ("Крепления", Service.Mount), ("Питание", Service.Power),
               ("Данные", Service.Data), ("Управление", Service.Control) })
         {
-            var button = Tool(layers, name, () => ShowLayer(service));
-            tabs.Add((button, service));
+            var button = A.ActionButton(name, () => ShowLayer(service), AtlasAction.Choice);
+            button.AccessibilityName = name;
+            button.CustomMinimumSize = new(0, 39);
+            button.AddThemeFontSizeOverride("font_size", 14);
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.ToggleMode = true;
             button.ButtonGroup = group;
-            button.ButtonPressed = service == layer;
+            layers.AddChild(button);
+            tabs.Add((button, service));
         }
-        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        hint.CustomMinimumSize = new(0, 40);
-        hint.MaxLinesVisible = 2;
-        AddChild(hint);
+        MarkLayer();
         Turn(0);
         if (draft != null) { Rebuild(); Fit(); Status(); }
     }
@@ -79,46 +98,43 @@ public partial class AssemblyView : VBoxContainer
     public void ShowLayer(Service? service)
     {
         if (layer == service) return;
+        CancelDrag();
         layer = service;
         labelBounds.Clear();
-        foreach (var tab in tabs)
-            if (tab.Layer == layer) tab.Button.ButtonPressed = true;
+        MarkLayer();
         Status();
         surface.QueueRedraw();
         LayerChanged?.Invoke(layer);
     }
 
+    private void MarkLayer()
+    {
+        foreach (var (button, service) in tabs)
+        {
+            bool active = service == layer;
+            button.ButtonPressed = active;
+            button.Text = (active ? "✓ " : "") + button.AccessibilityName;
+            A.Paint(button, active ? AtlasAction.Selected : AtlasAction.Choice);
+        }
+    }
+
     private static Label Caption()
     {
-        var label = new Label { HorizontalAlignment = HorizontalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        label.AddThemeFontOverride("font", AtlasUi.Body);
-        label.AddThemeColorOverride("font_color", Ink);
-        label.AddThemeFontSizeOverride("font_size", 13);
+        var label = A.Text("", 13, Ink);
+        label.AddThemeColorOverride("font_outline_color", new Color("e4e5d8"));
+        label.AddThemeConstantOverride("outline_size", 3);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         return label;
     }
 
-    private static Button Tool(HBoxContainer row, string text, Action action)
+    private void Tool(string text, string description, Action action)
     {
-        var button = new Button { Text = text, CustomMinimumSize = new(32, 31) };
-        button.AddThemeFontOverride("font", AtlasUi.Bold);
+        var button = A.ActionButton(text, action, AtlasAction.Choice);
+        button.AccessibilityName = button.TooltipText = description;
+        button.CustomMinimumSize = new(text.Length == 1 ? 29 : 65, 30);
         button.AddThemeFontSizeOverride("font_size", text.Length == 1 ? 20 : 13);
-        button.AddThemeColorOverride("font_focus_color", Ink);
-        foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
-        {
-            bool active = state.Contains("pressed");
-            var style = new StyleBoxFlat
-            {
-                BgColor = active ? AtlasUi.Deep : state == "hover" ? new Color("dce8d9") : AtlasUi.Pale,
-                ContentMarginLeft = 6, ContentMarginRight = 6
-            };
-            style.SetCornerRadiusAll(4);
-            button.AddThemeStyleboxOverride(state, style);
-            button.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color",
-                active ? Colors.White : Ink);
-        }
-        button.Pressed += action;
-        row.AddChild(button);
-        return button;
+        tools.AddChild(button);
     }
 
     private void LightStudio()
@@ -174,7 +190,7 @@ public partial class AssemblyView : VBoxContainer
     {
         bool changed = draft != build;
         labelBounds.Clear();
-        if (preview && pressed != null) EndDrag();
+        if (pressed != null) EndDrag();
         draft = build;
         fitting = preview;
         selected = selectedId;
@@ -260,7 +276,7 @@ public partial class AssemblyView : VBoxContainer
         var bounds = new Aabb(points.First(), Vector3.Zero);
         foreach (var p in points) bounds = bounds.Expand(p);
         // Leave room above and below for labels without shrinking wide, low assemblies.
-        fittedSize = Mathf.Max(bounds.Size.Y * surface.Size.Y / Math.Max(1, surface.Size.Y - 72),
+        fittedSize = Mathf.Max(bounds.Size.Y * surface.Size.Y / Math.Max(1, surface.Size.Y - 84),
             1.09f * bounds.Size.X * surface.Size.Y / surface.Size.X);
         camera.Size = fittedSize;
         // Keep a similar number of cells at fit; zoom then magnifies the grid with the model.

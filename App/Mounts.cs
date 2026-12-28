@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -13,18 +14,50 @@ public partial class AssemblyView
 
     private void Status(string? message = null, bool error = false)
     {
+        hint.OffsetLeft = targets == null ? 124 : 8;
+        hint.OffsetRight = -hint.OffsetLeft;
         hint.Text = message ?? layer switch
         {
-            Service.Mount when fitting => "Примерка   ·   Заполненные точки заняты, свободные отмечены кольцом.",
-            Service.Mount => "Заполненные точки заняты. Перетащите модуль к свободной точке.",
-            Service.Power => "Питание  •  от источника к потребителю",
-            Service.Data => "Данные  •  от отправителя к получателю",
-            Service.Control => "Управление  •  от контроллера к устройству",
-            _ when fitting => "Примерка   ·   ПКМ — сдвиг   ·   Колесо — масштаб",
-            _ => "ЛКМ — перенос   ·   ПКМ — сдвиг   ·   Колесо — масштаб"
+            Service.Mount => "Кольцо — есть место · точка — занято",
+            Service.Power => Direction("Питание · источник → потребитель"),
+            Service.Data => Direction("Данные · отправитель → получатель"),
+            Service.Control => Direction("Команды · контроллер → устройство"),
+            _ when fitting => "Примерка · колесо меняет масштаб",
+            _ => "ЛКМ — перенос · ПКМ — сдвиг\nКолесо — масштаб"
         };
-        hint.TooltipText = hint.Text;
         hint.AddThemeColorOverride("font_color", error ? Red : Ink);
+        surface.TooltipText = error && targets == null ? message : "";
+    }
+
+    private IEnumerable<Connection> LocalLines() => design.Connections.Where(c =>
+        c.Service == layer && (c.From == selected || c.To == selected));
+
+    private string Peer(Connection c) => c.From == selected ? c.To : c.From;
+
+    // A short projected segment may not fit an arrowhead.
+    private string Direction(string legend)
+    {
+        if (design == null) return legend;
+        var lines = LocalLines().ToArray();
+        if (lines.Length == 0) return "Нет связей с выбранным узлом";
+        var first = lines[0];
+        if (lines.Any(c => Peer(c) != Peer(first))) return legend;
+        bool both = lines.Any(c => c.From != first.From);
+        string arrow = both ? "↔" : "→";
+        string text = $"{WorkshopNames.Part(design, first.From)} {arrow} {WorkshopNames.Part(design, first.To)}";
+        if (A.Body.GetStringSize(text, fontSize: 13).X <= hint.Size.X) return text;
+        if (both) return "Связь в обе стороны";
+        return selected == first.From ? "От выбранного узла" : "К выбранному узлу";
+    }
+
+    private void CancelDrag()
+    {
+        if (pressed != null)
+        {
+            EndDrag();
+            Status("Перенос отменён.");
+        }
+        surface.QueueRedraw();
     }
 
     private string? LabelAt(Vector2 pixel)
@@ -43,6 +76,24 @@ public partial class AssemblyView
 
     private void InputOnView(InputEvent e)
     {
+        if (e is InputEventKey { Pressed: true } key && surface.HasFocus())
+        {
+            if (key.Keycode == Key.Escape && pressed != null) CancelDrag();
+            else
+            {
+                Vector2 direction = key.Keycode switch
+                {
+                    Key.Left => Vector2.Left, Key.Right => Vector2.Right,
+                    Key.Up => Vector2.Up, Key.Down => Vector2.Down,
+                    _ => Vector2.Zero
+                };
+                if (direction == Vector2.Zero || pressed != null) return;
+                camera.Position -= ScreenDelta(direction * 24);
+                surface.QueueRedraw();
+            }
+            surface.AcceptEvent();
+            return;
+        }
         if (e is InputEventMouseMotion motion)
         {
             LabelCursor(motion.Position);
@@ -51,7 +102,7 @@ public partial class AssemblyView
                 if (targets != null || start.DistanceTo(motion.Position) > 5)
                     Preview(motion.Position);
             }
-            else if ((motion.ButtonMask & (MouseButtonMask.Right | MouseButtonMask.Middle)) != 0)
+            else if (pressed == null && (motion.ButtonMask & (MouseButtonMask.Right | MouseButtonMask.Middle)) != 0)
             {
                 camera.Position -= ScreenDelta(motion.Relative);
                 surface.QueueRedraw();
@@ -150,9 +201,9 @@ public partial class AssemblyView
             ? Pose(candidate.PoseOf(part.Id)) * Pose(design.PoseOf(part.Id)).Inverse()
             : new Transform3D(Basis.Identity, delta);
         foreach (var (node, original) in moving) node.Transform = shift * original;
-        if (slot == null) Status("Знак «+» означает доступное крепление. Наведите на «−», чтобы узнать причину отказа.");
+        if (slot == null) Status("«+» — можно примерить. Наведите на «−», чтобы узнать причину отказа. Esc — отмена.");
         else if (slot.Preview == null) Status(slot.Reason, true);
-        else Status($"Установить на «{slot.Name}»");
+        else Status($"Отпустите, чтобы примерить на «{slot.Name}»");
         surface.QueueRedraw();
     }
 
@@ -199,19 +250,35 @@ public partial class AssemblyView
             {
                 var occupants = design.Parts.Where(p => p.Parent == part.Id && p.Mount == port.Id).ToArray();
                 foreach (var child in occupants)
-                    Link(bodies[part.Id], camera.UnprojectPosition(bodies[child.Id].Position), Teal);
+                    Link(Target(part.Id), Target(child.Id), Teal, part.Id == selected || child.Id == selected);
                 Dot(pixel, Teal, occupants.Length >= port.Slots, 6);
             }
         }
-        else if (layer != null)
-        {
-            Color color = new(layer == Service.Power ? "b5690b" : layer == Service.Data ? "0068aa" : "75439f");
-            foreach (var c in design.Connections)
-                if (c.Service == layer) Link(bodies[c.From], camera.UnprojectPosition(bodies[c.To].Position), color);
-        }
+        else if (layer != null) DrawConnections();
         else DrawCables();
         if (targets == null) DrawLabels();
+        if (surface.HasFocus(true))
+            surface.DrawRect(new Rect2(Vector2.One, surface.Size - Vector2.One * 2), new Color("ad5200"), false, 2);
         LabelCursor(surface.GetLocalMousePosition());
+    }
+
+    private Vector2 Target(string id)
+    {
+        var body = bodies[id];
+        return camera.UnprojectPosition(body.Transform * body.GetAabb().GetCenter());
+    }
+
+    private void DrawConnections()
+    {
+        Color color = new(layer == Service.Power ? "a75100" : layer == Service.Data ? "0068aa" : "75439f");
+        var edges = design.Connections.Where(c => c.Service == layer).Select(c => (c.From, c.To)).ToHashSet();
+        // Each endpoint pair has one projected line. Preserve both arrowheads for return traffic.
+        foreach (var (from, to) in edges.OrderBy(e => e.From == selected || e.To == selected))
+        {
+            bool both = edges.Contains((to, from));
+            if (both && string.CompareOrdinal(from, to) > 0) continue;
+            Link(Target(from), Target(to), color, from == selected || to == selected, both);
+        }
     }
 
     // Show a physical line once, even when it carries both directions or several services.
@@ -234,23 +301,22 @@ public partial class AssemblyView
 
     private void DrawLabels()
     {
-        if (!bodies.ContainsKey(selected) || surface.Size.X < 180 || surface.Size.Y < 96) return;
+        if (!bodies.ContainsKey(selected) || tools.Position.X < 60 || surface.Size.Y < 96) return;
         var visible = new Rect2(Vector2.Zero, surface.Size);
-        Vector2 Target(string id)
-        {
-            var body = bodies[id];
-            return camera.UnprojectPosition(body.Transform * body.GetAabb().GetCenter());
-        }
         void Tag(string id, bool primary, bool left)
         {
             var point = Target(id);
             if (!visible.HasPoint(point)) return;
             var text = WorkshopNames.Part(design, id);
-            if (primary) text += $" · {design.Get(id).Profile.MassKg:0.##} кг";
+            if (primary)
+            {
+                double mass = design.Get(id).Profile.MassKg;
+                text += " · " + mass.ToString(mass is < .01 or >= 10000 ? "g3" : "0.##") + " кг";
+            }
             const int fontSize = 13;
             var font = primary ? AtlasUi.Bold : AtlasUi.Body;
             var length = font.GetStringSize(text, fontSize: fontSize).X + 20;
-            float width = Math.Min(length, surface.Size.X * (primary ? .69f : .43f));
+            float width = Math.Min(length, primary ? tools.Position.X - 20 : 108);
             float x = left ? 12 : surface.Size.X - width - 12;
             float y = primary ? 9 : surface.Size.Y - 36;
             var box = new Rect2(x, y, width, 27);
@@ -262,27 +328,27 @@ public partial class AssemblyView
             Vector2[] line = [point, elbow, end];
             surface.DrawPolyline(line, AtlasUi.White, 3, true);
             surface.DrawPolyline(line, stroke, 1.5f, true);
-            Dot(point, stroke, true, primary ? 4 : 3);
+            Dot(point, stroke, true, primary ? 5 : 3);
             surface.DrawRect(box, fill);
             surface.DrawRect(box, stroke, false, 1);
-            surface.DrawString(font, box.Position + new Vector2(7, 18), text, HorizontalAlignment.Center,
-                width - 14, fontSize, primary && !fitting ? AtlasUi.White : Ink);
+            using var lineText = new TextLine
+            {
+                Width = width - 14, Alignment = HorizontalAlignment.Center,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            };
+            lineText.AddString(text, font, fontSize);
+            lineText.Draw(surface.GetCanvasItem(), box.Position + new Vector2(7, 5), primary && !fitting ? A.White : Ink);
         }
 
-        if (layer == null)
-        {
-            var labels = design.Parts
-                .Where(p => p.Id != selected && p.Profile.Kind is PartKind.Camera or PartKind.Battery)
-                .Select(p => p.Id)
-                .Where(id => visible.HasPoint(Target(id)))
-                .OrderBy(id => Target(id).X)
-                .ToArray();
-            if (labels.Length > 0)
-                Tag(labels[0], false, labels.Length > 1 || Target(labels[0]).X < surface.Size.X / 2);
-            if (labels.Length > 1)
-                Tag(labels[^1], false, false);
-        }
-        Tag(selected, true, Target(selected).X < surface.Size.X / 2);
+        var peers = layer == null
+            ? design.Parts.Where(p => p.Profile.Kind is PartKind.Camera or PartKind.Battery).Select(p => p.Id)
+            : LocalLines().Select(Peer).Distinct();
+        var labels = peers.Where(id => id != selected && visible.HasPoint(Target(id))).OrderBy(id => Target(id).X).ToArray();
+        if (labels.Length > 0)
+            Tag(labels[0], false, labels.Length > 1 || Target(labels[0]).X < surface.Size.X / 2);
+        if (labels.Length > 1)
+            Tag(labels[^1], false, false);
+        Tag(selected, true, true);
     }
 
     private void Dot(Vector2 at, Color color, bool solid, float radius)
@@ -291,17 +357,25 @@ public partial class AssemblyView
         surface.DrawCircle(at, radius, color, solid, solid ? -1 : 2, true);
     }
 
-    private void Link(Node3D from, Vector2 end, Color color)
+    private void Link(Vector2 begin, Vector2 end, Color color, bool active, bool both = false)
     {
-        Vector2 begin = camera.UnprojectPosition(from.Position);
-        Vector2 dir = begin.DirectionTo(end);
-        Vector2 tip = end - dir * 7;
-        Vector2 side = dir.Orthogonal() * 5;
-        surface.DrawLine(begin, end, Colors.White, 5, true);
-        surface.DrawLine(begin, end, color, 2, true);
-        if (begin.DistanceTo(end) > 24)
-            surface.DrawColoredPolygon([tip, tip - dir * 10 + side, tip - dir * 10 - side], color);
-        Dot(begin, color, true, 4);
-        Dot(end, color, true, 4);
+        var ink = active ? color : color.Lerp(A.Muted, .68f);
+        surface.DrawLine(begin, end, A.White, active ? 6 : 3, true);
+        surface.DrawLine(begin, end, ink, active ? 3 : 1.5f, true);
+        if (layer != Service.Mount && begin.DistanceTo(end) > (both ? 36 : 20))
+        {
+            void Arrow(Vector2 a, Vector2 b)
+            {
+                Vector2 dir = a.DirectionTo(b);
+                Vector2 tip = b - dir * 8;
+                Vector2 side = dir.Orthogonal() * (active ? 6 : 4);
+                Vector2 tail = tip - dir * (active ? 10 : 7);
+                surface.DrawColoredPolygon([tip, tail + side, tail - side], ink);
+            }
+            Arrow(begin, end);
+            if (both) Arrow(end, begin);
+        }
+        Dot(begin, ink, true, active ? 4 : 3);
+        Dot(end, ink, true, active ? 4 : 3);
     }
 }

@@ -10,15 +10,24 @@ public partial class Workshop
         var terminals = scenario.Terminals.Where(t => t.Station?.Side == Side || fleet.Contains(t.Vehicle))
             .Select(t => t.Id).ToHashSet();
         var links = scenario.Links.Where(l => l.Line == null && terminals.Contains(l.From)).ToArray();
-        if (links.Length == 0) { Note("У стороны нет явно заданных беспроводных каналов."); return; }
+        if (links.Length == 0)
+        {
+            Note("У стороны нет явно заданных беспроводных каналов.");
+            form.AddChild(Act("Настроить сеть связи", OpenNetwork));
+            return;
+        }
         provisionRow = Math.Min(provisionRow, links.Length - 1);
-        Labeled("Канал связи", Navigate("ServiceLink", links.Select(l => l.Id +
+        Labeled("Канал связи", Navigate("ServiceLink", links.Select(l => $"{l.From} → {l.To} · {l.Id}" +
             (scenario.Networks.Any(n => n.Link == l.Id) ? " · есть окно" : "")), provisionRow, i => provisionRow = i));
-        var link = links[provisionRow].Id;
+        WindowFields(links[provisionRow].Id);
+    }
+
+    private void WindowFields(string link)
+    {
         var current = scenario.Networks.FirstOrDefault(n => n.Link == link);
         var open = Entry("Открытие, с от начала", Seconds(current?.OpenUs ?? 0));
         var close = Entry("Закрытие, с от начала", Seconds(current?.CloseUs ?? scenario.DurationUs));
-        Note("Вне окна связь по этому направлению недоступна. Внутри окна действуют ограничения канала и оборудования.");
+        Note("Вне окна связь по этому направлению недоступна. Внутри окна действуют перерывы направления и ограничения оборудования.");
         if (current != null)
             form.AddChild(Act("Снять ограничение по времени", () =>
                 UpdatePlan(scenario with { Networks = scenario.Networks.Where(n => n != current).ToArray() })));

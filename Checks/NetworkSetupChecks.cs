@@ -37,6 +37,7 @@ static class NetworkSetupChecks
         var network = pass.ExplicitNetwork(catalog.Builds);
         TerminalsAndStock(network, catalog);
         Channels(network, catalog);
+        Interruptions(network, catalog);
         var kit = catalog.Builds[0].StandaloneRelay(kit: true);
         var remote = pass with { Vehicles = [pass.Vehicles[0] with { BuildId = kit.Id, Version = kit.Version }, pass.Vehicles[1]] };
         var expanded = remote.ExplicitNetwork([kit, .. catalog.Builds]);
@@ -132,5 +133,24 @@ static class NetworkSetupChecks
             "Only a relay completes the route. Routing grants no permissions.");
         Check.That(!via.RemoveLink(up).RemoveLink(last).RemoveResource(resource).Resources.Contains(resource),
             "Free the shared channel after the final user detaches.");
+    }
+
+    private static void Interruptions(Scenario plan, Catalog catalog)
+    {
+        var a = plan.Actors[0];
+        var link = plan.Links.Single(l => l.From == a.Actor);
+        var timed = plan with
+        {
+            Networks = [new(link.Id, 0, 5_000_000)],
+            Outages = [new(link.Id, 1_000_000, 2_000_000), new(link.Id, 3_000_000, 4_000_000)]
+        };
+        using var episode = Episode.Load(Scenario.Write(catalog.ForScenario(timed)), Scenario.Write(timed));
+        for (int second = 0; second <= 5; second++)
+        {
+            if (second > 0) episode.Advance(1);
+            Check.That(episode.NowUs == second * 1_000_000L && episode.Connection(a.Vehicle, a.Actor) &&
+                episode.Connection(a.Actor, a.Vehicle) == (second is 0 or 2 or 4),
+                $"Only the command channel follows its outages and final window closure at {second}s.");
+        }
     }
 }

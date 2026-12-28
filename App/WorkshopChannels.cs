@@ -5,6 +5,7 @@ namespace Nrtk;
 public partial class Workshop
 {
     private string? resourceId, channelId;
+    private int channelMode, outageIndex;
 
     private void TransmissionResources()
     {
@@ -46,9 +47,23 @@ public partial class Workshop
         var current = links.FirstOrDefault(l => l.Id == channelId) ?? (channelId == "" ? null : links.FirstOrDefault());
         Labeled("Направление", Navigate("Channel",
             [.. links.Select(l => $"{l.From} → {l.To} · {l.Id}"), "+ Новое направление"],
-            current == null ? links.Length : Array.IndexOf(links, current), i => channelId = i == links.Length ? "" : links[i].Id));
+            current == null ? links.Length : Array.IndexOf(links, current), i =>
+            {
+                channelId = i == links.Length ? "" : links[i].Id;
+                channelMode = outageIndex = 0;
+            }));
         if (current != null)
+        {
+            var outages = scenario.Outages.Where(o => o.Link == current.Id).ToArray();
+            var modes = new List<string> { "Соединение", $"Перерывы · {outages.Length}" };
+            if (current.Line == null)
+                modes.Add(scenario.Networks.Any(n => n.Link == current.Id) ? "Окно внешней сети · задано" : "Окно внешней сети");
+            if (channelMode >= modes.Count) channelMode = 0;
+            Labeled("Настройки", Navigate("ChannelMode", modes, channelMode, i => channelMode = i));
+            if (channelMode == 1) { OutageForm(current.Id, outages); return; }
+            if (channelMode == 2) { WindowFields(current.Id); return; }
             form.AddChild(Act("Удалить направление", () => UpdatePlan(scenario.RemoveLink(current))));
+        }
         Note("Соедините два терминала в одном направлении. Обратное направление для ответов и подтверждений создаётся отдельно.");
         var name = current == null ? Entry("Имя направления", "") : null;
         int Index(string? id, int fallback) => id == null ? fallback : Array.FindIndex(ports, t => t.Id == id);
@@ -128,6 +143,34 @@ public partial class Workshop
             var next = scenario.PutLink(current, link, ready);
             channelId = id;
             UpdatePlan(next);
+        };
+    }
+
+    private void OutageForm(string link, LinkOutage[] outages)
+    {
+        outageIndex = Math.Min(outageIndex, outages.Length);
+        Labeled("Перерыв", Navigate("LinkOutage",
+            [.. outages.Select(o => $"{Seconds(o.FromUs)} – {Seconds(o.UntilUs)} с"), "+ Новый перерыв"],
+            outageIndex, i => outageIndex = i));
+        var current = outages.ElementAtOrDefault(outageIndex);
+        var start = Entry("Начало, с от старта", Seconds(current?.FromUs ?? 0));
+        var end = Entry("Конец, с от старта", current == null ? "" : Seconds(current.UntilUs));
+        Note("Перерыв отключает только это направление. С момента окончания оно доступно, если позволяют окно сети, другие перерывы и состояние техники.");
+        if (current != null)
+            form.AddChild(Act("Удалить перерыв", () => UpdatePlan(scenario with
+            {
+                Outages = [.. scenario.Outages.Where(o => !ReferenceEquals(o, current))]
+            })));
+        readPlan = () =>
+        {
+            var next = new LinkOutage(link, Micros(start, "Начало"), Micros(end, "Конец"));
+            if (next.FromUs < 0 || next.UntilUs <= next.FromUs)
+                throw new InvalidDataException("Начало перерыва от 0 с, конец позже начала.");
+            UpdatePlan(scenario with
+            {
+                Outages = current == null ? [.. scenario.Outages, next] :
+                    [.. scenario.Outages.Select(o => ReferenceEquals(o, current) ? next : o)]
+            });
         };
     }
 }

@@ -82,14 +82,13 @@ public partial class Battle
         roles.TextOverrunBehavior = units.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         SetupDesk();
         PopulateRoles();
-        nodes = MakeButton("Узлы и диагностика", 742, 485, 398, 40, () => ShowNodes());
+        nodes = MakeButton("", 742, 485, 398, 40, () => ShowNodes());
         Paint(nodes, Teal, Colors.White);
         instructions = MakeButton("Вводные", 742, 485, 398, 40, ShowBriefing);
         instructions.Name = "Instructions";
         instructions.ClipText = true;
         Paint(instructions, Teal, Colors.White);
         instructions.TooltipText = "Задачи, назначения, устав и указание выбранному актору · Пауза";
-        nodes.TooltipText = "Оборудование выбранной машины · Пауза";
         MapControls();
         filter = MakeButton("Все", 1028, 537, 112, 32, () =>
         {
@@ -388,6 +387,11 @@ public partial class Battle
 
     private void UpdatePlay()
     {
+        bool running = !episode.Paused && !episode.Finished;
+        nodes.Text = running ? "Узлы и диагностика · бой останется на паузе" : "Узлы и диагностика";
+        nodes.TooltipText = running
+            ? "Открытие диагностики поставит бой на паузу. Вернувшись к карте, нажмите «Продолжить»."
+            : "Оборудование выбранной машины";
         play.Text = episode.Finished ? "Ещё раз" : NeedsProgram ? "Подключить" :
             episode.Cycle.TechnicalPause ? "Восстановить" : !episode.Paused ? "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";

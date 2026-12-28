@@ -158,7 +158,48 @@ public partial class Workshop
             : "В бою вы даёте указания участникам своей стороны. Каждый действует по своим сведениям и полномочиям.",
             256, 633, 528, 50);
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        if (scenario.PlayerSide is { } player) SupplyHint(help, player);
+        if (scenario.PlayerSide is { } player)
+        {
+            if (!DriveHandoverHint(help, player)) SupplyHint(help, player);
+        }
+        else if (scenario.Personnel().Length > 0)
+        {
+            help.Text = "Занятость и утомление людей — в «Резерве» (R).\nПрокрутите правую колонку до раздела «Люди».";
+            help.TooltipText += "\n" + help.Text;
+        }
+    }
+
+    private bool DriveHandoverHint(Label help, string player)
+    {
+        foreach (var grant in scenario.Permissions.Where(p => p.Allowed &&
+            p.Key is { Kind: PermissionKind.ManageFunction, Function: FunctionKind.Drive }))
+        {
+            var id = grant.Key.Endpoint;
+            var manager = grant.Key.Actor;
+            if (!scenario.Actors.Any(a => a.Side == player && a.Actor == manager && a.Program == ProgramSpec.Reference) ||
+                InStaffReserve(manager)) continue;
+            var vehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == player && v.Vehicle == id);
+            if (vehicle == null || InReserve(vehicle) || PinnedBuild(vehicle)?.Design.Owner(FunctionKind.Drive) == null) continue;
+            var holder = scenario.Functions.FirstOrDefault(f => f.Vehicle == id && f.Function == FunctionKind.Drive)?.Actor;
+            if (holder == null) continue;
+            var candidate = scenario.Actors.FirstOrDefault(a => a.Side == player && a.Actor != holder &&
+                !InStaffReserve(a.Actor) && !scenario.People.Any(p => p.Id == a.Actor && !p.Operator) &&
+                scenario.Permissions.Any(p => p.Allowed &&
+                    p.Key == new PermissionKey(a.Actor, PermissionKind.Candidate, id, FunctionKind.Drive)));
+            if (candidate == null || id.Contains('/') || (id + candidate.Actor).IndexOfAny([';', '\n', '\r']) >= 0) continue;
+
+            var route = $"«Чьи сведения» → «{manager}» → «Дать указание».";
+            var example = $"Запрос смены · «Передай движение {id} / {candidate.Actor}».";
+            help.TooltipText = $"{route}\n{example}\nНа старте движением управляет «{holder}». " +
+                $"При участии человека подготовка займёт {Seconds(scenario.HandoverUs)} с после приёма запроса.\n{help.Text}";
+            if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
+                route = "Смена управляющего движением · имя в подсказке.";
+            if (A.Body.GetStringSize(example, fontSize: 15).X > help.Size.X)
+                example = "Наведите курсор, чтобы увидеть указание целиком.";
+            help.Text = $"{route}\n{example}";
+            return true;
+        }
+        return false;
     }
 
     private void SupplyHint(Label help, string player)
@@ -173,11 +214,14 @@ public partial class Workshop
         if (supplier == null) return;
 
         var route = $"В бою выберите «Чьи сведения» → «{supplier.Actor}» → «Резерв».";
+        int scheduled = scenario.Deliveries.Count(d => d.Author == supplier.Actor &&
+            d.Order.Warehouse == warehouse && !d.Order.Cancel);
         var work = scenario.WorkOrders.FirstOrDefault(w => w.Kind == WorkKind.Replace &&
             scenario.Vehicles.Any(v => v.Side == player && v.Vehicle == w.Vehicle) &&
             scenario.Stock.Any(i => i.Id == w.Item && CanIssue(supplier.Actor, i)));
         const string general = "В «Резерве» оформляют заявки на снабжение. Цель боя выше.";
-        var detail = work == null ? general : $"План замены · «{work.Item}» → «{work.Vehicle}». Цель боя выше.";
+        var detail = scheduled > 0 ? $"Заявок в расписании — {scheduled}. Сверьте номер и свободный остаток."
+            : work == null ? general : $"Замена по заявке · «{work.Item}» → «{work.Vehicle}». Цель боя выше.";
         help.TooltipText = $"{route}\n{detail}\n{help.Text}";
         if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
             route = "В бою «Чьи сведения» → снабженец → «Резерв».";

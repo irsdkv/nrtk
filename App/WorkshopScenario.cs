@@ -28,7 +28,8 @@ public partial class Workshop
     private ColorRect planOverview = null!;
     private VBoxContainer form = null!, menu = null!;
     private ScrollContainer body = null!;
-    private Button back = null!;
+    private Button back = null!, openPlan = null!;
+    private Label editorRole = null!;
     private OptionButton plans = null!;
     private Plan[] savedPlans = [];
     private string? currentName;
@@ -46,7 +47,7 @@ public partial class Workshop
 
         planEditor = new() { Name = "PlanEditor", Size = new(1160, 760), Visible = false };
         planOverview = new() { Name = "Overview", Size = new(1160, 760), Color = AtlasUi.Paper };
-        filing = new() { Size = new(638, 36) };
+        filing = new() { Position = new(341, 88), Size = new(638, 36) };
         setup.AddChild(planEditor);
         setup.AddChild(planOverview);
         setup.AddChild(filing);
@@ -58,7 +59,19 @@ public partial class Workshop
             return c;
         }
 
-        Put(Text("Новый бой", 22, Colors.White, true), 22, 14, 152, 44);
+        Put(A.Text("Подготовка", 21, A.White, true), 24, 0, 140, 64);
+        Put(new ColorRect { Color = new("59706a") }, 168, 20, 1, 24);
+        editorRole = Put(A.Text("", 16, A.White), 192, 0, 730, 64);
+        editorRole.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var launch = Put(Act("Открыть на паузе", StartPlan), 942, 12, 194, 40);
+        A.Paint(launch, A.White, A.Ink);
+        launch.AddThemeFontOverride("font", A.Bold);
+        launch.AddThemeFontSizeOverride("font_size", 15);
+
+        Put(new ColorRect { Color = A.Paper }, 0, 64, 1160, 696);
+        Put(A.Heading("Все настройки"), 24, 71, 307, 44);
+        Put(A.Text("СЦЕНАРИИ", 14, A.Muted, true), 24, 121, 248, 23);
+        Put(A.Text("Имя для сохранения", 14, A.Muted), 342, 64, 245, 24);
         planName = AtlasUi.Place(filing, Field(""), 0, 0, 245, 36);
         planName.Name = "ScenarioName";
         planName.PlaceholderText = "Имя сценария";
@@ -75,33 +88,44 @@ public partial class Workshop
         FileAction("Сохранить", () => SavePlan(false), 258, 116, "Сохранить сценарий под указанным именем");
         FileAction("Копия", () => SavePlan(true), 383, 85, "Сохранить отдельный сценарий с новым именем");
         back = FileAction("Отменить правку", Undo, 477, 161, "Вернуть предыдущие настройки или сценарий");
-        Put(Act("← Обзор", ShowPlanOverview), 827, 19, 99, 36);
-        Put(Act("Открыть на паузе", StartPlan, Mint), 942, 19, 196, 36);
+        var overview = Put(Act("← Обзор", ShowPlanOverview), 1004, 88, 134, 36);
+        overview.TooltipText = "К обзору сценария · Esc";
+        overview.AddThemeFontOverride("font", A.Bold);
+        overview.AddThemeFontSizeOverride("font_size", 15);
 
-        Put(new ColorRect { Color = Paper }, 0, 74, 1160, 686);
-        Put(new ColorRect { Color = Pale }, 0, 690, 1160, 70);
+        Put(new ColorRect { Color = A.Rule }, 286, 151, 1, 523);
+        Put(new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         status = AtlasUi.Place(setup, new RichTextLabel { Name = "PlanStatus", SelectionEnabled = true },
             22, 702, 798, 52);
         status.AddThemeFontOverride("normal_font", AtlasUi.Bold);
         status.AddThemeFontSizeOverride("normal_font_size", 15);
-        submit = Put(Act("Применить", () => readPlan!(), Teal, true), 842, 706, 144, 38);
-        reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
-            996, 706, 142, 38);
-        Put(Text("СЦЕНАРИИ", 14, Muted, true), 22, 94, 242, 22);
-        plans = Put(Choice([]), 22, 125, 242, 36);
+        plans = Put(Choice([]), 24, 151, 248, 36);
         plans.Name = "PresetChoice";
+        plans.AccessibilityName = "Готовые и сохранённые сценарии";
         plans.MouseEntered += () => plans.TooltipText = plans.Text;
-        Put(Act("Открыть выбранный", OpenPlan), 22, 169, 242, 36);
-        Put(Act("Вернуть автосохранение", RestorePlan), 22, 214, 242, 36);
-        menu = Put(new VBoxContainer(), 22, 267, 242, 408);
-        menu.AddThemeConstantOverride("separation", 4);
+        openPlan = Put(Act("Открыть", OpenPlan), 24, 192, 87, 35);
+        openPlan.TooltipText = "Открыть выбранный сценарий. «Отменить правку» вернёт текущий.";
+        plans.ItemSelected += _ => openPlan.Disabled = false;
+        var restore = Put(Act("Вернуть черновик", RestorePlan), 117, 192, 155, 35);
+        restore.TooltipText = "Открыть последнее автосохранение, если оно есть.";
+        A.Paint(restore, AtlasAction.Link);
+        menu = Put(new VBoxContainer(), 24, 237, 248, 441);
+        menu.AddThemeConstantOverride("separation", 2);
         body = Put(new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
-        }, 296, 94, 842, 580);
+        }, 302, 151, 834, 524);
         form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
+
+        submit = Put(Act("Применить", () => readPlan!(), edit: true), 842, 706, 144, 38);
+        reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
+            996, 706, 142, 38);
+        submit.AddThemeFontSizeOverride("font_size", 16);
+        submit.AddThemeFontOverride("font", A.Bold);
+        A.Paint(submit, AtlasAction.Primary);
+        A.Paint(reset, AtlasAction.Link);
 
         string? fileError = null;
         try { savedPlans = ReadPlans(); }
@@ -124,6 +148,7 @@ public partial class Workshop
         foreach (var p in Presets) plans.AddItem(p.Name);
         for (int i = 0; i < savedPlans.Length; i++) plans.AddItem($"{i + 1} · {savedPlans[i].Name}");
         plans.Select(index);
+        openPlan.Disabled = false;
     }
 
     private Plan Preset(int index, string? map, string? player)
@@ -178,9 +203,17 @@ public partial class Workshop
         planName.Text = plan.Name;
         int savedIndex = Array.IndexOf(savedPlans, plan);
         currentName = savedIndex < 0 ? null : plan.Name;
-        plans.Select(savedIndex < 0 ? Array.FindIndex(Presets, p => p.Name == plan.Name) : Presets.Length + savedIndex);
+        SelectPlanSource(savedIndex);
         RefreshPlan();
         Alert("Перед заменой другого черновика попросим подтверждение. При открытии боя проверим совместимость техники и программ.");
+    }
+
+    private void SelectPlanSource(int savedIndex)
+    {
+        int index = savedIndex < 0 ? Array.FindIndex(Presets, p => p.Name == planName.Text) : Presets.Length + savedIndex;
+        plans.Select(index);
+        openPlan.Disabled = index < 0;
+        if (index < 0) plans.Text = "Выберите сценарий…";
     }
 
     private void SavePlan(bool copy)
@@ -229,6 +262,7 @@ public partial class Workshop
         if (focus == null) RestoreRestSelection(previous.Data);
         scenario = previous.Data;
         planName.Text = previous.Name;
+        if (switched) SelectPlanSource(Array.FindIndex(savedPlans, p => p.Name == currentName));
         if (focus is { } previousFocus)
         {
             SelectSide(previousFocus.Side, previousFocus.Vehicle);
@@ -328,7 +362,8 @@ public partial class Workshop
         readPlan = null;
         submit.Visible = reset.Visible = false;
         planOverview.Visible = !planEditor.Visible;
-        filing.Position = planEditor.Visible ? new(180, 19) : new(341, 88);
+        editorRole.Text = $"Ваша роль в бою   ·   {scenario.PlayerSide ?? "Исследователь"}" +
+            (sessionReturn != null ? "       /       Изменения относятся к новому бою" : "");
         planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);
         planName.AddThemeFontSizeOverride("font_size", planEditor.Visible ? 15 : 30);
         planName.Position = planEditor.Visible ? Vector2.Zero : new(-317, -11);
@@ -339,27 +374,23 @@ public partial class Workshop
 
     private void VersionList()
     {
-        var row = Row();
-        var map = Choice(Maps.Select(id => new Terrain(id).Name));
+        var map = Labeled("Карта", Choice(Maps.Select(id => new Terrain(id).Name)));
         map.Name = "MapChoice";
         map.Select(Array.IndexOf(Maps, scenario.Map));
         map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
         var sides = scenario.Goals.Select(g => g.Side).ToArray();
-        var player = Choice(["Исследователь", .. sides.Select(s => $"Игра за «{s}»")]);
+        var player = Labeled("Ваша роль в бою", Choice(["Исследователь", .. sides.Select(s => $"Игра за «{s}»")]));
         player.Name = "PlayerSide";
         player.Select(Array.IndexOf(sides, scenario.PlayerSide) + 1);
         player.ItemSelected += i => UpdatePlan(scenario with { PlayerSide = i == 0 ? null : sides[i - 1] });
-        var mode = Choice(["Интерактивная игра", "Сравнение"]);
+        var mode = Labeled("Режим", Choice(["Интерактивная игра", "Сравнение"]));
         mode.Name = "DecisionMode";
         mode.Select((int)scenario.Mode);
         mode.ItemSelected += i => UpdatePlan(scenario with { Mode = (DecisionMode)i });
-        foreach (var control in new[] { map, player, mode })
-        {
-            control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(control);
-        }
-        Note("У игрока доступны акторы выбранной стороны. В сравнении опоздание программы ставит бой на техническую паузу.");
-        row = Row();
+        Note("Карта, роль и режим меняются сразу. Слева выберите, какую сторону настроить. Это не меняет вашу роль в бою.");
+        Note((scenario.PlayerSide == null ? "Исследователю видны обе стороны." : "В бою вы даёте указания участникам своей стороны.") +
+            " В режиме сравнения опоздание программы ставит бой на техническую паузу.");
+        var row = Row();
         var caption = Text("СТОРОНА  /  МАШИНА", 14, Muted, true);
         caption.CustomMinimumSize = new(394, 22);
         row.AddChild(caption);
@@ -371,8 +402,7 @@ public partial class Workshop
             row = Row();
             var label = Text($"{v.Side}  /  {v.Vehicle}", 16, Teal, true);
             label.CustomMinimumSize = new(394, 35);
-            label.ClipText = true;
-            label.TooltipText = label.Text;
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(label);
             var pick = BuildPicker($"Version{number++}", v);
             pick.SizeFlagsHorizontal = SizeFlags.ExpandFill;

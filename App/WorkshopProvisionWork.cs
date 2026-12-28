@@ -18,7 +18,7 @@ public partial class Workshop
         var location = SelectField("Где работает техник", ["Вне карты", .. Fleet], Array.IndexOf(Fleet, current?.Vehicle) + 1);
         Note("На каждую работу нужен свободный техник в выбранном месте. Квалификация и место работы задаются в «Люди и смены».");
         if (current != null)
-            form.AddChild(Act("Удалить мастерскую", () =>
+            form.AddChild(Removal("Удалить мастерскую", () =>
             {
                 if (scenario.WorkOrders.Any(w => w.Site == current.Id))
                     throw new InvalidDataException("Сначала перенесите или удалите работы этой мастерской.");
@@ -136,7 +136,7 @@ public partial class Workshop
         vehicle.ItemSelected += _ => Choices();
         kind.ItemSelected += _ => Choices();
         Note("Работа без поставки ставится в очередь при старте. Для работы с поставкой нужна заявка по расписанию или в бою. Утомление и ночь увеличивают время.");
-        if (current != null) form.AddChild(Act("Удалить работу", () =>
+        if (current != null) form.AddChild(Removal("Удалить работу", () =>
             UpdatePlan(scenario with { WorkOrders = scenario.WorkOrders.Where(w => w != current).ToArray() })));
         readPlan = () =>
         {

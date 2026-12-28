@@ -25,7 +25,7 @@ public partial class Workshop
         var speed = Entry("Предел, Б/с", (current?.BytesPerSecond ?? 1024).ToString());
         if (current != null)
         {
-            form.AddChild(Act("Удалить ресурс", () => UpdatePlan(scenario.RemoveResource(current))));
+            form.AddChild(Removal("Удалить ресурс", () => UpdatePlan(scenario.RemoveResource(current))));
             var links = scenario.Links.Where(l => l.Resources.Contains(current.Id)).ToArray();
             if (links.Length == 0) Note("Свободен. Выберите его в «Направлениях».");
             foreach (var link in links)
@@ -68,7 +68,7 @@ public partial class Workshop
             Labeled("Настройки", Navigate("ChannelMode", modes, channelMode, i => channelMode = i));
             if (channelMode == 1) { OutageForm(current.Id, outages); return; }
             if (channelMode == 2) { WindowFields(current.Id); return; }
-            form.AddChild(Act("Удалить направление", () => UpdatePlan(scenario.RemoveLink(current))));
+            form.AddChild(Removal("Удалить направление", () => UpdatePlan(scenario.RemoveLink(current))));
         }
         Note("Соедините два терминала в одном направлении. Обратное направление для ответов и подтверждений создаётся отдельно.");
         var name = current == null ? Entry("Имя направления", "") : null;
@@ -163,7 +163,7 @@ public partial class Workshop
         var end = Entry("Конец, с от старта", current == null ? "" : Seconds(current.UntilUs));
         Note("Перерыв отключает только это направление. С момента окончания оно доступно, если позволяют окно сети, другие перерывы и состояние техники.");
         if (current != null)
-            form.AddChild(Act("Удалить перерыв", () => UpdatePlan(scenario with
+            form.AddChild(Removal("Удалить перерыв", () => UpdatePlan(scenario with
             {
                 Outages = [.. scenario.Outages.Where(o => !ReferenceEquals(o, current))]
             })));

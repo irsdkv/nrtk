@@ -57,7 +57,7 @@ public partial class Workshop
         var close = Entry("Конец приёма, с", current?.CloseUs is long end ? Seconds(end) : "");
         Note("Место занято с начала подготовки до прибытия или на время возврата. Конец приёма можно оставить пустым. Начатые поставки и возвраты продолжаются после закрытия.");
         if (current != null)
-            form.AddChild(Act("Удалить маршрут", () =>
+            form.AddChild(Removal("Удалить маршрут", () =>
             {
                 if (current.Recipient == warehouse && scenario.WorkOrders.Any(w => w.Kind == WorkKind.RepairStock && w.Vehicle == warehouse))
                     throw new InvalidDataException("Сначала удалите работы по ремонту на складе.");
@@ -108,14 +108,19 @@ public partial class Workshop
             $"{ElapsedValue(d.AtUs, " с")} · {(d.Order.Cancel ? "отмена или возврат · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
             (d.Order.WorkId == null ? "" : $" · {d.Order.WorkId}") + $" · {Mode(d.Order.Recipient)}";
         provisionRow = Math.Min(provisionRow, schedule.Length + 1);
-        Labeled($"Расписание · {warehouse}", Navigate("Schedule",
-            [.. schedule.Select(Label), "+ Поставка", "+ Отмена или возврат"], provisionRow, i => provisionRow = i));
+        var scheduleTitle = AtlasUi.Text($"Расписание · {warehouse}", 15, AtlasUi.Ink, true);
+        scheduleTitle.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(scheduleTitle);
+        var orders = Navigate("Schedule", [.. schedule.Select(Label), "+ Поставка", "+ Отмена или возврат"],
+            provisionRow, i => provisionRow = i);
+        orders.AccessibilityName = scheduleTitle.Text;
+        form.AddChild(orders);
         var current = schedule.ElementAtOrDefault(provisionRow);
         var order = current?.Order;
         bool cancel = order?.Cancel ?? provisionRow > schedule.Length;
         bool linked = order != null && !cancel && schedule.Any(d => d.Order.Cancel && d.Order.Key == order.Key);
         if (current != null)
-            form.AddChild(Act("Удалить из расписания", () =>
+            form.AddChild(Removal("Удалить из расписания", () =>
             {
                 if (linked) throw new InvalidDataException("Сначала удалите отмену или возврат по этой заявке.");
                 UpdatePlan(scenario with { Deliveries = scenario.Deliveries.Where(d => !ReferenceEquals(d, current)).ToArray() });

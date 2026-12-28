@@ -70,7 +70,7 @@ public partial class Workshop
         Note("Техник выполняет обслуживание. Для управления нужен актор с допуском к функции. Исполнителя выбирают в разделе «Участники».");
         Note("Утомление и недосып увеличивают время обслуживания и могут замедлить решения. Ночью с 18:00 до 06:00 работа также замедляется.");
         if (current != null && actor == null && !stored)
-            form.AddChild(Act("Удалить сотрудника", () =>
+            form.AddChild(Removal("Удалить сотрудника", () =>
             {
                 staffId = null;
                 UpdatePlan(scenario with { People = scenario.People.Where(x => x.Id != p.Id).ToArray() });
@@ -153,7 +153,7 @@ public partial class Workshop
         Note("Считайте часы от начала боя. Например, 60:00:00 — это 2 суток и 12 часов. Можно ввести 216000 секунд.");
         Note("Интервалы могут идти подряд. На отдыхе человек не работает, утомление снижается. Сон также уменьшает недосып.");
         var others = p.Rest.Where(r => r != current);
-        if (current != null) form.AddChild(Act("Удалить интервал", () =>
+        if (current != null) form.AddChild(Removal("Удалить интервал", () =>
         {
             restStart = null;
             SavePerson(p with { Rest = others.ToArray() });

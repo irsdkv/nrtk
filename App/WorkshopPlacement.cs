@@ -106,7 +106,7 @@ public partial class Workshop
         Hint("Заряд, урон и отказы — «Состояние техники».");
         var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
         if (current != null)
-            form.AddChild(Act("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
+            form.AddChild(Removal("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
         readPlan = () =>
         {
             string id = current?.Vehicle ?? name!.Text.Trim();

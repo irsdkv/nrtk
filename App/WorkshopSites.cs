@@ -32,7 +32,7 @@ public partial class Workshop
         kind.ItemSelected += _ => ShowImpact();
         ShowImpact();
         Note("Заслон, завал и сетка мешают движению. Игровая опасность срабатывает при входе. Задайте положительный урон или время отказа до учёта защиты.");
-        if (current != null) form.AddChild(Act("Удалить участок", () =>
+        if (current != null) form.AddChild(Removal("Удалить участок", () =>
         {
             siteId = null;
             UpdatePlan(scenario with { Sites = sites.Where(s => s != current).ToArray() });

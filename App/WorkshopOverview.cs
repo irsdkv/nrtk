@@ -9,6 +9,12 @@ public partial class Workshop
     {
         planEditor.Hide();
         RefreshPlan();
+        string focusName = (tab, worldTab) switch
+        {
+            (0, 1) => "PlanTime", (0, 5) => "PlanRules", (0, 7) => "PlanStaff", (0, 8) => "PlanSupply",
+            _ => "PlanSettings"
+        };
+        (planOverview.GetNodeOrNull<Button>(focusName) ?? planOverview.GetNode<Button>("PlanSettings")).GrabFocus();
     }
 
     private void ShowPlanDetails(int section, int world = 0, ActorProfile? actor = null)
@@ -22,8 +28,10 @@ public partial class Workshop
             taskId = null;
             if (actor.Vehicle != "") placementId = actor.Vehicle;
         }
+        bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) == false;
         planEditor.Show();
         RefreshPlan();
+        form.FindNextValidFocus()?.GrabFocus(hideFocus);
     }
 
     private Label CaptionAt(string text, int x, int y, int w, int h, int size = 15, bool strong = false)
@@ -184,8 +192,8 @@ public partial class Workshop
         CaptionAt($"Старт {clock}   ·   до {limit}", 538, 214, 246, 23, 15, true).Name = "PlanClock";
         CaptionAt(scenario.Mode == DecisionMode.Comparison ? "Сравнение программ" : "Интерактивная игра",
             538, 237, 246, 22).AddThemeColorOverride("font_color", A.Muted);
-        Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 261, 246, 34);
-        Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 299, 246, 34);
+        Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 261, 246, 34).Name = "PlanTime";
+        Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 299, 246, 34).Name = "PlanSupply";
         Link("Тип боя и цель · " + Side, () => ShowPlanDetails(0, 5), 538, 337, 246, 34).Name = "PlanRules";
         if (scenario.Budget is { } budget) PlanCostButton(budget);
         else Link("Люди и смены  ›", () => ShowPlanDetails(0, 7), 538, 375, 246, 38).Name = "PlanStaff";

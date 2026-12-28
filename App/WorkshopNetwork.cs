@@ -156,7 +156,7 @@ public partial class Workshop
         {
             string addresses = node.Addresses is { Length: > 0 } list ? string.Join(", ", list) : "нет";
             Note($"Адреса — {addresses}. Удаление терминала отключит их от сети.");
-            form.AddChild(Act("Удалить терминал и отключить его адреса", () => UpdatePlan(scenario.RemoveTerminal(node))));
+            form.AddChild(Removal("Удалить терминал и отключить его адреса", () => UpdatePlan(scenario.RemoveTerminal(node))));
         }
         var relay = YesNo("Ретрансляция", node?.Relay ?? relayDefault);
         var queue = Entry("Очередь, байт", (node?.QueueBytes ?? capacity).ToString());

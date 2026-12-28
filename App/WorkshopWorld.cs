@@ -24,7 +24,7 @@ public partial class Workshop
             ("Старт с носителя", LaunchForm),
             ("Сеть связи", NetworkSetup),
         ];
-        Labeled("Условия сценария", Navigate("WorldSection", pages.Select(p => p.Name), worldTab, i => worldTab = i));
+        Labeled("Что настроить", Navigate("WorldSection", pages.Select(p => p.Name), worldTab, i => worldTab = i));
         pages[worldTab].Draw();
     }
 
@@ -147,7 +147,7 @@ public partial class Workshop
         var level = Entry("Низ облаков, м", (current?.CloudBaseM ?? 0).ToString());
         Note("Для начальной погоды укажите 0 с. До первой смены небо ясное. Высота облаков отсчитывается от нуля карты. Условия действуют до следующей смены.");
         var others = weather.Where(w => w != current);
-        if (current != null) form.AddChild(Act("Удалить смену погоды", () =>
+        if (current != null) form.AddChild(Removal("Удалить смену погоды", () =>
         {
             weatherAt = null;
             UpdatePlan(scenario with { Environment = environment with { Weather = others.ToArray() } });

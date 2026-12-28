@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -21,12 +22,26 @@ public partial class Workshop
         if (assignmentChoice is { } choice &&
             (actor == null || actor.Actor != choice.Actor || actor.Vehicle != choice.Primary || !Fleet.Contains(choice.Vehicle)))
             assignmentChoice = null;
-        menu.AddChild(Text("СТОРОНА И АКТОР", 14, Muted, true));
+        Button Section(string title, Action open, bool selected)
+        {
+            var button = Act((selected ? "✓  " : "") + title, open);
+            button.Alignment = HorizontalAlignment.Left;
+            button.AddThemeFontOverride("font", A.Bold);
+            button.AddThemeFontSizeOverride("font_size", 15);
+            A.Paint(button, selected ? AtlasAction.Selected : AtlasAction.Choice, 12);
+            menu.AddChild(button);
+            return button;
+        }
+
+        menu.AddChild(A.Text("СТОРОНА ДЛЯ НАСТРОЙКИ", 14, A.Muted, true));
         menu.AddChild(Navigate("Side", scenario.Goals.Select(g => g.Side), side, i =>
         {
             side = i;
             person = taskId = null;
         }));
+        Section("Условия сценария", () => ShowPlanDetails(0, worldTab == 7 ? 0 : worldTab), tab == 0 && worldTab != 7);
+        Section("Люди и смены", () => ShowPlanDetails(0, 7), tab == 0 && worldTab == 7);
+        menu.AddChild(A.Text("КТО ПРИНИМАЕТ РЕШЕНИЯ", 14, A.Muted, true));
         menu.AddChild(Navigate("Actor", [.. people, "+ Новый актор"], actor == null ? people.Length :
             Array.IndexOf(people, person), i =>
         {
@@ -36,24 +51,21 @@ public partial class Workshop
         }));
         (string Name, Action Draw)[] pages =
         [
-            ("Техника и режим", Versions), ("Участники", () => Participant(actor)),
+            ("Условия сценария", Versions), ("Участники", () => Participant(actor)),
             ("Задачи", () => Tasks(actor!)), ("Тексты и сведения", () => Instructions(actor!)),
             ("Связь и данные", () => Communication(actor!)), ("Управление", () => Assignments(actor!)),
             ("Полномочия", () => Rights(actor!)), ("Программа", () => ProgramForm(actor!))
         ];
         if (actor == null && tab > 1) tab = 1;
-        for (int i = 0; i < pages.Length; i++)
+        for (int i = 1; i < pages.Length; i++)
         {
             int page = i;
-            var button = Act(pages[i].Name, () => { tab = page; RefreshPlan(); }, i == tab ? Teal : Pale);
-            button.Disabled = actor == null && i > 1;
-            menu.AddChild(button);
+            Section(pages[i].Name, () => ShowPlanDetails(page), i == tab).Disabled = actor == null && i > 1;
         }
         if (tab != 0)
         {
-            var title = Text($"{pages[tab].Name}   ·   {Side}   /   {actor?.Actor ?? "Новый актор"}", 21, Ink, true);
-            title.ClipText = true;
-            title.TooltipText = title.Text;
+            var title = A.Heading($"{pages[tab].Name}   ·   {Side}   /   {actor?.Actor ?? "Новый актор"}", 25);
+            title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             form.AddChild(title);
         }
         pages[tab].Draw();
@@ -133,10 +145,10 @@ public partial class Workshop
             : "На борту используется терминал машины. Для удалённого актора выберите станцию со связью или оставьте его изолированным.");
         form.AddChild(Act("Настроить сеть связи", OpenNetwork));
         Note("Точка X и Y задаёт цель движения. Для взлёта выберите план полёта и отдельно назначьте управление движением. При смене машины предлагается план её пилота.");
-        Note("Квалификация, место работы и отдых задаются в «Техника и режим → Люди и смены». При замене человека автоматикой его профиль удаляется.");
+        Note("Квалификация, место работы и отдых задаются в разделе «Люди и смены». При замене человека автоматикой его профиль удаляется.");
         if (actor != null && People.Length > 1)
         {
-            var remove = Act("Удалить актора и его связи", () => RemoveActor(a));
+            var remove = Removal("Удалить актора и его связи", () => RemoveActor(a));
             remove.TooltipText = "Отменяет начальные назначения, подчинение и права этого участника. Машины остаются.";
             form.AddChild(remove);
         }
@@ -385,7 +397,7 @@ public partial class Workshop
         if (task != null)
         {
             bool linked = a.Directive?.TaskId == task.Id;
-            form.AddChild(Act(linked ? "Удалить задачу и связанное указание" : "Удалить задачу", () =>
+            form.AddChild(Removal(linked ? "Удалить задачу и связанное указание" : "Удалить задачу", () =>
             {
                 taskId = null;
                 UpdatePlan(WithActor(a with

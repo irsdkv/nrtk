@@ -63,7 +63,7 @@ public partial class Workshop
         Note(observe ? "Одна попытка получить отметку. Для визуального наблюдения важны свет и погода, для радионаблюдения — передача сигнала. Донесение идёт по обычной связи."
             : "Одно условное воздействие в заданной области. Результат зависит от положения и состояния объектов в этот момент.");
         if (report != null || impact != null)
-            form.AddChild(Act("Удалить событие", () => UpdatePlan(observe
+            form.AddChild(Removal("Удалить событие", () => UpdatePlan(observe
                 ? scenario with { Reports = scenario.Reports.Where(r => !ReferenceEquals(r, report)).ToArray() }
                 : scenario with { Impacts = scenario.Impacts.Where(e => !ReferenceEquals(e, impact)).ToArray() })));
         readPlan = () =>

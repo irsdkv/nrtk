@@ -42,7 +42,7 @@ public partial class Workshop
         var kind = current?.Kind ?? kinds[provisionRow - items.Length];
         bool operatorPost = current is { Kind: StockKind.Person } && People.Contains(current.Id);
         if (current != null)
-            form.AddChild(Act("Убрать из запаса", () =>
+            form.AddChild(Removal("Убрать из запаса", () =>
             {
                 if (scenario.WorkOrders.Any(w => w.Item == current.Id || w.Kind == WorkKind.RepairStock && w.Part == current.Id) ||
                     scenario.Deliveries.Any(d => d.Order.Item == current.Id))

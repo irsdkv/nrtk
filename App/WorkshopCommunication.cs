@@ -59,7 +59,7 @@ public partial class Workshop
         var name = group == null ? Entry("Адрес группы", "") : null;
         Note("Отметьте получателей своей стороны. Затем откройте «Адресную книгу» отправителя и разрешите отправку группе.");
         var members = People.ToDictionary(id => id, id => YesNo(id, group?.Members.Contains(id) == true));
-        if (group != null) form.AddChild(Act("Удалить группу из адресных книг", () =>
+        if (group != null) form.AddChild(Removal("Удалить группу из адресных книг", () =>
         {
             if (scenario.Actors.Any(a => a.Briefing?.Address == group.Name))
                 throw new InvalidDataException("Сначала измените адрес начального донесения группе.");

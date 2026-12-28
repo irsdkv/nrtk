@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -6,14 +7,24 @@ public partial class Workshop
 {
     private bool FieldsReady()
     {
-        if (pendingFields) Alert("Сначала примените изменения в полях или сбросьте их.", true);
+        if (pendingFields) Alert(submit.Visible
+            ? "Сначала нажмите «Применить» или «Сбросить поля». Введённые значения остались в форме."
+            : "Подтвердите назначение программы или нажмите «Сбросить выбор».", true);
         return !pendingFields;
+    }
+
+    private Button Removal(string caption, Action remove)
+    {
+        var button = Act(caption, remove);
+        button.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        A.Paint(button, AtlasAction.Danger, 12);
+        return button;
     }
 
     private void MarkFields()
     {
         pendingFields = true;
-        Alert("Правки в полях ещё не применены.");
+        Alert("Чтобы изменить сценарий, нажмите «Применить». Чтобы отменить ввод — «Сбросить поля».");
     }
 
     private OptionButton Navigate(string name, IEnumerable<string> labels, int index, Action<int> navigate)
@@ -27,6 +38,7 @@ public partial class Workshop
             if (!FieldsReady()) { select.Select(index); return; }
             navigate((int)i);
             RefreshPlan();
+            planEditor.FindChild(name, true, false)?.CallDeferred(Control.MethodName.GrabFocus);
         };
         return select;
     }
@@ -34,10 +46,10 @@ public partial class Workshop
     private T Labeled<T>(string label, T control) where T : Control
     {
         var row = Row();
-        var caption = Text(label, 15, Ink, true);
+        var caption = A.Text(label, 15, A.Ink, true);
         caption.CustomMinimumSize = new(245, 32);
-        caption.ClipText = true;
-        caption.TooltipText = label;
+        caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        control.AccessibilityName = label;
         row.AddChild(caption);
         control.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(control);
@@ -55,6 +67,7 @@ public partial class Workshop
     {
         var select = Labeled(label, Choice(choices));
         select.Select(index);
+        select.MouseEntered += () => select.TooltipText = select.Text;
         select.ItemSelected += _ => MarkFields();
         return select;
     }
@@ -67,7 +80,11 @@ public partial class Workshop
             Text = value, CustomMinimumSize = new(0, height),
             WrapMode = TextEdit.LineWrappingMode.Boundary
         };
-        edit.AddThemeStyleboxOverride("normal", Box(Colors.White));
+        var frame = Box(A.White);
+        frame.SetBorderWidthAll(1);
+        frame.BorderColor = A.Edge;
+        edit.AccessibilityName = label;
+        edit.AddThemeStyleboxOverride("normal", frame);
         edit.AddThemeColorOverride("font_color", Ink);
         edit.AddThemeColorOverride("caret_color", Teal);
         edit.AddThemeColorOverride("selection_color", Mint);

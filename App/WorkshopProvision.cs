@@ -40,6 +40,7 @@ public partial class Workshop
             [.. items.Select(Label), .. kinds.Select(k => $"+ {StockItem.Label(k)}")], provisionRow, i => provisionRow = i));
         var current = items.ElementAtOrDefault(provisionRow);
         var kind = current?.Kind ?? kinds[provisionRow - items.Length];
+        bool operatorPost = current is { Kind: StockKind.Person } && People.Contains(current.Id);
         if (current != null)
             form.AddChild(Act("Убрать из запаса", () =>
             {
@@ -47,7 +48,13 @@ public partial class Workshop
                     scenario.Deliveries.Any(d => d.Order.Item == current.Id))
                     throw new InvalidDataException("Сначала уберите эту позицию из работ и расписания поставок.");
                 provisionRow = 0;
-                UpdatePlan(scenario with { Stock = scenario.Stock.Where(i => i != current).ToArray() });
+                string? message = null;
+                if (kind == StockKind.Person)
+                {
+                    var start = operatorPost ? "на удалённом посту. Управление назначают отдельно" : "вне карты";
+                    message = $"«{current.Id}» начнёт бой {start}. Вернуть в запас — «Отменить правку». Черновик сохранён.";
+                }
+                UpdatePlan(scenario with { Stock = scenario.Stock.Where(i => i != current).ToArray() }, draftMessage: message);
             }));
 
         var scopes = scenario.Permissions.Where(p => p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == warehouse)
@@ -84,7 +91,7 @@ public partial class Workshop
                 Note("Техника поступит на карту в точке из «Состав и размещение». Вне запаса она начинает бой на карте.");
             else if (current == null)
                 Note("Маршрут техника ведёт к машине. Для оператора укажите его собственный адрес. После прибытия для приёма управления нужны допуск и время на подготовку смены.");
-            else if (People.Contains(current.Id))
+            else if (operatorPost)
                 Note("Если убрать оператора из запаса, он начнёт бой на удалённом посту. Управление назначают отдельно. " +
                     "Для поставки укажите адрес самого оператора. После прибытия для приёма управления нужны допуск и время на подготовку смены.");
             else

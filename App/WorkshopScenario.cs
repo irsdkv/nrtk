@@ -179,7 +179,7 @@ public partial class Workshop
         Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
     }
 
-    private void UpdatePlan(Scenario next, string? approvedActor = null, Placement? focus = null)
+    private void UpdatePlan(Scenario next, string? approvedActor = null, Placement? focus = null, string? draftMessage = null)
     {
         undo.Push((new(planName.Text, scenario), currentName, approvedActor, focus == null ? null : (Side, placementId)));
         scenario = next;
@@ -189,7 +189,7 @@ public partial class Workshop
             showActors = false;
             SelectSide(focus.Side!, focus.Vehicle);
         }
-        RecordPlan();
+        RecordPlan(draftMessage);
     }
 
     private void Undo()
@@ -208,7 +208,7 @@ public partial class Workshop
         RecordPlan();
     }
 
-    private void RecordPlan()
+    private void RecordPlan(string? draftMessage = null)
     {
         int offset = body.ScrollVertical;
         foreach (var id in trusted.Keys.ToArray())
@@ -223,7 +223,7 @@ public partial class Workshop
         try
         {
             LocalFile.Write(DraftFile, Scenario.Write(plan), json => Scenario.Read<Plan>(json));
-            Alert("Черновик сохранён автоматически. «Сохранить» запишет сценарий под указанным именем.");
+            Alert(draftMessage ?? "Черновик сохранён автоматически. «Сохранить» запишет сценарий под указанным именем.");
         }
         catch (Exception e) { Alert($"Не удалось записать черновик. {LocalFile.Explain(e)}", true); }
     }

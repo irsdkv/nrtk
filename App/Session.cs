@@ -99,7 +99,7 @@ public partial class Battle
             home!.Explain($"Сбой программы. {saved}" +
                 (stopFailed ? $"\n{LocalProgram.StopWarning}" : ""));
         };
-        dialog.PopupCentered();
+        AtlasUi.PopupDialog(owner, dialog, dialog.GetCancelButton());
     }
 
     private void ShowSession()

@@ -204,7 +204,6 @@ public partial class Workshop
             A.Place(paper, BenchButton("Только сохранить", () => { Close(); saveOnly(); }), 130, 224, 153, 41);
         int actionWidth = saveOnly == null ? 216 : 311;
         A.Place(paper, BenchButton(action, () => { Close(); accept(); }, true), width - 30 - actionWidth, 224, actionWidth, 41);
-        dialog.PopupCentered();
-        cancel.GrabFocus();
+        A.PopupDialog(this, dialog, cancel);
     }
 }

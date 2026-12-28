@@ -107,8 +107,7 @@ public partial class Battle
         body.AddThemeConstantOverride("line_separation", 1);
         fill(body);
         var close = AtlasUi.Place(paper, AtlasUi.ActionButton("К итогам", Close, AtlasAction.Primary), 492, 526, 152, 42);
-        dialog.PopupCentered();
-        close.GrabFocus();
+        AtlasUi.PopupDialog(this, dialog, close);
     }
 
     private void ActorReadings(ActorReport report, RichTextLabel body)

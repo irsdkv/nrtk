@@ -54,6 +54,11 @@ internal static partial class AtlasUi
         }
         dialog.Canceled += shade.QueueFree;
         dialog.Confirmed += shade.QueueFree;
+        PopupDialog(owner, dialog, focus);
+    }
+
+    public static void PopupDialog(Control owner, Window dialog, Button focus)
+    {
         dialog.PopupCentered();
         focus.GrabFocus();
         // Outside clicks can transfer keys to the root. Let child popups keep their focus.

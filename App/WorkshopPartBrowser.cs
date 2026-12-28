@@ -146,8 +146,7 @@ public partial class Workshop
         search.TextChanged += _ => Filter();
         list.ItemSelected += i => Inspect(picked = entries[i]);
         ChangeShelf(shelf);
-        dialog.PopupCentered();
-        cancel.GrabFocus();
+        A.PopupDialog(this, dialog, cancel);
 
         void ChangeShelf(PartShelf next)
         {

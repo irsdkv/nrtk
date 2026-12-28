@@ -486,20 +486,10 @@ public partial class Battle
         };
         if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
         output.AddText(detail + "\n");
-        if (item.Request is { } request)
-            output.AddText($"Запрос → {request.Vehicle} · {FunctionProfile.Label(request.Function)}\n");
+        foreach (var request in RequestLines(item)) output.AddText(request + "\n");
         if (item.Live is { } slice)
             foreach (var observation in slice.Observations) output.AddText(Report(observation, logged: true) + "\n");
-        if (item.Task is { } order)
-        {
-            string action = order.Operation switch
-            {
-                TaskOperation.Assign => "Поставить", TaskOperation.Amend => "Изменить",
-                TaskOperation.Cancel => "Отменить", _ => "Завершить"
-            };
-            output.AddText(action + (order.Text.Length == 0 ? "" : $" · {order.Text}") +
-                (order.Destination is { } point ? $" · {PositionText(point)}" : "") + "\n");
-        }
+        if (item.Task is { } order) output.AddText(TaskOrderText(order, received: true) + "\n");
         if (item.Input is { } input && item.Decision is { } decision)
         {
             var brief = input.Brief;

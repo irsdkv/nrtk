@@ -320,6 +320,7 @@ public partial class Battle
                     (e.Audience != null && e.Audience != e.Source ? $" → {e.Audience}" : "") +
                     (e.CommandId is long id ? $"   ·   ключ {id}" : ""));
                 Line(JournalDetail(e.Kind, e.Detail));
+                foreach (var request in RequestLines(e)) Line(request);
                 if (e.Input is { } input && e.Decision is { } decision)
                 {
                     var brief = input.Brief;
@@ -336,7 +337,6 @@ public partial class Battle
                     }
                     if (input.Contact is { } c) Line($"Отметка · {c.Source} · {PositionText(c.Estimate)} ± {c.ErrorM:0.##} м · {Seconds(c.SampleUs)}");
                     foreach (var f in input.Feedback) Line($"Ответ · {Seconds(f.TimeUs)} · {f.Source} · {f.Detail}");
-                    foreach (var action in decision.Reply?.Actions ?? []) Line($"Запрос · {ActionText(action, input)}");
                 }
                 Line("");
             }
@@ -396,6 +396,52 @@ public partial class Battle
         };
     }
 
+    private static IEnumerable<string> RequestLines(Entry item)
+    {
+        if (item.Input is { } input && item.Decision?.Reply is { } reply)
+        {
+            foreach (var action in reply.Actions) yield return $"Запрос · {ActionText(action, input)}";
+        }
+        else if (item.Request is { } command)
+        {
+            string action = command.Function == FunctionKind.Drive
+                ? DriveText(command.Target, command.Ground, command.Flight)
+                : FunctionProfile.Label(command.Function);
+            yield return $"Запрос · {command.Vehicle} · {action}";
+        }
+    }
+
+    private static string TaskOrderText(TaskOrder order, bool received)
+    {
+        string action = order.Operation switch
+        {
+            TaskOperation.Assign => "Поставить", TaskOperation.Amend => "Изменить",
+            TaskOperation.Cancel => "Отменить", TaskOperation.Complete => "Завершить", _ => "Неизвестная операция"
+        };
+        return action + (received ? "" : $" задачу {order.Id} → {order.Recipient}") +
+            (string.IsNullOrEmpty(order.Text) ? "" : $" · {order.Text}") +
+            (order.Destination is { } point ? $" · {PositionText(point)}" : "");
+    }
+
+    private static string DriveText(Point target, GroundOrder? ground, FlightOrder? flight)
+    {
+        if (ground == GroundOrder.Stop) return "Остановиться";
+        if (ground == GroundOrder.Off) return "Выключить привод";
+        if (flight?.Launch == LaunchAction.Cancel) return "Отменить старт";
+        string move = flight switch
+        {
+            { Launch: LaunchAction.Vertical } => "Вертикальный старт",
+            { Launch: LaunchAction.Runway } => "Разбег",
+            { Launch: LaunchAction.Guide } => "Старт с направляющей",
+            { Launch: LaunchAction.Release } => "Отделение",
+            { Mode: AirMode.Hover } => "Режим висения",
+            { Mode: AirMode.Wing } => "Самолётный режим",
+            _ => ground == GroundOrder.Reverse ? "Задний ход" : "Движение"
+        };
+        return $"{move} · {PositionText(target)}" +
+            (flight is { Launch: LaunchAction.None } ? $" · Z {flight.Climb:+0.##;-0.##;0} м/с" : "");
+    }
+
     private static string RequestText(Request request, string? vehicle, ActorView input)
     {
         // Match the operator's own input, including a selected secondary machine.
@@ -407,16 +453,9 @@ public partial class Battle
             return MechanicalText(op, sample?.Mechanisms.FirstOrDefault(m => m.Part == op.PartId)?.Joint);
         if (request.Remote is { } node)
             return $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»";
-        if (request.Ground == GroundOrder.Stop) return "остановиться";
-        if (request.Ground == GroundOrder.Off) return "выключить привод";
-        if (request.Flight?.Launch == LaunchAction.Cancel) return "отменить старт";
-        string target = PositionText(request.Target) + (request.TargetZ is double z ? $"   Z {z} м" : "");
-        if (request.Function == FunctionKind.Drive)
-        {
-            string move = request.Flight != null ? "полёт" : request.Ground == GroundOrder.Reverse ? "задний ход" : "движение";
-            return $"{move} · {target}";
-        }
+        if (request.Function == FunctionKind.Drive) return DriveText(request.Target, request.Ground, request.Flight);
         if (request.Function != FunctionKind.Payload) return Device(request.Function);
+        string target = PositionText(request.Target) + (request.TargetZ is double z ? $"   Z {z} м" : "");
 
         // With several payloads the machine requires an explicit part, even for a unique load.
         var devices = sample?.Devices.Where(d => d.Function == FunctionKind.Payload &&
@@ -436,15 +475,16 @@ public partial class Battle
     private static string ActionText(ActorAction a, ActorView input) => a switch
     {
         { Command: { } c } => $"{a.Vehicle ?? input.Assignment?.Vehicle} · {RequestText(c, a.Vehicle ?? input.Assignment?.Vehicle, input)}",
-        { Task: { } t } => $"задача {t.Id} → {t.Recipient} · {t.Text}",
-        { Handover: { } h } => $"{h.Vehicle} · {FunctionProfile.Label(h.Function)} → {h.Candidate}",
-        { PermissionChange: { } p } => $"{p.Key.Actor} · {Permission.Label(p.Key.Kind)} · {(p.Allow ? "разрешить" : "отозвать")}",
+        { Task: { } t } => TaskOrderText(t, received: false),
+        { Handover: { } h } when FunctionProfile.Kinds.Contains(h.Function) => $"{h.Vehicle} · {FunctionProfile.Label(h.Function)} → {h.Candidate}",
+        { PermissionChange: { Key: not null } p } when Enum.IsDefined(p.Key.Kind) => $"{p.Key.Actor} · {Permission.Label(p.Key.Kind)} · {(p.Allow ? "разрешить" : "отозвать")}",
         { StockQuery: { } q } => $"учёт · {q.Warehouse} · {q.Scope}",
         { Stock: { Disconnect: not null } cut } => $"отключить и вернуть · {cut.Warehouse} · {cut.Id} · {cut.Item}",
         { Stock: { WithdrawReturn: not null } hold } => $"оставить на месте · {hold.Warehouse} · {hold.Id} · {hold.Item}",
         { Stock: { } o } => $"{(o.Cancel ? "отмена" : "заявка")} · {o.Warehouse} · {o.Id} · {o.Item} × {o.Quantity} → {o.Recipient}",
         { Send: { } s } => $"письмо → {s.Address} · {s.Text}",
         { Edit: { } e } => $"изменение записи {e.Id} · {e.Text}",
-        _ => $"чтение раздела {a.Read}"
+        { Read: { } section } => $"чтение раздела {section}",
+        _ => "неизвестное действие"
     };
 }

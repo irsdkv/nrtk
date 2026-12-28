@@ -209,6 +209,7 @@ public partial class Battle
         {
             string action = request switch
             {
+                { Function: FunctionKind.Drive } => DriveText(request.Target, request.Ground, request.Flight),
                 { Sensor: { } sensor } => sensor.Enabled ? "Включить датчик" : "Выключить датчик",
                 { Mechanical.Action: MechanicalAction.Move } => "Переместить механизм",
                 { Mechanical.Action: MechanicalAction.Cancel } => "Отменить операцию",

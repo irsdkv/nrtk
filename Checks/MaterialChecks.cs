@@ -43,8 +43,9 @@ static class MaterialChecks
         };
         using var run = Start(service);
         run.Advance(5);
-        long module = Prices.Quote(target).Lines.Single(l => l.Serial == Spare.OriginalSerial(target.Id, part)).Amount;
-        Check.That(run.PlayerScore == null && run.Jobs.Single().Stage == WorkStage.Completed &&
+        var original = Prices.Quote(target, setup.Vehicles[1]).Lines.Single(l => l.Serial == Spare.OriginalSerial(victim, part));
+        long module = original.Amount;
+        Check.That(run.PlayerScore == null && run.ResearchLosses().Length == 0 && run.Jobs.Single().Stage == WorkStage.Completed &&
             run.PartState(victim, part).Durability == 12, "The first loss has already been repaired at the checkpoint.");
         var saved = run.Snapshot();
         using var resume = Episode.Resume(saved);
@@ -54,6 +55,9 @@ static class MaterialChecks
             run.PlayerScore == new MaterialScore(actor.Side, module, 0) && run.Results.Count(r => r.Material != null) == 1 &&
             run.Snapshot() == resume.Snapshot() && resume.PlayerScore == run.PlayerScore,
             "Two damaging hits separated by repair, save and reload disable one physical serial.");
+        Check.That(run.ResearchLosses().SequenceEqual(resume.ResearchLosses()) &&
+            run.ResearchLosses().Single() == (other.Side, original),
+            "The finished research breakdown keeps the original purchase line across repair and reload.");
         using var restart = resume.Restart();
         restart.RunToEnd();
         Check.That(restart.PlayerScore == run.PlayerScore, "A restart recomputes the result from a fresh roster.");
@@ -70,13 +74,17 @@ static class MaterialChecks
         Check.That(swapped.PartState(victim, part) is { Serial: "Смена", Durability: 0 } &&
             swapped.PlayerScore == new MaterialScore(actor.Side, 2 * module, 0),
             "The replacement carries a new serial. Both it and the returned damaged part count exactly once.");
+        var parts = swapped.ResearchLosses();
+        Check.That(parts.Length == 2 && parts.Contains((other.Side, original)) &&
+            parts.Contains((other.Side, original with { Item = spare, Serial = "Смена" })),
+            "The replacement is listed under the original warehouse item, separate from the vehicle.");
 
         using var external = Start(service with { Impacts = [new(board, 0, new(44, 80), .2, 100, 1)] });
         external.Advance(5);
         using var repaired = Episode.Resume(external.Snapshot());
         repaired.RunToEnd();
         Check.That(external.Jobs.Single().Stage == WorkStage.Completed && repaired.PartState(victim, part).Durability == 0 &&
-            repaired.PlayerScore == new MaterialScore(actor.Side, 0, 0),
+            repaired.PlayerScore == new MaterialScore(actor.Side, 0, 0) && repaired.ResearchLosses().Length == 0,
             "A scripted effect retires the serial without credit even if it later receives a hostile hit.");
         using var preexisting = Start(service with
         {
@@ -106,7 +114,8 @@ static class MaterialChecks
         using var done = Episode.Resume(loaded.Snapshot());
         long equipment = Prices.Quote(target).Lines.Where(l => l.Serial != null).Sum(l => l.Amount);
         Check.That(done.PlayerScore == new MaterialScore(actor.Side, equipment, 0) &&
-            done.Results.Single().Material == done.PlayerScore && done.ActorResult(actor.Actor).Outcome.Material == null,
+            done.ResearchLosses().Length == 0 && done.Results.Single().Material == done.PlayerScore &&
+            done.ActorResult(actor.Actor).Outcome.Material == null,
             "Only the finished scoreboard reports the aggregate, never an actor's view.");
         using var output = new MemoryStream();
         done.WriteReport(output);

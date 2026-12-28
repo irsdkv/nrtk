@@ -10,14 +10,14 @@ public sealed partial class Episode
     // A null command marks a serial already disabled without credit. Repairs,
     // storage and swaps never remove an entry. The purchase prices stay pinned.
     private sealed record Loss(string Serial, long? CommandId);
-    private readonly Dictionary<string, (string Side, long Price)> hardware = [];
+    private readonly Dictionary<string, (string Side, PriceLine Part)> hardware = [];
     private readonly Dictionary<string, long?> losses = [];
 
     private void TrackLosses()
     {
         foreach (var goal in Scenario.Goals)
             foreach (var line in Prices.Quote(Scenario, Installed(), goal.Side).Lines)
-                if (line.Serial != null) hardware.Add(line.Serial, (goal.Side, line.Amount));
+                if (line.Serial != null) hardware.Add(line.Serial, (goal.Side, line));
         foreach (var serial in DisabledSerials()) losses.Add(serial, null);
         foreach (var target in roster)
             target.Payload.PartDestroyed = (part, command) =>
@@ -40,15 +40,25 @@ public sealed partial class Episode
             if (stock.Item(item.Id).Spare is { Durability: 0 } spare) yield return spare.Serial;
     }
 
+    private IEnumerable<(string Side, PriceLine Part)> CreditedLosses()
+    {
+        foreach (var (serial, item) in hardware)
+            if (losses.GetValueOrDefault(serial) != null) yield return item;
+    }
+
+    public (string Side, PriceLine Part)[] ResearchLosses()
+    {
+        if (PlayerSide != null || !Finished || Scenario.Budget == null) return [];
+        return [.. CreditedLosses()];
+    }
+
     private MaterialScore Score(string side)
     {
         long destroyed = 0, lost = 0;
-        foreach (var (serial, command) in losses)
+        foreach (var (owner, part) in CreditedLosses())
         {
-            if (command == null) continue;
-            var item = hardware[serial];
-            if (item.Side == side) lost = checked(lost + item.Price);
-            else destroyed = checked(destroyed + item.Price);
+            if (owner == side) lost = checked(lost + part.Amount);
+            else destroyed = checked(destroyed + part.Amount);
         }
         return new(side, destroyed, lost);
     }

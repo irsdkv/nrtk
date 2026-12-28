@@ -82,6 +82,7 @@ public partial class Battle
         }
 
         var report = episode.ResearchResults();
+        var losses = episode.ResearchLosses();
         var scenario = episode.Scenario;
         var ledger = episode.Inventory;
         var trips = episode.Trips.ToDictionary(t => t.Key);
@@ -131,6 +132,7 @@ public partial class Battle
                     Title($"{roleName}   ·   {outcome.Side}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
                 }
                 ContestFacts(contest.Kind, episode.Results[0].Reason, scenario.DurationUs, Title, Line);
+                if (losses.Length > 0) Line("Расчёт потерь по деталям — на вкладке «Техника».");
                 if (episode.ResearchPosition() is { Length: > 0 } rows) Position(contest, rows);
                 Title("\nЧто проверить в следующем бою");
                 Line(ContestRetry(contest.Kind));
@@ -200,9 +202,25 @@ public partial class Battle
         }
         void Equipment()
         {
+            var vehicles = scenario.Vehicles.ToDictionary(v => v.Vehicle);
+            if (losses.Length > 0)
+            {
+                Title("Потери по исходным машинам и запасам");
+                Line("В расчёт входят детали, которые впервые вывел из строя противник. Ремонт и замена не отменяют потерю.");
+                Line("Расход топлива и зарядов в сумму не входит.");
+                var spares = scenario.Stock.Select(i => i.Spare?.Serial).ToHashSet();
+                foreach (var group in losses.GroupBy(x => (x.Side, x.Part.Item, Spare: spares.Contains(x.Part.Serial))))
+                {
+                    var (side, item, spare) = group.Key;
+                    string source = spare ? $"Запас «{item}»" : $"{item}   ·   {vehicles[item].BuildId}";
+                    Title($"{side}   /   {source}   ·   {group.Sum(x => x.Part.Amount)} кр.");
+                    Line(string.Join("   ·   ", group.Select(x => $"{x.Part.Detail} {x.Part.Amount} кр.")));
+                }
+                Title("\nСостояние машин в конце боя");
+            }
             foreach (var m in report.Equipment.OrderBy(m => m.Side))
             {
-                var v = scenario.Vehicles.First(v => v.Vehicle == m.Vehicle);
+                var v = vehicles[m.Vehicle];
                 string status = m.Destroyed ? "Разрушена" : !m.Present ? "Вне карты" : !m.Ready ? "Не введена" : "На карте";
                 Title($"{m.Side}   /   {m.Vehicle}   ·   {v.BuildId} в. {v.Version}   ·   {status}");
                 Line($"Заряды · {m.InitialCharges} → {m.Charges}     Батареи · {m.InitialEnergyUj / 1e6m:0.##} → {m.Sources.Sum(x => x.EnergyUj) / 1e6m:0.##} Дж" +

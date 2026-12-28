@@ -107,6 +107,12 @@ public partial class Battle
         }
     }
 
+    private sealed partial class SummaryCanvas : Control
+    {
+        public readonly List<(Vector2 At, string Text)> Archives = [];
+        public override string _GetTooltip(Vector2 atPosition) => ArchiveHint(atPosition, Archives, result: true);
+    }
+
     private static Control SummaryMap(Vector2I size, MapBrief brief, long now, List<SummaryMark> symbols,
         int left = 16, Point? worldCarrier = null)
     {
@@ -116,8 +122,12 @@ public partial class Battle
         var frame = new ColorRect { Color = AtlasUi.Paper, Size = size, MouseFilter = MouseFilterEnum.Ignore };
         var clip = AtlasUi.Place(frame, new Control { ClipContents = true, MouseFilter = MouseFilterEnum.Ignore },
             left, 0, side, side);
-        var canvas = AtlasUi.Place(clip, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, side, side);
+        var canvas = AtlasUi.Place(clip, new SummaryCanvas { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, side, side);
         var plane = new MapPlane(canvas, ground, side / (float)ground.Width, Vector2.Zero);
+        foreach (var mark in symbols)
+            if (mark.Kind == SummaryKind.Estimate && mark.Old && ground.Contains(mark.Center))
+                canvas.Archives.Add((plane.At(mark.Center), $"{mark.Text}\n{PositionText(mark.Center)}"));
+        if (canvas.Archives.Count > 0) canvas.MouseFilter = MouseFilterEnum.Pass;
 
         canvas.Draw += () =>
         {
@@ -192,7 +202,8 @@ public partial class Battle
                     canvas.DrawCircle(p, 2, s.Tint);
                     Ring(canvas, p, 10, s.Tint, s.Old);
                 }
-                tags.Add(new(p, s.Text, s.Tint, s.Icon != null ? 3 : 0));
+                int priority = s.Icon != null ? 3 : s.Kind == SummaryKind.Estimate && s.Old ? ArchivedEstimate : 0;
+                tags.Add(new(p, s.Text, s.Tint, priority));
             }
             DrawCaptions(canvas, occupied, tags);
         };

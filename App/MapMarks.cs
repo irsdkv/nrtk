@@ -37,7 +37,7 @@ public partial class Battle
         }
     }
 
-    private const int NearbyOnly = -1;
+    private const int NearbyOnly = -1, ArchivedEstimate = -2;
 
     private void DrawWorld(IReadOnlyList<Machine> machines)
     {
@@ -169,7 +169,8 @@ public partial class Battle
             var center = MapPoint(contact.Estimate);
             mapCanvas.DrawCircle(center, 2, tint);
             Ring(mapCanvas, center, 10, tint, old);
-            Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}", tint);
+            Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
+                tint, old ? ArchivedEstimate : 0);
         }
 
         var unanchored = new List<Observation>();
@@ -336,6 +337,7 @@ public partial class Battle
             TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
             TextServer.LineBreakFlag.TrimEndEdgeSpaces;
         List<(Rect2 Box, string Text, Color Color, int Size)> placed = [];
+        List<Vector2> labeledArchives = [];
         foreach (var (at, text, color, priority, inset) in captions.OrderByDescending(c => c.Priority))
         {
             int fontSize = priority > 0 ? 14 : 13;
@@ -343,9 +345,12 @@ public partial class Battle
             float height = width < 260 ? 23 : font.GetMultilineStringSize(text, HorizontalAlignment.Center,
                 width - 14, fontSize, 3, wrap).Y + 6;
             float x = Math.Clamp(at.X - width / 2, 34, bounds.Size.X - width - 4);
-            // In clusters try only two rows above and below. Hover and selection
-            // still show the full equipment label at its actual map position.
-            int attempts = priority == NearbyOnly ? 4 : 16;
+            // Once a cluster of old estimates has a caption, keep additional labels
+            // close to their rings. Isolated pairs still get the full placement search.
+            bool nearby = priority == NearbyOnly || priority == ArchivedEstimate &&
+                labeledArchives.Any(p => p.DistanceTo(at) < 90) &&
+                captions.Count(c => c.Priority == ArchivedEstimate && c.At.DistanceTo(at) < 90) >= 3;
+            int attempts = nearby ? 4 : 16;
             for (int i = 0; i < attempts; i++)
             {
                 bool below = (i % 2 == 0) != (priority == 2);
@@ -354,10 +359,11 @@ public partial class Battle
                 if (!bounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
                 var edge = new Vector2(box.GetCenter().X, below ? box.Position.Y : box.End.Y);
                 float distance = at.DistanceTo(edge);
-                if (priority == NearbyOnly && distance > 64) continue;
+                if (nearby && distance > 64) continue;
+                if (priority == ArchivedEstimate) labeledArchives.Add(at);
                 labels.Add(box.Grow(2));
                 if (distance > 34 || priority <= 0)
-                    mapCanvas.DrawLine(at.MoveToward(edge, inset ?? (priority == 0 ? 8 : 17)), edge, color, 1, true);
+                    mapCanvas.DrawLine(at.MoveToward(edge, inset ?? (priority is 0 or ArchivedEstimate ? 8 : 17)), edge, color, 1, true);
                 placed.Add((box, text, color, fontSize));
                 break;
             }

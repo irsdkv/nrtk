@@ -162,10 +162,40 @@ public partial class Battle
             if (row.Position is { } at && ground.Contains(at) && p.DistanceTo(at) * ScaleM <= 18)
                 info += $"\n{MachineLabel(row).Text}";
         if (view == null)
+        {
             foreach (var (part, label) in DetachedLabels())
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
                     info += $"\n{label} · {PositionText(part.Body.Center)}";
+        }
+        else
+        {
+            IEnumerable<(Vector2, string)> Archive()
+            {
+                foreach (var (area, type) in KnownEstimates(view))
+                {
+                    if (!Stale(area.SampleUs) || !ground.Contains(area.Estimate)) continue;
+                    string source = area.Source.ReplaceLineEndings(" ");
+                    if (source.Length > 24) source = source[..23] + "…";
+                    yield return (MapPoint(area.Estimate), $"{type} · архив · {Age(area.SampleUs)} назад\n" +
+                        $"{PositionText(area.Estimate)}{HeightText(area.AltitudeM)} · ±{Measure(area.ErrorM)} м · по данным «{source}»");
+                }
+            }
+            string hint = ArchiveHint(atPosition - Origin, Archive());
+            if (hint != "") info += "\n" + hint;
+        }
         return info;
+    }
+
+    private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false)
+    {
+        const int limit = 8;
+        var hits = archive.Where(mark => mark.At.DistanceTo(cursor) <= 13)
+            .OrderBy(mark => mark.At.DistanceTo(cursor)).ToList();
+        var lines = hits.Take(limit).Select(mark => mark.Text).ToList();
+        if (hits.Count > limit)
+            lines.Add($"Ещё оценок · {hits.Count - limit}. Подробности — " +
+                (result ? "«К карте» → «Сообщения»" : "«Сообщения»"));
+        return string.Join("\n", lines);
     }
 
     private static readonly string[] Directions = ["В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ", "С", "СВ"];
@@ -361,7 +391,7 @@ public partial class Battle
         {
             MapText(42, 398, "Круг с точкой — оценка. Заливка — область неопределённости.", 14, Ink);
             MapText(42, 425, "Лучами показано известное направление без точных координат.", 14, Ink);
-            MapText(42, 452, "Серый пунктир и подпись «архив» — устаревшие сведения.", 14, Ink);
+            MapText(42, 452, "Серый пунктир — архив. Наведите курсор на центр оценки.", 14, Ink);
             MapText(42, 479, "Знак своей техники появляется после получения её позиции.", 14, Ink);
             MapText(42, 506, "СТ — стационарное устройство. Пунктир ведёт к точке маршрута.", 14, Ink);
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)

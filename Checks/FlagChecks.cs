@@ -38,6 +38,22 @@ static class FlagChecks
         }
         catch (InvalidDataException) { }
 
+        using var liveOnly = Start(plan with
+        {
+            Actors = [driver with { CanUsePayload = true, Feeds = [new(north.Vehicle, Telemetry: false, Live: true)] }, other]
+        });
+        liveOnly.Advance(2);
+        Check.That(liveOnly.View(driver.Actor) is { Self: null, Streams.Length: 1,
+            Objective.Contest: { Progress.Flag: FlagState.Carried, Carrying: false } } &&
+            liveOnly.EventsFor(driver.Actor).All(e => e.Input?.Objective?.Contest?.Carrying != true),
+            "An observation stream alone never identifies the carrier, even at the initial pickup.");
+
+        using var commander = Start(plan with { Actors = [driver with { Role = ActorRole.Commander }, other] });
+        commander.Advance(2);
+        Check.That(commander.View(driver.Actor) is { Self.CarryingFlag: false,
+            Objective.Contest: { Carrying: false, Progress.Flag: FlagState.Carried } },
+            "Primary telemetry for a commander does not reveal private carrier status.");
+
         using var run = Start(plan);
         run.Advance(2);
         var from = run.ResearchFlag();
@@ -110,6 +126,20 @@ static class FlagChecks
         var relay = north with { Vehicle = "Смена", Side = home.Side, Start = new(home.Center, 0) };
         var pair = plan with { Vehicles = [north, relay, south],
             Goals = [home with { Vehicles = [north.Vehicle, relay.Vehicle] }, site with { RadiusM = 4 }] };
+        var reader = driver with { Actor = "Дубль", Vehicle = relay.Vehicle, Local = false,
+            Feeds = [new(north.Vehicle)], Charter = "Жди" };
+        using var shared = Start(pair with
+        {
+            Actors = [driver, other with { Local = true }, reader], Resources = [new("radio", 512)],
+            Links = [new("own", relay.Vehicle, reader.Actor, ["radio"], 512, 0),
+                new("peer", north.Vehicle, reader.Actor, ["radio"], 512, 0)]
+        });
+        shared.Advance(2);
+        Check.That(shared.View(driver.Actor).Self?.CarryingFlag == true &&
+            shared.View(reader.Actor) is { Peers: [{ State: { SampleUs: 1_000_000, CarryingFlag: false } }],
+                Objective.Contest.Carrying: false },
+            "A second eligible operator receives the peer's telemetry without its private marker.");
+
         using var tie = Start(pair with { Goals = [
             home with { Center = new(60, 80), Vehicles = [relay.Vehicle, north.Vehicle] },
             site with { Center = new(43, 80), RadiusM = 3 }] });

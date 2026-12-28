@@ -1,6 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public enum FlagState { AtBase, Carried, Dropped, Delivered }
+
+public sealed partial record Telemetry
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CarryingFlag { get; init; }
+}
 
 public sealed partial class Episode
 {

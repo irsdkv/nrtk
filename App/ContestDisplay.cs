@@ -31,7 +31,7 @@ public partial class Battle
         {
             FlagState.AtBase => "Флаг на базе обороны",
             FlagState.Dropped => "Флаг на земле",
-            FlagState.Carried => c.Carrying ? "Ваша машина везёт флаг" : "Флаг у атаки",
+            FlagState.Carried => c.Carrying ? "По снимку флаг у вас" : "Флаг у атаки",
             FlagState.Delivered => "Флаг доставлен",
             _ => $"Захват {c.Progress.HeldUs / 100_000 / 10m:0.#} / {c.CaptureSeconds} с подряд"
         };
@@ -69,7 +69,7 @@ public partial class Battle
             };
             title = $"{roleName} · {mode} · осталось {seconds / 60:00}:{seconds % 60:00}";
             detail = contest.Carrying && view?.Brief.Directive != null && perspectives[role]?.Program == ProgramSpec.Reference
-                ? "Флаг у вас. Доставьте его на базу атаки.\nМаршрут мешает? «Снять указание»."
+                ? "По снимку флаг у вас. Вернитесь на базу атаки.\nМаршрут мешает? «Снять указание»."
                 : $"{ContestTask(contest)}\n{ContestStatus(goal)}";
         }
         if (text.GetParsedText() == title + "\n" + detail) return;

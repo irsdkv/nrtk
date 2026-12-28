@@ -92,8 +92,9 @@ public sealed partial class Episode
     private GoalBrief BriefAt(GoalBrief goal, ActorProfile? actor = null)
     {
         if (Scenario.Contest is not { } rules) return goal;
-        bool carrying = actor is { Role: ActorRole.Operator or ActorRole.Onboard } &&
-            flag?.Carrier == actor.Vehicle && FlagStatus == FlagState.Carried;
+        bool carrying = FlagStatus == FlagState.Carried && actor is { Role: ActorRole.Operator or ActorRole.Onboard } &&
+            KnowledgeOf(actor.Actor).Latest(actor.Vehicle).Sample is { CarryingFlag: true } sample &&
+            NowUs - sample.SampleUs < actor.MaxAgeUs;
         var home = flag == null ? null : Home;
         return goal with { Contest = new(rules.Kind, goal.EndsOnSuccess, rules.CaptureSeconds,
             Contest!, home?.Center, home?.RadiusM ?? 0, carrying) };

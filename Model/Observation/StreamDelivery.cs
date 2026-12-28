@@ -20,12 +20,15 @@ public sealed partial class Episode
 
     private Telemetry Filter(string actor, Telemetry state)
     {
-        if (state.Control == null) return state.ForPeer();
-        var visible = controls.Visible(actor, state.Vehicle, state.Control);
-        if (visible == null) return state.ForPeer();
+        // Filter only the sampled value, including at receipt. Telemetry rights
+        // and control grants are independent; other machines never expose the cue.
+        bool carrying = state.CarryingFlag && Actor(actor) is { Role: ActorRole.Operator or ActorRole.Onboard } receiver &&
+            receiver.Vehicle == state.Vehicle;
+        if (state.Control == null || controls.Visible(actor, state.Vehicle, state.Control) is not { } visible)
+            return carrying ? state.ForPeer() with { CarryingFlag = true } : state.ForPeer();
         return state with
         {
-            Control = visible,
+            Control = visible, CarryingFlag = carrying,
             Mechanisms = visible.Mechanics.Actor == actor && visible.Mechanics == Unit(state.Vehicle).Control.Mechanics
                 ? state.Mechanisms : [],
             Guidance = visible.Drive.Actor == actor && visible.Drive == Unit(state.Vehicle).Control.Drive
@@ -41,7 +44,7 @@ public sealed partial class Episode
         var source = u.Vehicle;
         var state = reading.Self with
         {
-            Nodes = terminals.Inspect(source), Control = u.Control,
+            Nodes = terminals.Inspect(source), Control = u.Control, CarryingFlag = flag?.Carrier == source,
             Mechanisms = u.Control.Mechanics.Active ? [.. u.Mechanisms()] : []
         };
         var radio = u.Build.Radio;

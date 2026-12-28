@@ -58,6 +58,7 @@ static class ContestPresetChecks
 
         Endurance(pass, catalog);
         Flag(pass, catalog);
+        FlagDelivery(pass, catalog);
     }
 
     private static void Endurance(Scenario pass, Catalog catalog)
@@ -101,6 +102,62 @@ static class ContestPresetChecks
             group.PlayerScore!.Destroyed < game.PlayerScore!.Destroyed &&
             trio.Actors.Count(a => a.Side == "Юг" && a.CanDrive) == 3,
             "Three affordable vehicles can hold to the deadline while inflicting less damage.");
+    }
+
+    private static void FlagDelivery(Scenario pass, Catalog catalog)
+    {
+        var plan = ContestPresets.Create(pass, catalog, BattleKind.Flag, "Север");
+        var first = plan.Vehicles[0];
+        var home = plan.Goals[0];
+        var second = first with { Vehicle = "Смена", Side = home.Side, Start = new(new(8, 97), 0) };
+        var pair = plan with { Vehicles = [.. plan.Vehicles, second],
+            Goals = [home with { Vehicles = [first.Vehicle, second.Vehicle] }, plan.Goals[1]] };
+        Episode Start(long? cut = null) =>
+            Episode.Load(Scenario.Write(catalog.ForScenario(pair)), Scenario.Write(pair), cut);
+
+        using var blind = Start(44_000_000);
+        blind.Advance(47);
+        Check.That(blind.View("Альфа") is { Self: { SampleUs: 43_000_000, CarryingFlag: false },
+            Objective.Contest: { Progress.Flag: FlagState.Carried, Carrying: false } },
+            "A pickup after the link cut is public but the assigned vehicle is not identified.");
+        blind.RunToEnd();
+        Check.That(!blind.Results[0].Achieved && blind.EventsFor("Альфа").All(e =>
+            e.Input?.Objective?.Contest?.Carrying != true && e.Request?.Target != home.Center),
+            "No private cue or automatic return from an unseen pickup.");
+
+        using var connected = Start();
+        connected.Advance(47);
+        Check.That(connected.View("Альфа") is { Self: { SampleUs: 46_000_000, CarryingFlag: false },
+            Objective.Contest: { Progress.Flag: FlagState.Carried, Carrying: false } },
+            "A positive sample in flight cannot change the actor's input.");
+        using var revoked = Episode.Resume(connected.Snapshot());
+        revoked.SetFeed("Альфа", new(first.Vehicle, false, true));
+        revoked.Advance(1);
+        Check.That(revoked.View("Альфа") is { Self.SampleUs: 46_000_000, Objective.Contest.Carrying: false },
+            "Revoking telemetry in flight blocks the private cue.");
+        using var resumed = Episode.Resume(connected.Snapshot());
+        resumed.Advance(1);
+        Check.That(resumed.View("Альфа") is { Self: { SampleUs: 47_000_000, CarryingFlag: true },
+            SelfReceivedUs: > 47_000_000, Objective.Contest.Carrying: true },
+            "The positive sample becomes available on delivery after resume.");
+        resumed.RunToEnd();
+        connected.RunToEnd();
+        Check.That(connected.Results[0].Achieved && connected.Snapshot() == resumed.Snapshot() &&
+            connected.EventsFor("Альфа").First(e => e.Input?.Objective?.Contest?.Carrying == true)
+                .Input is { NowUs: 48_000_000, Self.CarryingFlag: true },
+            "Only the next decision uses delivered evidence and sends the operator home.");
+
+        using var stale = Start(49_000_000);
+        stale.Advance(49);
+        Check.That(stale.View("Альфа").Objective?.Contest?.Carrying == true, "The operator received the pickup.");
+        stale.Advance(2);
+        Check.That(stale.View("Альфа") is { Self: { SampleUs: 48_000_000, CarryingFlag: true },
+            Objective.Contest: { Progress.Flag: FlagState.Carried, Carrying: false } },
+            "At the age limit a dated receipt remains available without a current cue.");
+        stale.RunToEnd();
+        Check.That(stale.Results[0].Achieved && stale.EventsFor("Альфа").All(e =>
+            e.Input is not { NowUs: >= 51_000_000, Objective.Contest.Carrying: true }),
+            "An accepted return continues without supplying new decisions with an expired cue.");
     }
 
     private static void Flag(Scenario pass, Catalog catalog)

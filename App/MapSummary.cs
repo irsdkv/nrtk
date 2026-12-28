@@ -9,9 +9,12 @@ public partial class Battle
     private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
         Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false);
 
-    private static string Measurement(long ageUs, double error, bool old, string? position = null) =>
-        (old ? "архив · " : "") + (position ?? $"{ageUs / 1e6:0.#} с назад") +
-        (error > 0 ? $" · ±{Measure(error)} м" : "");
+    private static string Measurement(long ageUs, double error, bool old, string? position = null)
+    {
+        string accuracy = error > 0 ? $" · ±{Measure(error)} м" : "";
+        if (position != null) accuracy = accuracy.Replace(' ', '\u00a0');
+        return (old ? "архив · " : "") + (position ?? $"{ageUs / 1e6:0.#} с назад") + accuracy;
+    }
 
     private static SummaryMark Publication(BoardRevision mark, long now, long? lifetime = null)
     {

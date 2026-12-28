@@ -118,7 +118,7 @@ public partial class Battle
 
     private static string? ArchivedPosition(ActorView? actor, long time) =>
         actor?.Objective?.Contest?.Kind is BattleKind.Elimination or BattleKind.Endurance
-            ? $"позиция в {Seconds(time)}" : null;
+            ? $"позиция в\u00a0{Seconds(time).Replace(' ', '\u00a0')}" : null;
 
     private void DrawPublications()
     {

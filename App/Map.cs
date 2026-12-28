@@ -130,6 +130,7 @@ public partial class Battle
             return;
         }
         if (click.ButtonIndex != MouseButton.Left) return;
+        if (GetViewport().GuiGetFocusOwner() is RichTextLabel text) text.ReleaseFocus();
         float distance = 30;
         int nearest = -1;
         for (int i = 0; i < roster.Length; i++)

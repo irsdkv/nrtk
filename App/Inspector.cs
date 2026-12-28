@@ -331,6 +331,8 @@ public partial class Battle
             return;
         }
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode is Key.Up or Key.Down or Key.Pageup or Key.Pagedown &&
+            GetViewport().GuiGetFocusOwner() is RichTextLabel text && text.GetVScrollBar().IsVisibleInTree()) return;
         switch (key.Keycode)
         {
             case Key.Escape when legend: legend = false; RefreshControls(); break;

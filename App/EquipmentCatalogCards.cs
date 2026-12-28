@@ -80,11 +80,9 @@ internal partial class EquipmentCatalog
             Line(card, title, 11, height - 53, 238, 26, 17, Ink, true);
             Line(card, sub, 11, height - 29, 238, 23, 14, Muted);
             string price = "Цена не рассчитана";
-            long? exact = null;
-            if (source != Draft)
+            long? exact = source == Draft ? DraftPrice(build) : Prices.Quote(build).Total;
+            if (exact is long minimum)
             {
-                exact = Prices.Quote(build).Total;
-                long minimum = exact.Value;
                 foreach (var variant in family.Variants)
                     if (!ReferenceEquals(variant, build)) minimum = Math.Min(minimum, Prices.Quote(variant).Total);
                 price = (multiple ? "от " : "") + $"{minimum} кр.";
@@ -93,7 +91,7 @@ internal partial class EquipmentCatalog
             var tag = Line(card, price, (selected != null ? 222 : 252) - width, 8, width, 24, 13, Teal, true);
             tag.HorizontalAlignment = HorizontalAlignment.Center;
             tag.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = White });
-            card.TooltipText = $"{title}\n{sub}\n" + (source == Draft ? price : $"Со штатным запасом · {price}")
+            card.TooltipText = $"{title}\n{sub}\n" + (exact.HasValue ? $"Со штатным запасом · {price}" : price)
                 + (multiple ? "\nСравнить варианты" : "");
             if (selected != null) Preview(family, build, false, exact, offset);
         }
@@ -101,6 +99,19 @@ internal partial class EquipmentCatalog
         void Show(int next) { page = next; Cards(selection); }
         if (page != home) Away(selection, home, () => Show(home));
         Pager(page, pages.Length, Show);
+    }
+
+    private static long? DraftPrice(Build build)
+    {
+        try
+        {
+            build.Validate();
+            return Prices.Quote(build).Total;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or ArithmeticException)
+        {
+            return null;
+        }
     }
 
     private void Away(Build selected, int number, Action back)

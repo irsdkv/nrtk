@@ -150,7 +150,7 @@ internal partial class EquipmentCatalog
             string version = draft ? "Черновик" : $"Версия {build.Version}";
             Note(placement == null ? $"{version} · {Purpose(build)}" : Purpose(build), true);
             if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
-            else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
+            else Note("Проверьте сборку в конструкторе, чтобы рассчитать цену.", false, Muted);
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
             Note($"Масса машины {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
             var loose = design.Parts.Where(p => p.Parent == null && p != design.Root).ToArray();
@@ -180,7 +180,7 @@ internal partial class EquipmentCatalog
             }
         }
 
-        if (!draft)
+        if (price.HasValue)
             Note("В цену входят все узлы сборки и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
         if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);

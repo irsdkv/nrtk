@@ -25,9 +25,9 @@ public static class Operators
         Decide(profile, view, workOnly, null);
 
     internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder = null, (string? Part, long SentUs)? previous = null)
+        GroundOrder? groundOrder = null, Func<DeviceStatus, bool>? ready = null)
     {
-        var decision = Choose(profile, view, workOnly, device, groundOrder, previous);
+        var decision = Choose(profile, view, workOnly, device, groundOrder, ready);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
@@ -35,7 +35,7 @@ public static class Operators
     }
 
     private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder, (string? Part, long SentUs)? previous)
+        GroundOrder? groundOrder, Func<DeviceStatus, bool>? ready)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -137,21 +137,7 @@ public static class Operators
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
-        bool Ready(DeviceStatus part)
-        {
-            bool available = part.BusyUntilUs <= view.NowUs;
-            if (profile.FieldTarget != null || previous is not { } sent || sent.Part != null && sent.Part != part.Part)
-                return available;
-
-            // SentUs is the frozen input time. The action only leaves at the end of the decision.
-            long elapsed = view.NowUs - sent.SentUs;
-            if (self.LastResult is not { } result || result.Part != part.Part || result.AtUs <= sent.SentUs ||
-                result.AtUs - sent.SentUs < view.DecisionIntervalUs)
-                return available && elapsed >= profile.MaxAgeUs;
-
-            // Space decisions by the observed recovery. The controller still checks actual arrival.
-            return result.Accepted ? elapsed >= part.BusyUntilUs - result.AtUs : available;
-        }
+        bool Ready(DeviceStatus part) => ready?.Invoke(part) ?? part.BusyUntilUs <= view.NowUs;
 
         // A configured point identifies a conditional load only when it is the sole
         // declared option. Running out of another load cannot grant that choice.

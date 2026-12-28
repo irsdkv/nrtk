@@ -139,6 +139,14 @@ static class ActorsChecks
             Run(moved with { Peers = [new(state with { Devices = [load with { BusyUntilUs = 4_000_000 }] }, 2_900_000)] },
                 select).Actions.Length == 0 && Run(moved, select).Actions.Length == 1,
             "A new estimate cannot bypass a pending receipt or known recovery on the selected device.");
+
+        var pair = state with { Devices = [load, load with { Part = "spare" }] };
+        var one = Run(live with { Peers = [new(pair, 1_900_000)] }, select);
+        var updated = moved with { Peers = [new(pair with { SampleUs = 2_000_000 }, 2_900_000)] };
+        var two = Run(updated, select, one.Memory);
+        Check.That(one.Actions is [{ Command.Part: "tool" }] && two.Actions is [{ Command.Part: "spare" }] &&
+            Run(updated with { NowUs = 3_500_000 }, select, two.Memory).Actions.Length == 0,
+            "Using the spare must not forget the primary device's outstanding command on a second vehicle.");
     }
 
     private static void Reports()

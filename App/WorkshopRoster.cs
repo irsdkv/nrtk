@@ -211,10 +211,17 @@ public partial class Workshop
         else foreach (var v in scenario.Vehicles.OrderBy(v => v.Side != Side))
         {
             var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
-                .Select(f => f.Actor).Distinct().ToArray();
+                .OrderBy(f => FunctionProfile.Kinds.IndexOf(f.Function)).GroupBy(f => f.Actor).ToArray();
             string control;
             string? hint = null;
-            if (assigned.Length > 0) control = $"Управление · {string.Join(", ", assigned)}";
+            if (assigned.Length > 0)
+            {
+                static string Duty(FunctionProfile f) =>
+                    f.Function == FunctionKind.Drive ? "Ход" : FunctionProfile.Label(f.Function);
+
+                control = string.Join(" · ", assigned.Select(g => $"{string.Join(", ", g.Select(Duty))} — {g.Key}"));
+                hint = "Назначения на начало боя. Доступность функций зависит от оснащения и состояния машины.";
+            }
             else
             {
                 var primary = scenario.Actors.Where(a => a.Vehicle == v.Vehicle).Select(a => a.Actor).ToArray();

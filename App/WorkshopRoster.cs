@@ -90,8 +90,7 @@ public partial class Workshop
             string detail = $"{at}  ·  Правок частей — {current.Conditions.Length}";
             if (build != null && current.Conditions.Length == 0) detail = $"{at}  ·  {build.Design.MassKg(build.Design.Root.Id):0.##} кг";
             CaptionAt(detail, 820, 370, 302, 25);
-            var picker = BuildPicker("OverviewVersion", current);
-            picker.Text = $"{current.BuildId} · в. {current.Version}   →   Каталог";
+            var picker = BuildPicker("OverviewVersion", current, ink: A.White);
             A.Paint(picker, A.Deep, A.White);
             A.Place(planOverview, picker, 820, 399, 302, 37);
             A.Paint(Link("Размещение", () => ShowPlanDetails(0, 3), 820, 442, 148, 34), A.Paper, A.Ink);
@@ -115,9 +114,11 @@ public partial class Workshop
             button.TooltipText = title + "\n" + detail;
             list.AddChild(button);
             var name = A.Text(title, 15, selected ? A.White : A.Ink, true);
+            name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             name.ClipText = true;
             A.Place(button, name, 8, 0, 267, 23);
             var info = A.Text(detail, 14, selected ? A.White : A.Muted);
+            info.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             info.ClipText = true;
             A.Place(button, info, 8, 22, 267, 21);
             if (selected) scroll.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, button);

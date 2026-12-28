@@ -10,17 +10,36 @@ public partial class Workshop
     private Selection? selection;
     private string? TargetCaption => selection?.Caption;
 
-    private Button BuildPicker(string id, Placement? current, LineEdit? name = null, Action<Build>? stage = null)
+    private Button BuildPicker(string id, Placement? current, LineEdit? name = null, Action<Build>? stage = null,
+        Color? ink = null)
     {
         var pinned = current == null ? null : supplied.Builds.Concat(versions.Builds)
             .FirstOrDefault(b => b.Id == current.BuildId && b.Version == current.Version);
-        string label = pinned != null ? Caption(pinned) : current == null ? "Выбрать сборку" :
-            $"Не найдена · {current.BuildId} · в. {current.Version}";
-        var button = Act($"{label}   →   Каталог", Open, edit: current == null);
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var titleLabel = AtlasUi.Text("", 14, ink ?? Ink, true);
+        titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        titleLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        titleLabel.ClipText = true;
+        row.AddChild(titleLabel);
+        var suffix = AtlasUi.Text("", 14, ink ?? Ink, true);
+        row.AddChild(suffix);
+        var button = Act("", Open, edit: current == null);
         button.Name = id;
-        button.ClipText = true;
-        button.TooltipText = button.Text;
+        button.AddChild(row);
+        row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        row.OffsetLeft = 10;
+        row.OffsetRight = -10;
+        ShowVersion();
         return button;
+
+        void ShowVersion()
+        {
+            titleLabel.Text = pinned?.Id ?? (current == null ? "Выбрать сборку" : $"Не найдена · {current.BuildId}");
+            int? version = pinned?.Version ?? current?.Version;
+            suffix.Text = (version == null ? "" : $"в. {version}   ") + "→  Каталог";
+            var choice = (Button)row.GetParent();
+            choice.AccessibilityName = choice.TooltipText = $"{titleLabel.Text}  ·  {suffix.Text}";
+        }
 
         void Open()
         {
@@ -37,8 +56,7 @@ public partial class Workshop
         {
             pinned = build;
             stage!(build);
-            var choice = (Button)form.FindChild(id, true, false);
-            choice.Text = choice.TooltipText = $"{Caption(build)}   →   Каталог";
+            ShowVersion();
             MarkFields();
         }
     }

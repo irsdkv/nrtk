@@ -186,7 +186,7 @@ public partial class Battle
         return $"{signal} · сторона и место неизвестны";
     }
 
-    private string Report(Observation observation, bool logged = false)
+    private string Report(Observation observation, bool logged = false, string? position = null)
     {
         string channel = observation.Channel switch
         {
@@ -201,7 +201,8 @@ public partial class Battle
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"
             : observation.Sector is int sector ? $"сектор {Directions[sector]}" : "место неизвестно";
         string when = logged ? $"замер {At(observation.SampleUs)}" : $"{Age(observation.SampleUs)} назад";
-        string header = $"№{observation.Measurement + 1} · {channel} · {source} · {when}";
+        string header = position == null ? $"№{observation.Measurement + 1} · {channel} · {source} · {when}" :
+            $"{position} · {channel} · {source} · замер №{observation.Measurement + 1} в {At(observation.SampleUs)}";
         if (observation.Channel == SensorChannel.Radio)
         {
             // The stream identifies the receiver. It does not identify the transmitter.

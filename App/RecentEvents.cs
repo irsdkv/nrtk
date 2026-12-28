@@ -5,25 +5,75 @@ namespace Nrtk;
 public partial class Battle
 {
     private Control recentPanel = null!;
-    private readonly (Label Title, Label Detail)[] rows = new (Label, Label)[3];
+    private readonly (Button Open, Label Title, Label Detail)[] rows = new (Button, Label, Label)[3];
+    private Label eventSource = null!, eventStamp = null!;
+    private Button backToEvents = null!;
     private readonly List<RecentEvent> recent = [];
-    private sealed record RecentEvent(string? Replace, string Title, string Detail, string Tooltip, Color Color);
+    private sealed record RecentEvent(int Order, string? Replace, string Title, string Detail, string Tooltip, Color Color);
     private readonly Dictionary<string, (long Charter, long Directive, string Reason)> idle = [];
 
     private void SetupRecent()
     {
         recentPanel = AtlasUi.Place(this, new Control { Name = "RecentEvents" }, 742, 578, 398, 132);
         for (int i = 0; i < rows.Length; i++)
-            rows[i] = (Line(i * 44, true), Line(i * 44 + 20, false));
+        {
+            int index = i;
+            var button = AtlasUi.Place(recentPanel, new Button
+            {
+                Name = $"Event{i}", Visible = false, MouseDefaultCursorShape = CursorShape.PointingHand,
+                ActionMode = BaseButton.ActionModeEnum.Press
+            }, 0, i * 44, 398, 44);
+            Paint(button, AtlasUi.Paper, Ink);
+            button.Pressed += () => OpenRecent(index);
+            rows[i] = (button, Line(button, 0, true, width: 383), Line(button, 20, false, width: 383));
+            AtlasUi.Place(button, AtlasUi.Text("›", 20, Teal, true), 386, 0, 12, 44);
+        }
+        eventSource = Line(this, 345, true, 742, 280);
+        eventStamp = Line(this, 370, false, 742);
+        backToEvents = MakeButton("К сводке", 1028, 345, 112, 32, () => ShowPage(Page.Guide));
+        backToEvents.TooltipText = "Вернуться к сводке · Esc";
+        Paint(backToEvents, Teal, Colors.White);
 
-        Label Line(int y, bool heading)
+        Label Line(Control parent, int y, bool heading, int x = 0, int width = 398)
         {
             var label = AtlasUi.Text("", 14, Ink, heading);
             label.ClipText = true;
             label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            label.MouseFilter = MouseFilterEnum.Stop;
-            return AtlasUi.Place(recentPanel, label, 0, y, 398, 20);
+            return AtlasUi.Place(parent, label, x, y, width, 20);
         }
+    }
+
+    private string EventSource(Entry item)
+    {
+        string source = item.Kind == "start" ? episode.Terrain.Name : item.Source;
+        return view == null && item.Audience is { } recipient && recipient != source
+            ? $"{source} → {recipient}" : source;
+    }
+
+    private void OpenRecent(int index)
+    {
+        if (!recentPanel.IsVisibleInTree() || index >= recent.Count) return;
+        // Order is local to the selected timeline. Read once, before later events move the row.
+        var item = Entries[recent[^(index + 1)].Order - 1];
+        ShowPage(Page.Event);
+        string source = EventSource(item);
+        eventSource.Text = source.ReplaceLineEndings(" ");
+        if (eventSource.Text != source || AtlasUi.Bold.GetStringSize(source, fontSize: 14).X > eventSource.Size.X)
+            Line(source, Teal, true);
+        if (item.Live is { } slice)
+        {
+            int count = slice.Observations.Length;
+            eventStamp.Text = $"Получено {At(item.TimeUs)} · Поток №{slice.Sequence} · наблюдений {count}";
+            for (int i = 0; i < count; i++)
+                Line(Report(slice.Observations[i], logged: true, position: $"{i + 1}/{count}"));
+        }
+        else
+        {
+            eventStamp.Text = $"{At(item.TimeUs)} · {Summarize(item).Title}".ReplaceLineEndings(" ");
+            WriteEvent(panel, item);
+        }
+        panel.ScrollToLine(0);
+        backToEvents.GrabFocus();
     }
 
     private void ClearRecent()
@@ -31,8 +81,11 @@ public partial class Battle
         if (recent.Count == 0) return;
         idle.Clear();
         recent.Clear();
-        foreach (var (title, detail) in rows)
-            title.Text = detail.Text = title.TooltipText = detail.TooltipText = "";
+        foreach (var (button, title, detail) in rows)
+        {
+            button.Visible = false;
+            button.TooltipText = title.Text = detail.Text = "";
+        }
     }
 
     private void UpdateRecent(IReadOnlyList<Entry> entries)
@@ -49,9 +102,7 @@ public partial class Battle
             var e = entries[printed++];
             if (!ShowRecent(e)) continue;
             var (title, detail, color) = Summarize(e);
-            string source = e.Kind == "start" ? episode.Terrain.Name : e.Source;
-            if (view == null && e.Audience is { } recipient && recipient != source)
-                source += $" → {recipient}";
+            string source = EventSource(e);
             string Heading(string name) => $"{At(e.TimeUs)}   ·   {name}   ·   {title}";
             string heading = Heading(source);
             string tipSource = e.Live == null ? source : PreviewLine(source);
@@ -66,7 +117,7 @@ public partial class Battle
                     tooltip += "\n" + Report(slice.Observations[i], logged: true);
                 if (slice.Observations.Length > preview)
                     tooltip += $"\nЕщё наблюдений · {slice.Observations.Length - preview}" +
-                        $"\n«Все записи» → «Наблюдение №{slice.Sequence}»";
+                        "\nНажмите, чтобы открыть всю запись.";
             }
             else if (e.Detail != detail) tooltip += "\n" + e.Detail;
             if (e is { Kind: "decision", Input: { } input, Decision.Reply: not null })
@@ -85,18 +136,19 @@ public partial class Battle
             };
             if (replace != null) recent.RemoveAll(row => row.Replace == replace);
             if (recent.Count == rows.Length) recent.RemoveAt(0);
-            recent.Add(new(replace, heading, detail, tooltip, color));
+            recent.Add(new(e.Order, replace, heading, detail, tooltip, color));
             changed = true;
         }
         if (!changed) return;
         for (int i = 0; i < recent.Count; i++)
         {
             var line = recent[^(i + 1)];
-            var (title, detail) = rows[i];
+            var (button, title, detail) = rows[i];
+            button.Visible = true;
             title.Text = line.Title.ReplaceLineEndings(" ");
             title.AddThemeColorOverride("font_color", line.Color);
             detail.Text = line.Detail.ReplaceLineEndings(" ");
-            title.TooltipText = detail.TooltipText = line.Tooltip;
+            button.TooltipText = line.Tooltip;
         }
     }
 
@@ -113,7 +165,7 @@ public partial class Battle
             lines[i] = PreviewLine(lines[i]);
             shortened = true;
         }
-        return shortened ? string.Join("\n", lines.Take(limit)) + "\n… Полный текст в разделе «Все записи»" : text;
+        return shortened ? string.Join("\n", lines.Take(limit)) + "\n… Нажмите, чтобы открыть всю запись." : text;
     }
 
     private static string PreviewLine(string source)

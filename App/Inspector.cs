@@ -322,6 +322,7 @@ public partial class Battle
         {
             case Key.Escape when legend: legend = false; RefreshControls(); break;
             case Key.K when view == null: contours = !contours; RefreshControls(); break;
+            case Key.Escape when page == Page.Event: ShowPage(Page.Guide); break;
             case Key.Space: Play(); break;
             case Key.F2: ShowWorkshop(); break;
             case Key.F3: ShowWorkshop(true); break;
@@ -380,7 +381,7 @@ public partial class Battle
         DeskControls();
         filter.Text = detailed ? "Кратко" : "Все записи";
         filter.TooltipText = detailed ? "Вернуться к сводке событий" :
-            "Полный журнал открывается с конца.\nНаведите указатель на событие, чтобы увидеть подробности.\n" +
+            "Полный журнал открывается с конца.\nНажмите на событие, чтобы открыть запись.\n" +
             "Последние полученные наблюдения можно посмотреть в «Сообщениях».";
         QueueRedraw();
     }
@@ -465,40 +466,45 @@ public partial class Battle
             if (view == null && item.Kind is ("mail" or "board-received" or "live") &&
                 item.Audience is { } recipient && recipient != item.Source)
                 feed.AddText($"→ {recipient}   ");
-            string detail = item.Kind switch
+            WriteEvent(feed, item);
+        }
+    }
+
+    private void WriteEvent(RichTextLabel output, Entry item)
+    {
+        string detail = item.Kind switch
+        {
+            "decision" => "Решение · " + item.Detail,
+            "accepted" => "Принято · " + item.Detail,
+            "refused" => "Отклонено · " + item.Detail,
+            _ => item.Detail
+        };
+        if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
+        output.AddText(detail + "\n");
+        if (item.Request is { } request)
+            output.AddText($"Запрос → {request.Vehicle} · {FunctionProfile.Label(request.Function)}\n");
+        if (item.Live is { } slice)
+            foreach (var observation in slice.Observations) output.AddText(Report(observation, logged: true) + "\n");
+        if (item.Task is { } order)
+        {
+            string action = order.Operation switch
             {
-                "decision" => "Решение · " + item.Detail,
-                "accepted" => "Принято · " + item.Detail,
-                "refused" => "Отклонено · " + item.Detail,
-                _ => item.Detail
+                TaskOperation.Assign => "Поставить", TaskOperation.Amend => "Изменить",
+                TaskOperation.Cancel => "Отменить", _ => "Завершить"
             };
-            if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
-            feed.AddText(detail + "\n");
-            if (item.Request is { } request)
-                feed.AddText($"Запрос → {request.Vehicle} · {FunctionProfile.Label(request.Function)}\n");
-            if (item.Live is { } slice)
-                foreach (var observation in slice.Observations) feed.AddText(Report(observation, logged: true) + "\n");
-            if (item.Task is { } order)
-            {
-                string action = order.Operation switch
-                {
-                    TaskOperation.Assign => "Поставить", TaskOperation.Amend => "Изменить",
-                    TaskOperation.Cancel => "Отменить", _ => "Завершить"
-                };
-                feed.AddText(action + (order.Text.Length == 0 ? "" : $" · {order.Text}") +
-                    (order.Destination is { } point ? $" · {PositionText(point)}" : "") + "\n");
-            }
-            if (item.Input is { } input && item.Decision is { } decision)
-            {
-                var brief = input.Brief;
-                feed.PushColor(Teal);
-                feed.AddText($"Цикл {decision.Cycle} · попытка {decision.Attempt} · вводные на {At(input.NowUs)}\n" +
-                    $"Устав №{brief.Charter.Revision} · {brief.Charter.Text}\n" +
-                    $"Указание №{brief.DirectiveRevision} · {brief.Directive?.Text ?? "нет"}" +
-                    (brief.Directive?.TaskId is { } id ? $" · задача {id}" : "") + "\n");
-                foreach (var task in brief.Tasks) feed.AddText(TaskDescription(task) + "\n");
-                feed.Pop();
-            }
+            output.AddText(action + (order.Text.Length == 0 ? "" : $" · {order.Text}") +
+                (order.Destination is { } point ? $" · {PositionText(point)}" : "") + "\n");
+        }
+        if (item.Input is { } input && item.Decision is { } decision)
+        {
+            var brief = input.Brief;
+            output.PushColor(Teal);
+            output.AddText($"Цикл {decision.Cycle} · попытка {decision.Attempt} · вводные на {At(input.NowUs)}\n" +
+                $"Устав №{brief.Charter.Revision} · {brief.Charter.Text}\n" +
+                $"Указание №{brief.DirectiveRevision} · {brief.Directive?.Text ?? "нет"}" +
+                (brief.Directive?.TaskId is { } id ? $" · задача {id}" : "") + "\n");
+            foreach (var task in brief.Tasks) output.AddText(TaskDescription(task) + "\n");
+            output.Pop();
         }
     }
 
@@ -528,7 +534,7 @@ public partial class Battle
         if (page == Page.Guide)
         {
             Text(742, 559, "События", 18, Ink, true);
-            if (!detailed) Text(846, 558, "Новые сверху", 14, Muted);
+            if (!detailed) Text(846, 558, "Нажмите на запись", 14, Muted);
             if (detailed ? printed == 0 : recent.Count == 0)
                 Text(742, 604, printed == 0 ? "Событий пока нет" : "Подробности — в полных записях", 15, Muted);
         }

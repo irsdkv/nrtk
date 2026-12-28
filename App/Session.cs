@@ -117,6 +117,7 @@ public partial class Battle
         view = null;
         machines = [];
         roster = [];
+        if (page == Page.Event) page = Page.Guide;
         panel.Clear();
         feed.Clear();
         start = stop = printed = 0;

@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    private enum Page { Guide, Card, List, Messages, Marks }
+    private enum Page { Guide, Card, List, Messages, Marks, Event }
     private Page page;
     private readonly Button[] tabs = new Button[5];
     private RichTextLabel objective = null!;
@@ -167,6 +167,7 @@ public partial class Battle
         empty.AddThemeColorOverride("font_color", Muted);
         list.AddChild(empty);
         scroll.ScrollVertical = 0;
+        if (page == Page.Event) return;
         panel.Clear();
         panel.GetVScrollBar().Value = 0;
     }
@@ -191,7 +192,11 @@ public partial class Battle
         filter.Visible = summaryPage;
         recentPanel.Visible = summaryPage && !detailed;
         feed.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage && detailed;
-        panel.Size = new(398, summaryPage ? 131 : 311);
+        bool showingEvent = page == Page.Event;
+        eventSource.Visible = eventStamp.Visible = backToEvents.Visible = showingEvent;
+        if (!showingEvent) eventSource.Text = eventStamp.Text = "";
+        panel.Position = new(742, showingEvent ? 396 : 345);
+        panel.Size = new(398, summaryPage ? 131 : showingEvent ? 260 : 311);
         nodes.Position = instructions.Position = new(742, summaryPage ? 485 : 666);
         panel.Visible = page != Page.List;
         states.Visible = scroll.Visible = page == Page.List;
@@ -201,6 +206,7 @@ public partial class Battle
 
     private void UpdatePage()
     {
+        if (page == Page.Event) return;
         if (page == Page.List)
         {
             UpdateList();

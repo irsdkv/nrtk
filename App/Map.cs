@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Battle
 {
     private const int MapSize = 600;
-    private static readonly Vector2 Origin = new(0, 114);
+    private static readonly Vector2 Origin = new(20, 142);
     private static readonly Rect2 MapBounds = new(Vector2.Zero, Vector2.One * MapSize);
     private static readonly Color Bronze = new("794b0a"), Parchment = new("f3eedc");
     private Relief relief = null!;

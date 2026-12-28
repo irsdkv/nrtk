@@ -4,9 +4,10 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    private enum Page { Card, List, Messages, Marks }
+    private enum Page { Guide, Card, List, Messages, Marks }
     private Page page;
-    private readonly Button[] tabs = new Button[4];
+    private readonly Button[] tabs = new Button[5];
+    private RichTextLabel objective = null!;
     private RichTextLabel panel = null!;
     private OptionButton states = null!;
     private ScrollContainer scroll = null!;
@@ -72,32 +73,44 @@ public partial class Battle
 
     private void SetupDesk()
     {
-        string[] names = ["Карточка", "Техника", "Сообщения", "Отметки"];
-        int[] widths = [104, 92, 116, 95];
-        int x = 708;
+        objective = AtlasUi.Place(this, new RichTextLabel
+        {
+            Name = "Objective", SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
+        }, 758, 150, 373, 70);
+        objective.AddThemeFontOverride("normal_font", AtlasUi.Body);
+        objective.AddThemeFontSizeOverride("normal_font_size", 15);
+        objective.AddThemeColorOverride("default_color", Ink);
+        objective.AddThemeConstantOverride("line_separation", 2);
+        StyleTextSelection(objective);
+        string[] names = ["Сводка", "Детали", "Техника", "Сообщения", "Метки"];
+        int[] widths = [68, 69, 77, 103, 61];
+        int x = 742;
         for (int i = 0; i < names.Length; i++)
         {
             var tab = (Page)i;
-            tabs[i] = MakeButton(names[i], x, 166, widths[i], 34, () => ShowPage(tab));
-            x += widths[i] + 7;
+            tabs[i] = MakeButton(names[i], x, 302, widths[i], 33, () => ShowPage(tab));
+            tabs[i].Name = tab.ToString();
+            tabs[i].AddThemeFontSizeOverride("font_size", 14);
+            x += widths[i] + 5;
         }
         panel = new RichTextLabel
         {
-            Name = "Details", Position = new(708, 214), Size = new(434, 267),
+            Name = "Details", Position = new(742, 345), Size = new(398, 131),
             AutowrapMode = TextServer.AutowrapMode.WordSmart, SelectionEnabled = true
         };
+        panel.AddThemeFontOverride("normal_font", AtlasUi.Body);
         panel.AddThemeFontSizeOverride("normal_font_size", 15);
         panel.AddThemeConstantOverride("line_separation", 4);
         panel.AddThemeColorOverride("default_color", Ink);
         StyleTextSelection(panel);
         AddChild(panel);
-        states = Selector("States", 708, _ => UpdatePage());
-        states.Position = new(708, 210);
-        states.Size = new(428, 34);
+        states = Selector("States", 742, _ => UpdatePage());
+        states.Position = new(742, 344);
+        states.Size = new(398, 34);
         Paint(states, Ink, Colors.White);
         scroll = new ScrollContainer
         {
-            Name = "Fleet", Position = new(708, 252), Size = new(434, 229),
+            Name = "Fleet", Position = new(742, 384), Size = new(398, 272),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
         };
         list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -135,12 +148,14 @@ public partial class Battle
         list.AddChild(empty);
         scroll.ScrollVertical = 0;
         panel.Clear();
+        panel.GetVScrollBar().Value = 0;
     }
 
     private void ShowPage(Page next)
     {
         page = next;
         panel.Clear();
+        panel.GetVScrollBar().Value = 0;
         RefreshControls();
         UpdatePage();
     }
@@ -150,12 +165,16 @@ public partial class Battle
         for (int i = 0; i < tabs.Length; i++)
         {
             bool active = (Page)i == page;
-            Paint(tabs[i], active ? Teal : new("e0ebe5"), active ? Colors.White : Ink);
+            Paint(tabs[i], active ? Teal : AtlasUi.Pale, active ? Colors.White : Ink);
         }
+        bool summaryPage = page == Page.Guide;
+        feed.Visible = filter.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage;
+        panel.Size = new(398, summaryPage ? 131 : 311);
+        nodes.Position = instructions.Position = new(742, summaryPage ? 485 : 666);
         panel.Visible = page != Page.List;
         states.Visible = scroll.Visible = page == Page.List;
         for (int i = 0; i < roster.Length; i++)
-            Paint(list.GetChild<Button>(i), i == selected ? Mint : new("edf0eb"), Ink);
+            Paint(list.GetChild<Button>(i), i == selected ? Mint : AtlasUi.Pale, Ink);
     }
 
     private void UpdatePage()
@@ -167,7 +186,8 @@ public partial class Battle
         }
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
-        if (view == null && roster.Length == 0)
+        if (page == Page.Guide) Guide();
+        else if (view == null && roster.Length == 0)
             Line("На карте нет техники. Проверьте сроки поставок на складе.", Muted);
         else if (page == Page.Card && roster.Length == 0)
         {
@@ -184,6 +204,99 @@ public partial class Battle
         }
         else Marks();
         panel.GetVScrollBar().Value = offset;
+    }
+
+    private void UpdateObjective()
+    {
+        objective.Clear();
+        void Title(string title)
+        {
+            objective.PushFont(bold);
+            objective.AddText(title + "\n");
+            objective.Pop();
+        }
+
+        if (view != null)
+        {
+            if (view.Objective is { } target)
+                Describe(target.Side, target.Function, target.Vehicles, target.EndsOnSuccess);
+            else
+            {
+                Title($"{Organization.RoleName(view.Brief.Role)}   ·   {view.Actor}");
+                var task = view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
+                objective.AddText(task == null ? "Общая цель и действующие поручения неизвестны." : TaskDescription(task));
+            }
+            return;
+        }
+
+        var scenario = episode.Scenario;
+        var goal = roster.Length == 0 ? scenario.Goals[0] : scenario.Goals.Single(g => g.Side == Selected.Side);
+        Describe(goal.Side, goal.Function, goal.Vehicles ?? [], scenario.EndWhen == goal.Side);
+
+        void Describe(string side, FunctionKind function, IReadOnlyList<string> vehicles, bool early)
+        {
+            string timing = early ? "успех завершит бой" : $"к концу боя ({Hours(view?.Map?.DurationUs ?? episode.Scenario.DurationUs)})";
+            Title($"Цель   ·   {side}   ·   {timing}");
+            string subject = vehicles.Count switch
+            {
+                0 => "Машина стороны", 1 => $"«{vehicles[0]}»",
+                _ => "Одна из машин (" + string.Join(", ", vehicles) + ")"
+            };
+            string condition = function switch
+            {
+                FunctionKind.Drive => "привод работает",
+                FunctionKind.Camera => "датчик работает",
+                FunctionKind.Payload => "нагрузка исправна, есть питание, управление и хотя бы один заряд",
+                FunctionKind.Controller => "контроллер работает",
+                FunctionKind.Radio => "связь доступна",
+                _ => throw new InvalidOperationException()
+            };
+            objective.AddText($"{subject} в зоне цели, {condition}.");
+        }
+    }
+
+    private void Guide()
+    {
+        if (roster.Length > 0)
+        {
+            var row = Selected;
+            if (row.World != null)
+                Line($"{row.Vehicle}   ·   {Channel(row).Text}", Teal, true);
+            else if (row.Sample is { } sample && row.ReceivedUs is { } receipt)
+            {
+                bool old = Stale(sample.SampleUs);
+                Line($"{row.Vehicle}   ·   замер {At(sample.SampleUs)}   ·   получен {At(receipt)}" +
+                    (old ? "   ·   устарел" : ""), old ? Red : Teal, true);
+            }
+            else Line($"{row.Vehicle}   ·   снимок ещё не получен", Muted, true);
+            if (!row.Access) Line("Нет доступа к новым снимкам", Red);
+            else if (!row.Known && episode.NowUs == 0)
+                Line("Запустите бой. Данные появятся после доставки первого снимка.", Muted);
+            if (row.Known)
+            {
+                bool installed = row.World?.HasPayload ?? row.Sample!.HasPayload;
+                int charges = row.World?.Charges ?? row.Sample!.Charges;
+                var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
+                Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Без нагрузки") + $"    {row.Energy}");
+                if (row.Sample?.LastResult is { } result)
+                    Line($"Команда №{Message.Number(result.CommandId)} · {At(result.AtUs)} · {result.Reason}", result.Accepted ? Teal : Red);
+                else if (row.Guidance is { } point) Line($"Принятый маршрут · {PositionText(point)}");
+                else Line(Functions(row));
+            }
+        }
+        else Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
+        if (episode.Finished) Line("Нажмите «К итогам», чтобы разобрать бой.", Teal, true);
+        else if (view == null)
+            Line("Вы видите весь бой. Выберите участника, чтобы узнать, что он видит, и изменить его вводные.", Muted);
+        else if (view.Feeds.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference &&
+            view.Brief.Role is ActorRole.Operator or ActorRole.Onboard && view.Brief.Directive == null)
+            Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
+        else if (!perspectives[role]!.Program.AcceptsText)
+            Line("Программа не принимает текст. Откройте вводные, чтобы изучить задачи и права.", Muted);
+        else if (view.Brief.Directive is { } directive)
+            Line($"Указание №{view.Brief.DirectiveRevision}   ·   {directive.Text}", Teal, true);
+        else
+            Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
     }
 
     private (string Text, bool Interrupted) Channel(VehicleRow row)
@@ -284,6 +397,10 @@ public partial class Battle
                 Line($"Команда {(result.Accepted ? "принята" : "отклонена")}   ·   {At(result.AtUs)}   ·   {result.Reason}");
             IEnumerable<RemoteStatus> remotes = row.World != null ? episode.Nodes(row.Vehicle) : row.Sample!.Nodes;
             foreach (var node in remotes) Line(NodeStatus(node));
+            if (row.Sample is { } reading)
+                foreach (var device in reading.Devices)
+                    Line($"{device.Part} · " + (device.Load == null ? "Датчик" : $"{device.Load} · зарядов {device.Charges}") +
+                        $" · {device.Problem ?? "доступно"}", device.Problem == null ? Teal : Red);
         }
         else Line("Состояние оборудования неизвестно", Muted);
         if (view == null)

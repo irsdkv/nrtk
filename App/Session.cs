@@ -13,10 +13,10 @@ public partial class Battle
         var cycle = episode.Cycle;
         if (episode.Finished)
         {
-            if (episode.PlayerSide is not { } side) return "Бой завершён";
+            var side = episode.PlayerSide ?? perspectives[role]?.Side;
+            if (side == null) return "Бой завершён";
             var result = episode.Results.Single(r => r.Side == side);
-            return (result.Achieved ? "Цель вашей стороны достигнута" : "Цель вашей стороны не достигнута") +
-                $"\n{result.Reason}";
+            return $"{side}   ·   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута");
         }
         if (NeedsProgram) return "Подключите программы";
         if (cycle.TechnicalPause) return "Техническая пауза";
@@ -29,14 +29,16 @@ public partial class Battle
 
     private void SetupSession()
     {
-        var button = MakeButton("Сеанс", 708, 729, 89, 29, ShowSession);
-        Paint(button, Teal, Colors.White);
+        var button = MakeButton("Сеанс", 615, 12, 96, 40, ShowSession);
+        button.Name = "Session";
+        Paint(button, AtlasUi.Deep, AtlasUi.White);
         button.TooltipText = "Программы, паузы и восстановление";
-        results = MakeButton("Итоги", 1056, 729, 81, 29, ShowResults);
+        results = MakeButton("К итогам", 1022, 83, 118, 42, ShowResults);
+        results.Name = "Results";
         Paint(results, Teal, Colors.White);
         sessionState = new Label
         {
-            Name = "SessionState", Position = new(806, 727), Size = new(331, 33),
+            Name = "SessionState", Position = new(742, 718), Size = new(398, 33),
             VerticalAlignment = VerticalAlignment.Center, ClipText = true
         };
         sessionState.AddThemeFontSizeOverride("font_size", 14);
@@ -54,10 +56,10 @@ public partial class Battle
         if (sessionState == null || sheet != null || diagnostics != null || workshop?.Visible == true) return;
         bool alert = !episode.Finished && (NeedsProgram || episode.Cycle.TechnicalPause);
         var mode = episode.Cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
-        bool playerResult = episode.Finished && episode.PlayerSide != null;
+        bool playerResult = episode.Finished && perspectives[role] != null;
         string text = playerResult ? GroupState() : $"{mode}   ·   {GroupState()}";
         if (sessionState.Text == text) return;
-        sessionState.Size = new(episode.Finished ? 243 : 331, 33);
+        UpdatePlay();
         sessionState.Text = sessionState.TooltipText = text;
         sessionState.AddThemeFontSizeOverride("font_size", playerResult ? 13 : 14);
         sessionState.AddThemeConstantOverride("line_spacing", 0);

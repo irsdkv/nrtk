@@ -349,6 +349,20 @@ public partial class Battle
                 Heading($"Указания для машины «{Selected.Vehicle}»");
                 MachineExamples(info, actor, Selected);
             }
+            if (brief.Role is ActorRole.Commander or ActorRole.Leader)
+            {
+                var recipients = actor.Addresses.Where(a => a.CanSend && !a.Group &&
+                    a.Address.Trim() == a.Address && a.Address.IndexOfAny([';', '\n', '\r']) < 0 &&
+                    actor.Permissions.Any(p => p.Allowed &&
+                        p.Key == new PermissionKey(actor.Actor, PermissionKind.AssignTask, a.Address))).ToArray();
+                if (recipients.Length > 0)
+                {
+                    Heading("Как изменить точку поручения");
+                    info.AddText("Укажите прежнего адресата. Вместо X Y введите новые координаты в метрах.\n");
+                    foreach (var recipient in recipients) info.AddText($"Поручи {recipient.Address}; К точке X Y\n");
+                    info.AddText("Полученная вами задача не изменится. «Отмени поручение» не останавливает машину.\n");
+                }
+            }
             var transfers = Transfers(actor).ToArray();
             if (transfers.Length > 0)
             {

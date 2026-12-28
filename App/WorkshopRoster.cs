@@ -210,30 +210,7 @@ public partial class Workshop
         }
         else foreach (var v in scenario.Vehicles.OrderBy(v => v.Side != Side))
         {
-            var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
-                .OrderBy(f => FunctionProfile.Kinds.IndexOf(f.Function)).GroupBy(f => f.Actor).ToArray();
-            string control;
-            string? hint = null;
-            if (assigned.Length > 0)
-            {
-                static string Duty(FunctionProfile f) =>
-                    f.Function == FunctionKind.Drive ? "Ход" : FunctionProfile.Label(f.Function);
-
-                control = string.Join(" · ", assigned.Select(g => $"{string.Join(", ", g.Select(Duty))} — {g.Key}"));
-                hint = "Назначения на начало боя. Доступность функций зависит от оснащения и состояния машины.";
-            }
-            else
-            {
-                var primary = scenario.Actors.Where(a => a.Vehicle == v.Vehicle).Select(a => a.Actor).ToArray();
-                control = primary.Length switch
-                {
-                    0 => "Управление не назначено",
-                    1 => $"Участник · {primary[0]}",
-                    _ => $"Участники · {string.Join(", ", primary)}"
-                };
-                if (primary.Length > 0)
-                    hint = "Машина указана как основная. Управление её функциями в начале боя никому не назначено.";
-            }
+            var (control, hint) = InitialDuties(v);
             var build = PinnedBuild(v);
             if (scenario.Budget != null)
             {
@@ -247,5 +224,34 @@ public partial class Workshop
             else if (build.Design.Owner(FunctionKind.Drive) == null) version += " · Без привода";
             EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version, hint);
         }
+    }
+
+    private (string Summary, string? Hint) InitialDuties(Placement v)
+    {
+        var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
+            .OrderBy(f => FunctionProfile.Kinds.IndexOf(f.Function)).GroupBy(f => f.Actor).ToArray();
+        string control;
+        string? hint = null;
+        if (assigned.Length > 0)
+        {
+            static string Duty(FunctionProfile f) =>
+                f.Function == FunctionKind.Drive ? "Ход" : FunctionProfile.Label(f.Function);
+
+            control = string.Join(" · ", assigned.Select(g => $"{string.Join(", ", g.Select(Duty))} — {g.Key}"));
+            hint = "Назначения на начало боя. Доступность функций зависит от оснащения и состояния машины.";
+        }
+        else
+        {
+            var primary = scenario.Actors.Where(a => a.Vehicle == v.Vehicle).Select(a => a.Actor).ToArray();
+            control = primary.Length switch
+            {
+                0 => "Управление не назначено",
+                1 => $"Участник · {primary[0]}",
+                _ => $"Участники · {string.Join(", ", primary)}"
+            };
+            if (primary.Length > 0)
+                hint = "Машина указана как основная. Управление её функциями в начале боя никому не назначено.";
+        }
+        return (control, hint);
     }
 }

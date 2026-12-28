@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -22,9 +23,6 @@ public partial class Workshop
 
     private string AssignmentCaption(Build build) =>
         ModelName(build) is { } model ? $"{model} · {Caption(build)}" : Caption(build);
-
-    private string AssignmentCaption(Placement v) => PinnedBuild(v) is { } build
-        ? AssignmentCaption(build) : $"Не найдена · {v.BuildId} · в. {v.Version}";
 
     private Button BuildPicker(string id, Placement? current, LineEdit? name = null, Action<Build>? stage = null,
         Color? ink = null)
@@ -125,23 +123,50 @@ public partial class Workshop
         var initial = request == null ? null : Check();
         if (initial?.Rejection is { } reason) { SelectionProblem(reason); return; }
         if (current != null && ReferenceEquals(initial?.Result, scenario)) { Go(AtlasPage.Setup); return; }
+        string Version(Build b) => ModelName(b) is { } model ? $"{Caption(b)}   /   {model}" : Caption(b);
+        string Previous(Placement v) => PinnedBuild(v) is { } b ? Version(b) : $"Не найдена · {v.BuildId} · в. {v.Version}";
+
+        var shade = A.Place(this, new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
         var dialog = new ConfirmationDialog
         {
-            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить"
+            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить", Borderless = true
         };
+        shade.AddChild(dialog);
+        var panel = Box(A.Paper);
+        panel.SetContentMarginAll(24);
+        dialog.AddThemeStyleboxOverride("panel", panel);
+        dialog.AddThemeConstantOverride("buttons_min_width", 200);
+        dialog.AddThemeConstantOverride("buttons_min_height", 42);
+        var cancel = dialog.GetCancelButton();
+        var accept = dialog.GetOkButton();
+        foreach (var button in new[] { cancel, accept })
+        {
+            button.AddThemeFontOverride("font", A.Bold);
+            button.AddThemeFontSizeOverride("font_size", 16);
+        }
+        A.Paint(cancel, A.Pale, A.Ink);
+        A.Paint(accept, A.Teal, A.White);
         var content = new VBoxContainer();
+        content.AddThemeConstantOverride("separation", 12);
         dialog.AddChild(content);
-        var preview = new RichTextLabel { CustomMinimumSize = new(555, request == null ? 328 : 270), SelectionEnabled = true };
+        var heading = A.Text(dialog.Title, 28, A.Ink);
+        heading.AddThemeFontOverride("font", A.Display);
+        content.AddChild(heading);
+        var preview = new RichTextLabel { CustomMinimumSize = new(740, 380), SelectionEnabled = true };
+        preview.AddThemeFontOverride("normal_font", A.Body);
+        preview.AddThemeFontSizeOverride("normal_font_size", 16);
+        preview.AddThemeColorOverride("default_color", A.Ink);
         if (request == null)
         {
-            var heading = $"Подготовка · {planName.Text}   /   {AssignmentCaption(build)}";
-            content.AddChild(new Label { Text = heading, TooltipText = heading, ClipText = true,
-                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis });
-            var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(555, 125), FixedColumnWidth = 525 };
+            var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(740, 98), FixedColumnWidth = 696 };
+            list.AddThemeFontOverride("font", A.Body);
+            list.AddThemeFontSizeOverride("font_size", 16);
             list.AddThemeConstantOverride("v_separation", 10);
+            list.AddThemeStyleboxOverride("panel", Box(A.White));
+            StylePartRows(list, Box(A.Deep));
             foreach (var v in plan.Vehicles)
             {
-                string row = $"{v.Side} · {v.Vehicle}   /   {AssignmentCaption(v)}";
+                string row = $"{v.Side} · {v.Vehicle}   /   {Previous(v)}";
                 list.SetItemTooltip(list.AddItem(row), row);
             }
             list.ItemSelected += i =>
@@ -150,28 +175,43 @@ public partial class Workshop
                 Preview(Check());
             };
             content.AddChild(list);
-            preview.Text = plan.Vehicles.Length > 0 ? "Выберите машину, у которой нужно заменить сборку." :
-                "В подготовке нет машин. Сначала добавьте машину в разделе «Подготовка».";
-            dialog.GetOkButton().Disabled = true;
         }
         content.AddChild(preview);
-        if (initial != null) Preview(initial);
+        Preview(initial);
 
-        void Preview(PlacementAssessment check)
+        void Preview(PlacementAssessment? check)
         {
-            bool same = current != null && ReferenceEquals(check.Result, plan);
-            dialog.GetOkButton().Disabled = check.Rejection != null || same;
-            dialog.OkButtonText = check.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить";
-            string caption = request?.Caption ?? $"{current!.Side} · {current.Vehicle}";
-            string text = $"{caption}  →  {AssignmentCaption(build)}\n\n";
+            bool same = current != null && ReferenceEquals(check?.Result, plan);
+            accept.Disabled = check == null || check.Rejection != null || same;
+            dialog.OkButtonText = check?.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить";
+            preview.Clear();
+            preview.AddText($"Сценарий · {planName.Text}     /     Ваша роль · {plan.PlayerSide ?? "Исследователь"}\n");
+            if (current != null)
+            {
+                preview.AddText($"Машина · {current.Side} · {current.Vehicle}     /     На старте · {InitialDuties(current).Summary}\n");
+                preview.AddText($"Сейчас · {Previous(current)}\n");
+            }
+            else if (request != null) preview.AddText($"Новая машина · {request.Caption}\n");
+            preview.PushFont(A.Bold);
+            preview.PushColor(A.Teal);
+            preview.AddText($"Новая сборка · {Version(build)}\n");
+            preview.Pop();
+            preview.Pop();
+            if (check == null)
+            {
+                preview.AddText(plan.Vehicles.Length > 0 ? "\nВыберите в списке машину, у которой нужно заменить сборку." :
+                    "\nВ подготовке нет машин. Сначала добавьте машину в разделе «Подготовка».");
+                return;
+            }
+            string text = "";
             if (check.Rejection != null) text += check.Rejection;
             else if (same) text += "Эта версия уже назначена.";
             else
             {
                 if (current == null)
                     text += "Состояние до размещения неизвестно. Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
-                else text += $"Заменит «{AssignmentCaption(current)}» только у этой машины. Назначения и цели сохранятся.";
-                if (request == null || plan.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
+                else text += "Сборка сменится только у этой машины. Назначения, указания и цели сохранятся.";
+                if (current != null || plan.Budget != null) text += "\nСмета стороны " + AssignmentCost(current, build, check.Result!);
                 if (request == null)
                     text += "\n\nНазначение перезапишет черновик подготовки. Если нужен прежний, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";
                 var notice = current == null ? null : PayloadNotice(current, build);
@@ -191,15 +231,14 @@ public partial class Workshop
                 if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
                 text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";
             }
-            preview.Text = text;
+            preview.AddText(text);
             preview.ScrollToLine(0);
         }
 
-        AddChild(dialog);
-        dialog.Canceled += dialog.QueueFree;
+        dialog.Canceled += shade.QueueFree;
         dialog.Confirmed += () =>
         {
-            dialog.QueueFree();
+            shade.QueueFree();
             var final = Check();
             if (final.Rejection != null) { SelectionProblem(final.Rejection); return; }
             if (request == null)
@@ -215,6 +254,7 @@ public partial class Workshop
             Go(AtlasPage.Setup);
         };
         dialog.PopupCentered();
+        cancel.GrabFocus();
     }
 
     private void AssignPublished(Build published)

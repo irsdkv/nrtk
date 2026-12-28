@@ -31,7 +31,7 @@ internal sealed partial class Transport
     private readonly Func<TransportLink, LinkCondition> condition;
     private readonly Func<string, bool>? startSender;
     private readonly Action<string>? stopSender;
-    private readonly Func<string, bool>? receivePath;
+    private readonly Func<string, bool, bool>? dataPath;
     private readonly Random random;
     private readonly Journal journal;
     private readonly List<Batch> waiting = [];
@@ -43,7 +43,7 @@ internal sealed partial class Transport
     public Transport(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources,
         Func<string, TerminalState> status, Func<TransportLink, LinkCondition> condition,
         Random random, Journal journal, Func<string, bool>? startSender = null, Action<string>? stopSender = null,
-        Func<string, bool>? receivePath = null)
+        Func<string, bool, bool>? dataPath = null)
     {
         Validate(nodes, links, resources);
         this.nodes = nodes.ToDictionary(n => n.Id);
@@ -57,7 +57,7 @@ internal sealed partial class Transport
         this.journal = journal;
         this.startSender = startSender;
         this.stopSender = stopSender;
-        this.receivePath = receivePath;
+        this.dataPath = dataPath;
     }
 
     public static void Validate(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources)

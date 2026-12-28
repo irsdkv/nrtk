@@ -161,8 +161,9 @@ internal sealed partial class Transport
             if (rate == 0)
             {
                 if (expired) Log(b, "expired", "срок доставки истёк", true);
-                // A lost receiver or route is not a fault observed by the transmitter.
-                else Log(b, "interrupted", "передача прервана", local: status(b.Node) != TerminalState.Ready);
+                // Only the local transmitter and its outgoing bus can report their own failure.
+                else Log(b, "interrupted", "передача прервана", local: status(b.Node) != TerminalState.Ready ||
+                    Edge(b).Line == null && dataPath?.Invoke(b.Node, true) == false);
                 Release(i--, completed, false);
             }
             else if (rate != a.Rate)
@@ -189,7 +190,7 @@ internal sealed partial class Transport
             string node = Edge(b).To;
             var target = b.Copies[0].Target;
             if (b.Message.DeadlineUs <= NowUs) Log(b, "expired", "срок доставки истёк");
-            else if (status(node) != TerminalState.Ready || receivePath?.Invoke(node) == false)
+            else if (status(node) != TerminalState.Ready || dataPath?.Invoke(node, false) == false)
                 Log(b, "lost", "приёмник недоступен");
             else if (node == target.Node)
             {

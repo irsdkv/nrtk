@@ -36,7 +36,18 @@ public partial class Battle
             home.Build(Navigate, () => ConfirmReplacement(StartFirst), LoadBattle);
         }
         ShowPageOnly(home);
-        home.Present(Navigate, SessionReturn);
+        var session = SessionReturn;
+        if (session == null) home.Present(null, "", "");
+        else
+        {
+            var position = CurrentPosition;
+            string source = archiveView ? "Архив" : "Текущий бой";
+            string state = archiveView ? "Просмотр" : episode.Finished ? "Завершён" :
+                NeedsProgram || episode.Cycle.TechnicalPause ? "Откройте «Сеанс»" :
+                saveRequested ? "Запись ожидается" : "На паузе";
+            home.Present(session, $"{source}   ·   Esc к карте\n{position.Map}",
+                $"{state}\n{position.Detail}");
+        }
         if (MissingSave() is { } reason) ForgetSavePosition(reason);
         else home.ShowSave(null, savedPosition?.Detail);
     }

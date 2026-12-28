@@ -5,10 +5,11 @@ namespace Nrtk;
 
 internal partial class FirstBattle : Control
 {
+    private static readonly string[] RoleNames = ["Север", "Юг", "Исследователь"];
     private readonly Button[] roles = new Button[3];
-    private Button launch = null!, resume = null!;
-    private Label objective = null!, explanation = null!, saved = null!, note = null!;
-    private Control header = null!;
+    private Button launch = null!;
+    private Label objective = null!, explanation = null!, note = null!, map = null!;
+    private Entry first = null!, second = null!, file = null!;
     private AtlasReturn? sessionReturn;
     public string? Side { get; private set; }
 
@@ -17,49 +18,46 @@ internal partial class FirstBattle : Control
         Name = "FirstBattle";
         Size = new(1160, 760);
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
-        header = Place(this, Header(AtlasPage.Home, go, null), 0, 0, 1160, 64);
+        map = Text("", 14, new("d0ded2"));
+        Place(this, Header(AtlasPage.Home, go, null, map), 0, 0, 1160, 64);
         Place(this, Art("hero"), 0, 64, 1160, 534);
-        Place(this, Text("△", 20, Deep), 43, 94, 25, 34);
-        Place(this, Text("ЛЕСОСТЕПЬ  ·  НАЗЕМНЫЙ БОЙ  ·  60 С", 14, Deep, true), 74, 96, 410, 32);
-        Place(this, Text("Первый бой", 54, Ink), 42, 124, 480, 75).AddThemeFontOverride("font", Display);
-        objective = Paragraph(this, 42, 209, 430, 87, 18, Ink);
-        Place(this, new ColorRect { Color = Rule }, 42, 315, 435, 1);
-        Place(this, Text("За кого вы играете?", 18, Ink, true), 42, 327, 435, 35);
-        Place(this, new ColorRect { Color = new("98ab9b") }, 42, 364, 435, 40);
-        string[] names = ["Север", "Юг", "Исследователь"];
+        Place(this, Text("ЛЕСОСТЕПЬ    /    НАЗЕМНЫЙ БОЙ    /    60 С", 14, Deep, true), 43, 94, 440, 34);
+        Place(this, Heading("Первый бой", 56), 43, 122, 440, 76);
+        objective = Paragraph(this, 43, 208, 440, 90, 18, Ink);
+        Place(this, new ColorRect { Color = Rule }, 43, 317, 440, 1);
+        Place(this, Text("За кого вы играете?", 17, Ink, true), 43, 328, 440, 34);
         var group = new ButtonGroup();
-        for (int i = 0; i < names.Length; i++)
+        for (int i = 0; i < roles.Length; i++)
         {
             int index = i;
-            var role = ActionButton(names[i], () => Choose(index));
+            var role = ActionButton(RoleNames[i], () => Choose(index));
             role.Name = $"Role{index}";
+            role.AccessibilityName = RoleNames[i];
             role.ToggleMode = true;
             role.ButtonGroup = group;
             role.ButtonPressed = i == 0;
-            roles[i] = Place(this, role, 43 + i * 145, 365, 144, 38);
+            roles[i] = Place(this, role, 43 + i * 135, 365, i == 2 ? 170 : 130, 40);
         }
 
-        explanation = Paragraph(this, 42, 409, 435, 62, 16, Deep);
-        explanation.AddThemeConstantOverride("line_spacing", 1);
-        launch = Place(this, ActionButton("", start), 42, 476, 435, 51);
+        explanation = Paragraph(this, 43, 413, 440, 72, 16, Deep);
+        launch = Place(this, ActionButton("", start, AtlasAction.Primary), 43, 499, 440, 50);
         launch.Name = "LaunchFirst";
         launch.AddThemeFontSizeOverride("font_size", 17);
         launch.Alignment = HorizontalAlignment.Left;
-        Place(launch, Text("→", 24, White), 394, 0, 32, 51);
-        note = Paragraph(this, 42, 531, 475, 62, 15, Rust);
-        note.ClipText = true;
+        Place(launch, Text("→", 24, White), 398, 0, 32, 50);
+        note = Paragraph(this, 43, 552, 460, 42, 15, Muted);
+        note.AddThemeConstantOverride("line_spacing", 1);
         note.MouseFilter = MouseFilterEnum.Pass;
-        Place(this, Text("01    /    06    ·    ДОЛИНА", 14, White, true), 900, 552, 235, 34)
-            .HorizontalAlignment = HorizontalAlignment.Right;
+        note.ClipText = true;
+        note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
 
         Place(this, new ColorRect { Color = Rule }, 0, 598, 1160, 1);
         for (int i = 0; i < 2; i++)
-            Place(this, new ColorRect { Color = Rule }, 393 + i * 374, 625, 1, 110);
-        Entry(0, "stamp-map", "Собрать свой бой", "Выберите сценарий, роль и технику сторон.",
-            () => go(AtlasPage.Setup));
-        Entry(1, "stamp-catalog", "Каталог техники", "Изучите образцы или создайте свою сборку.",
-            () => go(AtlasPage.Catalog));
-        (resume, saved) = Entry(2, "stamp-save", "Загрузить из файла", "", load);
+            Place(this, new ColorRect { Color = Rule }, 393 + i * 374, 620, 1, 118);
+        first = Link("Entry0", "stamp-map", () => go(sessionReturn?.Destination ?? AtlasPage.Modes));
+        second = Link("Entry1", "stamp-catalog", () => go(sessionReturn == null ? AtlasPage.Setup : AtlasPage.Modes));
+        file = Link("Entry2", "stamp-save", load);
+        file.Button.AddThemeStyleboxOverride("disabled", file.Button.GetThemeStylebox("normal"));
         Choose(0);
     }
 
@@ -71,61 +69,89 @@ internal partial class FirstBattle : Control
         return Place(parent, text, x, y, w, h);
     }
 
-    private (Button, Label) Entry(int index, string art, string title, string detail, Action action)
+    private sealed record Entry(Button Button, Label Title, Label Detail)
     {
-        var button = Place(this, ActionButton("", action, Paper, Ink), 24 + index * 374, 613, 363, 132);
-        button.Name = $"Entry{index}";
-        button.TooltipText = title;
-        Place(button, Art(art), 8, 26, 80, 80);
-        Place(button, Text(title + "  ›", 18, Ink, true), 98, 26, 262, 30);
-        var caption = Paragraph(button, 98, 56, 245, 50, 15, Muted);
-        caption.Text = detail;
-        return (button, caption);
+        public void Set(string title, string detail, bool threeLines = false)
+        {
+            Button.AccessibilityName = title;
+            Title.Text = Button.Disabled ? title : title + "  ›";
+            Title.Position = new(103, threeLines ? 10 : 20);
+            Detail.Position = new(103, threeLines ? 42 : 52);
+            Detail.Size = new(257, threeLines ? 66 : 48);
+            Detail.AutowrapMode = threeLines ? TextServer.AutowrapMode.Off : TextServer.AutowrapMode.WordSmart;
+            Detail.Text = detail;
+        }
+    }
+
+    private Entry Link(string name, string art, Action action)
+    {
+        var button = Place(this, ActionButton("", action, AtlasAction.Link), 22, 620, 370, 118);
+        button.Name = name;
+        Place(button, Art(art), 12, 19, 80, 80);
+        var heading = Place(button, Text("", 18, Ink, true), 103, 20, 257, 30);
+        var caption = Paragraph(button, 103, 52, 257, 48, 15, Muted);
+        caption.AddThemeConstantOverride("line_spacing", 1);
+        caption.ClipText = true;
+        caption.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        return new(button, heading, caption);
     }
 
     private void Choose(int index)
     {
-        Side = index == 2 ? null : roles[index].Text;
+        Side = index == 2 ? null : RoleNames[index];
         for (int i = 0; i < roles.Length; i++)
-            Paint(roles[i], i == index ? Deep : Paper, i == index ? White : Ink, 0);
+        {
+            roles[i].Text = (i == index ? "✓  " : "") + RoleNames[i];
+            Paint(roles[i], i == index ? AtlasAction.Selected : AtlasAction.Choice);
+        }
         objective.Text = Side == null
             ? "К концу боя каждой стороне нужна машина в зоне цели с исправным орудием (нагрузкой), питанием, управлением и хотя бы одним зарядом."
             : $"К концу боя {(index == 0 ? "«Атлас» должен" : "«Вега» должна")} быть в зоне цели. Нужны питание, управление, исправное орудие (нагрузка) и хотя бы один заряд.";
         explanation.Text = Side == null
-            ? "Вы видите обе стороны и можете изучить, почему операторы приняли свои решения."
+            ? "Вы видите обе стороны. Выберите оператора, чтобы изучить его решения и доступные ему сведения."
             : $"Оператор «{(index == 0 ? "Альфа" : "Бета")}» сам ведёт машину в зону и может потратить все 4 заряда. С указанием «Без воздействия» он едет по плану, но не стреляет.";
-        launch.Text = "    " + (Side == null ? "Наблюдать за боем" : $"Играть за {Side}");
+        launch.Text = "    " + (Side == null ? "Наблюдать за новым боем" : $"Новый бой за {Side}");
         Explain("");
     }
 
-    public void Present(Action<AtlasPage> go, AtlasReturn? session)
+    public void Present(AtlasReturn? session, string mapCaption, string detail)
     {
-        if (sessionReturn != session)
-        {
-            sessionReturn = session;
-            RemoveChild(header);
-            header.QueueFree();
-            header = Place(this, Header(AtlasPage.Home, go, sessionReturn), 0, 0, 1160, 64);
-            MoveChild(header, 1);
-        }
+        bool open = session != null;
+        // Keep Tab order left to right when the file moves into the middle.
+        if (open != (sessionReturn != null))
+            MoveChild(second.Button, file.Button.GetIndex());
+        sessionReturn = session;
+        map.Text = mapCaption;
+        first.Button.Name = open ? nameof(AtlasPage.Session) : "Entry0";
+        first.Button.TooltipText = detail;
+        Paint(first.Button, open ? AtlasAction.Selected : AtlasAction.Link);
+        if (session != null)
+            first.Set(session.Caption, detail, threeLines: true);
+        else
+            second.Set("Собрать свой бой", "Выберите карту, технику и роли участников.");
+        (open ? second : first).Set("Другие типы боя", "Захват, выживание, флаг или оборона на истощение.");
+        second.Button.Position = new(open ? 770 : 396, 620);
+        file.Button.Position = new(open ? 396 : 770, 620);
         Explain("");
     }
 
     public void ShowSave(string? missingSave, string? detail)
     {
+        var resume = file.Button;
         resume.Disabled = missingSave != null;
-        resume.Modulate = resume.Disabled ? new Color(1, 1, 1, .72f) : Colors.White;
-        saved.AutowrapMode = detail == null ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
-        saved.ClipText = true;
-        saved.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        saved.Text = missingSave ?? detail ?? "Файл найден · F9";
-        resume.TooltipText = detail == null ? saved.Text : $"Последняя подтверждённая отметка · F9\n{detail}";
+        resume.FocusMode = resume.Disabled ? FocusModeEnum.None : FocusModeEnum.All;
+        file.Title.AddThemeColorOverride("font_color", resume.Disabled ? Muted : Ink);
+        string mark = detail == null ? "Файл найден · F9\nОтметка неизвестна" : $"F9 · при последней проверке\n{detail}";
+        file.Set("Загрузить из файла", missingSave ?? mark, threeLines: detail != null);
+        resume.TooltipText = detail == null ? file.Detail.Text : $"Последняя подтверждённая отметка · F9\n{detail}\nФайл мог измениться.";
     }
 
     public void Explain(string message)
     {
-        note.Text = message.Length > 0 ? message : "Снимок — данные о машине на момент замера.";
-        note.TooltipText = message;
-        note.AddThemeColorOverride("font_color", message.Length > 0 ? Rust : Deep);
+        note.Text = message.Length > 0 ? message : Side == null
+            ? "Бой откроется на паузе. Для старта нажмите пробел."
+            : "Бой откроется на паузе. Можно дать указание до старта.";
+        note.TooltipText = message.Length > 0 ? message : "Снимок — данные о машине на момент замера. Здесь нагрузка — орудие.";
+        note.AddThemeColorOverride("font_color", message.Length > 0 ? Rust : Muted);
     }
 }

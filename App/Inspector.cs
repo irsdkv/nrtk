@@ -73,8 +73,7 @@ public partial class Battle
         AddChild(hideNotice);
         roles = Selector("Roles", 742, ChangeRole);
         units = Selector("Units", 946, Select);
-        roles.TooltipText = "1–9 — выбор из списка, PgUp и PgDn — все доступные представления";
-        units.TooltipText = "Выбор машины · ← и → или щелчок по карте";
+        roles.TextOverrunBehavior = units.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         SetupDesk();
         PopulateRoles();
         nodes = MakeButton("Узлы и диагностика", 742, 485, 398, 40, () => ShowNodes());
@@ -329,6 +328,14 @@ public partial class Battle
         MapInput(input);
     }
 
+    private static void SelectIdentity(OptionButton list, int index, string? name, string hint)
+    {
+        list.Select(index);
+        string full = list.GetItemText(index);
+        list.Text = name ?? full;
+        list.TooltipText = $"{full}\n{hint}";
+    }
+
     private void RefreshControls()
     {
         sideOverview.Visible = episode.PlayerSide == null;
@@ -337,9 +344,11 @@ public partial class Battle
         for (int i = 0; i < speeds.Length; i++)
             AtlasUi.Paint(speeds[i], episode.Speed == (1 << i) ? AtlasUi.Deep : AtlasUi.Pale,
                 episode.Speed == (1 << i) ? AtlasUi.White : Ink, 2);
-        roles.Select(role);
+        SelectIdentity(roles, role, perspectives[role]?.Actor,
+            "1–9 — выбор из списка, PgUp и PgDn — все доступные представления");
         Paint(roles, Ink, Colors.White);
-        units.Select(selected);
+        SelectIdentity(units, selected, roster.Length == 0 ? null : Selected.Vehicle,
+            "Выбор машины · ← и → или щелчок по карте");
         Paint(units, roster.Length == 0 ? Muted : Team(selected), Colors.White);
         RefreshLayers();
         nodes.Visible = view == null && roster.Length > 0;

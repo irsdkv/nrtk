@@ -57,6 +57,7 @@ static class ContestPresetChecks
             "Changing the route can preserve the platform even if the drive fails.");
 
         Endurance(pass, catalog);
+        Flag(pass, catalog);
     }
 
     private static void Endurance(Scenario pass, Catalog catalog)
@@ -100,5 +101,58 @@ static class ContestPresetChecks
             group.PlayerScore!.Destroyed < game.PlayerScore!.Destroyed &&
             trio.Actors.Count(a => a.Side == "Юг" && a.CanDrive) == 3,
             "Three affordable vehicles can hold to the deadline while inflicting less damage.");
+    }
+
+    private static void Flag(Scenario pass, Catalog catalog)
+    {
+        var plan = ContestPresets.Create(pass, catalog, BattleKind.Flag, null).ExplicitControl();
+        var fleet = catalog.ForScenario(plan);
+        Episode Start(Scenario s) => Episode.Load(Scenario.Write(fleet), Scenario.Write(s));
+
+        using var relay = Start(plan);
+        relay.Advance(60);
+        Check.That(relay.View("Альфа").Objective?.Contest?.Carrying == true &&
+            relay.View("Бета").Objective?.Contest is { Carrying: false, Progress.DroppedAt: null } &&
+            relay.Machines[0].Guidance == plan.Goals[0].Center,
+            "Only the carrier receives the return cue. Its operator sends an actual route home.");
+        relay.RunToEnd();
+        Check.That(relay.EndedEarly && relay.Contest?.Flag == FlagState.Delivered && relay.Results[0].Achieved,
+            "The reference operator completes both legs.");
+
+        using var guard = Start(plan with { PlayerSide = "Юг" });
+        guard.Advance(10);
+        guard.SetDirective("Бета", new("К точке 103 103"));
+        guard.RunToEnd();
+        Check.That(guard.Results is [{ Achieved: true }] && guard.Contest?.Flag == FlagState.AtBase,
+            "Redirecting the defender can deny pickup in the same encounter.");
+
+        using var overrideRoute = Start(plan with { PlayerSide = "Север" });
+        overrideRoute.Advance(10);
+        overrideRoute.SetDirective("Альфа", new("К точке 99 97"));
+        overrideRoute.Advance(60);
+        using var cleared = Episode.Resume(overrideRoute.Snapshot());
+        overrideRoute.RunToEnd();
+        cleared.SetDirective("Альфа", null);
+        cleared.RunToEnd();
+        Check.That(overrideRoute.Contest?.Flag == FlagState.Carried && !overrideRoute.Results[0].Achieved &&
+            cleared.Contest?.Flag == FlagState.Delivered && cleared.Results[0].Achieved,
+            "A player route persists after pickup. Clearing it restores automatic return after resume.");
+
+        // Isolate a loss on the return leg with both payloads idle and a cuttable drive line.
+        var build = fleet.Builds[0];
+        fleet.Builds[0] = build with { Design = build.Design with
+        {
+            Connections = [.. build.Design.Connections.Select(c =>
+                c.To == "drive" && c.Service == Service.Power ? c with { Line = "drive" } : c)]
+        } };
+        var defender = plan.Actors[1] with { Destination = new(130, 103), Charter = "Без воздействия" };
+        using var recovery = Start(plan with { Actors = [plan.Actors[0] with { Charter = "Без воздействия" }, defender] });
+        recovery.Advance(48);
+        recovery.CutLine("Атлас", "drive");
+        var marker = recovery.View("Бета").Objective?.Contest?.Progress.DroppedAt;
+        recovery.RunToEnd();
+        Check.That(marker != null && recovery.EventsFor("Бета").Any(e => e.Request?.Target == marker) &&
+            recovery.Contest?.Flag == FlagState.AtBase && recovery.Machines[1].Pose.Position.DistanceTo(defender.Destination) < 1,
+            "The defender reacts to the public drop, returns the flag and resumes its assigned route.");
     }
 }

@@ -12,6 +12,7 @@ public static class ContestPresets
             BattleKind.Position => Position(plan, catalog),
             BattleKind.Elimination => Elimination(plan, catalog),
             BattleKind.Endurance => Endurance(plan, catalog, defenders),
+            BattleKind.Flag => Flag(plan, catalog),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -72,6 +73,37 @@ public static class ContestPresets
                     InitialInfo = "Сохраните платформу до конца боя. Удерживать точку не требуется."
                 }
             ]
+        };
+    }
+
+    private static Scenario Flag(Scenario pass, Catalog catalog)
+    {
+        var north = pass.Actors[0];
+        var south = pass.Actors[1];
+        var home = new Point(18, 97);
+        var flag = new Point(100, 100);
+        return pass with
+        {
+            Map = "ford-1", DurationUs = 120_000_000, Contest = new(BattleKind.Flag),
+            Vehicles =
+            [
+                Place(north, Field(catalog, "Морена Всплеск"), home, 0),
+                Place(south, Field(catalog, "Флюорит"), new(169, 103), Math.PI)
+            ],
+            Actors =
+            [
+                north with
+                {
+                    Destination = new(94, 97),
+                    InitialInfo = "Заберите флаг и вернитесь на базу. Для автоматического возврата снимите своё указание о маршруте."
+                },
+                south with
+                {
+                    Destination = new(106, 103),
+                    InitialInfo = "В зоне флага машина с рабочим приводом мешает захвату. Коснитесь потерянного флага, чтобы вернуть его."
+                }
+            ],
+            Goals = [new(north.Side, home, 10, FunctionKind.Drive), new(south.Side, flag, 9, FunctionKind.Drive)]
         };
     }
 

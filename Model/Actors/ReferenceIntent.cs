@@ -24,7 +24,15 @@ internal sealed class ReferenceIntent
     public ReferenceIntent(ActorView view, AssignedTask assignment)
     {
         var brief = view.Brief;
-        Destination = assignment.Destination;
+        // Only the carrier knows it should turn home. A dropped flag is public.
+        // A route in the charter, task or player directive still takes precedence.
+        Destination = view.Objective?.Contest switch
+        {
+            { Kind: BattleKind.Flag, Carrying: true, Home: { } home } => home,
+            { Kind: BattleKind.Flag, Progress.DroppedAt: { } point }
+                when brief.Role is ActorRole.Operator or ActorRole.Onboard => point,
+            _ => assignment.Destination
+        };
         string? selected = brief.Directive?.TaskId;
         foreach (var task in brief.Tasks)
             if (task.State == TaskState.Active && (selected == null || selected == task.Id) &&

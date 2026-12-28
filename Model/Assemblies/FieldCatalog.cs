@@ -59,6 +59,22 @@ public static partial class FieldCatalog
         All.SingleOrDefault(p => p.BuildId == id && p.Version == version);
 
     // Expand at the workshop boundary. Scenarios and saves need only selected builds.
-    public static Catalog Extend(Catalog supplied) =>
-        supplied with { Builds = [.. supplied.Builds, .. All.Select(Create)] };
+    public static Catalog Extend(Catalog supplied, Catalog? versions = null) =>
+        Extend(supplied, versions, All);
+
+    internal static Catalog Extend(Catalog supplied, Catalog? versions, IReadOnlyList<FieldPreset> presets)
+    {
+        // Old scenarios pin a published (name, version). Only the arriving field build may
+        // move. A draft or a later revision of the same name must not shift this choice.
+        var reserved = supplied.Builds.Concat(versions?.Builds ?? []).Select(b => (b.Id, b.Version)).ToHashSet();
+        var builds = new List<Build>(supplied.Builds);
+        foreach (var preset in presets)
+        {
+            string id = preset.BuildId;
+            for (int i = 2; !reserved.Add((id, preset.Version)); i++)
+                id = $"{preset.BuildId} (образец {i})";
+            builds.Add(Create(preset) with { Id = id });
+        }
+        return supplied with { Builds = [.. builds] };
+    }
 }

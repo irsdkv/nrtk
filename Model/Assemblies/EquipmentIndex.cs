@@ -1,0 +1,77 @@
+namespace Nrtk;
+
+public enum EquipmentSource { Field, Example, Published, Draft }
+
+public sealed record EquipmentFamily(EquipmentSource Source, FieldDomain Domain, Build[] Variants);
+
+public sealed class EquipmentIndex
+{
+    private readonly List<EquipmentFamily> families = [];
+
+    public EquipmentIndex(Catalog supplied, Catalog versions, Catalog drafts)
+    {
+        // SourceId groups only original presets. A renamed copy still has an Origin,
+        // but its specifications and availability belong to the player's own library.
+        foreach (var group in supplied.Builds.Where(b => b.Origin != null).GroupBy(b => b.Origin!.SourceId))
+            families.Add(new(EquipmentSource.Field, group.First().Origin!.Domain, [.. group]));
+        AddSingles(supplied.Builds.Where(b => b.Origin == null), EquipmentSource.Example);
+        AddSingles(versions.Builds, EquipmentSource.Published);
+        AddSingles(drafts.Builds, EquipmentSource.Draft);
+    }
+
+    private void AddSingles(IEnumerable<Build> builds, EquipmentSource source)
+    {
+        foreach (var build in builds)
+        {
+            var domain = build.Flight != null ? FieldDomain.Air :
+                build.Design.Owner(FunctionKind.Drive) != null ? FieldDomain.Ground : FieldDomain.Device;
+            families.Add(new(source, domain, [build]));
+        }
+    }
+
+    public IEnumerable<EquipmentFamily> Find(EquipmentSource source, FieldDomain? domain = null,
+        string query = "", string? country = null)
+    {
+        string[] terms = Normalize(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool Matches(Build build)
+        {
+            var origin = build.Origin;
+            if (country != null && origin?.Countries.Contains(country, StringComparer.OrdinalIgnoreCase) != true)
+                return false;
+            if (terms.Length == 0) return true;
+            string frame = build.Appearance is { } appearance ? FrameName(appearance.Frame) : "";
+            string alias = origin?.SourceId switch
+            {
+                "ripsaw" => "рипсо", "air-mavic3" => "мавик",
+                _ => ""
+            };
+            string text = Normalize($"{build.Id} {origin?.SourceId} {origin?.Caption} {origin?.Country} {origin?.Role} {frame} {alias}");
+            return terms.All(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
+        }
+
+        foreach (var family in families)
+        {
+            if (family.Source != source || domain != null && family.Domain != domain) continue;
+            if (terms.Length == 0 && country == null) yield return family;
+            else
+            {
+                // Never offer a non-matching sibling when the query names a particular variant.
+                var matches = family.Variants.Where(Matches).ToArray();
+                if (matches.Length > 0) yield return family with { Variants = matches };
+            }
+        }
+    }
+
+    private static string Normalize(string text) => text.Replace('ё', 'е').Replace('Ё', 'Е');
+
+    public static string FrameName(FrameKind kind) => kind switch
+    {
+        FrameKind.Wheels => "Колёсное шасси", FrameKind.Tracks => "Гусеничное шасси",
+        FrameKind.Legs => "Шагающее шасси", FrameKind.Copter => "Коптер",
+        FrameKind.Helicopter => "Вертолёт", FrameKind.Wing => "Самолёт",
+        FrameKind.Vtol => "Самолёт вертикального взлёта", FrameKind.Handheld => "Переносной",
+        FrameKind.Tripod => "Штатив", FrameKind.Mast => "Мачта",
+        FrameKind.Array => "Антенная решётка", FrameKind.Trailer => "Прицеп",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
+}

@@ -225,13 +225,20 @@ public partial class Battle
                     WorkStage.Completed => "Завершено", _ => "Отменено"
                 };
                 Line($"\n{scenario.WorkSites.Single(s => s.Id == w.Site).Side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {w.Part}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
-                Line($"В очереди с {Seconds(j.QueuedUs)}" + (j.StartedUs is long start ? $"   ·   начало {Seconds(start)}" : "") +
-                    (j.EndUs is long end ? $"   ·   конец {Seconds(end)}" : ""));
+                string finish = j.Stage switch
+                {
+                    WorkStage.Working => "расчётное окончание",
+                    WorkStage.Completed => "завершено в",
+                    _ => "отменено в"
+                };
+                Line($"Постановка в очередь · {Seconds(j.QueuedUs)}" +
+                    (j.StartedUs is long start ? $"   ·   последний этап с {Seconds(start)}" : "") +
+                    (j.EndUs is long end ? $"   ·   {finish} {Seconds(end)}" : ""));
                 if (j.HandoverUntilUs is long until)
                     Line($"{j.PreviousWorker} → {j.Worker} · передача до {Seconds(until)}");
                 else if (j.Worker != null) Line($"Исполнитель · {j.Worker}");
-                if (j.Stage is WorkStage.Waiting or WorkStage.Working)
-                    Line($"Осталось базовой работы · {Seconds(j.RemainingUs)}");
+                Line($"Базовая длительность · {Hours(w.DurationUs)}" +
+                    (j.Stage is WorkStage.Waiting or WorkStage.Working ? $"   ·   осталось базовой работы · {Hours(j.RemainingUs)}" : ""));
                 if (j.Reason != null) Line(j.Reason);
             }
             foreach (var w in episode.Fields.Capture().Work)

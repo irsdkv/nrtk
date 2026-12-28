@@ -332,15 +332,28 @@ internal sealed partial class PartSkin
         child.AddChild(support);
     }
 
+    internal static bool SideDeck(Part parent, Port port) =>
+        parent.Profile.Kind == PartKind.Platform && port.Id == "deck" && port.Mode == "deck" &&
+        port.Services.Contains(Service.Mount) && port.Direction != PortDirection.In &&
+        Math.Abs(port.At.Y) > parent.Profile.WidthM / 2;
+
     public static List<Face> Supports(Build build, Part part, Transform3D parent, Transform3D child)
     {
-        var parentKind = build.Design.Get(part.Parent!).Profile.Kind;
+        var carrier = build.Design.Get(part.Parent!);
+        var parentKind = carrier.Profile.Kind;
         bool suspended = parentKind == PartKind.Winch;
         bool outrigger = build.Flight != null && parentKind == PartKind.Platform && part.Profile.Kind != PartKind.Drive;
         bool rail = parentKind == PartKind.Platform && build.Appearance?.Frame is FrameKind.Tracks or FrameKind.Wheels or FrameKind.Legs
             && part.Profile.Kind is PartKind.Battery or PartKind.Controller or PartKind.Camera or PartKind.Radio;
         bool bracket = outrigger || rail || part.Profile.Suppression != null || build.RemoteNodes?.Parts.Contains(part.Id) == true;
         bool trailer = part.Mount == "tow";
+        if (!bracket && part.Profile.Kind is PartKind.Generator or PartKind.Cargo or PartKind.Module)
+        {
+            var port = build.Design.PortOf(carrier.Id, part.Mount!);
+            var local = parent.AffineInverse() * child.Origin;
+            if (SideDeck(carrier, port) && -Math.Sign(port.At.Y) * local.Z > .5f)
+                return Shelf(parent, child, port.At);
+        }
         if (!suspended && !bracket && !trailer && part.Profile.Kind is not (PartKind.Joint or PartKind.Winch)) return [];
         var support = new PartSkin(Vector3.One);
         float width = .2f * Math.Min(child.Basis.Scale.X, child.Basis.Scale.Z);
@@ -362,5 +375,40 @@ internal sealed partial class PartSkin
             support.Beam(steel, anchor, basePoint, width, width);
         }
         return support.faces;
+    }
+
+    // A side socket carries the load on a short cantilever. Its bearing ends just
+    // past the centre of the load, with two braces back into the flank.
+    private static List<Face> Shelf(Transform3D parent, Transform3D child, Transform3 socket)
+    {
+        var shelf = new PartSkin(Vector3.One);
+        float side = -Math.Sign(socket.Y);
+        var outward = parent.Basis.Z.Normalized() * side;
+        var along = parent.Basis.X.Normalized();
+        float span = Math.Min(child.Basis.Scale.X * .88f, parent.Basis.Scale.X * .6f);
+        float gauge = Math.Min(parent.Basis.Scale.Y * .15f, span * .1f);
+        var foot = child.Origin - Vector3.Up * (child.Basis.Scale.Y + gauge) / 2;
+        var edge = foot + outward * gauge;
+        var root = parent * new Vector3(Math.Clamp((float)socket.X / parent.Basis.Scale.X, -.28f, .28f), -.3f, .36f * side);
+        var seat = new Vector3(root.X, Math.Clamp(foot.Y, parent.Origin.Y - parent.Basis.Scale.Y * .3f,
+            parent.Origin.Y + parent.Basis.Scale.Y * .3f), root.Z);
+        shelf.Beam(steel, seat, edge, span, gauge);
+        // Raised edges wrap the feet so the fastening is visible from above.
+        var size = child.Basis.Scale;
+        var axes = child.Basis.Orthonormalized();
+        var rim = child.Origin - Vector3.Up * (size.Y * .43f);
+        foreach (int end in sides)
+        {
+            var offset = along * (end * span * .41f);
+            shelf.Beam(dark, root + offset, edge + offset, gauge * 1.4f, gauge);
+            var rail = rim + axes.X * (end * size.X * .48f);
+            shelf.Block(trim, rail, new(size.X * .04f, size.Y * .14f, size.Z), axes);
+            shelf.Block(steel, rim + axes.Z * (end * size.Z * .48f),
+                new(size.X * .64f, size.Y * .14f, size.Z * .04f), axes);
+            var lug = rail - outward * (size.Z * .25f);
+            var anchor = seat + along * (end * span * .66f) + Vector3.Up * gauge * 2.4f;
+            shelf.Beam(trim, anchor, lug, gauge * 1.65f, gauge * 1.75f);
+        }
+        return shelf.faces;
     }
 }

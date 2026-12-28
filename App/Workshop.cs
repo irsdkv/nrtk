@@ -171,7 +171,7 @@ public partial class Workshop : Control
                 row.SetText(0, name + mark);
                 row.SetText(1, Kg(part.Profile.MassKg));
                 row.SetTextAlignment(1, HorizontalAlignment.Right);
-                row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(part.Mount ?? "без крепления")}  ·  {Kg(part.Profile.MassKg)}");
+                row.SetTooltipText(0, $"{name}  ·  {WorkshopNames.Mount(design, part)}  ·  {Kg(part.Profile.MassKg)}");
                 Branch(row, part.Id);
             }
         }

@@ -110,7 +110,7 @@ public partial class AssemblyView
             string reason = "";
             try { candidate = design.Move(part.Id, parent.Id, port.Id, default, part.Cargo); }
             catch (ArgumentException error) { reason = WorkshopNames.Reason(design, error.Message); }
-            string name = $"{WorkshopNames.Part(design, parent.Id)} / {WorkshopNames.Mount(port.Id)}";
+            string name = $"{WorkshopNames.Part(design, parent.Id)} / {WorkshopNames.Mount(parent, port)}";
             yield return new(name, pixel, candidate, reason);
         }
     }

@@ -91,6 +91,11 @@ public partial class Workshop
     private static string LinkText(AssemblyDesign design, Connection link) =>
         $"{WorkshopNames.Part(design, link.From)} / {link.FromPort} → {WorkshopNames.Part(design, link.To)} / {link.ToPort}";
 
+    private static string MountAction(AssemblyDesign design, Part part, string verb) =>
+        part.Mount != "deck" ? $"{verb} на крепление" :
+        PartSkin.SideDeck(design.Get(part.Parent!), design.PortOf(part.Parent!, part.Mount))
+            ? $"{verb} на боковую площадку" : $"{verb} на площадку";
+
     private void Overview()
     {
         subtitle.Text = (drafts.Builds.Contains(baseline) ? "Черновик" : $"Версия {baseline.Version}") +
@@ -118,7 +123,7 @@ public partial class Workshop
         else if (part.Parent == null) CardText("Стоит отдельно. Масса узла не входит в массу машины.");
         else
         {
-            string place = $"{WorkshopNames.Part(design, part.Parent)} / {WorkshopNames.Mount(part.Mount!)}";
+            string place = $"{WorkshopNames.Part(design, part.Parent)} / {WorkshopNames.Mount(design, part)}";
             CardText($"{place}. " + (design.Towed(selected) ? "Машина тянет узел за собой." :
                 design.InCargo(selected) ? "Перевозится как груз и не даёт машине функций." :
                 design.OnBoard(selected) ? "Перемещается вместе с машиной." : "Закреплён на выносном узле."));
@@ -144,7 +149,8 @@ public partial class Workshop
         DescribeFunctions(state, part);
         if (trial != null)
         {
-            Offer(part.Mount == "deck" && Current.Parent == null ? "Установить на площадку" : "Применить изменение", AcceptTrial);
+            Offer(part.Parent != null && Current.Parent == null
+                ? MountAction(design, part, "Установить") : "Применить изменение", AcceptTrial);
             actions.AddChild(BenchButton("Отменить примерку", CancelTrial));
             return;
         }
@@ -224,7 +230,7 @@ public partial class Workshop
                     try
                     {
                         var moved = Design.Move(selected, parent.Id, port.Id, default, Current.Cargo);
-                        choices.Add(($"{PartName(parent.Id)} / {WorkshopNames.Mount(port.Id)}", moved));
+                        choices.Add(($"{PartName(parent.Id)} / {WorkshopNames.Mount(parent, port)}", moved));
                     }
                     catch (ArgumentException error) { blocked ??= error.Message; }
                 }
@@ -232,8 +238,8 @@ public partial class Workshop
             {
                 var where = Choice(choices.Select(c => c.Name));
                 overview.AddChild(where);
-                string caption = choices.Count == 1 && choices[0].Design.Get(selected).Mount == "deck"
-                    ? "Примерить на площадку" : "Примерить на крепление";
+                string caption = choices.Count == 1
+                    ? MountAction(choices[0].Design, choices[0].Design.Get(selected), "Примерить") : "Примерить на крепление";
                 Offer(caption, () => Preview(draft with { Design = choices[where.Selected].Design }));
             }
             else CardText(blocked == null ? "Нет другого совместимого крепления. Проверьте точки и типы стыковки." :

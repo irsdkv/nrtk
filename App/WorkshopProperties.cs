@@ -253,7 +253,7 @@ public partial class Workshop
         string Describe((string Id, Port port) s)
         {
             int n = Design.Parts.Count(c => c.Parent == s.Id && c.Mount == s.port.Id);
-            return $"{PartName(s.Id)} / {WorkshopNames.Mount(s.port.Id)}   ·   {s.port.Mode}   ·   {n}/{s.port.Slots}";
+            return $"{PartName(s.Id)} / {WorkshopNames.Mount(Design.Get(s.Id), s.port)}   ·   {s.port.Mode}   ·   {n}/{s.port.Slots}";
         }
         Hint("Место   ·   тип   ·   занято / всего");
         var target = Pick(slots.Select(Describe).Prepend("Без крепления"),
@@ -274,7 +274,7 @@ public partial class Workshop
     {
         var p = Current.Profile;
         var ports = p.Ports;
-        Browse(ports.Select(x => $"{WorkshopNames.Mount(x.Id)}   ·   {x.Mode}").Append("+ Новая точка"));
+        Browse(ports.Select(x => $"{WorkshopNames.Mount(Current, x)}   ·   {x.Mode}").Append("+ Новая точка"));
         bool add = item == ports.Length;
         var port = add ? new Port("точка", "rail", [Service.Mount], PortDirection.Out, default, MaxKg: 2, MaxSizeM: 1) : ports[item];
         var id = InputField("Имя точки", port.Id);

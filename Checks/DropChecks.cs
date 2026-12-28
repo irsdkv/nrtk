@@ -38,6 +38,7 @@ static class DropChecks
         var cargo = new Part("box", PartTemplates.Create(PartKind.Cargo) with
             { Resistance = new(30, 0, 0) { Contact = new(.01, 0) } }, "hull", "deck", default, Cargo: true);
         var carrier = build with { Id = "Подъёмник", Design = frame with { Parts = [.. parts, cargo] } };
+        Paired(scenario, carrier);
         var actor = scenario.Actors[1] with { Local = true, CanUsePayload = false, Program = new("receive", "1", External: true) };
         var setup = scenario with
         {
@@ -118,5 +119,74 @@ static class DropChecks
         Check.That(loose.Events.Count(e => e.Kind == "contact") == 2 &&
             loose.PartState(b, support.Id).Durability < stand.Durability && loose.PartState(b, "hull") == hull &&
             Math.Abs(loose.Loose(a).Single().BaseZ!.Value - .6) < 1e-7, "Only the two touching parts take damage.");
+    }
+
+    private static void Paired(Scenario scenario, Build high)
+    {
+        string a = scenario.Vehicles[0].Vehicle, b = scenario.Vehicles[1].Vehicle;
+        Episode Pair(double bottom, bool reverse = false, bool aligned = true)
+        {
+            var frame = high.Design;
+            var hull = frame.Root.Profile;
+            var deck = hull.Ports.Select(p => p.Id == "deck" ? p with { At = new(0, 4, bottom - .25) } : p);
+            var root = frame.Root with { Profile = hull with { Ports = [.. deck] } };
+            var low = high with { Id = "Нижний", Design = frame with
+                { Parts = [.. frame.Parts.Select(p => p == frame.Root ? root : p)] } };
+            var upper = scenario.Vehicles[0] with { BuildId = high.Id, Start = new(new(50, 80), 0) };
+            var lower = scenario.Vehicles[1] with { BuildId = low.Id, Start = new(new(aligned ? 50 : 56, 88), Math.PI) };
+            var setup = scenario with
+            {
+                DurationUs = 3_000_000,
+                Actors = [.. scenario.Actors.Select(x => x with { Local = true, CanDrive = false, CanUsePayload = false })],
+                Vehicles = reverse ? [lower, upper] : [upper, lower]
+            };
+            return Episode.Load(Scenario.Write(new Catalog(2, [high, low])), Scenario.Write(setup));
+        }
+        static void Release(Episode run, string owner) =>
+            Check.That(run.RequestMechanical(owner, new("box", MechanicalAction.Release)) == null, "Independent release.");
+        static double Height(Episode run, string owner) => run.Loose(owner).Single().BaseZ!.Value;
+        static long[] Hits(Episode run) => [.. run.Events.Where(e => e.Kind == "contact").Select(e => e.TimeUs)];
+
+        // Equal gravity keeps a 10 cm gap until the lower box lands at terminal speed.
+        foreach (bool reverse in new[] { false, true })
+        {
+            using var pair = Pair(19.5, reverse);
+            Release(pair, a);
+            Release(pair, b);
+            pair.Advance(1);
+            Check.That(Hits(pair).Length == 0 && Math.Abs(Height(pair, a) - Height(pair, b) - .5) < 1e-8,
+                "Simultaneous drops keep their separation in either roster order.");
+            using var saved = Episode.Resume(pair.Snapshot());
+            pair.RunToEnd();
+            saved.RunToEnd();
+            Check.That(Hits(pair).SequenceEqual([2_064_526L, 2_071_193, 2_071_193]) &&
+                Math.Abs(Height(pair, a) - .4) < 1e-8 && pair.Snapshot() == saved.Snapshot(),
+                "After the floor stops the lower load the upper closes 10 cm at 15 m/s.");
+        }
+
+        using var parallel = Pair(20, aligned: false);
+        Release(parallel, a);
+        Release(parallel, b);
+        parallel.RunToEnd();
+        Check.That(Hits(parallel).SequenceEqual([2_097_860L, 2_097_860]),
+            "Independent simultaneous impacts share a clock boundary.");
+
+        using var caught = Pair(12);
+        Release(caught, a);
+        caught.Advance(1);
+        Release(caught, b);
+        caught.Advance(1);
+        // The upper box closes 2.695 m at a constant relative speed of 9.81 m/s.
+        double damage = .01 * 1.5 * 9.81 * 9.81;
+        Check.That(Hits(caught).SequenceEqual([1_274_720L, 1_274_720]) &&
+            new[] { a, b }.All(id => Math.Abs(30 - caught.PartState(id, "box").Durability - damage) < 1e-7) &&
+            Math.Abs(Height(caught, a) - 7.495) < 1e-8 && Math.Abs(Height(caught, b) - 7.095) < 1e-8 &&
+            Math.Abs(caught.Inspect(a).Mechanics.AboveGround!["box"] - 9.81) < 1e-8,
+            "A midair catch damages both by relative speed, then both descend together.");
+        using var replay = Episode.Resume(caught.Snapshot());
+        caught.RunToEnd();
+        replay.RunToEnd();
+        Check.That(Hits(caught).Length == 3 && Math.Abs(Height(caught, a) - .4) < 1e-8 &&
+            caught.Snapshot() == replay.Snapshot(), "A caught load stays seated through landing and replay.");
     }
 }

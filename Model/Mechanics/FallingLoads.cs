@@ -27,7 +27,7 @@ public sealed partial class Mechanics
             active = null;
         }
         if (step.Hit is { Ground: true }) aboveGround.Remove(root.Id);
-        else aboveGround[root.Id] = step.Hit == null ? step.Speed : 0;
+        else aboveGround[root.Id] = step.AfterSpeed;
     }
 
     // Standalone operation supplies fixed obstacles. Episodes supply trajectories
@@ -62,16 +62,24 @@ public sealed partial class Mechanics
 
 internal static partial class Contacts
 {
-    internal sealed record LoadHit(Part Part, Transform3 Point, bool Ground, BattleUnit? Receiver, Part? Other);
-    internal sealed record Drop(Part Root, bool First, long Us, double Z, double Speed, LoadHit? Hit);
+    internal sealed record LoadHit(Part Part, Transform3 Point, bool Ground, BattleUnit? Receiver, Part? Other,
+        double ReceiverSpeed = 0, double AfterSpeed = 0);
+    internal sealed record Drop(Part Root, bool First, long Us, double Z, double Speed, LoadHit? Hit,
+        Trajectory? Motion = null)
+    {
+        public double Descent => Root.Local.Z - Z;
+        public double AfterSpeed => Hit?.AfterSpeed ?? Speed;
+    }
 
-    // A support is either a fixed world cylinder or an actual mounted part
-    // with a trajectory for the same interval as the falling load.
+    // Both the incoming trajectory and the endpoint after impact matter
+    // when one descending body catches another in the same interval.
     internal readonly record struct Support(Obstacle Shape, BattleUnit? Unit = null, Part? Part = null,
-        Func<double, Transform3>? Path = null, double Error = 0)
+        Func<double, Transform3>? Path = null, double Error = 0, Drop? Lower = null)
     {
         public Obstacle At(double t)
         {
+            if (Lower?.Motion is { } path)
+                return Shape with { BaseZ = Shape.BaseZ + (path.At(t).Z - path.Start.Z) };
             if (Path == null) return Shape;
             var at = Path(t);
             return Shape with { Center = new(at.X, at.Y), BaseZ = at.Z };
@@ -93,6 +101,16 @@ internal static partial class Contacts
         return result;
     }
 
+    internal static void ProjectLoad(List<Support> supports, BattleUnit owner, Drop step)
+    {
+        if (step.Motion is not { } path) return;
+        foreach (var part in owner.Mechanics.Subtree(step.Root.Id))
+        {
+            int i = supports.FindIndex(s => s.Unit == owner && s.Part == part);
+            supports[i] = supports[i] with { Lower = step, Error = Curvature(path, 0) };
+        }
+    }
+
     internal static Drop PlanDrop(Mechanics mechanics, Terrain terrain, Part root, double speed, bool first,
         long interval, IReadOnlyList<Support> supports)
     {
@@ -103,7 +121,7 @@ internal static partial class Contacts
 
         // A loose load has no clamp. Its support can slide out underneath
         // it. Re-propose at the first unsupported microsecond.
-        bool Supported(double t) => shapes.Any(a => others.Any(b => RestsOn(a, b.At(t), terrain)));
+        bool Supported(double t) => shapes.Any(a => others.Any(b => b.Lower == null && RestsOn(a, b.At(t), terrain)));
         if (!first && speed == 0 && Supported(0))
         {
             long left = 0, right = interval;
@@ -120,6 +138,7 @@ internal static partial class Contacts
         double time = double.PositiveInfinity, z = path.End.Z;
         long side = path.IntervalUs;
         LoadHit? hit = null;
+        Drop? riding = null;
         double error = Curvature(path, 0);
         foreach (var (part, shape) in parts.Zip(shapes))
         {
@@ -131,6 +150,13 @@ internal static partial class Contacts
 
             void Test(Support support, bool floor)
             {
+                // A catch removes relative speed. Keep sweeping for other
+                // obstacles, but do not damage the same pair on every tick.
+                if (!first && support.Lower is { } lower && RestsOn(shape, support.Shape, terrain))
+                {
+                    riding = lower;
+                    return;
+                }
                 double radius = shape.Radius + support.Shape.Radius;
                 Transform3 Relative(double t)
                 {
@@ -155,19 +181,24 @@ internal static partial class Contacts
                 double top = face.Bottom(terrain) + face.Height;
                 // The shared clock rounds up to a whole microsecond. Seat the
                 // load on the receiver's committed height, even on a grade.
-                var end = support.At(1);
-                z = root.Local.Z + end.Bottom(terrain) + end.Height - bottom;
+                double end = support.Lower is { } receiver
+                    ? support.Shape.Bottom(terrain) - receiver.Descent
+                    : support.At(1).Bottom(terrain);
+                z = root.Local.Z + end + face.Height - bottom;
                 var point = new Transform3(center.X + (face.Center.X - center.X) * shape.Radius / radius,
                     center.Y + (face.Center.Y - center.Y) * shape.Radius / radius, top);
-                hit = new(part, point, floor, support.Unit, support.Part);
+                hit = new(part, point, floor, support.Unit, support.Part,
+                    -support.Lower?.Motion?.Velocity(t).Z ?? 0, support.Lower?.AfterSpeed ?? 0);
             }
         }
         if (side < path.IntervalUs && side < time * path.IntervalUs)
             return new(root, first, side, path.At((double)side / path.IntervalUs).Z,
                 -path.Velocity((double)side / path.IntervalUs).Z, null);
-        if (hit == null) return new(root, first, path.IntervalUs, z, -path.After.Z, null);
+        if (hit == null && riding != null)
+            return new(root, false, riding.Us, root.Local.Z - riding.Descent, riding.AfterSpeed, null, path);
+        if (hit == null) return new(root, first, path.IntervalUs, z, -path.After.Z, null, path);
         long us = Math.Max(1, (long)Math.Ceiling(time * path.IntervalUs - 1e-7));
-        return new(root, first, us, z, -path.Velocity(time).Z, hit);
+        return new(root, first, us, z, -path.Velocity(time).Z, hit, path);
     }
 
     internal static void DamageLoad(BattleUnit unit, Drop drop, BattleUnit[] units, Terrain terrain, Journal journal, long nowUs,
@@ -183,6 +214,7 @@ internal static partial class Contacts
             while (root.Parent != null) root = receiver.Design.Get(root.Parent);
             double other = attached ? Mass(receiver, units) : receiver.Design.MassKg(root.Id);
             if (attached) v = Minus(v, AtPoint(receiver, part.Id, new(hit.Point.X, hit.Point.Y), terrain));
+            else v = v with { Z = v.Z + hit.ReceiverSpeed };
             kg = kg * other / (kg + other);
             Apply(receiver, part);
         }
@@ -207,15 +239,19 @@ public sealed partial class Episode
         drops.Clear();
         if (!roster.Any(u => u.PartsOnMap && u.Mechanics.HasLoads)) return us;
         var supports = Contacts.Supports(units, FieldOwners, Terrain, Fields.Obstacles);
-        long limit = us;
-        foreach (var u in FieldOwners)
-            foreach (var (root, speed, first) in u.Mechanics.Loads())
-            {
-                var step = Contacts.PlanDrop(u.Mechanics, Terrain, root, speed, first, us, supports);
-                drops.Add((u, step));
-                limit = Math.Min(limit, step.Us);
-            }
-        return limit;
+        // Vertical motion can only be arrested by a surface below. Publish
+        // each lower subtree's trajectory before sweeping the next load.
+        var loads = FieldOwners.SelectMany(u => u.Mechanics.Loads().Select(load => (Unit: u, Load: load)))
+            .OrderBy(item => item.Unit.Mechanics.Subtree(item.Load.Root.Id)
+                .Min(p => item.Unit.Mechanics.LooseBody(p).Bottom(Terrain))).ToArray();
+        foreach (var (u, load) in loads)
+        {
+            var step = Contacts.PlanDrop(u.Mechanics, Terrain, load.Root, load.Speed, load.First, us, supports);
+            if (step.Us < us) return step.Us;
+            drops.Add((u, step));
+            if (drops.Count < loads.Length) Contacts.ProjectLoad(supports, u, step);
+        }
+        return us;
     }
 
     partial void OnLoadImpact(string vehicle, string part, Transform3 position, long timeUs,

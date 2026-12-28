@@ -101,7 +101,7 @@ public partial class Battle
         positions.AddChild(PositionCard(episode.Cycle.TechnicalPause ? "Техническая пауза" : "Сейчас на паузе",
             CurrentPosition, AtlasUi.White));
         if (action == Replacement.Load)
-            positions.AddChild(PositionCard("В файле F9", savedPosition, AtlasUi.Sage));
+            positions.AddChild(PositionCard(savedPosition == null ? "Файл F9" : LastSaveCaption, savedPosition, AtlasUi.Sage));
 
         var warning = AtlasUi.DialogText(620, saveRequested ? 112 : 56);
         warning.Text = "Несохранённые изменения текущего боя будут потеряны.\nСохранение на диске не изменится.";

@@ -260,11 +260,13 @@ public partial class Battle : Control
         ShowSaveStatus();
     }
 
+    private const string LastSaveCaption = "F9 · при последней проверке";
+
     private void ShowSaveStatus(bool failed = false)
     {
         if (saveStatus == null) return;
         string? progress = failed ? "Ошибка записи" : saveRequested ? "Запись ожидается" : null;
-        string? file = savedPosition is { } saved ? $"В файле F9 · {saved.Time}" : null;
+        string? file = savedPosition is { } saved ? $"{LastSaveCaption}\n{saved.Time}" : null;
         saveStatus.Text = archiveView ? "Просмотр архива" :
             progress != null ? progress + (file == null ? "" : $"\n{file}") :
             file ?? "F5 · Сохранить    F9 · Загрузить";

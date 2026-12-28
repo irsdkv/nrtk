@@ -58,7 +58,7 @@ internal partial class FirstBattle : Control
             () => go(AtlasPage.Setup));
         Entry(1, "stamp-catalog", "Каталог техники", "Изучите образцы или создайте свою сборку.",
             () => go(AtlasPage.Catalog));
-        (resume, saved) = Entry(2, "stamp-save", "Продолжить бой", "", load);
+        (resume, saved) = Entry(2, "stamp-save", "Загрузить из файла", "", load);
         Choose(0);
     }
 
@@ -109,12 +109,15 @@ internal partial class FirstBattle : Control
         Explain("");
     }
 
-    public void ShowSave(string? missingSave, string? savedTime)
+    public void ShowSave(string? missingSave, string? detail)
     {
         resume.Disabled = missingSave != null;
         resume.Modulate = resume.Disabled ? new Color(1, 1, 1, .72f) : Colors.White;
-        saved.Text = missingSave ?? (savedTime == null ? "Откройте сохранённый бой на паузе." : $"В файле F9 · {savedTime}");
-        resume.TooltipText = saved.Text;
+        saved.AutowrapMode = detail == null ? TextServer.AutowrapMode.WordSmart : TextServer.AutowrapMode.Off;
+        saved.ClipText = true;
+        saved.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        saved.Text = missingSave ?? detail ?? "Файл найден · F9";
+        resume.TooltipText = detail == null ? saved.Text : $"Последняя подтверждённая отметка · F9\n{detail}";
     }
 
     public void Explain(string message)

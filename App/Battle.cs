@@ -242,13 +242,21 @@ public partial class Battle : Control
 
     private const string SaveFile = "user://battle-v6.nrtk";
 
-    // Only a completed write or a successful load identifies the personal slot's time.
-    private string? savedTime;
+    private readonly record struct BattlePosition(string Time, string Role, string Map)
+    {
+        public string Detail => $"{Time} · {Role}\n{Map}";
+    }
+
+    private BattlePosition CurrentPosition => new($"{episode.NowUs / 1_000_000m:0.######} с",
+        episode.PlayerSide ?? "Исследователь", episode.Terrain.Name);
+
+    // Only a completed write or a successful load identifies the personal slot.
+    private BattlePosition? savedPosition;
     private Label? saveStatus;
 
-    private void ConfirmSaveTime()
+    private void ConfirmSavePosition()
     {
-        savedTime = $"{episode.NowUs / 1_000_000m:0.######} с";
+        savedPosition = CurrentPosition;
         ShowSaveStatus();
     }
 
@@ -256,7 +264,7 @@ public partial class Battle : Control
     {
         if (saveStatus == null) return;
         string? progress = failed ? "Ошибка записи" : saveRequested ? "Запись ожидается" : null;
-        string? file = savedTime == null ? null : $"В файле F9 · {savedTime}";
+        string? file = savedPosition is { } saved ? $"В файле F9 · {saved.Time}" : null;
         saveStatus.Text = archiveView ? "Просмотр архива" :
             progress != null ? progress + (file == null ? "" : $"\n{file}") :
             file ?? "F5 · Сохранить    F9 · Загрузить";
@@ -279,8 +287,8 @@ public partial class Battle : Control
         {
             DrawArchiveNotice("Сохраняем и проверяем бой… Это может занять время.");
             episode.Save(ProjectSettings.GlobalizePath(SaveFile));
-            ConfirmSaveTime();
-            Notify($"Бой сохранён · {savedTime}");
+            ConfirmSavePosition();
+            Notify($"Бой сохранён · {savedPosition?.Time}");
         }
         catch (Exception error)
         {
@@ -315,12 +323,12 @@ public partial class Battle : Control
             "user://battle-v2.json", "user://battle.json"];
         return legacy.Any(path => path != SaveFile && Godot.FileAccess.FileExists(path))
             ? "Откройте старый бой в той версии НРТК, где он создан."
-            : "Сохраните бой на карте клавишей F5.";
+            : archiveView ? "Личного сохранения нет." : "Сохраните бой на карте клавишей F5.";
     }
 
-    private void ForgetSaveTime(string? missing)
+    private void ForgetSavePosition(string? missing)
     {
-        savedTime = null;
+        savedPosition = null;
         ShowSaveStatus();
         home?.ShowSave(missing, null);
     }
@@ -348,21 +356,21 @@ public partial class Battle : Control
     {
         if (MissingSave() is { } reason)
         {
-            ForgetSaveTime(reason);
+            ForgetSavePosition(reason);
             ExplainNavigation(reason);
             return;
         }
         ConfirmReplacement(() =>
         {
-            ForgetSaveTime(null);
+            ForgetSavePosition(null);
             try
             {
                 DrawArchiveNotice("Загружаем бой и журнал… Это может занять несколько секунд.");
                 if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
-                ConfirmSaveTime();
+                ConfirmSavePosition();
                 string next = episode.Finished ? "Бой завершён. Нажмите «К итогам»." :
                     $"Пауза. Нажмите «{play.Text}».";
-                Notify($"Бой загружен · {savedTime}\n{next}");
+                Notify($"Бой загружен · {savedPosition?.Time}\n{next}");
             }
             catch (Exception error)
             {
@@ -371,7 +379,7 @@ public partial class Battle : Control
                     : LocalFile.Explain(error);
                 ExplainNavigation($"Не удалось загрузить бой. {detail}");
             }
-        }, savedTime);
+        }, savedPosition?.Time);
     }
 
     private Stream ReportFile(string path) =>

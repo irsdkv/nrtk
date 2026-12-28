@@ -27,8 +27,8 @@ public partial class Battle
         }
         ShowPageOnly(home);
         home.Present(Navigate, HasSession);
-        if (MissingSave() is { } reason) ForgetSaveTime(reason);
-        else home.ShowSave(null, savedTime);
+        if (MissingSave() is { } reason) ForgetSavePosition(reason);
+        else home.ShowSave(null, savedPosition?.Detail);
     }
 
     private void StartFirst()

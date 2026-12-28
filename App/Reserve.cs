@@ -253,7 +253,7 @@ public partial class Battle
                     Line("Сверяйте номер с ответом склада. При повторе ответ «Заявка принята» не означает новую поставку. Для новой укажите другой номер.");
                 }
                 if (world && episode.Trips.FirstOrDefault(t => t.Key == o.Key) is { } trip)
-                    Line($"Конец текущего этапа в {At(trip.DueUs)}");
+                    Line(trip.DueUs is long due ? $"Конец текущего этапа в {At(due)}" : "На перевозчике · до фактического прибытия");
             }
         }
 

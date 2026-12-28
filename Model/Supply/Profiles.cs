@@ -1,15 +1,22 @@
 namespace Nrtk;
 
+public sealed record SupplyCarrier(string Vehicle, double ReachM);
 public sealed record SupplyRoute(string Warehouse, string Recipient, bool External, int Slots,
-    long PreparationUs, long TransportUs, long OpenUs = 0, long? CloseUs = null);
+    long PreparationUs, long TransportUs, long OpenUs = 0, long? CloseUs = null, SupplyCarrier? Carrier = null);
 public sealed record ScheduledDelivery(long AtUs, string Author, StockOrder Order);
 public enum TripStage { Preparing, Transit, Returning }
-public sealed record Trip(StockRef Key, TripStage Stage, long DueUs);
+public sealed record Trip(StockRef Key, TripStage Stage, long? DueUs);
 
 public sealed partial record Scenario
 {
     public SupplyRoute[] SupplyRoutes { get; init; } = [];
     public ScheduledDelivery[] Deliveries { get; init; } = [];
+
+    public Point? WarehousePoint(string address)
+    {
+        var terminal = Terminals.FirstOrDefault(t => t?.Addresses?.Contains(address) == true);
+        return terminal?.Station is { Position: var p } ? new(p.X, p.Y) : null;
+    }
 
     // The editor and the warehouse use the same pinned equipment profiles.
     // Damage and free capacity are checked later, at physical handover.
@@ -20,6 +27,7 @@ public sealed partial record Scenario
             string to = route.Recipient;
             if (route.Warehouse != item.Warehouse || item.Kind != StockKind.Equipment &&
                 WorkOrders.Any(w => w.Item == item.Id && w.Vehicle != to)) continue;
+            if (route.Carrier != null && catalog.CargoKg(item) <= 0) continue;
             if (item.Kind is StockKind.Person or StockKind.Fuel or StockKind.Light)
             {
                 if (Vehicles.FirstOrDefault(v => v.Vehicle == to) is not { } v) continue;
@@ -53,18 +61,32 @@ internal sealed partial class Supply
 
     public static void Validate(Scenario scenario, Catalog catalog)
     {
+        foreach (var item in scenario.Stock)
+            if (item.UnitKg < 0 || !double.IsFinite(item.UnitKg * item.Quantity) ||
+                item.UnitKg != 0 && item.Kind is not (StockKind.Fuel or StockKind.Consumable or StockKind.Light))
+                throw new InvalidDataException($"Проверьте массу единицы запаса «{item.Id}».");
         var routes = new HashSet<(string, string)>();
         long limit = long.MaxValue - scenario.DurationUs;
         foreach (var r in scenario.SupplyRoutes)
         {
             if (r == null || !routes.Add((r.Warehouse, r.Recipient)) || r.Slots <= 0 ||
-                r.PreparationUs <= 0 || r.PreparationUs > limit || r.TransportUs <= 0 || r.TransportUs > limit ||
+                r.PreparationUs <= 0 || r.PreparationUs > limit ||
+                r.TransportUs < 0 || r.TransportUs == 0 && r.Carrier == null || r.TransportUs > limit ||
                 r.OpenUs < 0 || r.CloseUs <= r.OpenUs ||
                 scenario.Boards.FirstOrDefault(b => b.Address == r.Warehouse) is not { } board ||
                 r.Recipient != r.Warehouse &&
                 !scenario.Actors.Any(a => a.Actor == r.Recipient && a.Side == board.Side) &&
                 !scenario.Vehicles.Any(v => v.Vehicle == r.Recipient && scenario.SideOf(v.Vehicle) == board.Side))
                 throw new InvalidDataException("Проверьте склад, получателя, уникальность, время и ёмкость маршрута.");
+            if (r.Carrier is { } c && (r.External || scenario.WarehousePoint(r.Warehouse) == null ||
+                !double.IsFinite(c.ReachM) || c.ReachM <= 0 || c.Vehicle == r.Recipient ||
+                !scenario.Vehicles.Any(v => v.Vehicle == r.Recipient && scenario.SideOf(v.Vehicle) == board.Side) ||
+                scenario.Vehicles.FirstOrDefault(v => v.Vehicle == c.Vehicle) is not { } carrier ||
+                scenario.SideOf(c.Vehicle) != board.Side ||
+                scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == c.Vehicle) ||
+                !catalog.Builds.Any(b => b.Id == carrier.BuildId && b.Version == carrier.Version &&
+                    b.Flight == null && b.Design.Owner(FunctionKind.Drive) != null && b.Design.CapacityKg > 0)))
+                throw new InvalidDataException("Нужны местный склад на станции, наземный перевозчик вне резерва, другая машина-получатель и положительный радиус передачи.");
         }
         foreach (var d in scenario.Deliveries)
         {

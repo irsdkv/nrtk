@@ -34,7 +34,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                 if (r.CloseUs is long end && end > at) next = Math.Min(next, end);
             }
             foreach (var trip in trips.Values)
-                if (trip.DueUs > at) next = Math.Min(next, trip.DueUs);
+                if (trip.DueUs is long due && due > at) next = Math.Min(next, due);
             return next;
         }
     }
@@ -49,7 +49,8 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             if (trips.Count == 0) break;
             var key = request.Order.Key;
             if (!trips.TryGetValue(key, out var trip)) continue;
-            if (request.Stage != StockStage.Cancelled && trip.DueUs <= at) Finish(request, trip, arrive);
+            if (request.Stage != StockStage.Cancelled && (trip.DueUs == null || trip.DueUs <= at))
+                Finish(request, trip, arrive);
             else if (request.Stage == StockStage.Returning && trip.Stage == TripStage.Transit)
                 stock.Wait(key, "Возврат после прибытия к получателю");
         }
@@ -107,6 +108,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             }
             if (returning)
             {
+                if (!TransferAllowed(request, atWarehouse: false, loading: true)) continue;
                 if (item.Kind == StockKind.Equipment && unit(o.Item).Present && tryLeave(o.Item) is { } reason)
                 {
                     stock.Wait(o.Key, reason);
@@ -127,8 +129,10 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
     private void Start(StockOrder order, TripStage stage)
     {
         var route = Route(order);
-        long due = now() + (stage == TripStage.Preparing ? route.PreparationUs : route.TransportUs);
+        long? due = stage == TripStage.Preparing ? now() + route.PreparationUs :
+            route.Carrier == null ? now() + route.TransportUs : null;
         trips[order.Key] = new(order.Key, stage, due);
+        if (due == null) UpdateLoad(route.Carrier!.Vehicle);
         string task = stage switch
         {
             TripStage.Preparing => "подготовка",
@@ -136,8 +140,10 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             _ => "возврат"
         };
         string destination = stage == TripStage.Returning ? order.Warehouse : order.Recipient;
-        journal.Add(now(), "supply-trip", order.Warehouse, FormattableString.Invariant(
-            $"{order.Id} · {(route.External ? "внешний" : "местный")} маршрут → {destination} · {task} до {due / 1e6:0.######} с"));
+        string detail = due == null ? $"на «{route.Carrier!.Vehicle}»" :
+            FormattableString.Invariant($"до {due / 1e6:0.######} с");
+        journal.Add(now(), "supply-trip", order.Warehouse,
+            $"{order.Id} · {(route.External ? "внешний" : "местный")} маршрут → {destination} · {task} {detail}");
     }
 
     private void Finish(StockRequest request, Trip trip, Func<StockRef, bool>? arrive)
@@ -145,30 +151,34 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         var o = request.Order;
         if (trip.Stage == TripStage.Preparing)
         {
+            if (!TransferAllowed(request, atWarehouse: true, loading: true)) return;
             if (stock.Issue(o.Key)) Start(o, TripStage.Transit);
             else stock.Wait(o.Key, "Нет права выдачи после подготовки");
             return;
         }
-        if (trip.Stage == TripStage.Returning)
+        if (request.Stage == StockStage.Returning && trip.Stage == TripStage.Transit)
         {
-            stock.Return(o.Key);
-            trips.Remove(o.Key);
-            return;
-        }
-        if (request.Stage == StockStage.Returning)
-        {
-            // A cancellation during transport diverts the load at the receiving gate.
+            // Timed routes divert at their gate. A physical load stays on
+            // board and can turn back without visiting the recipient.
             stock.Wait(o.Key, null);
             Start(o, TripStage.Returning);
             return;
         }
+        bool returning = trip.Stage == TripStage.Returning;
+        if (!TransferAllowed(request, atWarehouse: returning, loading: false)) return;
         var item = stock.Item(o.Item);
-        if (item.Kind == StockKind.Equipment && tryEnter(o.Item) is { } reason)
+        if (!returning && item.Kind == StockKind.Equipment && tryEnter(o.Item) is { } reason)
         {
             stock.Wait(o.Key, reason);
             return;
         }
         trips.Remove(o.Key);
+        if (Route(o).Carrier is { } carrier) UpdateLoad(carrier.Vehicle);
+        if (returning)
+        {
+            stock.Return(o.Key);
+            return;
+        }
         stock.Arrive(o.Key);
         if (item.Kind is not (StockKind.Person or StockKind.Fuel or StockKind.Light) && arrive?.Invoke(o.Key) != true)
             stock.Ready(o.Key);
@@ -184,11 +194,13 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         foreach (var t in state.Trips)
         {
             if (t == null || stock.Find(t.Key) is not { } r || t.DueUs < 0 || !trips.TryAdd(t.Key, t) ||
+                !routes.TryGetValue((r.Order.Warehouse, r.Order.Recipient), out var route) ||
+                (t.DueUs == null) != (route.Carrier != null && t.Stage != TripStage.Preparing) ||
                 !(t.Stage switch
                 {
                     TripStage.Preparing => r.Stage == StockStage.Preparing,
                     TripStage.Transit => r.Stage is StockStage.Transit or StockStage.Returning,
-                    TripStage.Returning => r.Stage == StockStage.Returning && t.DueUs > now(),
+                    TripStage.Returning => r.Stage == StockStage.Returning && (t.DueUs == null || t.DueUs > now()),
                     _ => false
                 }))
                 throw new InvalidDataException("Проверьте этап и время сохранённой поставки.");
@@ -200,5 +212,11 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         foreach (var group in trips.Keys.GroupBy(key => Route(stock.Find(key)!.Order)))
             if (group.Count() > group.Key.Slots)
                 throw new InvalidDataException("Превышена пропускная способность маршрута.");
+        foreach (var vehicle in routes.Values.Where(r => r.Carrier != null).Select(r => r.Carrier!.Vehicle).Distinct())
+        {
+            UpdateLoad(vehicle);
+            if (Overloaded(unit(vehicle), 0))
+                throw new InvalidDataException($"Превышена грузоподъёмность перевозчика «{vehicle}».");
+        }
     }
 }

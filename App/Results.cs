@@ -122,7 +122,8 @@ public partial class Battle
                 {
                     var o = r.Order;
                     Line($"{o.Id} · {r.Author} → {o.Recipient} · {StockRequest.Label(r.Stage, i.Kind)} · остаток {r.Remaining}/{o.Quantity} {i.Unit}" +
-                        (trips.TryGetValue(o.Key, out var t) ? $" · этап до {Seconds(t.DueUs)}" : ""));
+                        (!trips.TryGetValue(o.Key, out var t) ? "" : t.DueUs is long due
+                            ? $" · этап до {Seconds(due)}" : " · на перевозчике до прибытия"));
                     if (r.Reason != null) Line(r.Reason);
                 }
                 Line("");

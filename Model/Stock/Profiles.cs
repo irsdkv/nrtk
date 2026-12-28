@@ -24,6 +24,9 @@ public sealed record Spare(string Serial, string Model, double Durability, decim
 
 public sealed record StockItem(string Id, string Warehouse, string Scope, StockKind Kind, int Quantity = 1, Spare? Spare = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double UnitKg { get; init; }
+
     [JsonIgnore] public string Unit => Kind == StockKind.Fuel ? "мл" : Kind == StockKind.Person ? "чел." : "шт.";
 
     public static string Label(StockKind kind) => kind switch

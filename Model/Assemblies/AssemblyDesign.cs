@@ -126,8 +126,10 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
     // A tether can keep an off-board sensor connected. Cargo never grants a function.
     internal bool SensorPosition(string id) => !InCargo(id) && !Towed(id);
 
+    // Internal supplies are rebuilt from active trips, never cloned into a build or a save.
+    [JsonIgnore] internal double StockKg { get; init; }
     [JsonIgnore]
-    public double LoadKg => Parts.Where(p => !Included.Contains(p.Id) && OnBoard(p.Id)).Sum(p => p.Profile.MassKg);
+    public double LoadKg => StockKg + Parts.Where(p => !Included.Contains(p.Id) && OnBoard(p.Id)).Sum(p => p.Profile.MassKg);
 
     public double MassKg(string id) => id == Root.Id
         ? ReferenceKg + LoadKg

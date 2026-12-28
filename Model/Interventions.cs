@@ -17,7 +17,7 @@ public sealed partial class Episode
         var power = unit.Allocate();
         var reasons = Enum.GetValues<FunctionKind>().ToDictionary(f => f, f => unit.Unavailable(f, power));
         return new(Scenario.Read<Build>(Scenario.Write(unit.Build)),
-            Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)),
+            Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)) with { StockKg = unit.Design.StockKg },
             unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
             unit.Payload.Capture(), reasons, unit.Mechanics.RequiresStop &&
                 !unit.Mechanics.Requests.Keys.Any(power.HasPower)) { Devices = [.. unit.Devices(power)] };

@@ -272,9 +272,12 @@ public partial class Battle
                     view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
                 if (task != null)
                 {
-                    objective.AddText(TaskDescription(task, compact: reference));
-                    if (reference)
-                        objective.TooltipText = $"Автор · {task.Author ?? "сценарий"}\nРедакция {task.Revision} от {At(task.ChangedUs)}";
+                    bool oneOfMany = !reference && view.Brief.Tasks.Any(t => t.State == TaskState.Active && t.Id != task.Id);
+                    objective.AddText(oneOfMany ? $"Одна из действующих задач · {task.Id}\n{task.Text}" :
+                        TaskDescription(task, compact: reference));
+                    if (reference || oneOfMany)
+                        objective.TooltipText = $"Автор · {task.Author ?? "сценарий"}\nРедакция {task.Revision} от {At(task.ChangedUs)}" +
+                            (oneOfMany && task.Destination is { } point ? $"\n{PositionText(point)}" : "");
                     return;
                 }
                 string purpose = view.Brief.InitialInfo.Split('\n', 2)[0].Trim();

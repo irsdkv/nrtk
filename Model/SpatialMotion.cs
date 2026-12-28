@@ -84,7 +84,9 @@ public sealed partial class Episode
         foreach (var u in units)
         {
             limit = Math.Min(limit, u.Path.IntervalUs);
-            limit = u.Mechanics.LimitActuator(limit, u.Pose, u.Power.HasPower, u.Others);
+            u.Actuator = u.Mechanics.RequiresStop && u.Path.Start == u.Path.End
+                ? u.Mechanics.Propose(limit, u.Pose, u.Power.HasPower, obstacles) : null;
+            if (u.Actuator != null) limit = Math.Min(limit, u.Actuator.Us);
         }
         if (limit < elapsed) return limit;
         limit = Contacts.Limit(units, Terrain, elapsed, obstacles);

@@ -220,7 +220,6 @@ public sealed partial class Episode : IDisposable
             next = Math.Min(next, u.Payload.NextUs);
             if (!u.Present) continue;
             u.Power = u.Allocate();
-            u.Others = u.Mechanics.RequiresStop ? OtherBodies(u) : [];
         }
         long step = Math.Min(next - NowUs, MaxStepUs);
         if (heldSinceUs != null) step = Math.Min(step, CaptureUs - HeldUs);
@@ -254,8 +253,7 @@ public sealed partial class Episode : IDisposable
         {
             var before = u.Equipment.Sources;
             u.Power.Consume(elapsed, u.Watts);
-            if (u.Mechanics.AdvanceActuator(elapsed, u.Pose, u.Power.HasPower, u.Others, u.Path.End == u.Position) is { } detail)
-                journal.Add(NowUs, "mechanics", u.Vehicle, detail);
+            if (u.Actuator != null) u.Mechanics.Commit(u.Actuator);
             u.Position = u.Path.End;
             u.Velocity = u.Path.After;
             foreach (var (start, end) in before.Zip(u.Equipment.Sources))
@@ -264,6 +262,14 @@ public sealed partial class Episode : IDisposable
                         start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
         }
         SettleDrops();
+        // Separation sees every body's final pose, regardless of roster order.
+        foreach (var u in units)
+        {
+            if (!u.Mechanics.RequiresStop) continue;
+            var others = u.Actuator is { Finished: true, Blocked: false } ? OtherBodies(u) : [];
+            if (u.Mechanics.FinishActuator(u.Actuator, u.Pose, others, u.Path.End == u.Path.Start) is { } detail)
+                journal.Add(NowUs, "mechanics", u.Vehicle, detail);
+        }
         terminals.Advance(elapsed, NowUs);
         transport.Advance(NowUs, delivery.Completed, ReceptionChance);
         foreach (var u in units)

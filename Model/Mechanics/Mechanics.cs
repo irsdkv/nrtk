@@ -231,6 +231,14 @@ public sealed partial class Mechanics
     private Obstacle Body(Pose carrier, Part part) => Obstacle.From(World(carrier, part.Id), part.Profile);
     private double Clearance(Obstacle body) => body.BaseZ!.Value - terrain.ContactHeight(body.Center, body.BaseZ.Value);
 
+    private static Transform3 Motion(JointAxis axis, double yaw, double d) => axis switch
+    {
+        JointAxis.Yaw => new(0, 0, 0, d),
+        JointAxis.Slide => new(-Math.Sin(yaw) * d, Math.Cos(yaw) * d, 0),
+        JointAxis.Winch => new(0, 0, -d),
+        _ => new(0, 0, d)
+    };
+
     // Only the outgoing mounts move. Test each swept volume against the fixed
     // assembly as well as the terrain and other machines.
     private double Sweep(Part part, Pose carrier, IReadOnlyList<Obstacle> others, double delta)
@@ -238,31 +246,57 @@ public sealed partial class Mechanics
         var moving = Subtree(part.Id).Skip(1).ToArray();
         var stationary = Design.Parts.Except(moving).Select(p => Body(carrier, p)).ToArray();
         var axis = part.Profile.Joint!.Axis;
-        double turn = axis == JointAxis.Yaw ? delta : 0;
-        double lift = axis == JointAxis.Lift ? delta : axis == JointAxis.Winch ? -delta : 0;
         var pivot = World(carrier, part.Id);
+        var motion = Motion(axis, pivot.Yaw, delta);
         double fraction = 1;
         foreach (var child in moving)
         {
             var body = Body(carrier, child);
-            if (lift < 0 && Clearance(body) + lift < -1e-9)
-                fraction = Math.Min(fraction, Math.Max(0, Clearance(body) / -lift));
+            if (motion.Z < 0 && Clearance(body) + motion.Z < -1e-9)
+                fraction = Math.Min(fraction, Math.Max(0, Clearance(body) / -motion.Z));
             // Adjacent assembled parts can share a mounting volume.
             var blockers = stationary.Where(o => !o.Overlaps(body, terrain)).Concat(others).ToArray();
             if (axis == JointAxis.Slide)
             {
-                var (sin, cos) = Math.SinCos(pivot.Yaw);
-                var path = new Path2(body.Center, new(-sin * delta, cos * delta), default, 0);
+                var path = new Path2(body.Center, new(motion.X, motion.Y), default, 0);
                 fraction = terrain.Sweep(body, path, default, default, blockers, fraction, checkGround: true);
             }
-            else fraction = Math.Min(fraction, terrain.Sweep(body, new(pivot.X, pivot.Y), turn, lift, blockers));
+            else fraction = Math.Min(fraction, terrain.Sweep(body, new(pivot.X, pivot.Y), motion.Yaw, motion.Z, blockers));
         }
         return fraction;
     }
 
-    private readonly record struct Step(Part Part, double Position, long Us, bool Finished, bool Blocked);
+    // A powered joint moves only its outgoing mounts on a stationary carrier.
+    // Keep the incoming rate through contact even if movement stops mid-step.
+    internal sealed record Stroke(Part Part, double Position, long Us, bool Finished, bool Blocked,
+        Transform3 Pivot, HashSet<string> Driven, double Rate)
+    {
+        private double Travel => Position - Part.Offset;
 
-    private Step? Propose(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others)
+        public Stroke Stop(double t) => this with
+        {
+            Position = Part.Offset + t * Travel, Finished = true, Blocked = true
+        };
+
+        public Transform3 At(Transform3 start, double t)
+        {
+            var d = Motion(Part.Profile.Joint!.Axis, Pivot.Yaw, Travel);
+            var path = new Path2(new(start.X, start.Y), new(d.X, d.Y), new(Pivot.X, Pivot.Y), d.Yaw);
+            var p = path.At(t);
+            return new(p.X, p.Y, start.Z + d.Z * t, start.Yaw + d.Yaw * t);
+        }
+
+        public double Error(Transform3 start) => Part.Profile.Joint!.Axis == JointAxis.Yaw
+            ? double.Hypot(start.X - Pivot.X, start.Y - Pivot.Y) * Travel * Travel / 8 : 0;
+
+        public Transform3 Velocity(Point at)
+        {
+            var v = Motion(Part.Profile.Joint!.Axis, Pivot.Yaw, Rate);
+            return new(v.X - v.Yaw * (at.Y - Pivot.Y), v.Y + v.Yaw * (at.X - Pivot.X), v.Z);
+        }
+    }
+
+    internal Stroke? Propose(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others)
     {
         if (!RequiresStop) return null;
         var part = Actuator(active!)!;
@@ -272,26 +306,25 @@ public sealed partial class Mechanics
         double fraction = Sweep(part, carrier, others, delta);
         double rate = part.Profile.Joint!.Rate;
         double eventUs = Math.Max(1, Math.Ceiling(Math.Abs(delta) * fraction / rate * 1e6 - .0001));
-        if (eventUs > intervalUs)
-            return new(part, part.Offset + Math.CopySign(rate * intervalUs / 1e6, delta), intervalUs, false, false);
-        return new(part, fraction == 1 ? active.Target : part.Offset + fraction * delta, (long)eventUs, true, fraction < 1);
+        bool finished = eventUs <= intervalUs;
+        double position = finished ? (fraction == 1 ? active.Target : part.Offset + fraction * delta)
+            : part.Offset + Math.CopySign(rate * intervalUs / 1e6, delta);
+        return new(part, position, finished ? (long)eventUs : intervalUs, finished, finished && fraction < 1,
+            World(carrier, part.Id), [.. Subtree(part.Id).Skip(1).Select(p => p.Id)], Math.CopySign(rate, delta));
     }
 
-    internal long LimitActuator(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others) =>
-        Propose(intervalUs, carrier, hasPower, others)?.Us ?? intervalUs;
+    internal void Commit(Stroke step) =>
+        assembly.Design = Replace(step.Part with { Offset = step.Position });
 
-    internal string? AdvanceActuator(long elapsedUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others,
-        bool stationary)
+    internal string? FinishActuator(Stroke? step, Pose carrier, IReadOnlyList<Obstacle> others, bool stationary)
     {
         if (!stationary && RequiresStop)
         {
             active = null;
             return "Операция прервана движением носителя.";
         }
-        if (Propose(elapsedUs, carrier, hasPower, others) is not { } step) return null;
+        if (step is not { Finished: true }) return null;
         var command = active!;
-        assembly.Design = Replace(step.Part with { Offset = step.Position });
-        if (!step.Finished) return null;
 
         active = null;
         if (step.Blocked) return $"Движение части {command.PartId} остановлено препятствием.";

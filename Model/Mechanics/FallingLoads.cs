@@ -44,13 +44,15 @@ public sealed partial class Mechanics
 
     public long LimitInterval(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others) =>
         Drops(intervalUs, carrier, others).Select(d => d.Us)
-            .Append(LimitActuator(intervalUs, carrier, hasPower, others)).Min();
+            .Append(Propose(intervalUs, carrier, hasPower, others)?.Us ?? intervalUs).Min();
 
     public string? Advance(long elapsedUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others,
         bool stationary = true)
     {
         var steps = Drops(elapsedUs, carrier, others).ToArray();
-        var result = AdvanceActuator(elapsedUs, carrier, hasPower, others, stationary);
+        var stroke = stationary ? Propose(elapsedUs, carrier, hasPower, others) : null;
+        if (stroke != null) Commit(stroke);
+        var result = FinishActuator(stroke, carrier, others, stationary);
         foreach (var step in steps)
         {
             Commit(step);

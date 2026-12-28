@@ -5,14 +5,20 @@ internal static partial class Contacts
     // Local transforms include all mounted parts, including overhangs. A
     // trailer retains its own terrain support while following the same yaw.
     private readonly record struct Body(BattleUnit Unit, Part Part, Transform3 Local, bool Tow,
-        double Radius, double Height, double Error, Terrain Terrain)
+        double Radius, double Height, double Error, Terrain Terrain, Mechanics.Stroke? Stroke)
     {
+        public bool Moves => Stroke != null || Moving(Unit);
+
         public Transform3 At(double t)
         {
             var pose = Unit.Path.At(t);
-            if (!Tow) return pose.Then(Local);
-            var world = GroundMotion.World(new(new(pose.X, pose.Y), pose.Yaw), Terrain, Unit.Design, Part.Id, pose.Z);
-            return world with { Z = world.Z - Height / 2 };
+            var at = pose.Then(Local);
+            if (Tow)
+            {
+                var world = GroundMotion.World(new(new(pose.X, pose.Y), pose.Yaw), Terrain, Unit.Design, Part.Id, pose.Z);
+                at = world with { Z = world.Z - Height / 2 };
+            }
+            return Stroke?.At(at, t) ?? at;
         }
     }
 
@@ -28,8 +34,9 @@ internal static partial class Contacts
                 var at = u.Design.PoseOf(part.Id);
                 var p = part.Profile;
                 var local = at with { Z = at.Z - p.HeightM / 2 };
+                var stroke = u.Actuator?.Driven.Contains(part.Id) == true ? u.Actuator : null;
                 bodies.Add(new(u, part, local, tow, double.Hypot(p.LengthM, p.WidthM) / 2, p.HeightM,
-                    Curvature(u.Path, double.Hypot(at.X, at.Y)), terrain));
+                    stroke?.Error(u.World(part.Id)) ?? Curvature(u.Path, double.Hypot(at.X, at.Y)), terrain, stroke));
             }
         }
         return bodies;
@@ -41,18 +48,18 @@ internal static partial class Contacts
     private static void Find(BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
     {
         foreach (var unit in units) unit.Hits.Clear();
-        if (!units.Any(Moving)) return;
+        if (!units.Any(u => Moving(u) || u.Actuator != null)) return;
         var bodies = Bodies(units, terrain);
         for (int i = 0; i < bodies.Count; i++)
         {
             var a = bodies[i];
             var u = a.Unit;
-            bool moving = Moving(u);
             var start = a.At(0);
             var end = a.At(1);
             var p = new Point(start.X, start.Y);
             double reach = a.Radius + a.Error + p.DistanceTo(new(end.X, end.Y)) + Precision;
-            if (moving)
+            // The actuator proposal already sweeps fixed obstacles and the carrier itself.
+            if (Moving(u))
             {
                 // Surface runs already follow each plane up to a seam.
                 bool run = a.Part.Profile.Kind == PartKind.Drive && (u.Launch.Runway || u.Flight?.Rolling == true) &&
@@ -73,7 +80,7 @@ internal static partial class Contacts
             {
                 var b = bodies[j];
                 var other = b.Unit;
-                if (u == other || !moving && !Moving(other)) continue;
+                if (u == other || !a.Moves && !b.Moves) continue;
                 var from = b.At(0);
                 var to = b.At(1);
                 double range = reach + b.Radius + b.Error + double.Hypot(to.X - from.X, to.Y - from.Y);
@@ -85,7 +92,7 @@ internal static partial class Contacts
                 // its neighbour's resting shape. A faster follower cannot
                 // cancel an otherwise valid departure or tangential move.
                 bool pressingA = true, pressingB = true;
-                if (time <= 1e-9 && moving && Moving(other))
+                if (time <= 1e-9 && a.Moves && b.Moves)
                 {
                     pressingA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius,
                         a.Height, b.Height, a.Error) is <= 1e-9;
@@ -152,7 +159,12 @@ internal static partial class Contacts
 
         // The clock is integral µs. Interpolate the final fraction of the
         // last microsecond to keep the actual pose on the contact surface.
-        foreach (var u in units) u.Hits.RemoveAll(h => (h.Time - first) * us > 1e-3);
+        foreach (var u in units)
+        {
+            u.Hits.RemoveAll(h => (h.Time - first) * us > 1e-3);
+            if (u.Actuator is { } stroke && u.Hits.Any(h => stroke.Driven.Contains(h.Part.Id)))
+                u.Actuator = stroke.Stop(first);
+        }
         if (first == 1) return us;
         foreach (var u in units)
         {

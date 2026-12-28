@@ -168,6 +168,7 @@ internal static partial class Contacts
 
     private static Transform3 AtPoint(BattleUnit u, string part, Point point, Terrain terrain)
     {
+        if (u.Actuator is { } stroke && stroke.Driven.Contains(part)) return stroke.Velocity(point);
         var v = u.Velocity;
         double z = v.Z;
         if (u.Design.Towed(part))

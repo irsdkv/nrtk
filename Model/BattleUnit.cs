@@ -48,7 +48,7 @@ internal sealed partial class BattleUnit
     public Trajectory Path;
     public double Watts;
     public PowerPlan Power = null!;
-    public Obstacle[] Others = [];
+    public Mechanics.Stroke? Actuator;
 
     public BattleUnit(string side, Placement start, Build build, Terrain terrain)
     {

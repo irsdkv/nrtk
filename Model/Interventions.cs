@@ -1,9 +1,15 @@
 namespace Nrtk;
 
+// A configured input may receive no power, even when local power keeps the controller online.
+public sealed record ControllerFeed(string Carrier, int Watts);
+
 public sealed record MachineInfo(Build Build, AssemblyDesign Design, bool ExternalPower,
     IReadOnlyList<SourceState> Sources, MechanicalState Mechanics, PayloadState Damage,
     IReadOnlyDictionary<FunctionKind, string?> Unavailable, bool MechanicalWaiting)
 {
+    public double MountedKg { get; init; }
+    public double OnBoardKg => Design.MassKg(Design.Root.Id) + MountedKg;
+    public ControllerFeed? Feed { get; init; }
     public string[] ArmedDrops { get; init; } = [];
     public System.Collections.Immutable.ImmutableArray<DeviceStatus> Devices { get; init; } = [];
 }
@@ -23,6 +29,9 @@ public sealed partial class Episode
             unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
             unit.Payload.Capture(), reasons, unit.Mechanics.RequiresStop &&
                 !unit.Mechanics.Requests.Keys.Any(power.HasPower)) {
+                MountedKg = unit.MountedKg,
+                Feed = unit.Launch.Mount is { Feed: not null } mount ? new(mount.Carrier,
+                    power.FedController is { } id ? unit.Design.Get(id).Profile.Power!.DemandWatts : 0) : null,
                 Devices = [.. unit.Devices(power)],
                 ArmedDrops = [.. unit.Equipment.Options.SelectMany(unit.ArmedDrops).Select(p => p.Id)]
             };

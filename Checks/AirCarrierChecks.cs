@@ -372,6 +372,12 @@ static class AirCarrierChecks
         local.Advance(3);
         switched.Advance(3);
         using var saved = Episode.Resume(switched.Snapshot());
+        var supply = new ControllerFeed(parent.Vehicle, 2);
+        double emptyKg = carrier.Design.MassKg(carrier.Design.Root.Id);
+        double cargoKg = child.Design.MassKg(child.Design.Root.Id);
+        Check.That(local.Inspect(Small).Feed == null && switched.Inspect(Small).Feed == supply &&
+            saved.Inspect(Small).Feed == supply && saved.Inspect(parent.Vehicle).OnBoardKg == emptyKg + cargoKg,
+            "Inspection shows the actual switched input and the attached aircraft's mass once after resume.");
         long Extra() => local.Machines[1].EnergyUj - switched.Machines[1].EnergyUj;
         long Saved() => switched.Machines[0].EnergyUj - local.Machines[0].EnergyUj;
         long localAtThree = local.Machines[0].EnergyUj;
@@ -381,6 +387,8 @@ static class AirCarrierChecks
         {
             GiveOrder(run);
             run.Advance(1);
+            Check.That(run.Inspect(Small).Feed == null && run.Inspect(parent.Vehicle).OnBoardKg == emptyKg,
+                "Release removes the live feed and the aircraft's mass from inspection immediately.");
         }
         Check.That(switched.Events.Single(e => e.Kind == "release").TimeUs == 4_000_000 &&
             Extra() == 8_000_000 && Saved() == Extra(), "The final connected second has one payer.");
@@ -393,20 +401,26 @@ static class AirCarrierChecks
         // After the initial sample the parent has 1.25 J at a 5 W total draw.
         using var low = Start(fed, [new(route.From, EnergyUj: 2_250_000)]);
         low.Advance(1);
+        var fallback = low.Inspect(Small);
+        Check.That(fallback.Feed is { Watts: 0 } && fallback.Unavailable[FunctionKind.Controller] == null,
+            "A mounted input without a grant is distinct from a controller working on local power.");
         Check.That(low.Events.Single(e => e.Kind == "depleted").TimeUs == 250_000 &&
             child.Assembly.Battery.CapacityUj - low.Machines[0].EnergyUj == 3_500_000,
             "After the cutoff the child pays for 0.75 s of control and two local samples.");
 
         using var dry = Start(fed with { Conditions = [new("battery", EnergyUj: 0)] });
         dry.Advance(3);
-        Check.That(dry.Inspect(Small).Unavailable[FunctionKind.Controller] == null &&
+        var controller = dry.Inspect(Small);
+        Check.That(controller.Feed == supply && controller.Unavailable[FunctionKind.Controller] == null &&
             dry.Machines[0] is { EnergyUj: 0, Drive: false, Camera: false },
             "The switched input powers the pilot without charging the battery or powering the camera and drive.");
         GiveOrder(dry);
         dry.Advance(1);
         double height = dry.Machines[0].Z;
+        var released = dry.Inspect(Small);
         Check.That(dry.Events.Single(e => e.Kind == "release").TimeUs == 4_000_000 &&
-            dry.Machines[0].Flight is { Carrier: null } && dry.Inspect(Small).Unavailable[FunctionKind.Controller] != null,
+            dry.Machines[0].Flight is { Carrier: null } && released.Feed == null &&
+            released.Unavailable[FunctionKind.Controller] != null,
             "The child loses the carrier supply at release.");
         dry.Advance(1);
         Check.That(!dry.Machines[0].Drive && dry.Machines[0].Z < height, "No powered flight after separation.");

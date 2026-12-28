@@ -52,20 +52,25 @@ public partial class Battle
 
         var pale = new Color("e5ece6");
         Place(new ColorRect { Color = pale }, 0, 76, 1160, 84);
-        LabelAt($"На борту   {design.MassKg(design.Root.Id):0.##} кг", 24, 105, 226, 17, Ink, true);
+        LabelAt($"На борту   {info.OnBoardKg:0.##} кг", 24, 86, 226, 17, Ink, true);
+        if (info.MountedKg > 0)
+            LabelAt($"Из них аппараты   {info.MountedKg:0.##} кг", 24, 118, 226, 15, Ink);
         var loads = info.Build.PayloadOptions();
         LabelAt(loads.Length == 0 ? "Нет нагрузки"
-            : $"Заряды   {machine.Charges} / {loads.Sum(l => l.Charges)}", 258, 105, 192, 17, Ink, true);
+            : $"Заряды   {machine.Charges} / {loads.Sum(l => l.Charges)}", 258, 86, 192, 17, Ink, true);
+        LabelAt(machine.HasBattery ? $"Батарея   {machine.EnergyUj / 3.6e9m:g5} Вт·ч" : "Без батареи",
+            258, 118, 192, 15, Ink);
         bool connected = generator != null;
-        string supply = !connected ? "нет подключения" : !info.ExternalPower ? "отключено" :
-            info.Sources.Any(s => s.Running && design.Get(s.Id).Profile.Kind == PartKind.Generator)
-                ? "включено" : "нет генерации";
-        LabelAt($"Внешнее питание   ·   {supply}", 465, 105, 412, 17, Ink, true);
+        int running = info.Sources.Count(s => s.Running && design.Get(s.Id).Profile.Kind == PartKind.Generator);
+        string supply = !connected ? "нет подключения" : !info.ExternalPower ? "отключены" : $"в работе   {running}";
+        LabelAt($"Генераторы   ·   {supply}", 465, 86, 412, 17, Ink, true);
+        if (info.Feed is { } feed)
+            LabelAt($"Питание контроллера от носителя   ·   {FeedStatus(feed)}", 465, 118, 412, 15, Ink);
         if (connected && allowed)
-            ButtonAt(info.ExternalPower ? "Отключить питание" : "Включить питание", 893, 99, 243, () =>
+            ButtonAt(info.ExternalPower ? "Отключить генераторы" : "Включить генераторы", 893, 99, 243, () =>
             {
                 episode.SetExternalPower(vehicle, !info.ExternalPower);
-                AfterNodeIntervention(current, info.ExternalPower ? "Внешнее питание отключено." : "Внешнее питание разрешено.");
+                AfterNodeIntervention(current, info.ExternalPower ? "Генераторы отключены." : "Работа генераторов разрешена.");
             }, Teal);
 
         var tree = PartsTable(info, current);
@@ -204,7 +209,7 @@ public partial class Battle
         if (health.Durability == 0) return "Выведен из строя";
         if (health.OutageUntilUs > episode.NowUs) return $"Отказ до {health.OutageUntilUs / 1e6:0.###} с";
         if (info.Sources.FirstOrDefault(s => s.Id == part.Id) is { } source)
-            return part.Profile.Kind == PartKind.Battery ? $"{source.EnergyUj / 3.6e9m:0.####} Вт·ч"
+            return part.Profile.Kind == PartKind.Battery ? $"{source.EnergyUj / 3.6e9m:g5} Вт·ч"
                 : $"{source.FuelMl:0.###} мл   ·   {(source.Running ? "работает" : "остановлен")}";
         if (part.Profile.Joint is { } joint)
             return $"{part.Offset:0.###} {(joint.Axis == JointAxis.Yaw ? "рад" : "м")}";
@@ -241,6 +246,8 @@ public partial class Battle
         }
     }
 
+    private static string FeedStatus(ControllerFeed feed) => feed.Watts > 0 ? $"{feed.Watts} Вт" : "нет подачи";
+
     private string Description(MachineInfo info, Part part)
     {
         var profile = part.Profile;
@@ -256,6 +263,8 @@ public partial class Battle
             $"{frame}   X {pose.X:0.##}   Y {pose.Y:0.##}   Z {pose.Z:0.##} м\n";
         foreach (var (name, problem) in FunctionRows(info, part))
             text += $"{name}   ·   {problem ?? "доступно"}\n";
+        if (info.Feed is { } feed && profile.Functions.Contains(FunctionKind.Controller))
+            text += $"Вход от носителя «{feed.Carrier}»   ·   {FeedStatus(feed)}\n";
         if (power.OutputWatts > 0) text += $"Предел выдачи   {power.OutputWatts} Вт\n";
         if (profile.Joint is { } joint)
         {
@@ -265,7 +274,7 @@ public partial class Battle
         }
         if (info.Sources.FirstOrDefault(s => s.Id == current) is { } source)
             text += profile.Kind == PartKind.Battery
-                ? $"Заряд   {source.EnergyUj / 3.6e9m:0.####} / {power.CapacityUj / 3.6e9m:0.####} Вт·ч\n"
+                ? $"Заряд   {source.EnergyUj / 3.6e9m:g5} / {power.CapacityUj / 3.6e9m:g5} Вт·ч\n"
                 : $"Топливо   {source.FuelMl:0.####} / {power.FuelMl:g} мл\n";
         if (info.Mechanics.Active is { } active)
         {

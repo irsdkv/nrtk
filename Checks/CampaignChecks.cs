@@ -31,6 +31,14 @@ static class CampaignChecks
                 opening.Machines.Single(v => v.Vehicle == id).Pose.Position != start.Start.Position,
                 "The standing route must work independently of the outcome of the payload handover.");
 
+            var aircraft = opening.Machines.Single(v => v.Vehicle == $"Стриж {side}");
+            var goal = plan.Goals.Single(g => g.Side == aircraft.Side);
+            Check.That(aircraft.Flight is { Landed: true } && aircraft.Camera &&
+                aircraft.Pose.Position.DistanceTo(goal.Center) <= goal.RadiusM &&
+                opening.Events.Where(e => e.Source == aircraft.Vehicle && e.Kind is "touchdown" or "contact")
+                    .Select(e => e.Kind).SequenceEqual(["touchdown"]),
+                "The campaign aircraft must land once without a collision and provide a camera inside the goal area.");
+
             // A necessary lower bound. Actual travel and transmissions spend additional energy.
             decimal idleDay = (decimal)build.Drive.IdleWatts * 24 * hour;
             var deliveries = plan.Deliveries.Where(d => d.Order.Recipient == id).OrderBy(d => d.AtUs).ToArray();

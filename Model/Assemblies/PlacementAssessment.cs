@@ -134,6 +134,7 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
 
     private static string FunctionName(FunctionKind function) => function switch
     {
+        FunctionKind.Drive => "Движение",
         FunctionKind.Camera => "Наблюдение",
         FunctionKind.Radio => "Связь",
         FunctionKind.Controller => "Контроллер",

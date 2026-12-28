@@ -6,6 +6,7 @@ public partial class AssemblyView
 {
     private sealed record Slot(string Name, Vector2 Pixel, AssemblyDesign? Preview, string Reason);
     private Slot[]? targets;
+    private readonly Dictionary<string, Rect2> labelBounds = [];
     private Part? pressed;
     private Vector2 start;
     private readonly Dictionary<Node3D, Transform3D> moving = [];
@@ -26,10 +27,25 @@ public partial class AssemblyView
         hint.AddThemeColorOverride("font_color", error ? Red : Ink);
     }
 
+    private string? LabelAt(Vector2 pixel)
+    {
+        if (fitting || targets != null) return null;
+        foreach (var (id, box) in labelBounds)
+            if (box.HasPoint(pixel)) return id;
+        return null;
+    }
+
+    private void LabelCursor(Vector2 pixel)
+    {
+        var id = LabelAt(pixel);
+        surface.MouseDefaultCursorShape = id != null && id != selected ? CursorShape.PointingHand : CursorShape.Arrow;
+    }
+
     private void InputOnView(InputEvent e)
     {
         if (e is InputEventMouseMotion motion)
         {
+            LabelCursor(motion.Position);
             if (pressed != null && (motion.ButtonMask & MouseButtonMask.Left) != 0)
             {
                 if (targets != null || start.DistanceTo(motion.Position) > 5)
@@ -51,6 +67,11 @@ public partial class AssemblyView
             {
                 if (targets != null) Drop(mouse.Position);
                 else EndDrag();
+            }
+            else if (LabelAt(mouse.Position) is string label)
+            {
+                // A caption selects the part, but only the mesh is a drag handle.
+                if (label != selected) Selected?.Invoke(label);
             }
             else if (Pick(mouse.Position) is string id)
             {
@@ -105,6 +126,13 @@ public partial class AssemblyView
             if (part.Parent == id) CaptureBranch(part.Id);
     }
 
+    // A loose item can snap onto a deck above ground during a drag.
+    private void ShowMount(string id, bool visible)
+    {
+        if (bodies[id].GetNodeOrNull<Node3D>("Support") is { } support) support.Visible = visible;
+        if (bodies[id].GetNodeOrNull<Node3D>("Footprint") is { } shadow) shadow.Visible = visible;
+    }
+
     private void Preview(Vector2 pixel)
     {
         var part = pressed!;
@@ -112,7 +140,7 @@ public partial class AssemblyView
         {
             targets = Choices(part).ToArray();
             CaptureBranch(part.Id);
-            bodies[part.Id].GetNodeOrNull<Node3D>("Support")?.Hide();
+            ShowMount(part.Id, false);
         }
         var slot = Nearest(pixel);
         // Keep a free preview at its original height by sliding along the orthographic ray.
@@ -144,7 +172,7 @@ public partial class AssemblyView
     private void EndDrag()
     {
         foreach (var (node, original) in moving) node.Transform = original;
-        if (pressed != null) bodies[pressed.Id].GetNodeOrNull<Node3D>("Support")?.Show();
+        if (pressed != null) ShowMount(pressed.Id, true);
         moving.Clear();
         targets = null;
         pressed = null;
@@ -153,6 +181,7 @@ public partial class AssemblyView
 
     private void DrawOverlay()
     {
+        labelBounds.Clear();
         if (design == null) return;
         if (targets != null)
         {
@@ -182,6 +211,7 @@ public partial class AssemblyView
         }
         else DrawCables();
         if (targets == null) DrawLabels();
+        LabelCursor(surface.GetLocalMousePosition());
     }
 
     // Show a physical line once, even when it carries both directions or several services.
@@ -206,7 +236,11 @@ public partial class AssemblyView
     {
         if (!bodies.ContainsKey(selected) || surface.Size.X < 180 || surface.Size.Y < 96) return;
         var visible = new Rect2(Vector2.Zero, surface.Size);
-        Vector2 Target(string id) => camera.UnprojectPosition(bodies[id].Position);
+        Vector2 Target(string id)
+        {
+            var body = bodies[id];
+            return camera.UnprojectPosition(body.Transform * body.GetAabb().GetCenter());
+        }
         void Tag(string id, bool primary, bool left)
         {
             var point = Target(id);
@@ -220,6 +254,7 @@ public partial class AssemblyView
             float x = left ? 12 : surface.Size.X - width - 12;
             float y = primary ? 9 : surface.Size.Y - 36;
             var box = new Rect2(x, y, width, 27);
+            labelBounds[id] = box;
             var end = new Vector2(Mathf.Clamp(point.X, x + 8, x + width - 8), primary ? box.End.Y : y);
             var fill = primary ? fitting ? AtlasUi.Gold : AtlasUi.Deep : AtlasUi.White;
             var stroke = primary && fitting ? new Color("946320") : Teal;

@@ -15,6 +15,8 @@ public partial class AssemblyView : VBoxContainer
     private static readonly Vector3[] Views = [new(1, 1, 1), new(1, 1, -1), new(-1, 1, -1), new(-1, 1, 1)];
     private readonly SubViewport world = new() { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X };
     private readonly Camera3D camera = new() { Projection = Camera3D.ProjectionType.Orthogonal };
+    private readonly ShaderMaterial paper = new();
+    private readonly PlaneMesh contact = new() { Size = new(1.42f, 1.42f) };
     private readonly TextureRect surface = new()
     {
         Name = "Projection", ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -78,6 +80,7 @@ public partial class AssemblyView : VBoxContainer
     {
         if (layer == service) return;
         layer = service;
+        labelBounds.Clear();
         foreach (var tab in tabs)
             if (tab.Layer == layer) tab.Button.ButtonPressed = true;
         Status();
@@ -123,37 +126,54 @@ public partial class AssemblyView : VBoxContainer
         camera.Environment = new Godot.Environment
         {
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color("ecf5ef"), AmbientLightEnergy = .53f
+            AmbientLightColor = new Color("f0f7ff"), AmbientLightEnergy = .65f
         };
         world.AddChild(new DirectionalLight3D
         {
-            RotationDegrees = new(-55, -28, 0), LightEnergy = .54f, LightColor = new Color("fff6e3"),
-            ShadowEnabled = true, ShadowOpacity = .63f, DirectionalShadowMaxDistance = 50
+            RotationDegrees = new(-55, -28, 0), LightEnergy = .28f, LightColor = new Color("fffdf7"),
+            ShadowEnabled = true, ShadowOpacity = .48f, DirectionalShadowMaxDistance = 50
         });
+
+        // Keep the paper and fine grid independent of the directional light and of the
+        // selected part's emission. The compatibility renderer uses sRGB output.
+        paper.Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded;
+            uniform float spacing = 0.25;
+            varying vec2 pos;
+            void vertex() { pos = VERTEX.xz; }
+            void fragment() {
+                vec2 p = pos / spacing;
+                vec2 step_size = fwidth(p);
+                vec2 cell = abs(fract(p - 0.5) - 0.5) / step_size;
+                float grid = (1.0 - smoothstep(0.0, 0.86, min(cell.x, cell.y)))
+                    * (1.0 - smoothstep(0.07, 0.2, step_size.x));
+                ALBEDO = vec3(0.891, 0.899, 0.845) - vec3(0.10, 0.083, 0.076) * grid;
+            }
+            """ };
         world.AddChild(new MeshInstance3D
         {
             Mesh = new PlaneMesh { Size = new(1000, 1000) },
             Position = new(0, -.005f, 0),
-            MaterialOverride = new ShaderMaterial { Shader = new Shader { Code = """
-                shader_type spatial;
-                render_mode specular_disabled;
-                varying vec2 pos;
-                void vertex() { pos = VERTEX.xz; }
-                float grid(vec2 p) {
-                    vec2 step_size = fwidth(p);
-                    vec2 cell = abs(fract(p - .5) - .5) / step_size;
-                    return (1.0 - smoothstep(.0, .9, min(cell.x, cell.y))) * (1.0 - smoothstep(.07, .2, step_size.x));
-                }
-                void fragment() {
-                    ALBEDO = vec3(.761, .783, .692) - .069 * grid(pos) - .034 * grid(pos * 4.);
-                }
-                """ } }
+            MaterialOverride = paper,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
         });
+        contact.Material = new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type spatial;
+            render_mode unshaded;
+            void fragment() {
+                vec2 d = UV * 2.0 - 1.0;
+                float r = dot(d * d, d * d);
+                ALBEDO = vec3(0.13, 0.20, 0.17);
+                ALPHA = 0.29 * (1.0 - smoothstep(0.03, 0.95, r));
+            }
+            """ } };
     }
 
     public void Present(Build build, string selectedId, bool fit = false, bool preview = false)
     {
         bool changed = draft != build;
+        labelBounds.Clear();
         if (preview && pressed != null) EndDrag();
         draft = build;
         fitting = preview;
@@ -181,6 +201,17 @@ public partial class AssemblyView : VBoxContainer
             body.Transform = PartSkin.Transform(draft, part);
             bodies.Add(part.Id, body);
             world.AddChild(body);
+            // One footprint per independent object. A towed load rests on its own wheels.
+            if (part.Parent == null || design.PortOf(part.Parent, part.Mount!).Mode == "tow")
+            {
+                float span = draft.Flight != null && part == design.Root ? .72f : 1;
+                body.AddChild(new MeshInstance3D
+                {
+                    Name = "Footprint", Mesh = contact,
+                    Position = new(0, (-.002f - body.Position.Y) / body.Scale.Y, 0),
+                    Scale = new(span, 1, span), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+                });
+            }
         }
         foreach (var part in design.Parts)
             if (part.Parent is string parent)
@@ -196,7 +227,7 @@ public partial class AssemblyView : VBoxContainer
             material.EmissionEnabled = id == selected;
             if (id != selected) continue;
             material.Emission = fitting ? AtlasUi.Gold : Teal;
-            material.EmissionEnergyMultiplier = fitting ? .56f : .18f;
+            material.EmissionEnergyMultiplier = fitting ? .38f : .13f;
         }
     }
 
@@ -232,6 +263,8 @@ public partial class AssemblyView : VBoxContainer
         fittedSize = Mathf.Max(bounds.Size.Y * surface.Size.Y / Math.Max(1, surface.Size.Y - 72),
             1.09f * bounds.Size.X * surface.Size.Y / surface.Size.X);
         camera.Size = fittedSize;
+        // Keep a similar number of cells at fit; zoom then magnifies the grid with the model.
+        paper.SetShaderParameter("spacing", MathF.Pow(2, MathF.Round(MathF.Log2(fittedSize / 8))));
         camera.Position = camera.Basis * (bounds.GetCenter() + Vector3.Back * (bounds.Size.Z / 2 + 8));
         surface.QueueRedraw();
     }

@@ -39,7 +39,6 @@ static class ContestPresetChecks
         Check.That(attack.Results is [{ Side: "Север", Achieved: false }] && !attack.EndedEarly,
             "Without action by the attacker the defender can deny control.");
 
-
         using var target = Start(null, BattleKind.Elimination);
         target.RunToEnd();
         var platform = target.Inspect("Вега");
@@ -56,5 +55,50 @@ static class ContestPresetChecks
             !survive.Machines.Single(m => m.Vehicle == "Вега").Drive &&
             survivor.Damage.Parts[survivor.Design.Root.Id].Durability > 0,
             "Changing the route can preserve the platform even if the drive fails.");
+
+        Endurance(pass, catalog);
+    }
+
+    private static void Endurance(Scenario pass, Catalog catalog)
+    {
+        Scenario Prepare(Build[]? roster = null) =>
+            ContestPresets.Create(pass, catalog, BattleKind.Endurance, "Юг", roster).ExplicitControl();
+        Episode Start(Scenario plan) => Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan));
+        var options = ContestPresets.DefenseOptions(catalog);
+        Build Pick(string name) => options.Single(b => b.Origin!.Name == name);
+        var heavy = Pick("Оникс Двойка");
+        var pair = Prepare();
+        var defense = Prices.Quote(pair, catalog, "Юг");
+        var attack = Prices.Quote(pair, catalog, "Север");
+        Check.That(defense.Affordable && defense.Limit == 550 && attack.Total > 3 * defense.Limit &&
+            !Prices.Quote(Prepare([heavy, heavy]), catalog, "Юг").Affordable,
+            "The default pair fits the budget. Replacing a defender does not raise the cap.");
+
+        using var game = Start(pair);
+        var point = pair.Goals.Single(g => g.Side == "Юг");
+        foreach (var (at, count) in new[] { (70, 3), (125, 6), (165, 9) })
+        {
+            game.Advance(at - game.NowUs / 1e6);
+            Check.That(!game.Finished && game.Machines.Count(m => m.Side == "Север" &&
+                m.Pose.Position.DistanceTo(point.Center) <= point.RadiusM) == count,
+                "Three groups actually reach the position at distinct times in the default episode.");
+        }
+        game.RunToEnd();
+        Check.That(game.PlayerScore is { Destroyed: > 0, Lost: > 0 },
+            "Both sides expend real equipment. Enemy losses are scored separately from time held.");
+
+        using var solo = Start(Prepare([heavy]));
+        solo.RunToEnd();
+        Check.That(solo.EndedEarly && solo.NowUs < game.NowUs,
+            "A single defender holds for less time than the default pair in this episode.");
+
+        var light = Pick("Флюорит");
+        var trio = Prepare([light, light, Pick("Самородок Глаз")]);
+        using var group = Start(trio);
+        group.RunToEnd();
+        Check.That(group.Results is [{ Side: "Юг", Achieved: true }] &&
+            group.PlayerScore!.Destroyed < game.PlayerScore!.Destroyed &&
+            trio.Actors.Count(a => a.Side == "Юг" && a.CanDrive) == 3,
+            "Three affordable vehicles can hold to the deadline while inflicting less damage.");
     }
 }

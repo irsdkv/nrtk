@@ -3,13 +3,15 @@ namespace Nrtk;
 public static class ContestPresets
 {
     // Use the bundled pass and the workshop's supplied catalog, after resolving naming conflicts.
-    public static Scenario Create(Scenario pass, Catalog catalog, BattleKind kind, string? playerSide)
+    public static Scenario Create(Scenario pass, Catalog catalog, BattleKind kind, string? playerSide,
+        Build[]? defenders = null)
     {
         var plan = pass with { PlayerSide = playerSide, EndWhen = pass.Actors[0].Side };
         return kind switch
         {
             BattleKind.Position => Position(plan, catalog),
             BattleKind.Elimination => Elimination(plan, catalog),
+            BattleKind.Endurance => Endurance(plan, catalog, defenders),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }
@@ -70,6 +72,64 @@ public static class ContestPresets
                     InitialInfo = "Сохраните платформу до конца боя. Удерживать точку не требуется."
                 }
             ]
+        };
+    }
+
+    public static Build[] DefenseOptions(Catalog catalog) =>
+    [
+        Field(catalog, "Самородок Глаз"), Field(catalog, "Флюорит"), Field(catalog, "Пласт Жар"),
+        Field(catalog, "Морена Всплеск"), Field(catalog, "Оникс Двойка")
+    ];
+
+    private static Scenario Endurance(Scenario pass, Catalog catalog, Build[]? defenders)
+    {
+        var north = pass.Actors[0];
+        var south = pass.Actors[1];
+        defenders ??= [Field(catalog, "Морена Всплеск"), Field(catalog, "Оникс Двойка")];
+        int[] spots = [240, 230, 250];
+        if (defenders.Length == 0 || defenders.Length > spots.Length)
+            throw new InvalidDataException("Выберите от одной до трёх машин для трёх стартовых мест обороны.");
+
+        List<Placement> vehicles = [];
+        List<ActorProfile> actors = [];
+        void Add(ActorProfile lead, int number, Build build, int from, int to, int y)
+        {
+            bool attack = lead == north;
+            string suffix = number == 1 ? "" : $" {number}";
+            string name = lead.Vehicle + suffix;
+            var actor = lead with
+            {
+                Vehicle = name, Actor = lead.Actor + suffix, Destination = new(to, y),
+                Feeds = [new(name, Live: true)], CanUsePayload = build.Assembly.Charges > 0,
+                InitialInfo = attack ? "Займите позицию или уничтожьте все защищаемые платформы."
+                    : "Удерживайте позицию машиной с рабочим приводом. Сохраните хотя бы одну платформу."
+            };
+            actors.Add(actor);
+            vehicles.Add(Place(actor, build, new(from, y), attack ? 0 : Math.PI));
+        }
+
+        for (int i = 0; i < defenders.Length; i++) Add(south, i + 1, defenders[i], 464, 402, spots[i]);
+
+        // Three groups share the same corridor. Distinct routes and travel times
+        // produce the successive arrivals. All units and their supplies are on the map.
+        Build direct = Field(catalog, "Кварц Башня"), area = Field(catalog, "Кварц Свод");
+        Add(north, 1, direct, 245, 375, 240);
+        Add(north, 2, direct, 245, 375, 231);
+        Add(north, 3, direct, 245, 375, 249);
+        Add(north, 4, direct, 85, 375, 234);
+        Add(north, 5, direct, 85, 375, 237);
+        Add(north, 6, area, 110, 375, 246);
+        Add(north, 7, area, 16, 375, 243);
+        Add(north, 8, area, 85, 375, 228);
+        Add(north, 9, area, 85, 375, 252);
+
+        return pass with
+        {
+            Map = "works-1", DurationUs = 220_000_000, Contest = new(BattleKind.Endurance, 15),
+            Budget = new(south.Side, 550),
+            Actors = [.. actors], Vehicles = [.. vehicles],
+            Goals = [.. pass.Goals.Select(g => new Goal(g.Side, new(390, 240), 24, FunctionKind.Drive,
+                [.. actors.Where(a => a.Side == g.Side).Select(a => a.Vehicle)]))]
         };
     }
 

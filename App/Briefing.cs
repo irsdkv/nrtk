@@ -306,6 +306,8 @@ public partial class Battle
 
         var brief = actor.Brief;
         info.AddText($"{Organization.RoleName(brief.Role)} · {(brief.Human ? "человек" : "автоматика")}\n");
+        if (!episode.Finished && ReferenceHints.PayloadAdvice(program, brief.Role) is { } advice)
+            info.AddText(advice + "\n");
         if (brief.Division.Length > 0) info.AddText($"Подразделение · {brief.Division}\n");
         if (brief.Superior != null) info.AddText($"Руководитель · {brief.Superior}\n");
         if (brief.InitialInfo.Length > 0) info.AddText(brief.InitialInfo + "\n");

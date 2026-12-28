@@ -4,6 +4,18 @@ namespace Nrtk;
 
 internal static class ReferenceHints
 {
+    internal static string? PayloadAdvice(ProgramSpec program, ActorRole role) =>
+        program != ProgramSpec.Reference ? null : role switch
+        {
+            ActorRole.Operator or ActorRole.Onboard =>
+                "По умолчанию на воздействие по свежим отметкам могут уйти все заряды. " +
+                "Для запрета напишите отдельной строкой «Без воздействия». Задача и указание могут изменить правило устава.",
+            ActorRole.Commander or ActorRole.Leader =>
+                "В поручении командир передаёт только точку. Оператор со встроенной программой может потратить все заряды по свежим отметкам. " +
+                "Чтобы сберечь их, дайте указание «Без воздействия» самому оператору.",
+            _ => null
+        };
+
     internal static string Summary(string text, Terrain terrain) =>
         Summary(ReferenceProgram.Preview(text, terrain), terrain);
 

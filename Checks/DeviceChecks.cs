@@ -113,6 +113,7 @@ static class DeviceChecks
         {
             Sensors = [new(SensorChannel.Radio, Part: "camera"), new(SensorChannel.Radio, Part: "eye")]
         };
+        ScannerContinuity(setup, radio, basis, Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 2));
         var empty = new Orders();
         using var bursts = Start(radio, empty, setup with
         {
@@ -299,6 +300,78 @@ static class DeviceChecks
         Check.That(unit.Equipment.Refill(StockKind.Light, 2, out _) == 1 &&
             unit.Equipment.Capture().Stocks.Select(s => s.Charges).SequenceEqual([0, 1, 2]),
             "Resupply is limited by matching stock capacity, independent of other empty slots.");
+    }
+
+    private static void ScannerContinuity(Scenario pair, Build radio, Build basis, Build rig)
+    {
+        var actor = pair.Actors[0] with { Program = ProgramSpec.Reference, CanUsePayload = false };
+        var other = pair.Actors[1] with { Local = false };
+        string id = actor.Actor, vehicle = actor.Vehicle;
+        const string depot = "Склад", spare = "Замена";
+        var catalog = Scenario.Write(new Catalog(2, [radio, basis]));
+        var listening = pair with { IntervalUs = 250_000, Actors = [actor, other] };
+        var setup = listening with
+        {
+            Boards = [new(actor.Side, depot, [], [])],
+            Terminals = [new(vehicle, vehicle, "radio", 4096, Addresses: [vehicle, id, depot]),
+                new(other.Vehicle, other.Vehicle, "radio", 4096, Addresses: [other.Vehicle]),
+                new(other.Actor, "", "", 4096, Addresses: [other.Actor], Station: new(new(50, 82, 1), other.Side, new()))],
+            Permissions = [new(new(id, PermissionKind.IssueStock, depot, Scope: spare))],
+            People = [new("Мастер", actor.Side, false, true, 1, 1)],
+            WorkSites = [new("Пост", actor.Side, 1)],
+            WorkOrders = [new("Обмен", "Пост", vehicle, "camera", WorkKind.Replace, 1_000_000, spare)],
+            Stock = [new(spare, depot, spare, StockKind.Module, Spare: new(spare, WorkOrder.Model(radio, "camera"), 9))],
+            SupplyRoutes = [new(depot, vehicle, true, 1, 750_000, 1_000_000)],
+            Deliveries = [new(0, id, new("1", depot, spare, vehicle))]
+        };
+        foreach (int rate in new[] { 512, 256 })
+        {
+            using var run = Episode.Load(catalog, Scenario.Write(setup with
+            {
+                Resources = [new("link", rate)], Links = [new("live", other.Vehicle, other.Actor, ["link"], rate, 0)]
+            }));
+            run.Advance(3.25);
+            var saved = run.Snapshot();
+            var pending = JsonNode.Parse(saved)!["Units"]![0]!["Intercepts"]!;
+            Check.That(pending["camera"]![other.Vehicle]!["SampleUs"]!.GetValue<long>() == 3_000_000 &&
+                pending["eye"]![other.Vehicle]!["SampleUs"]!.GetValue<long>() == 3_000_000,
+                "Both receivers recorded the same burst before replacement.");
+            using var resumed = Episode.Resume(saved);
+            resumed.Advance(.75);
+            Check.That(resumed.Events.Single(e => e.Kind == "work-end").TimeUs == 3_500_000 &&
+                resumed.PartState(vehicle, "camera").Serial == spare, "The receiver was exchanged between samples.");
+            var seen = resumed.View(id).Observations;
+            Check.That(rate == 512 ? seen is [{ Part: "eye", SampleUs: 3_000_000 }] :
+                seen is [{ Part: "camera", SampleUs: 3_500_000 }, { Part: "eye", SampleUs: 3_000_000 }],
+                $"The new receiver can report only a fresh burst. Actual at {rate}: {Scenario.Write(seen)}");
+        }
+
+        using var switched = Episode.Load(catalog, Scenario.Write(listening with
+        {
+            Actors = [actor with { Directive = new("Выключи датчик camera") }, other],
+            Functions = [new(vehicle, FunctionKind.Camera, id)],
+            Permissions = [new(new(id, PermissionKind.Candidate, vehicle, FunctionKind.Camera))]
+        }));
+        switched.Advance(.25);
+        Check.That(switched.Inspect(vehicle).Devices.Single(d => d.Part == "camera").Enabled == false,
+            "The first scanner was turned off during the burst.");
+        switched.SetDirective(id, new("Включи датчик camera"));
+        switched.Advance(.75);
+        Check.That(switched.View(id).Observations is [{ Part: "eye", SampleUs: 0 }] &&
+            switched.Inspect(vehicle).Devices.Single(d => d.Part == "camera").Enabled,
+            "Turning a scanner back on before payment cannot restore its old burst or affect a second scanner.");
+
+        var powered = rig with { Id = radio.Id, Version = 1, Camera = radio.Camera, Sensors = [radio.Sensors[0]] };
+        using var brief = Episode.Load(Scenario.Write(new Catalog(2, [powered, basis])), Scenario.Write(listening));
+        brief.Advance(.25);
+        Check.That(JsonNode.Parse(brief.Snapshot())!["Units"]![0]!["Intercepts"]!["camera"] != null,
+            "The powered scanner captured a burst.");
+        brief.SetExternalPower(vehicle, false);
+        brief.Advance(.25);
+        brief.SetExternalPower(vehicle, true);
+        brief.Advance(.5);
+        Check.That(brief.View(id) is { Self.Camera: true, Observations.Count: 0 },
+            "A short power cut discards the pending burst even if the scanner pays for the next sample.");
     }
 
     private static void SensorOrders(Scenario pair, Build build, Build basis, Build dual)

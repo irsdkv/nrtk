@@ -89,7 +89,7 @@ public sealed partial class Episode
     private void OnPartReplaced(string vehicle, string part)
     {
         var owner = Unit(vehicle);
-        owner.Impacts.RemoveAll(s => s.Part == part);
+        owner.DiscardCaptures(part);
         if (owner.Drop is { } drop && owner.Design.Get(drop.DropPart!).Parent is { } holder &&
             (drop.Command.Part == part || holder == part))
             CancelDrop(owner, $"Замена устройства «{part}»");
@@ -111,7 +111,7 @@ public sealed partial class Episode
         foreach (var unit in units)
         {
             if (unit.Drop != null) CheckDrop(unit);
-            if (unit.Impacts.Count > 0) unit.DiscardInterruptedImpacts();
+            unit.DiscardInterruptedCaptures();
         }
         for (int i = effects.Count - 1; i >= 0; i--)
         {

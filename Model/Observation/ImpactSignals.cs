@@ -4,13 +4,6 @@ internal sealed partial class BattleUnit
 {
     // Captures await the next paid sample of the same physical sensor.
     public readonly List<Signal> Impacts = [];
-
-    public void DiscardInterruptedImpacts()
-    {
-        // Even a short loss of power or connection can end before the next sample.
-        var power = Allocate();
-        Impacts.RemoveAll(s => DeviceProblem(FunctionKind.Camera, power, s.Part) != null);
-    }
 }
 
 public sealed partial class Episode

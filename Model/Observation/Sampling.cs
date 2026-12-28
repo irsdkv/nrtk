@@ -6,6 +6,21 @@ internal sealed partial class BattleUnit
 {
     // One burst per receiver, transmitter and interval. World identities stay in this cache.
     public Dictionary<string, Dictionary<string, Signal>> Intercepts = [];
+
+    // Unpaid signals belong to a continuously operating receiver, not its slot.
+    public void DiscardCaptures(string part)
+    {
+        Intercepts.Remove(part);
+        Impacts.RemoveAll(s => s.Part == part);
+    }
+
+    public void DiscardInterruptedCaptures()
+    {
+        if (Intercepts.Count == 0 && Impacts.Count == 0) return;
+        var power = Allocate();
+        foreach (var id in Equipment.Cameras)
+            if (DeviceProblem(FunctionKind.Camera, power, id) != null) DiscardCaptures(id);
+    }
 }
 
 public sealed partial class Episode

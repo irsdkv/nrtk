@@ -392,10 +392,22 @@ public partial class Battle
             info.AddText($"{address.Address}" + (address.Group ? " · группа" : "") + (address.CanSend ? "" : " · нет отправки") + "\n");
         Heading(program == ProgramSpec.Reference ? "Встроенная программа" : $"Программа · {program.Id} / {program.Version}");
         if (program == ProgramSpec.Reference)
+        {
+            var example = actor.Addresses.Where(a => a.CanSend && ReferenceHints.CanName(a.Address))
+                .OrderBy(a => a.Group).FirstOrDefault();
+            if (example == null)
+                info.AddText("Нет доступного адреса для отправки по команде.\n");
+            else
+                info.AddText($"Пример доклада · Доложи {example.Address}\n");
+            info.AddText("Доложи <адрес> — письмо с последней отметкой объекта. Нужны свежие координаты от датчика. " +
+                "Одного направления, сведений о среде или чужого письма недостаточно. Повторы ограничены.\n");
+            if (actor.Feeds.Length > 1)
+                info.AddText("«Машина <имя>» ограничивает доклад отметками этой машины.\n");
+            info.AddText("Запроси <адрес> — заявка на снабжение.\n\n");
             info.AddText("Если участник ждёт, начните указание со слова «Действуй». " +
                 "Разделяйте фразы переносом строки или точкой с запятой.\nЖди\nДействуй\nЖди задачи\n" +
-                "Поручи <адресат>\nОтмени поручение\nДоложи <адрес>\nЗапроси <адрес>\n" +
-                "Подставьте доступные имена и адреса.");
+                "Поручи <адресат>\nОтмени поручение\nПодставьте доступные имена и адреса.");
+        }
     }
 
     private static bool CanSuggestStop(ActorView actor, VehicleRow row) =>
@@ -427,7 +439,7 @@ public partial class Battle
         if (Controls(FunctionKind.Drive))
         {
             Example("К точке X Y");
-            info.AddText("Подставьте координаты в метрах или укажите «К отметке».\n");
+            info.AddText("Подставьте координаты в метрах. «К отметке» требует свежей отметки из входящего письма.\n");
         }
         if (Controls(FunctionKind.Payload))
         {

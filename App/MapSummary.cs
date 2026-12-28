@@ -7,7 +7,7 @@ public partial class Battle
     private enum SummaryKind { Zone, Publication, Estimate, Unit }
 
     private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
-        Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false);
+        Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false, bool? Destroyed = null);
 
     private static string Measurement(long ageUs, double error, bool old, string? position = null)
     {
@@ -56,16 +56,8 @@ public partial class Battle
         return frame;
     }
 
-    private Control CreateResultMap()
+    private Control CreateResearchMap(Vector2I size, IReadOnlySet<string> destroyed)
     {
-        Vector2I size = new(535, 503);
-        // The session sheet can clear the desk cache. Resolve the selected perspective afresh.
-        if (perspectives[role] is { } profile)
-        {
-            var recipient = episode.View(profile.Actor);
-            return SummaryMap(size, recipient.Map!, recipient.NowUs, [.. ActorSymbols(recipient)]);
-        }
-
         var scenario = episode.Scenario;
         var map = new MapBrief(scenario.Map, scenario.Environment.StartSecond, scenario.DurationUs);
         List<SummaryMark> symbols = [.. WorldZones(episode)];
@@ -74,7 +66,8 @@ public partial class Battle
             bool first = machine.Side == scenario.Goals[0].Side;
             var icon = new MapIcon(machine.Pose.Heading, first, machine is { Flight: null, Ground: null } ? "СТ" : "",
                 machine.Flight == null ? null : machine.Wing, Color.FromString(machine.Skin, Colors.White));
-            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, first ? Teal : Red, Icon: icon));
+            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, first ? Teal : Red,
+                Icon: icon, Destroyed: destroyed.Contains(machine.Vehicle)));
         }
         return SummaryMap(size, map, episode.NowUs, symbols, worldCarrier: WorldCarrier());
     }
@@ -110,7 +103,17 @@ public partial class Battle
     private sealed partial class SummaryCanvas : Control
     {
         public readonly List<(Vector2 At, string Text)> Archives = [];
-        public override string _GetTooltip(Vector2 atPosition) => ArchiveHint(atPosition, Archives, result: true);
+        public readonly List<(Vector2 At, string Text)> Equipment = [];
+
+        public override string _GetTooltip(Vector2 atPosition)
+        {
+            if (Equipment.Count == 0) return ArchiveHint(atPosition, Archives, result: true);
+            var near = Equipment.Where(m => m.At.DistanceTo(atPosition) <= 19)
+                .OrderBy(m => m.At.DistanceTo(atPosition)).Select(m => m.Text).ToList();
+            const int limit = 16;
+            if (near.Count <= limit) return string.Join("\n", near);
+            return string.Join("\n", near.Take(limit)) + $"\nЕщё машин · {near.Count - limit}. Подробности — «Техника»";
+        }
     }
 
     private static Control SummaryMap(Vector2I size, MapBrief brief, long now, List<SummaryMark> symbols,
@@ -125,9 +128,15 @@ public partial class Battle
         var canvas = AtlasUi.Place(clip, new SummaryCanvas { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, side, side);
         var plane = new MapPlane(canvas, ground, side / (float)ground.Width, Vector2.Zero);
         foreach (var mark in symbols)
-            if (mark.Kind == SummaryKind.Estimate && mark.Old && ground.Contains(mark.Center))
+        {
+            if (!ground.Contains(mark.Center)) continue;
+            if (mark.Kind == SummaryKind.Estimate && mark.Old)
                 canvas.Archives.Add((plane.At(mark.Center), $"{mark.Text}\n{PositionText(mark.Center)}"));
-        if (canvas.Archives.Count > 0) canvas.MouseFilter = MouseFilterEnum.Pass;
+            if (mark.Destroyed is { } destroyed)
+                canvas.Equipment.Add((plane.At(mark.Center), mark.Text +
+                    (destroyed ? " · основа разрушена" : " · основа не разрушена")));
+        }
+        if (canvas.Archives.Count > 0 || canvas.Equipment.Count > 0) canvas.MouseFilter = MouseFilterEnum.Pass;
 
         canvas.Draw += () =>
         {
@@ -192,7 +201,7 @@ public partial class Battle
                 {
                     if (s.Flag) DrawPennant(plane, s.Center, occupied);
                     Ring(canvas, p, 19, s.Tint, s.Old);
-                    DrawIcon(canvas, p, s.Tint, icon);
+                    DrawIcon(canvas, p, s.Destroyed == true ? Muted : s.Tint, icon);
                 }
                 else if (s.Kind == SummaryKind.Publication)
                     canvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),
@@ -203,9 +212,20 @@ public partial class Battle
                     Ring(canvas, p, 10, s.Tint, s.Old);
                 }
                 int priority = s.Icon != null ? 3 : s.Kind == SummaryKind.Estimate && s.Old ? ArchivedEstimate : 0;
-                tags.Add(new(p, s.Text, s.Tint, priority));
+                string label = s.Destroyed == true ? $"{s.Text} · разрушена" : s.Text;
+                tags.Add(new(p, label, s.Tint, priority));
             }
             DrawCaptions(canvas, occupied, tags);
+            // Keep the destruction mark above overlapping units and their leaders.
+            foreach (var s in symbols)
+            {
+                if (s.Destroyed != true || !ground.Contains(s.Center)) continue;
+                var p = plane.At(s.Center);
+                canvas.DrawCircle(p, 7, Colors.White, true, -1, true);
+                canvas.DrawCircle(p, 6, Ink, true, -1, true);
+                canvas.DrawLine(p + new Vector2(-3,-3), p + new Vector2(3,3), Colors.White, 2, true);
+                canvas.DrawLine(p + new Vector2(-3,3), p + new Vector2(3,-3), Colors.White, 2, true);
+            }
         };
         return frame;
     }

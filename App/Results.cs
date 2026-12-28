@@ -49,7 +49,8 @@ public partial class Battle
         }
         sheet!.Color = AtlasUi.Paper;
         ResultActions();
-        var map = Put(CreateResultMap(), 24, 155, 535, 503);
+        var mapSize = new Vector2I(535, 503);
+        Control PlaceMap(Control canvas) => Put(canvas, 24, 155, mapSize.X, mapSize.Y);
         var text = Put(new RichTextLabel
         {
             Name = "OutcomeText", SelectionEnabled = true, FocusMode = FocusModeEnum.All,
@@ -77,11 +78,16 @@ public partial class Battle
         }
         if (actor != null)
         {
+            // A session sheet can clear the desk cache. Resolve this participant afresh.
+            var recipient = episode.View(actor.Actor);
+            PlaceMap(SummaryMap(mapSize, recipient.Map!, recipient.NowUs, [.. ActorSymbols(recipient)]));
             ShowActorResult(episode.ActorResult(actor.Actor), actor, text);
             return;
         }
 
         var report = episode.ResearchResults();
+        var destroyed = report.Equipment.Where(m => m.Destroyed).Select(m => m.Vehicle).ToHashSet();
+        var map = PlaceMap(CreateResearchMap(mapSize, destroyed));
         var losses = episode.ResearchLosses();
         var scenario = episode.Scenario;
         var ledger = episode.Inventory;
@@ -93,7 +99,6 @@ public partial class Battle
             var defenders = rows.Where(c => c.Side != scenario.EndWhen).ToArray();
             var holding = defenders.Where(c => c.Achieved).ToArray();
             int attackers = rows.Count(c => c.Side == scenario.EndWhen && c.Achieved);
-            var destroyed = report.Equipment.Where(m => m.Destroyed).Select(m => m.Vehicle).ToHashSet();
             Title($"В круге на финише   ·   {Seconds(episode.NowUs)}");
             Line($"Засчитаны   ·   атака {attackers} из {rows.Length - defenders.Length}   ·   оборона {holding.Length} из {defenders.Length}");
             if (holding.Length == 1) Line($"«{holding[0].Vehicle}» блокирует захват.");

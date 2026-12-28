@@ -125,8 +125,9 @@ public sealed partial class Episode
     {
         var input = call.Input;
         string actor = call.Id.Actor;
-        string source = input.Self == null ? "без собственного снимка" : $"снимок №{input.Self.Sequence}";
-        if (input.Contact is { } mark) source += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
+        var machine = command == null ? input : input.ForVehicle(command.Vehicle);
+        string source = machine.Self is { } self ? $"{self.Vehicle} · снимок №{self.Sequence}" : "без снимка";
+        if (machine.Contact is { } mark) source += Invariant($" · отметка {mark.SampleUs / 1e6:0.###} с");
         string number = command == null ? "" : $"№{Message.Number(command.Id)} ";
         string reason = reply == null ? "Не успел" : reply.Actions.Length == 0 ? $"Нет действия · {reply.Reason}" : reply.Reason;
         journal.Add(NowUs, "decision", actor, $"{number}{reason} · {source}",

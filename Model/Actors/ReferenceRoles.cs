@@ -68,7 +68,8 @@ public sealed partial class ReferenceProgram
         Contact? latest = null;
         void Consider(Contact? contact, long? received)
         {
-            if (contact is { Environmental: false } && contact.SampleUs <= received && received <= view.NowUs &&
+            if (contact is { Environmental: false } && (intent.Vehicle == null || contact.Source == intent.Vehicle) &&
+                contact.SampleUs <= received && received <= view.NowUs &&
                 view.NowUs - contact.SampleUs < view.Assignment!.MaxAgeUs &&
                 (latest == null || contact.SampleUs > latest.SampleUs)) latest = contact;
         }

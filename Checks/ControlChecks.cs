@@ -74,9 +74,40 @@ static class ControlChecks
         SecondaryVehicle(s);
     }
 
+    private static void SelectVehicle(Scenario setup, string second)
+    {
+        var primary = new Point(61, 78);
+        var reserve = new Point(64, 82);
+        var actor = setup.Actors[0] with
+        {
+            Program = ProgramSpec.Reference, Charter = "Без воздействия", MaxAgeUs = 5_000_000,
+            InitialTasks = [new("two", $"Машина {second}", reserve), new("one", $"Машина {Vehicle}", primary)]
+        };
+        setup = setup with
+        {
+            Actors = [actor, .. setup.Actors.Skip(1).Select(a => a with { Program = ProgramSpec.Reference, Charter = "Жди" })]
+        };
+        using var run = Episode.Load(Read("catalog.json"), Scenario.Write(setup));
+        run.Advance(1);
+        run.SetDirective(A, new("Действуй", "two"));
+        run.Advance(3);
+        using var copy = Episode.Resume(run.Snapshot());
+        run.Advance(4);
+        copy.Advance(4);
+        var view = copy.View(A);
+        Check.That(run.Snapshot() == copy.Snapshot() && view.Self?.Guidance == primary &&
+            view.Peers.Single().State is { LastResult.Accepted: true } peer && peer.Guidance == reserve &&
+            copy.Events.Count(e => e.Kind == "accepted") == 2 &&
+            copy.EventsFor(A).Any(e => e.Request?.Vehicle == second &&
+                e.Detail.Contains($"{second} · снимок №{e.Input!.Peers.Single().State.Sequence}")) &&
+            copy.EventsFor(A).Any(e => e.Input?.Brief.Directive?.TaskId == "two" &&
+                e.Input.Peers.IsEmpty && e.Decision?.Reply?.Actions.Length == 0),
+            "A bound task waits for its own delayed telemetry. Two routes continue independently across save/load.");
+    }
+
     private static void SecondaryVehicle(Scenario s)
     {
-        const string second = "Резерв";
+        const string second = "Второй резерв";
         var drive = new PermissionKey(A, PermissionKind.Candidate, second, Drive);
         var target = new Point(25, 80);
         var order = new ActorAction { Vehicle = second, Command = new(Drive, target) { Ground = GroundOrder.Reverse } };
@@ -94,6 +125,7 @@ static class ControlChecks
                 new("down", second, Vehicle, ["down"], 512, 1_100_000)],
             Resources = [new("up", 512), new("down", 512)]
         };
+        SelectVehicle(s, second);
         var orders = new Orders((actor, cycle) => (actor, cycle) switch
         {
             (A, 1) => [Move(), order],

@@ -1,7 +1,24 @@
 namespace Nrtk;
 
 public sealed record AgentSettings(FlightOrder? Flight, double CruiseAltitudeM, Transform3? FieldTarget, Briefing? Briefing);
-public sealed partial record ActorView { public AgentSettings? Settings { get; init; } }
+public sealed partial record ActorView
+{
+    public AgentSettings? Settings { get; init; }
+
+    // A temporary view for the selected machine. The journal keeps the original frozen input.
+    internal ActorView ForVehicle(string vehicle)
+    {
+        if (vehicle == Assignment?.Vehicle) return this;
+        var peer = Peers.FirstOrDefault(p => p.State.Vehicle == vehicle);
+        var stream = Streams.FirstOrDefault(s => s.Slice.Source == vehicle);
+        return this with
+        {
+            Self = peer?.State, SelfReceivedUs = peer?.ReceivedUs,
+            Contact = stream?.LastContact, ContactReceivedUs = stream?.ContactReceivedUs,
+            Observations = stream == null ? [] : [.. stream.Slice.Observations]
+        };
+    }
+}
 public sealed partial class Knowledge { private readonly AgentSettings? settings; }
 public sealed partial record Telemetry { public Point? Guidance { get; init; } }
 
@@ -12,15 +29,17 @@ public sealed partial class ReferenceProgram : IActorProgram
     private sealed record Delegation(string Recipient, string Id, Point Destination, string? Origin);
     private sealed record Report(string Address, Contact Contact);
     private sealed record Memory(Attempt? Last = null, Delegation? Delegated = null, Handover? Change = null,
-        Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null);
+        Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null,
+        Dictionary<string, Attempt>? Peers = null);
 
     public static void Validate(ProgramSpec spec, string? memory)
     {
         if (spec != ProgramSpec.Reference || memory == null)
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
         var state = Scenario.Read<Memory>(memory);
-        if (state.Read < 0 || state.QueryUs < 0 || state.Last is { } last &&
-            (last.Assignment <= 0 || last.SampleUs < 0 || last.SampleUs > last.SentUs))
+        static bool Invalid(Attempt a) => a.Assignment <= 0 || a.SampleUs < 0 || a.SampleUs > a.SentUs;
+        if (state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
+            state.Peers?.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value == null || Invalid(p.Value)) == true)
             throw new InvalidDataException("Повреждена память о сообщениях или последней команде.");
     }
 
@@ -63,19 +82,21 @@ public sealed partial class ReferenceProgram : IActorProgram
     private static string Operate(ActorView view, AssignedTask assignment, ReferenceIntent intent,
         List<ActorAction> actions, ref Memory memory)
     {
-        string vehicle = assignment.Vehicle;
+        string vehicle = intent.Vehicle ?? assignment.Vehicle;
+        bool primary = vehicle == assignment.Vehicle;
+        view = view.ForVehicle(vehicle);
         FunctionAssignment? Control(FunctionKind kind) => view.Controls.FirstOrDefault(c =>
             c.Vehicle == vehicle && c.Function == kind && c.Actor == view.Actor &&
             Allowed(view, new(view.Actor, PermissionKind.Candidate, vehicle, kind)));
 
         var settings = view.Settings!;
         var profile = new ActorProfile(assignment.Side, view.Actor, vehicle, intent.Destination,
-            Control(FunctionKind.Drive) != null, intent.UsePayload && Control(FunctionKind.Payload) != null,
-            assignment.MaxAgeUs, assignment.Local)
+            intent.HasRoute && Control(FunctionKind.Drive) != null, intent.UsePayload && Control(FunctionKind.Payload) != null,
+            assignment.MaxAgeUs, primary && assignment.Local)
         {
             CanManageNodes = Control(FunctionKind.Controller) != null, Briefing = settings.Briefing,
-            Flight = settings.Flight, CruiseAltitudeM = settings.CruiseAltitudeM,
-            FieldTarget = settings.FieldTarget
+            Flight = primary ? settings.Flight : null, CruiseAltitudeM = settings.CruiseAltitudeM,
+            FieldTarget = primary ? settings.FieldTarget : null
         };
         var decision = Operators.Decide(profile, view);
         if (decision.Briefing is { } note)
@@ -95,11 +116,14 @@ public sealed partial class ReferenceProgram : IActorProgram
         // Do not keep reissuing an unchanged route while the outgoing command or telemetry is in transit.
         // A new assignment, destination, flight correction or observation can change the next action.
         bool adjust = request.Flight is { Launch: LaunchAction.None };
-        bool observed = request.Function == FunctionKind.Payload && settings.FieldTarget == null;
-        if (memory.Last is { } last && last.Assignment == stamp && last.Request == request &&
+        bool observed = request.Function == FunctionKind.Payload && profile.FieldTarget == null;
+        var previous = primary ? memory.Last : memory.Peers?.GetValueOrDefault(vehicle);
+        if (previous is { } last && last.Assignment == stamp && last.Request == request &&
             (self.SampleUs == last.SampleUs || !adjust && !observed && view.NowUs - last.SentUs < assignment.MaxAgeUs))
             return "Ожидание результата команды";
-        memory = memory with { Last = new(request, stamp, self.SampleUs, view.NowUs) };
+        var attempt = new Attempt(request, stamp, self.SampleUs, view.NowUs);
+        memory = primary ? memory with { Last = attempt } :
+            memory with { Peers = new(memory.Peers ?? []) { [vehicle] = attempt } };
         actions.Add(new() { Vehicle = vehicle, Command = request });
         return decision.Reason;
     }

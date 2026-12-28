@@ -39,6 +39,7 @@ static class ActorsChecks
             Operators.Decide(profile, view).Request == action,
             "Distinguish delivered depletion from other failures without changing a frozen earlier view.");
         Reference(profile, moving);
+        Secondary(profile, moving);
         Reports();
     }
 
@@ -83,6 +84,48 @@ static class ActorsChecks
             "A task cannot replace delivered telemetry, permission or assignment. The personal charter can require a task.");
     }
 
+    private static void Secondary(ActorProfile profile, ActorView view)
+    {
+        const string other = "Другая машина";
+        var agent = new ReferenceProgram();
+        var state = view.Self! with { Vehicle = other };
+        var mark = view.Contact! with { Source = other, Estimate = new(31, 35) };
+        var input = view with
+        {
+            Assignment = new(profile.Side, profile.Vehicle, profile.Destination, true, profile.MaxAgeUs),
+            Settings = new(null, 5, new(49, 61, 0), null),
+            Peers = [new(state, 1_900_000)],
+            Controls = [new("car", FunctionKind.Drive, "op", 1), new(other, FunctionKind.Drive, "op", 1),
+                new(other, FunctionKind.Payload, "op", 1)],
+            Permissions = [new(new("op", PermissionKind.Candidate, "car", FunctionKind.Drive)),
+                new(new("op", PermissionKind.Candidate, other, FunctionKind.Drive)),
+                new(new("op", PermissionKind.Candidate, other, FunctionKind.Payload))]
+        };
+        ProgramReply Run(ActorView v, string text, string? memory = "{}") =>
+            agent.DecideAsync(new(default, v with { Brief = Organization.Initial(profile with { Charter = text }) },
+                memory), default).Result;
+
+        string select = $"Машина {other}";
+        string route = select + "; К точке 50 30";
+        var first = Run(input, "");
+        var next = Run(input, route, first.Memory);
+        Check.That(first.Actions is [{ Vehicle: "car" }] && next.Actions is [{ Vehicle: other }] &&
+            next.Actions[0].Command == first.Actions[0].Command && Run(input, "", next.Memory).Actions.Length == 0 &&
+            Run(input, route, next.Memory).Actions.Length == 0 && Run(input, select).Actions.Length == 0 &&
+            Run(input, "Машина Нет; К точке 22 44").Actions.Length == 0 &&
+            Run(input with { Peers = [] }, route).Actions.Length == 0 &&
+            Run(input with { Controls = [input.Controls[0]] }, route).Actions.Length == 0 &&
+            Run(input with { Permissions = [input.Permissions[0]] }, route).Actions.Length == 0,
+            "Commands, retries and grants belong to a vehicle. A selector alone never copies the primary route or site.");
+        var stream = new ReceivedSlice(new(other, 1, mark.SampleUs, []), 1_900_000, mark, 1_900_000);
+        var live = input with { Streams = [stream] };
+        Check.That(Run(live, select).Actions is [{ Vehicle: other, Command.Function: FunctionKind.Payload } action] &&
+            action.Command.Target == mark.Estimate &&
+            Run(live with { NowUs = 4_000_000, Peers = [new(state with { SampleUs = 3_000_000 }, 3_900_000)] },
+                select).Actions.Length == 0 && Run(live with { NowUs = 4_000_000 }, route).Actions.Length == 0,
+            "A peer uses only its own fresh delivered measurement and telemetry.");
+    }
+
     private static void Reports()
     {
         var program = new ReferenceProgram();
@@ -103,6 +146,12 @@ static class ActorsChecks
             Addresses = [new("Штаб")], Streams = [new(new("Глаз", 1, 1_000_000, []), 1_300_000, mark, 1_300_000)]
         };
         var report = Run(observer);
+        var other = observer with { Contact = mark with { Source = "Другой", SampleUs = 1_800_000 },
+            ContactReceivedUs = 1_900_000 };
+        Check.That(Run(other with { Brief = other.Brief with
+            { Directive = new("Машина Глаз", null, TextAuthor.Player, 1) } })
+            .Actions.Single().Send!.Forwarded == mark && Run(other).Actions.Single().Send!.Forwarded == other.Contact,
+            "A report can select its source, while an unqualified report still compares all feeds.");
         var command = Person("Штаб", ActorRole.Commander, "К отметке") with
         {
             Addresses = [new("Группа")],

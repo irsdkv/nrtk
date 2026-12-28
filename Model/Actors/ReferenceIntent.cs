@@ -6,6 +6,8 @@ namespace Nrtk;
 internal sealed class ReferenceIntent
 {
     public KnownTask? Task { get; }
+    public string? Vehicle { get; private set; }
+    public bool HasRoute { get; private set; } = true;
     public Point Destination { get; private set; }
     public bool Wait { get; private set; }
     public bool UsePayload { get; private set; } = true;
@@ -26,13 +28,17 @@ internal sealed class ReferenceIntent
                 (Task == null || task.ChangedUs >= Task.ChangedUs))
                 Task = task;
 
-        Read(brief.Charter.Text);
+        Read(brief.Charter.Text, assignment.Vehicle);
         if (Task != null)
         {
-            Read(Task.Text);
-            Destination = Task.Destination ?? Destination;
+            Read(Task.Text, assignment.Vehicle);
+            if (Task.Destination is { } point)
+            {
+                Destination = point;
+                HasRoute = true;
+            }
         }
-        if (brief.Directive != null) Read(brief.Directive.Text);
+        if (brief.Directive != null) Read(brief.Directive.Text, assignment.Vehicle);
 
         if (!followReport || Wait) return;
         // The recipient only knows the original estimate. Delivery never refreshes its age.
@@ -48,7 +54,7 @@ internal sealed class ReferenceIntent
         else Destination = latest.Estimate;
     }
 
-    private void Read(string text)
+    private void Read(string text, string primary)
     {
         if (text.Length == 0) return;
         foreach (string phrase in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -60,15 +66,22 @@ internal sealed class ReferenceIntent
                 case "жди задачи": Wait = Task == null; break;
                 case "без воздействия": UsePayload = false; break;
                 case "воздействуй": UsePayload = true; break;
-                case "к отметке": followReport = true; break;
+                case "к отметке": followReport = HasRoute = true; break;
                 case "отмени поручение": Cancel = true; break;
                 default:
                     string? After(string prefix) => phrase.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
                         ? phrase[prefix.Length..].Trim() : null;
-                    if (After("К точке ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
+                    if (After("Машина ") is { } selected)
+                    {
+                        // Never redirect a different vehicle to the previous task's point.
+                        if (selected != (Vehicle ?? primary)) HasRoute = followReport = false;
+                        Vehicle = selected;
+                    }
+                    else if (After("К точке ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
                         Number(x, out double a) && Number(y, out double b))
                     {
                         Destination = new(a, b);
+                        HasRoute = true;
                         followReport = false;
                     }
                     else if (After("Поручи ") is { } recipient)

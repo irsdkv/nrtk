@@ -16,6 +16,37 @@ internal partial class EquipmentCatalog
         return b.Design.Owner(FunctionKind.Radio) != null ? "Связь" : "Стационарная сборка";
     }
 
+    private int ComparisonActions(EquipmentFamily family, Build build, bool comparing, int top)
+    {
+        bool narrow = !comparing && family.Variants.Length > 1;
+        var series = string.IsNullOrWhiteSpace(search.Text) ? null : Results(Field, "").FirstOrDefault(f =>
+            f.Variants.Length > family.Variants.Length && f.Variants.Any(v => ReferenceEquals(v, build)));
+        if (narrow)
+        {
+            string caption = series == null ? $"Сравнить варианты  ·  {family.Variants.Length}   ›" :
+                $"Сравнить · {family.Variants.Length}";
+            Place(details, ActionButton(caption, () => Compare(family, build), White, Teal),
+                20, top, series == null ? 296 : 144, 32).Name = "CompareVariants";
+        }
+        if (series != null)
+        {
+            void Expand()
+            {
+                int offset = details.GetNode<ScrollContainer>("Narrative").ScrollVertical;
+                void Return()
+                {
+                    if (comparing) Compare(family, build, offset: offset);
+                    else Cards(build, offset);
+                }
+                Compare(series, build, returnToMatches: Return);
+            }
+            var button = ActionButton((narrow ? "Вся серия" : "Сравнить серию") + $" · {series.Variants.Length}", Expand, White, Teal);
+            button.TooltipText = "Сравнить серию без текста поиска. Остальные фильтры сохранятся.";
+            Place(details, button, narrow ? 170 : 20, top, narrow ? 146 : 296, 32).Name = "CompareSeries";
+        }
+        return narrow || series != null ? top + 36 : top;
+    }
+
     private void Preview(EquipmentFamily family, Build build, bool comparing, long? price, int offset = 0)
     {
         bool field = family.Source == Field, draft = family.Source == Draft;
@@ -35,18 +66,12 @@ internal partial class EquipmentCatalog
         heading.TooltipText = title;
         heading.MouseFilter = MouseFilterEnum.Pass;
         var stats = field ? new Specs(build) : null;
-        bool choose = family.Variants.Length > 1 && !comparing;
         int top = field ? 116 : 226;
         if (field) Place(details, MachinePortrait.Create(build), 216, 36, 100, 74);
         else Place(details, MachinePortrait.Create(build), 20, 80, 296, 140);
-        if (choose)
-        {
-            Place(details, ActionButton($"Сравнить варианты  ·  {family.Variants.Length}   ›", () => Compare(family, build), White, Teal),
-                20, top, 296, 32).Name = "CompareVariants";
-            top += 36;
-        }
         if (stats != null)
         {
+            top = ComparisonActions(family, build, comparing, top);
             Line(details, $"Штатная цена · {price} кр.", 148, 13, 168, 26, 13, Teal, true)
                 .HorizontalAlignment = HorizontalAlignment.Right;
             string identity = $"{build.Id} · в. {build.Version}";

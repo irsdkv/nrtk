@@ -167,22 +167,22 @@ internal partial class EquipmentCatalog : Control
         Filter();
     }
 
+    private IEnumerable<EquipmentFamily> Results(EquipmentSource shelf, string query)
+    {
+        bool Matches(Build build) => (!preferred || Kind(build) == target!.Preferred) &&
+            (shelf != Field || frame.Selected <= 0 || build.Appearance?.Frame == (FrameKind)(frame.Selected - 1));
+        string? origin = shelf == Field && country.Selected > 0 ? country.Text : null;
+        foreach (var family in index.Find(shelf, query: query, country: origin))
+        {
+            var variants = family.Variants.Where(Matches).ToArray();
+            if (variants.Length > 0) yield return family with { Variants = variants };
+        }
+    }
+
     private void Filter(Build? focus = null)
     {
-        bool Matches(EquipmentSource shelf, Build build) => (!preferred || Kind(build) == target!.Preferred) &&
-            (shelf != Field || frame.Selected <= 0 || build.Appearance?.Frame == (FrameKind)(frame.Selected - 1));
-        IEnumerable<EquipmentFamily> Results(EquipmentSource shelf)
-        {
-            foreach (var family in index.Find(shelf, query: search.Text, country:
-                shelf == Field && country.Selected > 0 ? country.Text : null))
-            {
-                var variants = family.Variants.Where(b => Matches(shelf, b)).ToArray();
-                if (variants.Length > 0) yield return family with { Variants = variants };
-            }
-        }
-
         country.Visible = frame.Visible = source == Field;
-        var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s).ToArray());
+        var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s, search.Text).ToArray());
         Clear(menu);
         if (target?.Preferred is { } kind)
         {

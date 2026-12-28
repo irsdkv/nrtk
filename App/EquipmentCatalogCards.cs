@@ -19,7 +19,7 @@ internal partial class EquipmentCatalog
         next.Name = "NextPage";
     }
 
-    private void Cards(Build selection)
+    private void Cards(Build selection, int offset = 0)
     {
         Clear(grid);
         var cards = pages[page];
@@ -87,7 +87,7 @@ internal partial class EquipmentCatalog
             tag.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = White });
             card.TooltipText = $"{title}\n{sub}\n" + (source == Draft ? price : $"Со штатным запасом · {price}")
                 + (multiple ? "\nСравнить варианты" : "");
-            if (selected != null) Preview(family, build, false, exact);
+            if (selected != null) Preview(family, build, false, exact, offset);
         }
         int home = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, selection))));
         void Show(int next) { page = next; Cards(selection); }
@@ -117,23 +117,26 @@ internal partial class EquipmentCatalog
         Place(details, ActionButton(label, back), 20, 466, 296, 42).Name = "ReturnToSelection";
     }
 
-    private void Compare(EquipmentFamily family, Build selection, int? pageNumber = null, int offset = 0)
+    private void Compare(EquipmentFamily family, Build selection, int? pageNumber = null, int offset = 0,
+        Action? returnToMatches = null)
     {
         Clear(grid);
         var variants = family.Variants;
         int home = Array.FindIndex(variants, b => ReferenceEquals(b, selection)) / PageSize;
         int number = pageNumber ?? home;
         int Scroll() => details.GetNodeOrNull<ScrollContainer>("Narrative")?.ScrollVertical ?? offset;
-        void Show(int next) => Compare(family, selection, next, Scroll());
+        void Show(int next) => Compare(family, selection, next, Scroll(), returnToMatches);
 
-        Place(grid, ActionButton("←  К образцам", () => Cards(selection), Paper, Teal), 0, 0, 136, 32)
+        string back = returnToMatches == null ? "←  К образцам" : "←  К найденным";
+        Place(grid, ActionButton(back, returnToMatches ?? (() => Cards(selection)), Paper, Teal), 0, 0, 136, 32)
             .Name = "BackToFamilies";
         string original = selection.Origin!.Original;
         string caption = $"Варианты · {original}";
         if (Bold.GetStringSize(caption, fontSize: 17).X > 382) caption = original;
+        if (returnToMatches != null) caption = "Серия без текстового фильтра";
         var title = Line(grid, caption, 148, 0, 382, 32, 17, Ink, true);
         title.MouseFilter = MouseFilterEnum.Pass;
-        title.TooltipText = title.Text;
+        title.TooltipText = returnToMatches == null ? caption : $"{original} · без запроса «{search.Text}»";
         bool device = family.Domain == FieldDomain.Device;
         Line(grid, "Вариант и роль", 10, 35, 206, 40, 14, Muted, true);
         void Column(string text, int x, int width) =>
@@ -150,7 +153,7 @@ internal partial class EquipmentCatalog
             bool active = ReferenceEquals(variant, selection);
             long price = Prices.Quote(variant).Total;
             var color = active ? White : Ink;
-            var button = ActionButton("", () => Compare(family, variant, number, Scroll()), active ? Deep : White, color);
+            var button = ActionButton("", () => Compare(family, variant, number, Scroll(), returnToMatches), active ? Deep : White, color);
             button.Name = $"Variant{row}";
             button.TooltipText = $"{origin.Caption}\n{origin.Role} · {variant.Id} · в. {variant.Version}";
             Place(grid, button, 0, 78 + row++ * 76, 532, 70);

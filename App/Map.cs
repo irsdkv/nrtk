@@ -170,6 +170,22 @@ public partial class Battle
 
     private static readonly string[] Directions = ["В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ", "С", "СВ"];
 
+    private static (string Label, string Detail) RadioSignal(Observation observation) => observation.Type switch
+    {
+        "Передача данных" => ("Радиопередача", "Приёмник обнаружил передачу данных."),
+        "Измерительное излучение" => ("Излучение датчика", "Обнаружено излучение активного датчика."),
+        null => ("Радиосигнал", "Обнаружен радиосигнал неизвестного типа."),
+        var type => (type, type)
+    };
+
+    private static string RadioSummary(Observation observation)
+    {
+        string signal = RadioSignal(observation).Label;
+        if (observation.Area != null) return $"{signal} · оценка района · сторона неизвестна";
+        if (observation.Sector is int sector) return $"{signal} · сектор {Directions[sector]} · сторона неизвестна";
+        return $"{signal} · сторона и место неизвестны";
+    }
+
     private string Report(Observation observation, bool logged = false)
     {
         string channel = observation.Channel switch
@@ -185,8 +201,17 @@ public partial class Battle
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"
             : observation.Sector is int sector ? $"сектор {Directions[sector]}" : "место неизвестно";
         string when = logged ? $"замер {At(observation.SampleUs)}" : $"{Age(observation.SampleUs)} назад";
+        string header = $"№{observation.Measurement + 1} · {channel} · {source} · {when}";
+        if (observation.Channel == SensorChannel.Radio)
+        {
+            // The stream identifies the receiver. It does not identify the transmitter.
+            string fix = observation.Area != null ? $"Оценка положения · {location}" :
+                observation.Sector != null ? $"Направление · {location}. Дальность неизвестна." :
+                "Направление и место не определены.";
+            return $"{header}\n{RadioSignal(observation).Detail}\nПередатчик и его сторона неизвестны.\n{fix}";
+        }
         string kind = observation.Type ?? (observation.Environmental ? "Среда · тип неизвестен" : "Тип неизвестен");
-        return $"№{observation.Measurement + 1} · {channel} · {source} · {when}\n{kind} · {location}";
+        return $"{header}\n{kind} · {location}";
     }
 
     private void MapText(float x, float y, string text, int size, Color color, bool strong = false) =>

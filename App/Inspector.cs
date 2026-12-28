@@ -97,7 +97,6 @@ public partial class Battle
             Browse(0);
             RefreshControls();
         });
-        filter.TooltipText = "Переключиться между сводкой и полным журналом с передачами, замерами и вводными решений";
         Paint(filter, AtlasUi.Pale, Ink);
         older = MakeButton("‹", 848, 537, 34, 32, () => Browse(start));
         newer = MakeButton("›", 888, 537, 34, 32, () => Browse(stop + PageSize));
@@ -380,6 +379,9 @@ public partial class Battle
         UpdateSession();
         DeskControls();
         filter.Text = detailed ? "Кратко" : "Все записи";
+        filter.TooltipText = detailed ? "Вернуться к сводке событий" :
+            "Полный журнал открывается с конца.\nНаведите указатель на событие, чтобы прочитать его целиком.\n" +
+            "Последние полученные наблюдения можно посмотреть в «Сообщениях».";
         QueueRedraw();
     }
 

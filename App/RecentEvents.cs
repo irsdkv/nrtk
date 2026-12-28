@@ -54,7 +54,14 @@ public partial class Battle
                 source += $" → {recipient}";
             string heading = $"{At(e.TimeUs)}   ·   {source}   ·   {title}";
             string tooltip = $"{heading}\n{detail}";
-            if (e.Detail != detail) tooltip += "\n" + e.Detail;
+            if (e.Live is { Observations.Length: > 0 } slice)
+            {
+                if (slice.Observations[0].Channel == SensorChannel.Radio)
+                    detail = RadioSummary(slice.Observations[0]);
+                if (slice.Observations.Length > 1)
+                    tooltip += "\n" + string.Join("\n", slice.Observations.Skip(1).Select(o => Report(o, logged: true)));
+            }
+            else if (e.Detail != detail) tooltip += "\n" + e.Detail;
             if (e is { Kind: "decision", Input: { } input, Decision.Reply: not null })
             {
                 tooltip += $"\nВводные на {At(input.NowUs)} · устав №{input.Brief.Charter.Revision}";
@@ -111,7 +118,7 @@ public partial class Battle
     private (string Title, string Detail, Color Color) Summarize(Entry e)
     {
         if (e.Live is { Observations.Length: > 0 } slice)
-            return ($"Наблюдений · {slice.Observations.Length}", Report(slice.Observations[0], logged: true), Teal);
+            return ($"Поток №{slice.Sequence} · наблюдений {slice.Observations.Length}", Report(slice.Observations[0], logged: true), Teal);
         if (e.Request is { } request)
         {
             string action = request switch

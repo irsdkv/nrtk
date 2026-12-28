@@ -158,15 +158,22 @@ internal partial class EquipmentCatalog
             bool longer = Bold.GetStringSize(name, fontSize: 16).X > 206;
             var label = Line(button, name, 10, 2, 206, longer ? 40 : 26, longer ? 14 : 16, color, true);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            var role = Line(button, origin.Role, 10, longer ? 42 : 27, 206, longer ? 26 : 41, 14, active ? White : Muted);
+            var role = Line(button, origin.Role, 10, longer ? 42 : 28, 206, longer ? 26 : 40, 14, active ? White : Muted);
             role.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             void Value(string text, int x, int width) =>
-                Line(button, text, x, 5, width, 26, 15, color, true).HorizontalAlignment = HorizontalAlignment.Center;
+                Line(button, text, x, 2, width, 21, 15, color, true).HorizontalAlignment = HorizontalAlignment.Center;
             Value(stats.Mass, 220, 76);
-            Value(device ? stats.Observation ?? "—" : stats.Preset.CapacityKg == 0 ? "—" : stats.Free, 297, 107);
+            string? range = stats.Observation;
+            string middle = stats.Preset.CapacityKg == 0 ? "—" : stats.Free;
+            if (device) middle = range == null ? "—" : $"до {range}";
+            Value(middle, 297, 107);
             Value((device ? stats.Suppression : stats.Speed) ?? "—", 405, 122);
+            string channels = string.Join(", ", stats.Preset.Channels.Select(Channel));
+            string observation = range == null ? "Без каналов наблюдения" :
+                device ? $"Каналы · {channels}" : $"Обзор до {range} м · {channels}";
+            Line(button, observation, 222, 24, 298, 21, 14, color).HorizontalAlignment = HorizontalAlignment.Right;
             string extra = stats.Trailer is { } kg ? $"Прицеп {kg} кг · " : "";
-            Line(button, $"{extra}{stats.Preset.Minutes} мин · {price} кр.", 222, 35, 298, 26, 15, active ? White : Teal)
+            Line(button, $"{extra}{stats.Preset.Minutes} мин · {price} кр.", 222, 46, 298, 21, 15, active ? White : Teal)
                 .HorizontalAlignment = HorizontalAlignment.Right;
             if (active) Preview(family, selection, true, price, offset);
         }

@@ -17,7 +17,9 @@ public partial class Workshop
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v2", PlansFile = "scenarios-v2";
-    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor, (string Side, string? Vehicle)? Focus)> undo = new();
+    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor,
+        (string Side, string? Vehicle)? Focus, bool Switched)> undo = new();
+    private (Scenario Context, string Contents, bool Linked)? draftState;
     private Scenario scenario = null!;
     private LineEdit planName = null!;
     private RichTextLabel status = null!;
@@ -129,14 +131,16 @@ public partial class Workshop
         LoadPlan(index < Presets.Length ? Preset(index, scenario.Map, scenario.PlayerSide) : savedPlans[index - Presets.Length]);
     }
 
+    private static string? ReadDraft() => LocalFile.Read(DraftFile) ?? LocalFile.Read("scenario-draft-v1");
+
     private void RestorePlan()
     {
-        var json = LocalFile.Read(DraftFile) ?? LocalFile.Read("scenario-draft-v1") ??
-            throw new InvalidDataException("Автосохранения пока нет.");
+        var json = ReadDraft() ?? throw new InvalidDataException("Автосохранения пока нет.");
         LoadPlan(Scenario.Read<Plan>(json));
+        draftState = (scenario, json, true);
     }
 
-    private void LoadPlan(Plan plan, bool initial = false)
+    private static Scenario PlanData(Plan plan)
     {
         if (!Maps.Contains(plan.Data.Map) || plan.Data.Format != 1 || plan.Data.Goals.Length != 2)
             throw new InvalidDataException("Проверьте формат сценария, карту и цели сторон.");
@@ -145,7 +149,13 @@ public partial class Workshop
             Vehicles = plan.Data.Vehicles.Select(v => v with { Side = plan.Data.SideOf(v.Vehicle) }).ToArray()
         };
         Organization.Validate(data);
-        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null, (Side, placementId)));
+        return data;
+    }
+
+    private void LoadPlan(Plan plan, bool initial = false)
+    {
+        var data = PlanData(plan);
+        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null, (Side, placementId), true));
         trusted.Clear();
         scenario = data;
         tab = worldTab = 0;
@@ -160,7 +170,7 @@ public partial class Workshop
         currentName = savedIndex < 0 ? null : plan.Name;
         plans.Select(savedIndex < 0 ? Array.FindIndex(Presets, p => p.Name == plan.Name) : Presets.Length + savedIndex);
         RefreshPlan();
-        Alert("После правки черновик обновится автоматически. При открытии боя проверим совместимость техники и программ.");
+        Alert("Перед заменой другого черновика попросим подтверждение. При открытии боя проверим совместимость техники и программ.");
     }
 
     private void SavePlan(bool copy)
@@ -187,7 +197,8 @@ public partial class Workshop
 
     private void UpdatePlan(Scenario next, string? approvedActor = null, Placement? focus = null, string? draftMessage = null)
     {
-        undo.Push((new(planName.Text, scenario), currentName, approvedActor, focus == null ? null : (Side, placementId)));
+        var previous = new Plan(planName.Text, scenario);
+        undo.Push((previous, currentName, approvedActor, focus == null ? null : (Side, placementId), false));
         scenario = next;
         if (focus != null)
         {
@@ -195,12 +206,13 @@ public partial class Workshop
             showActors = false;
             SelectSide(focus.Side!, focus.Vehicle);
         }
-        RecordPlan(draftMessage);
+        RecordPlan(previous, draftMessage);
     }
 
     private void Undo()
     {
-        var (previous, source, approvedActor, focus) = undo.Pop();
+        var (previous, source, approvedActor, focus, switched) = undo.Pop();
+        var outgoing = switched ? null : new Plan(planName.Text, scenario);
         // Different files can advertise identical program metadata.
         if (approvedActor != null) trusted.Remove(approvedActor);
         currentName = source;
@@ -212,10 +224,10 @@ public partial class Workshop
             SelectSide(previousFocus.Side, previousFocus.Vehicle);
             showActors = false;
         }
-        RecordPlan();
+        RecordPlan(outgoing);
     }
 
-    private void RecordPlan(string? draftMessage = null)
+    private void RecordPlan(Plan? outgoing, string? draftMessage = null)
     {
         int offset = body.ScrollVertical;
         foreach (var id in trusted.Keys.ToArray())
@@ -226,14 +238,75 @@ public partial class Workshop
         }
         RefreshPlan();
         body.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
-        var plan = new Plan(planName.Text.Trim(), scenario);
+        if (outgoing == null)
+        {
+            Alert("Вернули предыдущий план. Черновик не изменился.");
+            return;
+        }
+
         try
         {
-            LocalFile.Write(DraftFile, Scenario.Write(plan), json => Scenario.Read<Plan>(json));
+            var plan = new Plan(planName.Text.Trim(), scenario);
+            string next = Scenario.Write(plan);
+            var stored = ReadDraft();
+            // Loading can normalize a draft. Keep its source text, or a declined
+            // replacement, only while editing the same plan against the same file.
+            bool? linked = draftState is { } last && ReferenceEquals(last.Context, outgoing.Data)
+                && stored == last.Contents ? last.Linked : null;
+            if (stored == null || linked == true || linked == null &&
+                (stored == next || stored == Scenario.Write(outgoing with { Name = outgoing.Name.Trim() })))
+            {
+                WriteDraft(next, stored, draftMessage);
+                return;
+            }
+
+            draftState = (scenario, stored, false);
+            Alert("Черновик не заменён. Правки только в подготовке. Чтобы записать план отдельно, нажмите «Сохранить» или «Копия».", true);
+            if (linked == false) return;
+            string question;
+            try
+            {
+                var other = Scenario.Read<Plan>(stored);
+                PlanData(other);
+                question = string.IsNullOrWhiteSpace(other.Name) ? "Заменить черновик без имени?" :
+                    $"Заменить другой черновик «{other.Name}»?";
+            }
+            catch (Exception) { question = "Черновик не открывается. Заменить его?"; }
+            ConfirmCopy("ПОДГОТОВКА", question,
+                "Правка уже применена. Замена сотрёт прежний черновик. «Отмена» оставит его на месте. Чтобы записать план отдельно, нажмите «Сохранить» или «Копия».",
+                "Заменить черновик", () =>
+                {
+                    if (!ReferenceEquals(scenario, plan.Data) || pendingFields || planName.Text.Trim() != plan.Name)
+                    {
+                        Alert("План изменился. Черновик не заменён. Проверьте текущие настройки.", true);
+                        return;
+                    }
+                    draftState = null;
+                    WriteDraft(next, stored, draftMessage);
+                });
+        }
+        catch (Exception e) { DraftError(e); }
+    }
+
+    private void WriteDraft(string next, string? stored, string? draftMessage)
+    {
+        try
+        {
+            if (stored != next)
+                LocalFile.Write(DraftFile, next, json =>
+                {
+                    Scenario.Read<Plan>(json);
+                    if (ReadDraft() != stored)
+                        throw new InvalidDataException("Черновик изменился. Проверьте его перед заменой.");
+                });
+            draftState = (scenario, next, true);
             Alert(draftMessage ?? "Черновик сохранён автоматически. «Сохранить» запишет сценарий под указанным именем.");
         }
-        catch (Exception e) { Alert($"Не удалось записать черновик. {LocalFile.Explain(e)}", true); }
+        catch (Exception e) { DraftError(e); }
     }
+
+    private void DraftError(Exception error) =>
+        Alert($"Не удалось записать черновик. {LocalFile.Explain(error)} Для отдельного сценария нажмите «Копия».", true);
 
     private void RefreshPlan()
     {

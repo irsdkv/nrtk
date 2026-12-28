@@ -235,25 +235,24 @@ internal static partial class AtlasUi
             var text = active ? new Color("ffeabe") : new Color("d5e3da");
             var button = ActionButton(caption, () => go(page), Ink, text);
             button.Name = page.ToString();
-            var font = active ? Bold : Body;
-            button.AddThemeFontOverride("font", font);
-            int width = 20 + (int)Math.Ceiling(font.GetStringSize(caption, fontSize: 15).X);
+            button.AddThemeFontOverride("font", active ? Bold : Body);
+            int width = 16 + (int)Math.Ceiling(Math.Max(Body.GetStringSize(caption, fontSize: 15).X,
+                Bold.GetStringSize(caption, fontSize: 15).X));
             Place(header, button, left, 0, width, 64);
             if (active)
                 Place(button, new ColorRect { Color = Gold, MouseFilter = Control.MouseFilterEnum.Ignore }, 10, 61, width - 20, 3);
             left += width + 4;
         }
         Tab(AtlasPage.Home, "Первый бой");
-        if (current != AtlasPage.Session) Tab(AtlasPage.Modes, "Типы боя");
+        Tab(AtlasPage.Modes, "Типы боя");
         Tab(AtlasPage.Setup, "Подготовка");
         Tab(AtlasPage.Catalog, "Каталог");
         Tab(AtlasPage.Constructor, "Конструктор");
         if (hasSession)
             Place(header, ActionButton("К текущему бою  ›", () => go(AtlasPage.Session), Deep, White), 942, 12, 194, 40)
                 .Name = nameof(AtlasPage.Session);
-        else
-            Place(header, caption ?? Text("ДОЛИНА    /    СИМУЛЯТОР", 13, new("d0ded2"), true), 886, 0, 250, 64)
-                .HorizontalAlignment = HorizontalAlignment.Right;
+        else if (caption != null)
+            Place(header, caption, 916, 0, 220, 64).HorizontalAlignment = HorizontalAlignment.Right;
         return header;
     }
 }

@@ -29,7 +29,7 @@ public partial class Battle
 
     private void SetupSession()
     {
-        var button = MakeButton("Сеанс", 615, 12, 96, 40, ShowSession);
+        var button = MakeButton("Сеанс", 700, 12, 72, 40, ShowSession);
         button.Name = "Session";
         Paint(button, AtlasUi.Deep, AtlasUi.White);
         button.TooltipText = "Программы, паузы и восстановление";

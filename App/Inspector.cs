@@ -45,7 +45,7 @@ public partial class Battle
         saveStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, false, saveStatus));
         ShowSaveStatus();
-        sideOverview = MakeButton("Обзор стороны", 723, 12, 154, 40, ShowSideOverview);
+        sideOverview = MakeButton("Обзор стороны", 780, 12, 130, 40, ShowSideOverview);
         sideOverview.Name = "SideOverview";
         sideOverview.TooltipText = "Общая карта, публикации и складской учёт · Пауза";
         Paint(sideOverview, AtlasUi.Deep, AtlasUi.White);

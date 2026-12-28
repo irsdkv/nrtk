@@ -7,6 +7,12 @@ namespace Nrtk;
 public sealed record Highlight(int Order, long TimeUs, string Kind, string Source, string Detail,
     long? CommandId, long? Cycle);
 
+public sealed partial class Episode
+{
+    public Highlight? LastFeedExpiry(string sender) =>
+        PlayerSide == null ? journal.Index.LastFeedExpiry(sender) : null;
+}
+
 internal sealed class JournalIndex
 {
     public const int RecentLimit = 8;
@@ -66,7 +72,10 @@ internal sealed class JournalIndex
     internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/platform", vehicle);
 
     // A relay is the event source, but the feed belongs to the original sender.
-    internal void RecordFeedExpiry(Entry expiry, string sender) => Remember(expiry, "expired/feed", sender);
+    private const string FeedExpiry = "expired/feed";
+    internal void RecordFeedExpiry(Entry expiry, string sender) => Remember(expiry, FeedExpiry, sender);
+    internal Highlight? LastFeedExpiry(string sender) =>
+        Samples.GetValueOrDefault(FeedExpiry)?.GetValueOrDefault(sender)?.Last;
 
     private void Remember(Entry e, string group, string key)
     {

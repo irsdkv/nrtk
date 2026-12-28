@@ -580,6 +580,8 @@ public partial class Battle
         bool controls = view != null && (peer || roster.Length > 1) &&
             FunctionProfile.Kinds.Any(kind => ControlsFunction(view, Selected.Vehicle, kind));
         if (episode.Finished) Line("Нажмите «К итогам», чтобы разобрать бой.", Teal, true);
+        else if (view == null && roster.Length > 0 && episode.LastFeedExpiry(Selected.Vehicle) is { } expiry)
+            Line($"В {At(expiry.TimeUs)} · {expiry.Detail}", Muted);
         else if (view == null)
             Line("В «Деталях» можно сравнить состояние машины и снимок. Для указаний выберите участника.", Muted);
         else if (view.Brief.DirectiveRevision > 0)

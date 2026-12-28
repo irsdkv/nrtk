@@ -23,11 +23,11 @@
   "Vehicles": [
     {
       "Vehicle": "Вездеход С",
-      "BuildId": "Гранит",
+      "BuildId": "Гранит Смена",
       "Version": 1,
       "Side": "Север",
       "Start": {"Position": {"X": 21, "Y": 85}, "Heading": 0},
-      "Conditions": [{"Part": "battery", "EnergyUj": 14000000000}]
+      "Conditions": [{"Part": "battery", "EnergyUj": 5100000000000}]
     },
     {
       "Vehicle": "Пост С",
@@ -56,11 +56,11 @@
     },
     {
       "Vehicle": "Дозор С",
-      "BuildId": "Гранит",
+      "BuildId": "Гранит Смена",
       "Version": 1,
       "Side": "Север",
       "Start": {"Position": {"X": 30, "Y": 91}, "Heading": 0},
-      "Conditions": [{"Part": "drive", "Durability": 3}, {"Part": "battery", "EnergyUj": 1200000000}]
+      "Conditions": [{"Part": "drive", "Durability": 0}, {"Part": "battery", "EnergyUj": 0}]
     },
     {
       "Vehicle": "FPV С",
@@ -144,11 +144,11 @@
     },
     {
       "Vehicle": "Вездеход Ю",
-      "BuildId": "Гранит",
+      "BuildId": "Гранит Смена",
       "Version": 1,
       "Side": "Юг",
       "Start": {"Position": {"X": 139, "Y": 75}, "Heading": 3.141592653589793},
-      "Conditions": [{"Part": "battery", "EnergyUj": 14000000000}]
+      "Conditions": [{"Part": "battery", "EnergyUj": 5100000000000}]
     },
     {
       "Vehicle": "Пост Ю",
@@ -177,11 +177,11 @@
     },
     {
       "Vehicle": "Дозор Ю",
-      "BuildId": "Гранит",
+      "BuildId": "Гранит Смена",
       "Version": 1,
       "Side": "Юг",
       "Start": {"Position": {"X": 130, "Y": 69}, "Heading": 3.141592653589793},
-      "Conditions": [{"Part": "drive", "Durability": 3}, {"Part": "battery", "EnergyUj": 1200000000}]
+      "Conditions": [{"Part": "drive", "Durability": 0}, {"Part": "battery", "EnergyUj": 0}]
     },
     {
       "Vehicle": "FPV Ю",
@@ -294,7 +294,8 @@
       "Local": false,
       "Human": true,
       "Superior": "Штаб С",
-      "Addresses": [{"Address": "Водитель С"}, {"Address": "Пилот С"}, {"Address": "Снабженец С"}, {"Address": "Штаб С"}, {"Address": "Наблюдатель С"}],
+      "Addresses": [{"Address": "Водитель С"}, {"Address": "Пилот С"}, {"Address": "Снабженец С"}, {"Address": "Штаб С"}, {"Address": "Наблюдатель С"}, {"Address": "Дежурный С"}],
+      "Feeds": [{"Source": "Дозор С", "Telemetry": true, "Live": true}],
       "Charter": "Жди задачи; Поручи Водитель С; Запроси Снабженец С"
     },
     {
@@ -329,6 +330,25 @@
       "Human": false,
       "Superior": "Водитель С",
       "Addresses": [{"Address": "Водитель С"}],
+      "InitialTasks": [{"Id": "Участок", "Text": "Занять точку", "Destination": {"X": 64, "Y": 80}, "Author": "Водитель С"}],
+      "Charter": "Жди задачи"
+    },
+    {
+      "Side": "Север",
+      "Actor": "Дежурный С",
+      "Role": "Onboard",
+      "Division": "Группа «Север»",
+      "Vehicle": "Дозор С",
+      "Destination": {"X": 58, "Y": 89},
+      "CanDrive": true,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": true,
+      "Human": false,
+      "Superior": "Старший С",
+      "Addresses": [{"Address": "Старший С"}],
+      "Feeds": [{"Source": "Дозор С", "Telemetry": true, "Live": true}],
+      "InitialTasks": [{"Id": "Смена", "Text": "Занять точку; Без воздействия", "Destination": {"X": 58, "Y": 89}, "Author": "Старший С"}],
       "Charter": "Жди задачи"
     },
     {
@@ -437,7 +457,8 @@
       "Local": false,
       "Human": true,
       "Superior": "Штаб Ю",
-      "Addresses": [{"Address": "Водитель Ю"}, {"Address": "Пилот Ю"}, {"Address": "Снабженец Ю"}, {"Address": "Штаб Ю"}, {"Address": "Наблюдатель Ю"}],
+      "Addresses": [{"Address": "Водитель Ю"}, {"Address": "Пилот Ю"}, {"Address": "Снабженец Ю"}, {"Address": "Штаб Ю"}, {"Address": "Наблюдатель Ю"}, {"Address": "Дежурный Ю"}],
+      "Feeds": [{"Source": "Дозор Ю", "Telemetry": true, "Live": true}],
       "Charter": "Жди задачи; Поручи Водитель Ю; Запроси Снабженец Ю"
     },
     {
@@ -472,6 +493,25 @@
       "Human": false,
       "Superior": "Водитель Ю",
       "Addresses": [{"Address": "Водитель Ю"}],
+      "InitialTasks": [{"Id": "Участок", "Text": "Занять точку", "Destination": {"X": 96, "Y": 80}, "Author": "Водитель Ю"}],
+      "Charter": "Жди задачи"
+    },
+    {
+      "Side": "Юг",
+      "Actor": "Дежурный Ю",
+      "Role": "Onboard",
+      "Division": "Группа «Юг»",
+      "Vehicle": "Дозор Ю",
+      "Destination": {"X": 102, "Y": 71},
+      "CanDrive": true,
+      "CanUsePayload": true,
+      "MaxAgeUs": 8000000,
+      "Local": true,
+      "Human": false,
+      "Superior": "Старший Ю",
+      "Addresses": [{"Address": "Старший Ю"}],
+      "Feeds": [{"Source": "Дозор Ю", "Telemetry": true, "Live": true}],
+      "InitialTasks": [{"Id": "Смена", "Text": "Занять точку; Без воздействия", "Destination": {"X": 102, "Y": 71}, "Author": "Старший Ю"}],
       "Charter": "Жди задачи"
     },
     {
@@ -553,8 +593,8 @@
     }
   ],
   "Goals": [
-    {"Side": "Север", "Center": {"X": 80, "Y": 80}, "RadiusM": 32, "Function": "Camera", "Vehicles": ["Вездеход С", "Стриж С"]},
-    {"Side": "Юг", "Center": {"X": 80, "Y": 80}, "RadiusM": 32, "Function": "Camera", "Vehicles": ["Вездеход Ю", "Стриж Ю"]}
+    {"Side": "Север", "Center": {"X": 80, "Y": 80}, "RadiusM": 32, "Function": "Camera", "Vehicles": ["Вездеход С", "Стриж С", "Дозор С"]},
+    {"Side": "Юг", "Center": {"X": 80, "Y": 80}, "RadiusM": 32, "Function": "Camera", "Vehicles": ["Вездеход Ю", "Стриж Ю", "Дозор Ю"]}
   ],
   "Sites": [
     {"Id": "Заслон", "Kind": "Barrier", "Body": {"Center": {"X": 73, "Y": 76}, "Radius": 1, "Height": 2}},
@@ -601,7 +641,7 @@
     {"Id": "Пост С", "Vehicle": "Пост С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Пост С"]},
     {"Id": "Зарядная С", "Vehicle": "Зарядная С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Зарядная С"]},
     {"Id": "Резерв С", "Vehicle": "Резерв С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Резерв С"]},
-    {"Id": "Дозор С", "Vehicle": "Дозор С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Дозор С"]},
+    {"Id": "Дозор С", "Vehicle": "Дозор С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Дозор С", "Дежурный С"]},
     {"Id": "FPV С", "Vehicle": "FPV С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["FPV С"]},
     {"Id": "Стрела С", "Vehicle": "Стрела С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Стрела С"]},
     {"Id": "Стриж С", "Vehicle": "Стриж С", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Стриж С", "Штурман С"]},
@@ -643,7 +683,7 @@
     {"Id": "Пост Ю", "Vehicle": "Пост Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Пост Ю"]},
     {"Id": "Зарядная Ю", "Vehicle": "Зарядная Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Зарядная Ю"]},
     {"Id": "Резерв Ю", "Vehicle": "Резерв Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Резерв Ю"]},
-    {"Id": "Дозор Ю", "Vehicle": "Дозор Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Дозор Ю"]},
+    {"Id": "Дозор Ю", "Vehicle": "Дозор Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Дозор Ю", "Дежурный Ю"]},
     {"Id": "FPV Ю", "Vehicle": "FPV Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["FPV Ю"]},
     {"Id": "Стрела Ю", "Vehicle": "Стрела Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Стрела Ю"]},
     {"Id": "Стриж Ю", "Vehicle": "Стриж Ю", "Part": "radio", "QueueBytes": 8192, "Addresses": ["Стриж Ю", "Штурман Ю"]},
@@ -659,6 +699,8 @@
     {"Id": "Узел 3 Ю", "Vehicle": "Шлейф Ю", "Part": "node-3", "QueueBytes": 8192, "Relay": true}
   ],
   "Links": [
+    {"Id": "База С → Дозор С", "From": "База С", "To": "Дозор С", "Resources": ["База С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Дозор С → База С", "From": "Дозор С", "To": "База С", "Resources": ["Дозор С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "База С → Вездеход С", "From": "База С", "To": "Вездеход С", "Resources": ["База С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "Вездеход С → База С", "From": "Вездеход С", "To": "База С", "Resources": ["Вездеход С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "База С → Склад С", "From": "База С", "To": "Склад С", "Resources": ["База С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
@@ -681,6 +723,8 @@
     {"Id": "Узел 2 С → Мост С", "From": "Узел 2 С", "To": "Мост С", "Resources": ["Узел 2 С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "Шлейф С → Узел 3 С", "From": "Шлейф С", "To": "Узел 3 С", "Resources": ["Шлейф С"], "BytesPerSecond": 4096, "LatencyUs": 10000, "Line": "node-3"},
     {"Id": "Узел 3 С → Мост С", "From": "Узел 3 С", "To": "Мост С", "Resources": ["Узел 3 С"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "База Ю → Дозор Ю", "From": "База Ю", "To": "Дозор Ю", "Resources": ["База Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
+    {"Id": "Дозор Ю → База Ю", "From": "Дозор Ю", "To": "База Ю", "Resources": ["Дозор Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "База Ю → Вездеход Ю", "From": "База Ю", "To": "Вездеход Ю", "Resources": ["База Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "Вездеход Ю → База Ю", "From": "Вездеход Ю", "To": "База Ю", "Resources": ["Вездеход Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
     {"Id": "База Ю → Склад Ю", "From": "База Ю", "To": "Склад Ю", "Resources": ["База Ю"], "BytesPerSecond": 4096, "LatencyUs": 100000},
@@ -706,6 +750,7 @@
   ],
   "Resources": [
     {"Id": "База С", "BytesPerSecond": 4096},
+    {"Id": "Дозор С", "BytesPerSecond": 4096},
     {"Id": "Вездеход С", "BytesPerSecond": 4096},
     {"Id": "Склад С", "BytesPerSecond": 4096},
     {"Id": "FPV С", "BytesPerSecond": 4096},
@@ -722,6 +767,7 @@
     {"Id": "Узел 2 С", "BytesPerSecond": 4096},
     {"Id": "Узел 3 С", "BytesPerSecond": 4096},
     {"Id": "База Ю", "BytesPerSecond": 4096},
+    {"Id": "Дозор Ю", "BytesPerSecond": 4096},
     {"Id": "Вездеход Ю", "BytesPerSecond": 4096},
     {"Id": "Склад Ю", "BytesPerSecond": 4096},
     {"Id": "FPV Ю", "BytesPerSecond": 4096},
@@ -976,11 +1022,18 @@
     {"Id": "Освещение С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Light", "Quantity": 3},
     {"Id": "Топливо С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Fuel", "Quantity": 30},
     {
+      "Id": "Питание дозора С",
+      "Warehouse": "Склад С",
+      "Scope": "Мастерская",
+      "Kind": "Battery",
+      "Spare": {"Serial": "Питание дозора С", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 2600000000000}
+    },
+    {
       "Id": "Батарея С",
       "Warehouse": "Склад С",
       "Scope": "Мастерская",
       "Kind": "Battery",
-      "Spare": {"Serial": "Батарея С", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 4000000000}
+      "Spare": {"Serial": "Батарея С", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 5100000000000}
     },
     {"Id": "Набор С", "Warehouse": "Склад С", "Scope": "Мастерская", "Kind": "Consumable"},
     {
@@ -988,7 +1041,7 @@
       "Warehouse": "Склад С",
       "Scope": "Мастерская",
       "Kind": "Battery",
-      "Spare": {"Serial": "Сменная батарея С", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 8000000000}
+      "Spare": {"Serial": "Сменная батарея С", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 5100000000000}
     },
     {
       "Id": "Бортовая батарея С",
@@ -1004,11 +1057,18 @@
     {"Id": "Освещение Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Light", "Quantity": 3},
     {"Id": "Топливо Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Fuel", "Quantity": 30},
     {
+      "Id": "Питание дозора Ю",
+      "Warehouse": "Склад Ю",
+      "Scope": "Мастерская",
+      "Kind": "Battery",
+      "Spare": {"Serial": "Питание дозора Ю", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 2600000000000}
+    },
+    {
       "Id": "Батарея Ю",
       "Warehouse": "Склад Ю",
       "Scope": "Мастерская",
       "Kind": "Battery",
-      "Spare": {"Serial": "Батарея Ю", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 4000000000}
+      "Spare": {"Serial": "Батарея Ю", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 5100000000000}
     },
     {"Id": "Набор Ю", "Warehouse": "Склад Ю", "Scope": "Мастерская", "Kind": "Consumable"},
     {
@@ -1016,7 +1076,7 @@
       "Warehouse": "Склад Ю",
       "Scope": "Мастерская",
       "Kind": "Battery",
-      "Spare": {"Serial": "Сменная батарея Ю", "Model": "6:Гранит:1:battery", "Durability": 12, "EnergyUj": 8000000000}
+      "Spare": {"Serial": "Сменная батарея Ю", "Model": "12:Гранит Смена:1:battery", "Durability": 12, "EnergyUj": 5100000000000}
     },
     {
       "Id": "Бортовая батарея Ю",
@@ -1071,6 +1131,8 @@
       "Author": "Снабженец Ю",
       "Order": {"Id": "Доставка · Бортовая батарея Ю", "Warehouse": "Склад Ю", "Item": "Бортовая батарея Ю", "Recipient": "Стриж Ю"}
     },
+    {"AtUs": 214500000000, "Author": "Снабженец С", "Order": {"Id": "Доставка · Питание дозора С", "Warehouse": "Склад С", "Item": "Питание дозора С", "Recipient": "Дозор С"}},
+    {"AtUs": 214500000000, "Author": "Снабженец Ю", "Order": {"Id": "Доставка · Питание дозора Ю", "Warehouse": "Склад Ю", "Item": "Питание дозора Ю", "Recipient": "Дозор Ю"}},
     {"AtUs": 255600000000, "Author": "Снабженец С", "Order": {"Id": "Доставка · Набор С", "Warehouse": "Склад С", "Item": "Набор С", "Recipient": "Стрела С"}},
     {"AtUs": 255600000000, "Author": "Снабженец Ю", "Order": {"Id": "Доставка · Набор Ю", "Warehouse": "Склад Ю", "Item": "Набор Ю", "Recipient": "Стрела Ю"}}
   ],
@@ -1082,6 +1144,7 @@
     {"Id": "Смена батареи С", "Site": "Мастерская С", "Vehicle": "Вездеход С", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея С"},
     {"Id": "Зарядка С", "Site": "Мастерская С", "Vehicle": "Зарядная С", "Part": "battery", "Kind": "Charge", "DurationUs": 20000000},
     {"Id": "Ремонт хода С", "Site": "Мастерская С", "Vehicle": "Дозор С", "Part": "drive", "Kind": "Repair", "DurationUs": 1800000000, "Item": "Комплект С"},
+    {"Id": "Питание дозора С", "Site": "Мастерская С", "Vehicle": "Дозор С", "Part": "battery", "Kind": "Replace", "DurationUs": 300000000, "Item": "Питание дозора С"},
     {"Id": "Ремонт привода С", "Site": "Мастерская С", "Vehicle": "Стрела С", "Part": "drive", "Kind": "Repair", "DurationUs": 3600000000, "Item": "Набор С"},
     {"Id": "Смена питания С", "Site": "Мастерская С", "Vehicle": "Вездеход С", "Part": "battery", "Kind": "Replace", "DurationUs": 10000000, "Item": "Сменная батарея С"},
     {"Id": "Бортовое питание С", "Site": "Мастерская С", "Vehicle": "Стриж С", "Part": "battery", "Kind": "Replace", "DurationUs": 900000000, "Item": "Бортовая батарея С"},
@@ -1091,6 +1154,7 @@
     {"Id": "Смена батареи Ю", "Site": "Мастерская Ю", "Vehicle": "Вездеход Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея Ю"},
     {"Id": "Зарядка Ю", "Site": "Мастерская Ю", "Vehicle": "Зарядная Ю", "Part": "battery", "Kind": "Charge", "DurationUs": 20000000},
     {"Id": "Ремонт хода Ю", "Site": "Мастерская Ю", "Vehicle": "Дозор Ю", "Part": "drive", "Kind": "Repair", "DurationUs": 1800000000, "Item": "Комплект Ю"},
+    {"Id": "Питание дозора Ю", "Site": "Мастерская Ю", "Vehicle": "Дозор Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 300000000, "Item": "Питание дозора Ю"},
     {"Id": "Ремонт привода Ю", "Site": "Мастерская Ю", "Vehicle": "Стрела Ю", "Part": "drive", "Kind": "Repair", "DurationUs": 3600000000, "Item": "Набор Ю"},
     {"Id": "Смена питания Ю", "Site": "Мастерская Ю", "Vehicle": "Вездеход Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 10000000, "Item": "Сменная батарея Ю"},
     {"Id": "Бортовое питание Ю", "Site": "Мастерская Ю", "Vehicle": "Стриж Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 900000000, "Item": "Бортовая батарея Ю"}
@@ -1105,8 +1169,14 @@
     {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 86434000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
     {"Source": "Склад С", "Recipient": "Водитель С", "AtUs": 172834000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
     {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 172834000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад С", "Recipient": "Водитель С", "AtUs": 218100000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 218100000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
     {"Source": "Склад С", "Recipient": "Водитель С", "AtUs": 223234000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
-    {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 223234000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8}
+    {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 223234000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад С", "Recipient": "Водитель С", "AtUs": 256500000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 256500000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад С", "Recipient": "Водитель С", "AtUs": 258000000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8},
+    {"Source": "Склад Ю", "Recipient": "Водитель Ю", "AtUs": 258000000000, "Center": {"X": 80, "Y": 80}, "RadiusM": 46, "ErrorM": 4, "Chance": 0.8}
   ],
   "Impacts": [
     {"Source": "Склад С", "AtUs": 104400000000, "Center": {"X": 80, "Y": 79}, "RadiusM": 4, "Damage": 2, "Chance": 0.6},

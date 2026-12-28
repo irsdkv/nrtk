@@ -2247,6 +2247,224 @@
         "ReferenceKg": 13,
         "CapacityKg": 20
       }
+    },
+    {
+      "Id": "Гранит Смена",
+      "Version": 1,
+      "Assembly": {"Battery": {"CapacityUj": 5400000000000, "OutputWatts": 510}, "TransmitWatts": 20, "SampleUj": 100000, "ShotUj": 5000000, "Charges": 4},
+      "Drive": {
+        "SpeedMps": 3.75,
+        "TurnRadPerSec": 1.6,
+        "IdleWatts": 40,
+        "MaxWatts": 460,
+        "JoulesPerMeter": 72,
+        "JoulesPerRadian": 32,
+        "MassKg": 34,
+        "UphillEfficiency": 0.8,
+        "RadiusM": 1,
+        "FullSpeedMps": 2.25,
+        "FullJoulesPerMeter": 144
+      },
+      "Camera": {"RangeMeters": 70, "Quality": 0.99, "ErrorMeters": 0.5, "NavigationErrorMeters": 0.1},
+      "Effect": {
+        "Delivery": {"Method": "Точечная", "DelayUs": 500000, "BusyUs": 3000000, "HitChance": 0.95},
+        "Load": {"Name": "Учебный заряд", "Energy": 10, "TransmissionPerM": 0.999},
+        "Impact": {"DamagePerEnergy": 1, "OutageUs": 0}
+      },
+      "Radio": {"BytesPerSecond": 512, "CommandBytes": 64, "ReadingBytes": 128, "LatencyUs": 500000, "LifetimeUs": 10000000, "QueueBytes": 8192},
+      "Design": {
+        "Parts": [
+          {
+            "Id": "hull",
+            "Profile": {
+              "Name": "Платформа",
+              "Kind": "Platform",
+              "MassKg": 12,
+              "LengthM": 1.6,
+              "WidthM": 1.2,
+              "HeightM": 0.3,
+              "Ports": [
+                {"Id": "drive", "Mode": "drive", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0, "Y": 0, "Z": -0.3}, "MaxKg": 12, "MaxSizeM": 1.6, "Releasable": false},
+                {"Id": "controller", "Mode": "rail", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0.65, "Y": -0.36, "Z": 0.25}, "MaxKg": 1, "MaxSizeM": 0.35, "Releasable": false},
+                {"Id": "front", "Mode": "rail", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0.65, "Y": 0, "Z": 0.29}, "MaxKg": 2, "MaxSizeM": 0.55, "MaxYaw": 3.141592653589793},
+                {"Id": "spare", "Mode": "rail", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0.65, "Y": 0.36, "Z": 0.29}, "MaxKg": 2, "MaxSizeM": 0.55, "MaxYaw": 3.141592653589793},
+                {"Id": "payload", "Mode": "rail", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0, "Y": 0, "Z": 0.4}, "MaxKg": 6, "MaxSizeM": 1.6, "MaxYaw": 3.141592653589793},
+                {"Id": "radio", "Mode": "rail", "Services": ["Mount"], "Direction": "Out", "At": {"X": -0.65, "Y": -0.32, "Z": 0.31}, "MaxKg": 1, "MaxSizeM": 0.5, "MaxYaw": 3.141592653589793},
+                {"Id": "battery", "Mode": "battery", "Services": ["Mount"], "Direction": "Out", "At": {"X": -0.65, "Y": 0.18, "Z": 0.29}, "MaxKg": 8, "MaxSizeM": 0.75, "MaxYaw": 3.141592653589793},
+                {"Id": "deck", "Mode": "deck", "Services": ["Mount"], "Direction": "Out", "At": {"X": 0, "Y": -0.86, "Z": 0.3}, "MaxKg": 10, "MaxSizeM": 6, "MaxYaw": 3.141592653589793},
+                {"Id": "tow", "Mode": "tow", "Services": ["Mount"], "Direction": "Out", "At": {"X": -2, "Y": 0, "Z": -0.25}, "MaxKg": 40, "MaxSizeM": 2, "MaxYaw": 3.141592653589793}
+              ],
+              "Functions": [],
+              "Skin": "#506963",
+              "Version": 1,
+              "Resistance": {"Durability": 24, "Armor": 0.25, "OutageResistance": 0.5}
+            },
+            "Parent": null,
+            "Mount": null,
+            "Local": {"X": 0, "Y": 0, "Z": 0.45}
+          },
+          {
+            "Id": "drive",
+            "Profile": {
+              "Name": "Движитель",
+              "Kind": "Drive",
+              "MassKg": 7,
+              "LengthM": 1.5,
+              "WidthM": 1.1,
+              "HeightM": 0.3,
+              "Ports": [
+                {"Id": "drive", "Mode": "drive", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "bus", "Mode": "bus", "Services": ["Data", "Control"], "Direction": "Both", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 32, "BytesPerSecond": 4096}
+              ],
+              "Functions": ["Drive"],
+              "Skin": "#313B43",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "drive",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          },
+          {
+            "Id": "controller",
+            "Profile": {
+              "Name": "Контроллер",
+              "Kind": "Controller",
+              "MassKg": 1,
+              "LengthM": 0.24,
+              "WidthM": 0.26,
+              "HeightM": 0.2,
+              "Ports": [
+                {"Id": "rail", "Mode": "rail", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "bus", "Mode": "bus", "Services": ["Data", "Control"], "Direction": "Both", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 32, "BytesPerSecond": 4096}
+              ],
+              "Functions": ["Controller"],
+              "Skin": "#52749A",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "controller",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          },
+          {
+            "Id": "camera",
+            "Profile": {
+              "Name": "Камера",
+              "Kind": "Camera",
+              "MassKg": 1,
+              "LengthM": 0.26,
+              "WidthM": 0.25,
+              "HeightM": 0.28,
+              "Ports": [
+                {"Id": "rail", "Mode": "rail", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "bus", "Mode": "bus", "Services": ["Data", "Control"], "Direction": "Both", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 32, "BytesPerSecond": 4096}
+              ],
+              "Functions": ["Camera"],
+              "Skin": "#43B2B6",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "front",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          },
+          {
+            "Id": "payload",
+            "Profile": {
+              "Name": "Орудие",
+              "Kind": "Payload",
+              "MassKg": 4,
+              "LengthM": 1,
+              "WidthM": 1,
+              "HeightM": 0.5,
+              "Ports": [
+                {"Id": "rail", "Mode": "rail", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "bus", "Mode": "bus", "Services": ["Data", "Control"], "Direction": "Both", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 32, "BytesPerSecond": 4096}
+              ],
+              "Functions": ["Payload"],
+              "Skin": "#939C7E",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "payload",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          },
+          {
+            "Id": "radio",
+            "Profile": {
+              "Name": "Радиостанция",
+              "Kind": "Radio",
+              "MassKg": 1,
+              "LengthM": 0.23,
+              "WidthM": 0.24,
+              "HeightM": 0.32,
+              "Ports": [
+                {"Id": "rail", "Mode": "rail", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "bus", "Mode": "bus", "Services": ["Data", "Control"], "Direction": "Both", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 32, "BytesPerSecond": 4096}
+              ],
+              "Functions": ["Radio"],
+              "Skin": "#BD8551",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "radio",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          },
+          {
+            "Id": "battery",
+            "Profile": {
+              "Name": "Батарея 1,5 кВт·ч",
+              "Kind": "Battery",
+              "MassKg": 8,
+              "LengthM": 0.28,
+              "WidthM": 0.6,
+              "HeightM": 0.28,
+              "Ports": [
+                {"Id": "battery", "Mode": "battery", "Services": ["Mount"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}},
+                {"Id": "in", "Mode": "dc", "Services": ["Power"], "Direction": "In", "At": {"X": 0, "Y": 0, "Z": 0}, "Watts": 600},
+                {"Id": "out", "Mode": "dc", "Services": ["Power"], "Direction": "Out", "At": {"X": 0, "Y": 0, "Z": 0}, "Slots": 16, "Watts": 600}
+              ],
+              "Functions": [],
+              "Skin": "#9EAE56",
+              "Version": 1,
+              "Resistance": {"Durability": 12, "Armor": 0.1, "OutageResistance": 0}
+            },
+            "Parent": "hull",
+            "Mount": "battery",
+            "Local": {"X": 0, "Y": 0, "Z": 0}
+          }
+        ],
+        "Connections": [
+          {"From": "battery", "FromPort": "out", "To": "drive", "ToPort": "in", "Service": "Power"},
+          {"From": "controller", "FromPort": "bus", "To": "drive", "ToPort": "bus", "Service": "Control"},
+          {"From": "drive", "FromPort": "bus", "To": "controller", "ToPort": "bus", "Service": "Data"},
+          {"From": "controller", "FromPort": "bus", "To": "drive", "ToPort": "bus", "Service": "Data"},
+          {"From": "battery", "FromPort": "out", "To": "controller", "ToPort": "in", "Service": "Power"},
+          {"From": "battery", "FromPort": "out", "To": "camera", "ToPort": "in", "Service": "Power"},
+          {"From": "controller", "FromPort": "bus", "To": "camera", "ToPort": "bus", "Service": "Control"},
+          {"From": "camera", "FromPort": "bus", "To": "controller", "ToPort": "bus", "Service": "Data"},
+          {"From": "controller", "FromPort": "bus", "To": "camera", "ToPort": "bus", "Service": "Data"},
+          {"From": "battery", "FromPort": "out", "To": "payload", "ToPort": "in", "Service": "Power"},
+          {"From": "controller", "FromPort": "bus", "To": "payload", "ToPort": "bus", "Service": "Control"},
+          {"From": "payload", "FromPort": "bus", "To": "controller", "ToPort": "bus", "Service": "Data"},
+          {"From": "controller", "FromPort": "bus", "To": "payload", "ToPort": "bus", "Service": "Data"},
+          {"From": "battery", "FromPort": "out", "To": "radio", "ToPort": "in", "Service": "Power"},
+          {"From": "controller", "FromPort": "bus", "To": "radio", "ToPort": "bus", "Service": "Control"},
+          {"From": "radio", "FromPort": "bus", "To": "controller", "ToPort": "bus", "Service": "Data"},
+          {"From": "controller", "FromPort": "bus", "To": "radio", "ToPort": "bus", "Service": "Data"}
+        ],
+        "Included": ["hull", "drive", "controller"],
+        "ReferenceKg": 20,
+        "CapacityKg": 20
+      }
     }
   ]
 }

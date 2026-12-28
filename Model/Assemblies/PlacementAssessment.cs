@@ -49,6 +49,15 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             {
                 TerminalProfile[] nodes = plan.Terminals.Length == 0 ? Terminals.Defaults([unit], actors) :
                     [.. plan.Terminals.Where(t => t.Vehicle == target.Vehicle)];
+                if (plan.Terminals.Length != 0 && build.RemoteNodes != null && replacement != target && nodes.Length == 0)
+                {
+                    nodes = Terminals.Defaults([unit], [.. actors.Where(a => a.Local)]);
+                    foreach (var node in nodes)
+                        if (plan.Terminals.Any(t => t.Id == node.Id || t.Addresses?.Intersect(node.Addresses ?? []).Any() == true))
+                            throw new InvalidDataException($"Имя или адрес «{node.Id}» уже используется в сети.");
+                    plan = plan with { Terminals = [.. plan.Terminals, .. nodes] };
+                    warnings.Add("В сеть войдут терминалы контроллера и выносных узлов. В «Сеть связи» задайте проводные направления и радио. Управление узлами назначьте отдельно.");
+                }
                 var terminals = new Terminals(nodes, [unit], terrain, journal, _ => []);
                 if (build.RemoteNodes != null) unit.RemoteProblem = terminals.RadioProblem;
             }
@@ -81,7 +90,9 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
         }
         catch (Exception error) when (error is InvalidDataException or ArgumentException)
         {
-            return new(null, $"{section} · {error.Message}", []);
+            string hint = section == "Терминалы машины" && plan.Terminals.Length != 0
+                ? " В «Сеть связи» проверьте каналы и снимите несовместимые терминалы перед заменой." : "";
+            return new(null, $"{section} · {error.Message}" + hint, []);
         }
     }
 

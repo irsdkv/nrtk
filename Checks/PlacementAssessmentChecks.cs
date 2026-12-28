@@ -37,10 +37,67 @@ static class PlacementAssessmentChecks
         var wired = pass with { Terminals = [new("radio", atlas.Vehicle, "unknown", 200)] };
         Check.That(PlacementAssessment.Inspect(wired, atlas, second, ready).Rejection?.Contains("Терминалы") == true,
             "A selected assembly must preserve explicit terminal bindings.");
+        FitKit(pass, ready);
         var mounted = plane with { Mount = new(atlas.Vehicle, new(0, 0, 2), 100, 5) };
         var pair = pass with { Vehicles = [.. pass.Vehicles, mounted with { Side = pass.SideOf(atlas.Vehicle) }] };
         Check.That(PlacementAssessment.Inspect(pair, pair.Vehicles[^1], second, ready).Rejection?.Contains("Старт с носителя") == true &&
             PlacementAssessment.Inspect(pair, atlas, air, ready).Rejection?.Contains("Старт с носителя") == true,
             "Check both directions of the mount without validating unrelated machines.");
+    }
+
+    private sealed class DelegateNodes(string machine, string actor) : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) =>
+            ValueTask.FromResult(new ProgramReply(call.Id.Cycle == 1
+                ? [new() { Handover = new(machine, FunctionKind.Controller, 1, actor) }] : [], "Передача узлов"));
+    }
+
+    private static void FitKit(Scenario original, Build[] ready)
+    {
+        var target = original.Vehicles[0];
+        var kit = ready[0].StandaloneRelay(kit: true);
+        ready = [.. ready, kit];
+        var initial = original.ExplicitNetwork(ready);
+        Check.That(PlacementAssessment.Inspect(initial, target, kit, ready).Rejection?.Contains("Сеть связи") == true,
+            "A retrofit never removes existing bindings.");
+        var free = initial with
+        {
+            Terminals = [.. initial.Terminals.Where(t => t.Vehicle != target.Vehicle)],
+            Links = [.. initial.Links.Where(l => l.From != target.Vehicle && l.To != target.Vehicle)]
+        };
+        var taken = free with { Terminals = [.. free.Terminals, new($"{target.Vehicle}/node-1", "", "", 100)] };
+        Check.That(PlacementAssessment.Inspect(taken, target, kit, ready).Result == null,
+            "A kit must not hijack an existing terminal name.");
+        var swap = PlacementAssessment.Inspect(free, target, kit, ready);
+        var plan = swap.Result ?? throw new Exception(swap.Rejection);
+        var added = plan.Terminals.Skip(free.Terminals.Length).ToArray();
+        Check.That(added.Length == 4 && added.All(t => t.Vehicle == target.Vehicle) &&
+            added[0].Addresses!.SequenceEqual([target.Vehicle]) && added.Skip(1).All(t => t.Relay) &&
+            ReferenceEquals(plan.Links, free.Links) && ReferenceEquals(plan.Functions, free.Functions) &&
+            ReferenceEquals(plan.Goals, free.Goals) && ReferenceEquals(plan.Permissions, free.Permissions) &&
+            ReferenceEquals(plan.Actors, free.Actors) && swap.Warnings.Any(w => w.Contains("проводные")),
+            "Only install the selected machine's terminals. Never add routes, management rights or operators.");
+        var json = Scenario.Write(new Catalog(2, ready).ForScenario(plan));
+        using var plain = Episode.Load(json, Scenario.Write(plan));
+        Check.That(!plain.Connection(original.Actors[0].Actor, target.Vehicle) &&
+            plain.AssignmentsFor(target.Vehicle).Nodes.Actor == null, "Kit alone grants no remote path or control.");
+
+        var lead = original.Actors[0] with { Actor = "Старший", Local = true, CanDrive = false, CanUsePayload = false,
+            Program = new("handover", "1", External: true, AcceptsText: true) };
+        var next = lead with { Actor = "Борт", Program = ProgramSpec.Reference };
+        var assigned = plan with
+        {
+            Actors = [.. plan.Actors, lead, next],
+            Permissions = [.. plan.Permissions,
+                new(new(lead.Actor, PermissionKind.ManageFunction, target.Vehicle, FunctionKind.Controller)),
+                new(new(next.Actor, PermissionKind.Candidate, target.Vehicle, FunctionKind.Controller))]
+        };
+        using var episode = Episode.Load(json, Scenario.Write(assigned));
+        episode.Bind(lead.Actor, new DelegateNodes(target.Vehicle, next.Actor));
+        episode.Advance(2);
+        Check.That(episode.AssignmentsFor(target.Vehicle).Nodes.Actor == next.Actor &&
+            episode.RequestNode(next.Actor, new("node-2", false)) != null, "Transfer node control to an explicit candidate.");
+        episode.Advance(2);
+        Check.That(episode.Nodes(target.Vehicle)[1].Selected, "Operate the retrofitted kit after handover.");
     }
 }

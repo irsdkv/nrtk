@@ -91,6 +91,7 @@ public partial class Battle
         Paint(instructions, Teal, Colors.White);
         instructions.TooltipText = "Задачи, назначения, устав и указание выбранному актору · Пауза";
         MapControls();
+        mapCanvas.VisibilityChanged += ResetHover;
         filter = MakeButton("Все", 1028, 537, 112, 32, () =>
         {
             detailed = !detailed;

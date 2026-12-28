@@ -89,6 +89,7 @@ public partial class Battle
         panel.AddThemeFontSizeOverride("normal_font_size", 15);
         panel.AddThemeConstantOverride("line_separation", 4);
         panel.AddThemeColorOverride("default_color", Ink);
+        StyleTextSelection(panel);
         AddChild(panel);
         states = Selector("States", 708, _ => UpdatePage());
         states.Position = new(708, 210);

@@ -102,11 +102,16 @@ public partial class Workshop : Control
         Place(Button("+ Платформа", NewPlatform), 121, 160, 116, 34);
         Place(Text("СОСТАВ", 13, Muted, true), 20, 211, 212, 24);
         tree.AddThemeStyleboxOverride("panel", Box(new("edf1eb")));
-        tree.AddThemeStyleboxOverride("selected", Box(Teal));
-        tree.AddThemeStyleboxOverride("selected_focus", Box(Teal));
-        tree.AddThemeColorOverride("font_color", Ink);
-        tree.AddThemeColorOverride("font_selected_color", Colors.White);
-        tree.AddThemeColorOverride("arrow_color", Ink);
+        StylePartRows(tree, Box(Teal));
+        foreach (var name in new[] { "arrow", "arrow_collapsed", "arrow_collapsed_mirrored" })
+        {
+            // Tree uses translucent icons for folding, without a theme color for the arrow.
+            using var icon = tree.GetThemeIcon(name).GetImage();
+            for (int y = 0; y < icon.GetHeight(); y++)
+                for (int x = 0; x < icon.GetWidth(); x++)
+                    icon.SetPixel(x, y, new Color(Ink, Math.Min(1, 2 * icon.GetPixel(x, y).A)));
+            tree.AddThemeIconOverride(name, ImageTexture.CreateFromImage(icon));
+        }
         tree.AddThemeFontSizeOverride("font_size", 14);
         tree.AddThemeConstantOverride("v_separation", 7);
         tree.AddThemeConstantOverride("item_margin", 14);
@@ -359,6 +364,20 @@ public partial class Workshop : Control
         return style;
     }
 
+    internal static void StylePartRows(Tree tree, StyleBoxFlat selected)
+    {
+        var hovered = (StyleBoxFlat)selected.Duplicate();
+        hovered.BgColor = Mint;
+        tree.AddThemeStyleboxOverride("hovered", hovered);
+        foreach (var state in new[] { "selected", "selected_focus", "hovered_selected", "hovered_selected_focus" })
+            tree.AddThemeStyleboxOverride(state, selected);
+        tree.AddThemeColorOverride("font_color", Ink);
+        tree.AddThemeColorOverride("font_hovered_color", Ink);
+        tree.AddThemeColorOverride("font_hovered_dimmed_color", Ink);
+        tree.AddThemeColorOverride("font_selected_color", Colors.White);
+        tree.AddThemeColorOverride("font_hovered_selected_color", Colors.White);
+    }
+
     private Label Text(string text, int size, Color color, bool strong = false)
     {
         var label = new Label { Text = text, CustomMinimumSize = new(0, 21), VerticalAlignment = VerticalAlignment.Center };
@@ -381,6 +400,8 @@ public partial class Workshop : Control
             b.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color", fg);
         }
         b.AddThemeColorOverride("font_focus_color", fg);
+        b.AddThemeStyleboxOverride("disabled", Box(new("e5e8e4")));
+        b.AddThemeColorOverride("font_disabled_color", Muted);
         b.Pressed += () =>
         {
             try { action(); }
@@ -394,6 +415,7 @@ public partial class Workshop : Control
         var field = new LineEdit { Text = value, CustomMinimumSize = new(0, 32), SelectAllOnFocus = true };
         field.AddThemeStyleboxOverride("normal", Box(Colors.White));
         field.AddThemeColorOverride("font_color", Ink);
+        field.AddThemeColorOverride("font_placeholder_color", Muted);
         field.AddThemeColorOverride("font_selected_color", Ink);
         field.AddThemeColorOverride("caret_color", Teal);
         field.AddThemeColorOverride("selection_color", Mint);
@@ -414,6 +436,7 @@ public partial class Workshop : Control
             choice.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color", Ink);
         }
         choice.AddThemeColorOverride("font_focus_color", Ink);
+        choice.AddThemeStyleboxOverride("disabled", Box(new("e5e8e4")));
         choice.AddThemeColorOverride("font_disabled_color", Muted);
         choice.AddThemeFontSizeOverride("font_size", 15);
         var popup = choice.GetPopup();

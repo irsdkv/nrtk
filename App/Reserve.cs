@@ -63,6 +63,7 @@ public partial class Battle
             field.AddThemeStyleboxOverride("read_only", box);
             field.AddThemeColorOverride("font_color", Ink);
             field.AddThemeColorOverride("font_uneditable_color", Muted);
+            StyleTextSelection(field);
             field.AddThemeColorOverride("caret_color", Teal);
         }
         var send = SheetButton("Отправить заявку", 24, 499, 418);
@@ -80,6 +81,7 @@ public partial class Battle
         }, 490, 184, 646, 551);
         info.AddThemeFontSizeOverride("normal_font_size", 17);
         info.AddThemeColorOverride("default_color", Ink);
+        StyleTextSelection(info);
         info.AddThemeConstantOverride("line_separation", 5);
 
         StockBalance[] goods = [];

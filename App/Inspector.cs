@@ -100,6 +100,7 @@ public partial class Battle
         };
         feed.AddThemeFontSizeOverride("normal_font_size", 14);
         feed.AddThemeColorOverride("default_color", Ink);
+        StyleTextSelection(feed);
         feed.AddThemeConstantOverride("line_separation", 4);
         AddChild(feed);
         SetupSession();
@@ -156,6 +157,12 @@ public partial class Battle
         button.Pressed += action;
         AddChild(button);
         return button;
+    }
+
+    private static void StyleTextSelection(Control text)
+    {
+        text.AddThemeColorOverride("font_selected_color", Ink);
+        text.AddThemeColorOverride("selection_color", Mint);
     }
 
     private static void Paint(Button button, Color background, Color foreground)

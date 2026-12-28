@@ -81,6 +81,7 @@ public partial class Battle
         }, 26, 140, 430, 596);
         info.AddThemeFontSizeOverride("normal_font_size", 16);
         info.AddThemeColorOverride("default_color", Ink);
+        StyleTextSelection(info);
         info.AddThemeConstantOverride("line_separation", 4);
         WriteInfo(info, actor, program);
 
@@ -141,6 +142,7 @@ public partial class Battle
             edit.AddThemeStyleboxOverride("read_only", box);
             edit.AddThemeColorOverride("font_color", Ink);
             edit.AddThemeColorOverride("font_readonly_color", Muted);
+            StyleTextSelection(edit);
             edit.AddThemeColorOverride("caret_color", Teal);
             edit.AddThemeFontSizeOverride("font_size", 17);
             return edit;

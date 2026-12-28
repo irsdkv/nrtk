@@ -80,6 +80,7 @@ public partial class AssemblyView : VBoxContainer
     {
         var button = new Button { Text = text, CustomMinimumSize = new(32, 31) };
         button.AddThemeFontSizeOverride("font_size", text.Length == 1 ? 20 : 13);
+        button.AddThemeColorOverride("font_focus_color", Ink);
         foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
             bool active = state.Contains("pressed");

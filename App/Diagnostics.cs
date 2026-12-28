@@ -168,10 +168,7 @@ public partial class Battle
         var tree = Place(new Tree { Columns = 4, HideRoot = true, SelectMode = Tree.SelectModeEnum.Row },
             20, 216, 711, 443);
         tree.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new("f1f3ee") });
-        tree.AddThemeStyleboxOverride("selected", new StyleBoxFlat { BgColor = Teal });
-        tree.AddThemeStyleboxOverride("selected_focus", new StyleBoxFlat { BgColor = Teal });
-        tree.AddThemeColorOverride("font_color", Ink);
-        tree.AddThemeColorOverride("font_selected_color", Colors.White);
+        Workshop.StylePartRows(tree, new StyleBoxFlat { BgColor = Teal });
         tree.AddThemeFontSizeOverride("font_size", 15);
         tree.AddThemeConstantOverride("v_separation", 8);
         int[] widths = [194, 149, 132];
@@ -309,9 +306,8 @@ public partial class Battle
             field.SetCornerRadiusAll(5);
             target.AddThemeStyleboxOverride("normal", field);
             target.AddThemeColorOverride("font_color", Ink);
-            target.AddThemeColorOverride("font_selected_color", Ink);
+            StyleTextSelection(target);
             target.AddThemeColorOverride("caret_color", Teal);
-            target.AddThemeColorOverride("selection_color", Mint);
             var (prompt, action) = drive.Axis switch
             {
                 JointAxis.Yaw => ("Целевой угол, рад", "Повернуть"),

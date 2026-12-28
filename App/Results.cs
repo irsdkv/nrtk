@@ -188,6 +188,7 @@ public partial class Battle
         browse.AddThemeStyleboxOverride("normal", box);
         browse.AddThemeColorOverride("font_color", Ink);
         browse.AddThemeColorOverride("font_placeholder_color", Muted);
+        StyleTextSelection(browse);
         browse.AddThemeColorOverride("caret_color", Teal);
         var go = SheetButton("Открыть", 190, 157, 120);
         var back = SheetButton("‹ Раньше", 321, 157, 130);

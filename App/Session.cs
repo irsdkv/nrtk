@@ -139,6 +139,7 @@ public partial class Battle
         path.AddThemeColorOverride("font_color", Ink);
         path.AddThemeColorOverride("font_placeholder_color", Muted);
         path.AddThemeColorOverride("font_uneditable_color", Muted);
+        StyleTextSelection(path);
         path.AddThemeColorOverride("caret_color", Teal);
         var browse = SheetButton("Выбрать", x + 550, 443, 114, () =>
         {

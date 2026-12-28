@@ -47,13 +47,16 @@ static class ContestPresetChecks
             "The elimination encounter allows time for a decision and reaches actual platform destruction.");
 
         var hits = target.Events.Where(e => e.Kind == "effect.hit" && e.Source == "Атлас").ToArray();
+        var drive = platform.Design.Owner(FunctionKind.Drive)!;
+        var driveLoss = hits.Single(e => e.Detail.Contains($"· {drive.Id} · прочность") &&
+            e.Detail.Contains("узел выведен из строя"));
         var loss = hits.Single(e => e.TimeUs == target.NowUs &&
             e.Detail.Contains($"Вега · Основа «{platform.Design.Root.Profile.Name}» · {platform.Design.Root.Id} · прочность"));
         using var restored = Episode.Resume(target.Snapshot());
         var selected = restored.ResearchResults().Highlights.Where(h => h.Kind == "effect.hit" && h.Source == "Атлас");
-        Check.That(selected.Select(h => h.Order).SequenceEqual([hits[0].Order, loss.Order, hits[^1].Order]) &&
-            restored.Events[loss.Order - 1] == loss,
-            "Keep the actual platform loss between the first and last hit, including after reload.");
+        Check.That(selected.Select(h => h.Order).SequenceEqual([hits[0].Order, driveLoss.Order, loss.Order, hits[^1].Order]) &&
+            restored.Events[driveLoss.Order - 1] == driveLoss && restored.Events[loss.Order - 1] == loss,
+            "Keep the drive and platform losses between the first and last hit, including after reload.");
 
         using var survive = Start("Юг", BattleKind.Elimination);
         survive.Advance(10);

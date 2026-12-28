@@ -68,8 +68,9 @@ internal sealed class JournalIndex
         Remember(e, group, e.Source);
     }
 
-    // A single area hit can destroy several platforms before reaching the last part.
+    // A single area hit can disable several platforms and drives before reaching the last part.
     internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/platform", vehicle);
+    internal void RecordDriveLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/drive", vehicle);
 
     // A relay is the event source, but the feed belongs to the original sender.
     private const string FeedExpiry = "expired/feed";

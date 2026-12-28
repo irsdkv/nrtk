@@ -36,7 +36,7 @@ public partial class Battle
         public string Control => World == null
             ? Operator == null ? "Управление движением неизвестно" : $"Движение · {Operator}"
             : Operator == null ? "Нет связанного актора" : (Local ? "На борту" : "Связь") + $" · {Operator}";
-        public string Task => Destination is { } p ? $"Исходная точка · {PositionText(p)}" : "Точка не задана или неизвестна";
+        public string Task => Destination is { } p ? $"Точка по плану · {PositionText(p)}" : "Точка не задана или неизвестна";
     }
 
     private void ReadDesk()

@@ -266,7 +266,7 @@ public partial class Battle
                 Caption(MapPoint(route), $"Маршрут · {row.Vehicle}{age}", tint);
             }
             if (row.Destination is { } point && point != row.Guidance && ground.Contains(point))
-                DrawTarget(point, $"Исходная точка · {row.Vehicle}");
+                DrawTarget(point, $"Точка по плану · {row.Vehicle}");
         }
         if (view != null)
             foreach (var task in view.Brief.Tasks)
@@ -320,7 +320,7 @@ public partial class Battle
         }
         MapText(42, 290, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
         MapText(42, 317, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
-        MapText(42, 344, "Пунктир ведёт к точке. Залитый круг — принятый маршрут.", 14, Ink);
+        MapText(42, 344, "Пустой круг — план или задача. Залитый — принятый маршрут.", 14, Ink);
         MapText(42, 371, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
         if (view == null)
         {

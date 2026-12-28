@@ -790,10 +790,19 @@ public partial class Battle
         var own = recipient.Feeds.FirstOrDefault(f => f.Source == recipient.Assignment?.Vehicle);
         if (own != null)
         {
-            Line($"Телеметрия / {own.Source}", Teal, true);
+            string title = $"Телеметрия / {own.Source}";
             if (recipient.Self is { } sample && recipient.SelfReceivedUs is { } received)
-                Line($"Снимок получен {At(received)} · замер {At(sample.SampleUs)}", Stale(sample.SampleUs) ? Red : Muted);
-            else if (own.Telemetry) Line("Снимок ещё не получен", Muted);
+            {
+                bool old = Stale(sample.SampleUs);
+                Line($"{title} · Снимок получен {At(received)}" + (old ? " · устарел" : ""), old ? Red : Teal, true);
+                Line($"Замер {At(sample.SampleUs)} · задержка {At(received - sample.SampleUs)}" +
+                    $" · возраст {At(recipient.NowUs - sample.SampleUs)}", Muted);
+            }
+            else
+            {
+                Line(title, Teal, true);
+                if (own.Telemetry) Line("Снимок ещё не получен", Muted);
+            }
             if (!own.Telemetry) Line("Нет доступа к новым снимкам", Red);
         }
 
@@ -802,12 +811,14 @@ public partial class Battle
         foreach (var stream in recipient.Streams)
         {
             var portion = stream.Slice;
-            Line($"Поток / {portion.Source} · №{portion.Sequence} · {Age(portion.SampleUs)} назад",
-                Stale(portion.SampleUs) ? Red : Teal, true);
+            bool old = Stale(portion.SampleUs);
+            Line($"Поток / {portion.Source} · №{portion.Sequence} · {Age(portion.SampleUs)} назад" +
+                (old ? " · устарел" : ""), old ? Red : Teal, true);
             if (!recipient.Feeds.Any(f => f.Source == portion.Source && f.Live))
                 Line("Нет доступа к новым данным потока", Red);
-            Line($"Получено {At(stream.ReceivedUs)} · наблюдений {portion.Observations.Length}", Muted);
-            foreach (var observation in portion.Observations) Line(Report(observation));
+            Line($"Пакет от {At(portion.SampleUs)} · получен {At(stream.ReceivedUs)} · наблюдений {portion.Observations.Length}", Muted);
+            if (portion.Observations.IsEmpty) Line("Объекты могли остаться незамеченными.", Muted);
+            foreach (var observation in portion.Observations) Line(Report(observation, logged: true));
             if (stream.LastContact is { } c && !portion.Observations.Any(o => o.Area == c))
                 Estimate(c, stream.ContactReceivedUs!.Value);
         }

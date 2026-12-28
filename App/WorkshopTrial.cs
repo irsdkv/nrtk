@@ -19,7 +19,7 @@ public partial class Workshop
         dialog.AddChild(content);
         content.AddThemeConstantOverride("separation", 12);
         content.AddChild(sideChoice);
-        var summary = new RichTextLabel { CustomMinimumSize = new(555, 306) };
+        var summary = new RichTextLabel { CustomMinimumSize = new(620, 396) };
         content.AddChild(summary);
         AddChild(dialog);
         var functions = WorkshopAssessment.Inspect(build).Functions;
@@ -31,20 +31,23 @@ public partial class Workshop
                 trial = FieldTrial.Prepare(pass, new(supplied.Format, ReadyBuilds), build, sides[sideChoice.Selected]);
                 var lead = trial.Plan.Actors[0];
                 var helper = trial.Plan.Actors[1];
-                string role = helper.CanDrive ? $"За движение машины «{helper.Vehicle}» отвечает" :
-                    $"За оборудование машины «{helper.Vehicle}» отвечает";
-                string roles = $"На старте «{lead.Actor}» управляет машиной «{lead.Vehicle}». " +
-                    $"К концу минуты она должна быть в зоне с рабочей нагрузкой.\n{role} «{helper.Actor}» (Page Down).";
+                var brief = trial.Brief.Split('\n', 2);
+                string role = helper.CanDrive ? "движение" : "оборудование";
+                string intro = $"«{helper.Vehicle}» · {AssignmentCaption(build)}\n{brief[0]}\n" +
+                    $"На старте «{lead.Actor}» управляет машиной «{lead.Vehicle}».\n" +
+                    $"«{helper.Actor}» (Page Down) — {role} машины «{helper.Vehicle}».\n" +
+                    $"Цель к концу минуты · машина «{lead.Vehicle}» в зоне с рабочей нагрузкой.\n" +
+                    "«К подготовке» откроет план без запуска боя.";
                 if (helper.CanDrive && functions.FirstOrDefault(f => f.Function == FunctionKind.Drive)?.Problem is { } drive)
-                    roles += $" Привод на старте · {drive}.";
+                    intro += $"\nПривод на старте · {drive}.";
                 var sensors = functions.Where(f => f.Function == FunctionKind.Camera).ToArray();
                 if (sensors.All(s => s.Problem != null) && sensors.FirstOrDefault()?.Problem is { } issue)
-                    roles += $" Датчики на старте недоступны · {issue}.";
+                    intro += $"\nДатчики на старте недоступны · {issue}.";
+                string details = brief[1];
                 if (lead.Feeds.Any(f => f.Source == helper.Vehicle && f.Live))
-                    roles += $"\n\n«{lead.Actor}» → «Сообщения». «Снимок получен» — телеметрия машины «{lead.Vehicle}». " +
+                    details += $"\n«{lead.Actor}» → «Сообщения». «Снимок получен» — телеметрия машины «{lead.Vehicle}». " +
                         $"Если появится «Поток / {helper.Vehicle}», проверьте время получения и число наблюдений. Их может быть 0.";
-                summary.Text = $"{roles}\n\n«{helper.Vehicle}» · {AssignmentCaption(build)}\n{trial.Brief}\n\n" +
-                    "Подготовка не запускает бой. Предыдущий план можно вернуть отменой правки.";
+                summary.Text = $"{intro}\n\nПодробности ↓\n{details}\nВернуть прежний план можно отменой правки.";
                 summary.ScrollToLine(0);
             }
             catch (Exception error) when (error is InvalidDataException or ArgumentException)

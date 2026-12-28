@@ -66,10 +66,12 @@ public sealed partial class Episode
         foreach (var u in units)
         {
             limit = Math.Min(limit, u.Path.IntervalUs);
-            limit = u.Mechanics.LimitInterval(limit, u.Pose, u.Power.HasPower, u.Others);
+            limit = u.Mechanics.LimitActuator(limit, u.Pose, u.Power.HasPower, u.Others);
         }
         if (limit < elapsed) return limit;
         limit = Contacts.Limit(units, Terrain, elapsed, obstacles);
+        if (limit < elapsed) return limit;
+        limit = LimitDrops(elapsed);
         if (limit < elapsed) return limit;
         // A held drive can charge faster than the original moving proposal.
         foreach (var u in units)

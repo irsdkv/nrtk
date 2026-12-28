@@ -205,7 +205,7 @@ public sealed partial class Episode : IDisposable
             next = Math.Min(next, u.Payload.NextUs);
             if (!u.Present) continue;
             u.Power = u.Allocate();
-            u.Others = u.Mechanics.Capture().Active == null ? [] : OtherBodies(u);
+            u.Others = u.Mechanics.RequiresStop ? OtherBodies(u) : [];
         }
         long elapsed = terminals.LimitInterval(Math.Min(next - NowUs, MaxStepUs));
 
@@ -236,7 +236,7 @@ public sealed partial class Episode : IDisposable
         {
             var before = u.Equipment.Sources;
             u.Power.Consume(elapsed, u.Watts);
-            if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others, u.Path.End == u.Position) is { } detail)
+            if (u.Mechanics.AdvanceActuator(elapsed, u.Pose, u.Power.HasPower, u.Others, u.Path.End == u.Position) is { } detail)
                 journal.Add(NowUs, "mechanics", u.Vehicle, detail);
             u.Position = u.Path.End;
             u.Velocity = u.Path.After;
@@ -245,6 +245,7 @@ public sealed partial class Episode : IDisposable
                     journal.Add(NowUs, "depleted", u.Vehicle,
                         start.FuelMl > 0 ? $"Генератор {start.Id} остался без топлива" : $"Батарея {start.Id} разряжена");
         }
+        SettleDrops();
         terminals.Advance(elapsed, NowUs);
         transport.Advance(NowUs, delivery.Completed, ReceptionChance);
         foreach (var u in units)

@@ -278,7 +278,7 @@ public partial class Battle
                 MechanicalAction.Place => $"Установка   ·   {name}   ·   трос до {active.Target:0.###} м\n",
                 MechanicalAction.Release when design.OnBoard(active.PartId) =>
                     $"Выгрузка   ·   {name}   ·   до {active.Target:0.###} м\n",
-                MechanicalAction.Release => $"Падение   ·   {name}   ·   до Z {active.Target:0.###} м\n",
+                MechanicalAction.Release => $"Падение   ·   {name}   ·   Z {design.PoseOf(active.PartId).Z:0.###} м   ·   {info.Mechanics.FallSpeedMps:0.##} м/с\n",
                 _ => $"{name}   ·   цель {active.Target:0.###} {units}\n"
             };
         }

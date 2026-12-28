@@ -16,7 +16,7 @@ internal sealed partial class BattleUnit
 internal static partial class Contacts
 {
     internal sealed record Hit(Part Part, Touch Key, BattleUnit? Other, Point Point, double Time,
-        bool Pressing = true);
+        bool Pressing = true, Drop? Load = null);
 
     public static void Validate(BattleUnit u)
     {
@@ -30,18 +30,22 @@ internal static partial class Contacts
 
     public static Trajectory Fall(BattleUnit u, long us, double extraLoadKg = 0)
     {
-        const double g = 9.81;
         var drive = u.Build.Drive;
         double load = u.Design.CapacityKg > 0 ? (u.Design.LoadKg + extraLoadKg) / u.Design.CapacityKg : 0;
         double cap = drive.FreeFallMps + load * ((drive.FullFreeFallMps ?? drive.FreeFallMps) - drive.FreeFallMps);
         var v = u.Velocity with { Z = Math.Min(0, u.Velocity.Z), Yaw = 0 };
+        return FreeFall(u.Position, v, us, cap);
+    }
+
+    internal static Trajectory FreeFall(Transform3 p, Transform3 v, long us, double cap)
+    {
+        const double g = 9.81;
         double accelerate = Math.Max(0, (cap + v.Z) / g);
         if (accelerate > 0 && accelerate < us / 1e6)
             us = Math.Max(1, (long)Math.Ceiling(accelerate * 1e6));
         double seconds = us / 1e6, t = Math.Min(seconds, accelerate);
         double down = Math.Max(-v.Z, Math.Min(cap, -v.Z + g * t));
         double height = -v.Z * t + g * t * t / 2 + down * (seconds - t);
-        var p = u.Position;
         return new(p, new(p.X + v.X * seconds, p.Y + v.Y * seconds, p.Z - height, p.Yaw),
             v, v with { Z = -down }, us);
     }
@@ -102,6 +106,10 @@ internal static partial class Contacts
         return right;
     }
 
+    internal static bool RestsOn(Obstacle body, Obstacle other, Terrain terrain) =>
+        Math.Abs(body.Bottom(terrain) - other.Bottom(terrain) - other.Height) <= Precision &&
+        body.Center.DistanceTo(other.Center) < body.Radius + other.Radius - Precision;
+
     public static bool Supported(BattleUnit u, BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
     {
         if (OnGround(u, terrain, departing: true)) return true;
@@ -116,11 +124,8 @@ internal static partial class Contacts
                 if (other == null || other == u || other.Launch.Mount?.Carrier == u.Vehicle ||
                     !other.Design.Parts.Any(p => p.Id == touch.OtherPart) || !AttachedPart(other, touch.OtherPart)) continue;
                 if (RestsOn(Obstacle.From(u.World(touch.Part), u.Design.Get(touch.Part).Profile),
-                    Obstacle.From(other.World(touch.OtherPart), other.Design.Get(touch.OtherPart).Profile))) return true;
+                    Obstacle.From(other.World(touch.OtherPart), other.Design.Get(touch.OtherPart).Profile), terrain)) return true;
             }
-        bool RestsOn(Obstacle body, Obstacle other) =>
-            Math.Abs(body.Bottom(terrain) - other.Bottom(terrain) - other.Height) <= Precision &&
-            body.Center.DistanceTo(other.Center) < body.Radius + other.Radius - Precision;
         foreach (var part in u.Design.Parts)
         {
             if (!AttachedPart(u, part.Id)) continue;
@@ -128,13 +133,13 @@ internal static partial class Contacts
             if (part != GroundMotion.Support(u.Design, part.Id) && body.Center != u.Pose.Position &&
                 Math.Abs(body.Bottom(terrain) - terrain.HeightAt(body.Center)) <= Precision)
                 return true;
-            if (terrain.Obstacles.Any(o => RestsOn(body, o)) || obstacles.Any(o => RestsOn(body, o))) return true;
+            if (terrain.Obstacles.Any(o => RestsOn(body, o, terrain)) || obstacles.Any(o => RestsOn(body, o, terrain))) return true;
             foreach (var other in units)
             {
                 if (other == u || other.Launch.Mount?.Carrier == u.Vehicle) continue;
                 foreach (var candidate in other.Design.Parts)
                     if (AttachedPart(other, candidate.Id) &&
-                        RestsOn(body, Obstacle.From(other.World(candidate.Id), candidate.Profile))) return true;
+                        RestsOn(body, Obstacle.From(other.World(candidate.Id), candidate.Profile), terrain)) return true;
             }
         }
         return false;
@@ -185,18 +190,19 @@ internal static partial class Contacts
     private static string Assembly(BattleUnit u) => u.Launch.Mount?.Carrier ?? u.Vehicle;
     private static bool Attached(BattleUnit a, BattleUnit b) => Assembly(a) == Assembly(b);
 
+    // The rigid hitch stops the full assembly together. Count towed parts
+    // once for inertia, separately from the payload used for drive limits.
+    private static double Mass(BattleUnit body, BattleUnit[] units) => units.Where(c => Attached(body, c)).Sum(c =>
+        c.Mass + c.Design.Parts.Where(p => c.Design.Towed(p.Id)).Sum(p => p.Profile.MassKg));
+
     private static double Severity(BattleUnit u, Hit hit, BattleUnit[] units, Terrain terrain)
     {
-        // The rigid hitch stops the full assembly together. Count towed parts
-        // once for inertia, separately from the payload used for drive limits.
-        double Mass(BattleUnit body) => units.Where(c => Attached(body, c)).Sum(c =>
-            c.Mass + c.Design.Parts.Where(p => c.Design.Towed(p.Id)).Sum(p => p.Profile.MassKg));
         var v = AtPoint(u, hit.Part.Id, hit.Point, terrain);
-        double kg = Mass(u);
+        double kg = Mass(u, units);
         if (hit.Other is { } other)
         {
             v = Minus(v, AtPoint(other, hit.Key.OtherPart!, hit.Point, terrain));
-            double second = Mass(other);
+            double second = Mass(other, units);
             if (!Attached(u, other)) kg = kg * second / (kg + second);
         }
         return kg * (v.X * v.X + v.Y * v.Y + v.Z * v.Z);
@@ -251,7 +257,10 @@ internal static partial class Contacts
             bool blocked = attachedHit || u.Hits.Count > 0 && !landed;
             if (blocked)
             {
-                foreach (var receiver in u.Hits.Where(h => !held.Contains(h.Key)).GroupBy(h => h.Part))
+                var fresh = u.Hits.Where(h => !held.Contains(h.Key));
+                foreach (var hit in fresh.Where(h => h.Load != null))
+                    DamageLoad(hit.Other!, hit.Load!, units, terrain, journal, nowUs);
+                foreach (var receiver in fresh.Where(h => h.Load == null).GroupBy(h => h.Part))
                 {
                     var profile = receiver.Key.Profile.Resistance.Contact;
                     double damage = receiver.GroupBy(h => h.Other == null ? null : Assembly(h.Other))

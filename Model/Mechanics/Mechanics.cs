@@ -1,14 +1,17 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public enum MechanicalAction { Move, Release, Place, Cancel }
 public sealed record MechanicalCommand(string PartId, MechanicalAction Action, double Target = 0);
-public sealed record MechanicalState(MechanicalCommand? Active, double FallSpeedMps);
+public sealed record MechanicalState(MechanicalCommand? Active, double FallSpeedMps,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, double>? AboveGround = null);
 
 // A slide carries the load to its stop before release. Once detached the
 // same load falls independently, without a powered actuator or carrier lock.
-public sealed class Mechanics
+public sealed partial class Mechanics
 {
-    private const double Gravity = 9.81, FallLimitMps = 15;
+    internal const double FallLimitMps = 15;
     private readonly AssemblyRuntime assembly;
     private readonly Terrain terrain;
     private AssemblyDesign Design => assembly.Design;
@@ -43,7 +46,7 @@ public sealed class Mechanics
     public Transform3 World(Pose carrier, string id) => Design.OnBoard(id) || Design.Towed(id)
         ? GroundMotion.World(carrier, terrain, Design, id, SupportZ?.Invoke()) : Design.PoseOf(id);
 
-    private Obstacle LooseBody(Part part) => Obstacle.From(Design.PoseOf(part.Id), part.Profile);
+    internal Obstacle LooseBody(Part part) => Obstacle.From(Design.PoseOf(part.Id), part.Profile);
 
     // Mounted parts of one loose assembly can share a volume. A cable alone
     // does not make two separate roots a single assembly.
@@ -125,9 +128,22 @@ public sealed class Mechanics
             }
             else
             {
-                if (Sweep(part, carrier, others, -clearance, release: true) < 1)
-                    return "Путь освобождаемого груза перекрыт.";
-                if (clearance > 1e-9) active = command with { Target = world.Z - clearance };
+                // Only the separation pose has to be clear. A receiver below
+                // may arrive or leave after separation.
+                var moving = Subtree(part.Id).ToArray();
+                var fixedBodies = Design.Parts.Except(moving).Select(p => Body(carrier, p)).Concat(others).ToArray();
+                bool supported = false;
+                foreach (var child in moving)
+                {
+                    var body = Body(carrier, child);
+                    if (!terrain.CanStand(body, fixedBodies)) return "Освобождаемый груз пересекает препятствие.";
+                    supported |= fixedBodies.Concat(terrain.Obstacles).Any(o => Contacts.RestsOn(body, o, terrain));
+                }
+                if (clearance > 1e-9)
+                {
+                    if (supported) aboveGround[part.Id] = 0;
+                    else active = command with { Target = world.Z - clearance };
+                }
             }
             if (command.Action == MechanicalAction.Release || clearance <= 1e-9)
             {
@@ -188,7 +204,7 @@ public sealed class Mechanics
         Parts = Design.Parts.Select(p => p.Id == updated.Id ? updated : p).ToArray()
     };
 
-    private IEnumerable<Part> Subtree(string id)
+    internal IEnumerable<Part> Subtree(string id)
     {
         yield return Design.Get(id);
         foreach (var child in Design.Parts.Where(p => p.Parent == id))
@@ -200,11 +216,11 @@ public sealed class Mechanics
 
     // Only the outgoing mounts move. Test each swept volume against the fixed
     // assembly as well as the terrain and other machines.
-    private double Sweep(Part part, Pose carrier, IReadOnlyList<Obstacle> others, double delta, bool release = false)
+    private double Sweep(Part part, Pose carrier, IReadOnlyList<Obstacle> others, double delta)
     {
-        var moving = Subtree(part.Id).Skip(release ? 0 : 1).ToArray();
+        var moving = Subtree(part.Id).Skip(1).ToArray();
         var stationary = Design.Parts.Except(moving).Select(p => Body(carrier, p)).ToArray();
-        var axis = release ? JointAxis.Lift : part.Profile.Joint!.Axis;
+        var axis = part.Profile.Joint!.Axis;
         double turn = axis == JointAxis.Yaw ? delta : 0;
         double lift = axis == JointAxis.Lift ? delta : axis == JointAxis.Winch ? -delta : 0;
         var pivot = World(carrier, part.Id);
@@ -215,7 +231,7 @@ public sealed class Mechanics
             if (lift < 0 && Clearance(body) + lift < -1e-9)
                 fraction = Math.Min(fraction, Math.Max(0, Clearance(body) / -lift));
             // Adjacent assembled parts can share a mounting volume.
-            var blockers = stationary.Where(o => release || !o.Overlaps(body, terrain)).Concat(others).ToArray();
+            var blockers = stationary.Where(o => !o.Overlaps(body, terrain)).Concat(others).ToArray();
             if (axis == JointAxis.Slide)
             {
                 var (sin, cos) = Math.SinCos(pivot.Yaw);
@@ -227,50 +243,28 @@ public sealed class Mechanics
         return fraction;
     }
 
-    private readonly record struct Step(Part Part, double Position, double Speed, long Us, bool Finished, bool Blocked);
+    private readonly record struct Step(Part Part, double Position, long Us, bool Finished, bool Blocked);
 
     private Step? Propose(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others)
     {
-        if (active == null) return null;
-        bool falling = Falling(active);
-        var part = falling ? Design.Get(active.PartId) : Actuator(active)!;
-        if (!falling && (!Controlled(part) || !hasPower(part.Id))) return null;
+        if (!RequiresStop) return null;
+        var part = Actuator(active!)!;
+        if (!Controlled(part) || !hasPower(part.Id)) return null;
 
-        double start = falling ? part.Local.Z : part.Offset;
-        double delta = active.Target - start;
-        double fraction = Sweep(part, carrier, others, delta, falling);
-        double distance = Math.Abs(delta) * fraction;
-        double seconds = intervalUs / 1e6;
-        double travel, speed = 0, duration;
-        if (falling)
-        {
-            double ramp = (FallLimitMps - fallSpeed) / Gravity;
-            double rampDistance = (FallLimitMps + fallSpeed) * ramp / 2;
-            duration = distance <= rampDistance
-                ? (Math.Sqrt(fallSpeed * fallSpeed + 2 * Gravity * distance) - fallSpeed) / Gravity
-                : ramp + (distance - rampDistance) / FallLimitMps;
-            double accelerated = Math.Min(ramp, seconds);
-            speed = Math.Min(FallLimitMps, fallSpeed + Gravity * accelerated);
-            travel = (speed + fallSpeed) * accelerated / 2 + speed * (seconds - accelerated);
-        }
-        else
-        {
-            double rate = part.Profile.Joint!.Rate;
-            duration = distance / rate;
-            travel = rate * seconds;
-        }
-
-        double eventUs = Math.Max(1, Math.Ceiling(duration * 1e6 - 0.0001));
+        double delta = active!.Target - part.Offset;
+        double fraction = Sweep(part, carrier, others, delta);
+        double rate = part.Profile.Joint!.Rate;
+        double eventUs = Math.Max(1, Math.Ceiling(Math.Abs(delta) * fraction / rate * 1e6 - .0001));
         if (eventUs > intervalUs)
-            return new(part, start + Math.CopySign(travel, delta), speed, intervalUs, false, false);
-        return new(part, fraction == 1 ? active.Target : start + fraction * delta, 0, (long)eventUs, true, fraction < 1);
+            return new(part, part.Offset + Math.CopySign(rate * intervalUs / 1e6, delta), intervalUs, false, false);
+        return new(part, fraction == 1 ? active.Target : part.Offset + fraction * delta, (long)eventUs, true, fraction < 1);
     }
 
-    public long LimitInterval(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others) =>
+    internal long LimitActuator(long intervalUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others) =>
         Propose(intervalUs, carrier, hasPower, others)?.Us ?? intervalUs;
 
-    public string? Advance(long elapsedUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others,
-        bool stationary = true)
+    internal string? AdvanceActuator(long elapsedUs, Pose carrier, Func<string, bool> hasPower, IReadOnlyList<Obstacle> others,
+        bool stationary)
     {
         if (!stationary && RequiresStop)
         {
@@ -279,18 +273,13 @@ public sealed class Mechanics
         }
         if (Propose(elapsedUs, carrier, hasPower, others) is not { } step) return null;
         var command = active!;
-        bool falling = Falling(command);
-        var updated = falling
-            ? step.Part with { Local = step.Part.Local with { Z = step.Position } }
-            : step.Part with { Offset = step.Position };
-        assembly.Design = Replace(updated);
-        fallSpeed = step.Speed;
+        assembly.Design = Replace(step.Part with { Offset = step.Position });
         if (!step.Finished) return null;
 
         active = null;
         if (step.Blocked) return $"Движение части {command.PartId} остановлено препятствием.";
-        // Recheck the actual release pose and swept descent against current geometry.
-        if (command.Action == MechanicalAction.Release && !falling)
+        // Recheck the actual release pose against current geometry.
+        if (command.Action == MechanicalAction.Release)
             return Request(command, carrier, true, others) ?? $"Часть {command.PartId} отделена.";
         if (command.Action == MechanicalAction.Place)
             assembly.Design = Design.Move(command.PartId, null, null, World(carrier, command.PartId));
@@ -299,7 +288,7 @@ public sealed class Mechanics
             : $"Часть {command.PartId} на опоре.";
     }
 
-    public MechanicalState Capture() => new(active, fallSpeed);
+    public MechanicalState Capture() => new(active, fallSpeed, aboveGround.Count == 0 ? null : new(aboveGround));
 
     public void Restore(MechanicalState state)
     {
@@ -325,6 +314,15 @@ public sealed class Mechanics
                 try { ValidateTravel(Actuator(command)!, command.Target); }
                 catch (ArgumentException ex) { throw new InvalidDataException(ex.Message, ex); }
             }
+        }
+        aboveGround.Clear();
+        foreach (var (id, speed) in state.AboveGround ?? [])
+        {
+            var part = Design.Get(id);
+            if (part.Parent != null || part == Design.Root || state.Active?.PartId == id ||
+                !double.IsFinite(speed) || speed < 0 || speed > FallLimitMps)
+                throw new InvalidDataException("Неверное состояние груза над опорой.");
+            aboveGround.Add(id, speed);
         }
         active = state.Active;
         fallSpeed = state.FallSpeedMps;

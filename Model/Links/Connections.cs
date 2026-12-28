@@ -279,13 +279,20 @@ public sealed partial class Episode
     public ImmutableArray<RemoteStatus> Nodes(string vehicle) => terminals.Inspect(vehicle);
     public IEnumerable<BoardRevision> Publications(string side) => board.Publications(side);
 
+    // Programs already account for their reply. Only direct actor submissions enter here.
+    private void SettleManualAction(string actor, bool submitted)
+    {
+        if (submitted) staff.Attend(actor, action: true);
+        AdvanceLinks(startQueued: true);
+    }
+
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
     {
         EnsureBoundary();
         if (!actors.TryGetValue(sender, out var source) || !Ready(source)) return null;
         if (forwarded != null && !View(sender).Knows(forwarded)) return null;
         long? id = delivery.SendMail(sender, address, text, forwarded, confirm);
-        AdvanceLinks(startQueued: true);
+        SettleManualAction(sender, id != null);
         return id == null ? null : Message.Number(id.Value);
     }
 
@@ -294,7 +301,7 @@ public sealed partial class Episode
         EnsureBoundary();
         if (!actors.TryGetValue(actor, out var source) || !Ready(source)) return false;
         bool accepted = board.Edit(actor, edit, NowUs);
-        AdvanceLinks(startQueued: true);
+        SettleManualAction(actor, accepted);
         return accepted;
     }
 
@@ -303,7 +310,7 @@ public sealed partial class Episode
         EnsureBoundary();
         if (!actors.TryGetValue(actor, out var source) || !Ready(source)) return false;
         bool accepted = board.Read(actor, scope);
-        AdvanceLinks(startQueued: true);
+        SettleManualAction(actor, accepted);
         return accepted;
     }
 }

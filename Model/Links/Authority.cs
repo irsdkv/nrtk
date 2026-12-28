@@ -103,7 +103,7 @@ public sealed partial class Episode
             f.Actor == actor)) return null;
         var command = Issue(profile, view, new(FunctionKind.Controller, default) { Remote = order }, profile.Vehicle);
         var id = SendCommand(Unit(profile.Vehicle), command);
-        AdvanceLinks(startQueued: true);
+        SettleManualAction(actor, id != null);
         return id == null ? null : Message.Number(id.Value);
     }
 }

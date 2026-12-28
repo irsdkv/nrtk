@@ -70,6 +70,8 @@ static class PeopleChecks
             copy.Snapshot() == mail.Snapshot(),
             "An actual reply and receipt start bounded work once, including across a save with both windows open.");
 
+        ManualStock(Scenario.Read<Scenario>(Read("service.json")), Start);
+
         var at = s.Vehicles[0].Start.Position;
         var hazard = new FieldSite("опасность", SiteKind.Tripwire, new(at, .5, 1), new(1000, 0));
         using var risk = Start(profile with
@@ -85,5 +87,38 @@ static class PeopleChecks
             risk.Events.Count(x => x.Kind == "person-lost") == 1 && risk.Snapshot() == recovered.Snapshot() &&
             risk.EventsFor(a.Actor).All(x => x.Kind != "decision"),
             "Loss follows the occupied unit alone, survives rest boundaries and ends the actor's work.");
+    }
+
+    private static void ManualStock(Scenario setup, Func<Scenario, Episode> start)
+    {
+        const string actor = "Снабженец С", scope = "Мастерская";
+        var order = new StockOrder("Смена", "Склад С", "Камера С", "Пост С");
+        static PersonState Supplier(Episode e) => e.People.Single(p => p.Id == actor);
+
+        using var run = start(setup with { PlayerSide = "Север" });
+        run.Paused = true;
+        Check.That(run.RequestStock(actor, order) == null && run.RequestStock(actor, order) == null &&
+            run.Inventory.Requests.Length == 1, "A repeated click submits the same order.");
+        run.Advance(3);
+        Check.That(Supplier(run) is { Duty: Duty.Working, OffMapWorkUs: 0, EffortUs: 0 },
+            "A paused submission begins attention but cannot advance the labor clock.");
+        using var copy = Episode.Resume(run.Snapshot());
+        foreach (var e in new[] { run, copy })
+        {
+            e.Paused = false;
+            e.Advance(5);
+            Check.That(e.ReadStock(actor, order.Warehouse, scope) == null, "Explicitly request a warehouse report.");
+            e.Advance(9);
+        }
+        Check.That(run.Snapshot() == copy.Snapshot() && run.Inventory.Requests.Single().Stage == StockStage.Arrived &&
+            Supplier(run) is { WaitUs: 10_000_000, OffMapWorkUs: 4_000_000, EffortUs: 3_000_000, Fatigue: > 0 },
+            "An order and a later query cost two action windows. Overlap and reports add no extra work.");
+
+        using var scheduled = start(setup with { Deliveries = [new(0, actor, order)] });
+        scheduled.Advance(14);
+        Check.That(scheduled.View(actor).Stock.Requests.Single().Stage == StockStage.Arrived &&
+            scheduled.ReadStock(actor, order.Warehouse, "Чужой") != null &&
+            Supplier(scheduled) is { Duty: Duty.Waiting, WaitUs: 14_000_000, EffortUs: 0 },
+            "Scheduled orders, viewing the ledger and a denied query cannot occupy the issuer.");
     }
 }

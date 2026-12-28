@@ -85,7 +85,7 @@ public sealed partial class Episode
             return "Нет известного разрешения на работу со складом";
         LogEdit(actor, PlayerSide == null ? TextAuthor.Researcher : TextAuthor.Player, $"Склад · {warehouse} · {id}");
         var problem = SubmitStock(actor, warehouse, id, body);
-        if (problem == null) AdvanceLinks(true);
+        if (problem == null) SettleManualAction(actor, submitted: true);
         return problem;
     }
 

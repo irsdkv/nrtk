@@ -14,10 +14,11 @@ public partial class Battle
         return $"{item.Spare!.Serial} · {state}\n{item.Warehouse} · данные на {At(balance.ObservedUs)}";
     }
 
-    private static string RecipientLabel(StockDestination d, StockDestination[] choices)
+    private static string RecipientLabel(StockDestination d, IEnumerable<StockDestination> choices)
     {
         if (d.RepairSlot == null) return d.Label;
-        bool ambiguous = choices.Any(c => c.Recipient == d.Recipient && c.RepairSlot == d.RepairSlot && c.WorkId != d.WorkId);
+        bool ambiguous = choices.Any(c => c.Item == d.Item && c.Recipient == d.Recipient &&
+            c.RepairSlot == d.RepairSlot && c.WorkId != d.WorkId);
         return ambiguous ? $"{d.WorkId} · {d.Recipient}" : $"{d.Recipient} · {d.Service}";
     }
 
@@ -90,6 +91,7 @@ public partial class Battle
         var send = SheetButton("Отправить заявку", 24, 499, 418);
         var status = CaptionAt("", 24, 544, 418, 82, Teal, 16);
         status.Name = "StockStatus";
+        status.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var last = CaptionAt("", 24, 629, 418, 112, Muted);
         last.Name = "StockLast";
 
@@ -202,6 +204,16 @@ public partial class Battle
         StockBalance? RepairTarget(StockDestination? d) =>
             d?.RepairSlot is { } slot ? goods.FirstOrDefault(b => b.Item.Id == slot) : null;
 
+        string BrokenSpare(string item)
+        {
+            const string warning = "Деталь сломана. Новая замена не начнётся.\n";
+            if (ledger.Destinations.FirstOrDefault(d => d.RepairSlot == item) is { } fix)
+                return warning + $"Для ремонта выберите «{fix.Item}» → «{RecipientLabel(fix, ledger.Destinations)}».";
+            return warning + (read.Visible
+                ? "Нет сведений о ремонте на складе. Нажмите «Запросить учёт»."
+                : "В подготовке нового боя задайте ремонт в разделе «Запасы и снабжение» → «Работы».");
+        }
+
         void Dispatch()
         {
             var balance = SelectedBalance();
@@ -224,9 +236,7 @@ public partial class Battle
                 : target?.RepairSlot != null && spare == null ? "Запросите учёт детали для ремонта."
                 : spare != null ? SpareStatus(ledger, spare) +
                     (spare.Free == 1 ? "\nПри заказе ремонта деталь уйдёт в резерв." : "")
-                : broken && ledger.Destinations.FirstOrDefault(d => d.RepairSlot == balance.Item.Id) is { } fix
-                    ? $"Деталь сломана. Замена остановится. Выберите «{fix.Item}» → «{fix.Service}»."
-                : broken ? "Деталь сломана. Замена остановится. Запросите учёт. Если ремонта нет, задайте его в «Снабжение → Работы»."
+                : broken ? BrokenSpare(balance.Item.Id)
                 : "Повтор с тем же номером не создаёт новую поставку.";
             status.TooltipText = status.Text;
             status.AddThemeColorOverride("font_color", broken ? Red : Muted);

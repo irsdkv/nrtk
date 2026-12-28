@@ -59,6 +59,13 @@ public sealed partial record Catalog
 
         static (double, int, double, double?) Radio(SignatureProfile s) => (s.Radio, s.Band, s.Resistance, s.RangeM);
 
+        static DriveProfile Drive(DriveProfile d) => d with
+        {
+            FullSpeedMps = d.FullSpeedMps ?? d.SpeedMps,
+            FullJoulesPerMeter = d.FullJoulesPerMeter ?? d.JoulesPerMeter,
+            FullFreeFallMps = d.FullFreeFallMps ?? d.FreeFallMps
+        };
+
         // A generic module may provide several functions on the same physical part.
         return x.Functions.All(function => function switch
         {
@@ -67,7 +74,7 @@ public sealed partial record Catalog
             FunctionKind.Payload => Loads(a.Build, a.Part).SequenceEqual(Loads(b.Build, b.Part)),
             FunctionKind.Radio => a.Build.Radio == b.Build.Radio && Radio(a.Build.Signature) == Radio(b.Build.Signature) &&
                 a.Build.Assembly.TransmitWatts == b.Build.Assembly.TransmitWatts,
-            FunctionKind.Drive => a.Build.Drive == b.Build.Drive && a.Build.Flight == b.Build.Flight,
+            FunctionKind.Drive => Drive(a.Build.Drive) == Drive(b.Build.Drive) && a.Build.Flight == b.Build.Flight,
             FunctionKind.Controller => a.Build.ComputeSlots == b.Build.ComputeSlots &&
                 a.Build.Navigation == b.Build.Navigation &&
                 a.Build.Camera.NavigationErrorMeters == b.Build.Camera.NavigationErrorMeters,

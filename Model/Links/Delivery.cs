@@ -328,7 +328,27 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             received[m.Id] = previous == null ? [receipt] : [.. previous, receipt];
         }
         latestStock.Clear();
-        foreach (var (actor, id) in state.LatestStock ?? [])
+        if (state.LatestStock == null)
+        {
+            // Earlier saves can prove the latest stock request only back to the first gap.
+            // An absent message could be a failed send that superseded the earlier one.
+            foreach (string actor in actors.Keys)
+            {
+                int slot = slots[actor];
+                long id = ((long)slot << 32) | sequences[slot];
+                while ((received.GetValueOrDefault(id)?[0].Message ?? waiting.GetValueOrDefault(id)?.Message) is { } m)
+                {
+                    if (m.Body.Stock != null || m.Body.StockQuery != null)
+                    {
+                        latestStock.Add(actor, id);
+                        break;
+                    }
+                    id--;
+                }
+            }
+            return;
+        }
+        foreach (var (actor, id) in state.LatestStock)
         {
             if (!actors.ContainsKey(actor) || !ValidId(actor, id))
                 throw new InvalidDataException("Повреждён номер последнего обращения на склад.");
@@ -337,9 +357,6 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         foreach (var m in state.Waiting.Select(p => p.Message).Concat(state.Received.Select(r => r.Message)))
         {
             bool stock = m.Body.Stock != null || m.Body.StockQuery != null;
-            // Earlier saves lack this association. An unrecorded later send may have failed.
-            if (state.LatestStock == null && stock && Message.Number(m.Id) == sequences[slots[m.Sender]])
-                latestStock[m.Sender] = m.Id;
             if (latestStock.TryGetValue(m.Sender, out long last) && (stock ? last < m.Id : last == m.Id))
                 throw new InvalidDataException("Последнее обращение на склад не соответствует сообщениям.");
         }

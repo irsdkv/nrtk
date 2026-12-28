@@ -349,6 +349,26 @@ public partial class Battle
             info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
             return;
         }
+        bool conditional = Controls(FunctionKind.Payload) && sample.Devices.Any(d => d.Use != null);
+        if (conditional)
+            foreach (var device in sample.Devices)
+            {
+                if (device.Use is not { } use) continue;
+                string name = $"{device.Part} / {device.Load}";
+                if (use.Mode == DeliveryMode.Drop)
+                {
+                    Example($"Сбрось {name}");
+                    info.AddText("Остановитесь на опоре или зависните. Груз срабатывает при приземлении. Пополнение со склада недоступно.\n");
+                }
+                else
+                {
+                    Example($"Примени {name} / 10 20 1");
+                    info.AddText($"Замените 10 20 1 на X, Y и высоту Z в метрах. При приёме команды и после подготовки точка должна быть в пределах {use.ReachM} м от устройства. Машина выйдет из строя без возможности ремонта.\n");
+                }
+                info.AddText($"Зарядов {device.Charges} · подготовка {At(use.DelayUs)} · расход {use.ShotUj / 1e6:0.######} Дж\n");
+                if (device.Problem != null) info.AddText(device.Problem + "\n");
+                else if (device.BusyUntilUs > actor.NowUs) info.AddText($"Занято до {At(device.BusyUntilUs)}\n");
+            }
         bool work = Controls(FunctionKind.Payload) && sample.Devices.Any(d => d.WorkReachM > 0);
         if (work)
         {
@@ -377,8 +397,8 @@ public partial class Battle
                 if (part.Releasable) Example($"Освободи {part.Part}");
                 if (part.Active != null) Example($"Отмени операцию {part.Part}");
             }
-        if (work || Controls(FunctionKind.Camera) || Controls(FunctionKind.Mechanics))
-            info.AddText("На работу инструмента, переключение датчика или операцию механизма программа отправляет " +
+        if (work || conditional || Controls(FunctionKind.Camera) || Controls(FunctionKind.Mechanics))
+            info.AddText("Для отдельных операций с нагрузкой, датчиком или механизмом программа отправляет " +
                 "не более одного запроса на редакцию указания. " +
                 "Приём команды не означает завершения. Проверьте следующий снимок.\n");
     }

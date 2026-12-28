@@ -101,6 +101,24 @@ internal sealed class ReferenceIntent
                         HasRoute = true;
                         followReport = false;
                     }
+                    else if ((After("Сбрось ") ?? After("Примени ")) is { } instruction)
+                    {
+                        bool drop = phrase.StartsWith("Сбрось", StringComparison.OrdinalIgnoreCase);
+                        string[] fields = instruction.Split(" / ", StringSplitOptions.TrimEntries);
+                        int names = fields.Length - (drop ? 0 : 1);
+                        var request = new Request(FunctionKind.Payload, default);
+                        if (!drop && fields[^1].Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var ex, var ey, var ez] &&
+                            Number(ex, out double tx) && Number(ey, out double ty) && Number(ez, out double tz))
+                            request = request with { Target = new(tx, ty), TargetZ = tz };
+                        if (names is < 1 or > 2 || fields.Any(string.IsNullOrEmpty) || !drop && request.TargetZ == null)
+                        {
+                            Wait = true;
+                            break;
+                        }
+                        Work = null;
+                        Device = request with { Part = fields[0], Load = names == 2 ? fields[1] : null };
+                        Order = (slot, revision);
+                    }
                     else if (After("Работай ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is
                         [var east, var north, var height] && Number(east, out double px) &&
                         Number(north, out double py) && Number(height, out double pz))

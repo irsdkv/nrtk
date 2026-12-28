@@ -21,7 +21,51 @@ static class PayloadDropChecks
         Episode Start(int charges = 1) => Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])),
             Scenario.Write(scenario with { Vehicles = [scenario.Vehicles[0] with { Charges = charges }, scenario.Vehicles[1]] }));
 
+        const string order = "Сбрось payload / Метка";
+        var operatorProfile = actor with { FieldTarget = null, Directive = new(order) };
+        Episode Directed(ActorProfile profile) => Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])),
+            Scenario.Write(scenario with { Actors = [profile, other] }));
+        using var directed = Directed(operatorProfile);
+        directed.Advance(1);
+        using var resumedOrder = Episode.Resume(directed.Snapshot());
+        directed.RunToEnd();
+        resumedOrder.RunToEnd();
+        Check.That(directed.EventsFor(actor.Actor).Single(e => e.Request != null).Request is
+            { Part: "payload", Load: "Метка", TargetZ: null } && directed.Machines[0].Charges == 1 &&
+            directed.Events.Count(e => e.Kind == "drop.release") == 1 && resumedOrder.Snapshot() == directed.Snapshot(),
+            "One revision operates one selected physical load, including after a resume.");
+        foreach (var rejected in new[] { operatorProfile with { CanUsePayload = false },
+            operatorProfile with { Directive = new("Сбрось payload / Другая") },
+            operatorProfile with { Directive = new("Примени payload / Метка / 40 80 1") },
+            operatorProfile with { Directive = new("Освободи first") } })
+        {
+            using var denied = Directed(rejected);
+            denied.RunToEnd();
+            Check.That(denied.EventsFor(actor.Actor).All(e => e.Request == null) && denied.Machines[0].Charges == 2,
+                "No fallback to another load, mode or authority.");
+        }
+        using var driving = Directed(operatorProfile with { CanDrive = true, Directive = new("К точке 80 80") });
+        driving.Advance(2);
+        driving.SetDirective(actor.Actor, new(order));
+        driving.Advance(2);
+        Check.That(driving.Machines[0].Pose.Position.X > 40 && driving.Machines[0].Charges == 2 &&
+            driving.EventsFor(actor.Actor).All(e => e.Request?.Function != FunctionKind.Payload),
+            "The operator waits for a stationary carrier.");
+
         var machine = new BattleUnit(actor.Side, scenario.Vehicles[0], carrier, new Terrain(pass.Map));
+        var drop = machine.Devices(machine.Allocate(), FunctionKind.Payload).Single();
+        var sample = new Telemetry(id, 1, 0, scenario.Vehicles[0].Start, 100, 2, false, true, true, null) { Devices = [drop] };
+        var view = new ActorView(actor.Actor, 0, sample, 0, new(id, 0, new(80, 80), 0), 0);
+        var direct = new DeviceStatus("ordinary", FunctionKind.Payload, "Свет", 1, 0, null);
+        var request = new Request(FunctionKind.Payload, default) { Part = drop.Part };
+        Check.That(drop.Use is { Mode: DeliveryMode.Drop, DelayUs: 1_000_000 } use && use.ShotUj == carrier.Assembly.ShotUj &&
+            Operators.Decide(operatorProfile, view).Request == null &&
+            Operators.Decide(operatorProfile, view with { Self = sample with { Devices = [drop, direct] } }).Request is
+                { Part: "ordinary", Load: "Свет" } &&
+            Operators.Decide(operatorProfile, view with { NowUs = actor.MaxAgeUs }, false, request).Request == null &&
+            Operators.Decide(operatorProfile, view with { Self = sample with { NavigationAvailable = false } }, false, request).Request == null &&
+            Operators.Decide(operatorProfile, view, false, request).Request is { Part: "payload", Load: "Метка" },
+            "Fresh observations select only ordinary devices. A drop needs its own instruction and fresh telemetry.");
         Check.That(!machine.Mechanisms().Any(m => m.Releasable && m.Part is "payload" or "slide" or "first" or "second"),
             "The generic mechanism operator cannot release either the application device or its reserved children.");
 

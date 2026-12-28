@@ -68,6 +68,23 @@ public static class Operators
             };
         }
 
+        if (device?.Function == FunctionKind.Payload)
+        {
+            if (!profile.CanUsePayload) return new(null, "Нет поручения или назначения на нагрузку");
+            if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
+            // Only a single-use instruction supplies a point. A drop has no remote destination.
+            bool drop = device.TargetZ == null;
+            var mode = drop ? DeliveryMode.Drop : DeliveryMode.SingleUse;
+            if (self.Devices.Where(d => d.Function == FunctionKind.Payload && d.Part == device.Part &&
+                (device.Load == null || d.Load == device.Load) && d.Use?.Mode == mode).ToArray() is not [var selected])
+                return new(null, "Уточните устройство, нагрузку и способ применения");
+            if (selected.Problem != null) return new(null, selected.Problem);
+            if (selected.Charges <= 0 || !self.Payload) return new(null, "Нагрузка недоступна");
+            if (selected.BusyUntilUs > view.NowUs) return new(null, "Нагрузка занята");
+            return new(device with { Load = selected.Load, Target = drop ? self.Pose.Position : device.Target },
+                $"{(drop ? "Сбросить груз" : "Применить одноразовый носитель")} · {selected.Part} / {selected.Load}");
+        }
+
         // Temporary radio silence alone is not evidence of a broken node.
         if (profile.Local && profile.CanManageNodes &&
             self.Nodes.Any(n => n.Selected && (!n.Connected || n.State == TerminalState.Destroyed)) &&
@@ -98,11 +115,14 @@ public static class Operators
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
-        if (payload?.Request is { } request && (work || hasTool ||
+        // A fresh observation alone never authorizes a drop or the loss of a carrier.
+        bool automatic = profile.FieldTarget == null;
+        if (payload?.Request is { } request && (work || hasTool || automatic && self.Devices.Any(d => d.Use != null) ||
             self.Devices.Count(d => d.Function == FunctionKind.Payload) > 1))
         {
             var selected = self.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
-                (d.WorkReachM > 0) == work && d.Charges > 0 && d.Problem == null && d.BusyUntilUs <= view.NowUs);
+                (!automatic || d.Use == null) && (d.WorkReachM > 0) == work &&
+                d.Charges > 0 && d.Problem == null && d.BusyUntilUs <= view.NowUs);
             payload = selected == null ? new(null, work ? "Нет доступного инструмента" : "Нет свободной нагрузки для воздействия") :
                 payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
         }

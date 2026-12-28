@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
@@ -17,8 +18,10 @@ public sealed record PayloadProfile(string Part, EffectProfile Effect, int Charg
 }
 
 public sealed record PayloadStock(string Part, string Load, int Charges);
+public sealed record ConditionalUse(DeliveryMode Mode, long DelayUs, long ShotUj, double ReachM);
 public sealed record DeviceStatus(string Part, FunctionKind Function, string? Load, int Charges,
-    long BusyUntilUs, string? Problem, double WorkReachM = 0, bool Enabled = true);
+    long BusyUntilUs, string? Problem, double WorkReachM = 0, bool Enabled = true,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ConditionalUse? Use = null);
 
 public sealed record SensorCommand(string Part, bool Enabled);
 

@@ -158,7 +158,10 @@ internal sealed partial class BattleUnit
                 yield return new(option.Part, FunctionKind.Payload, option.Effect.Load.Name,
                     Equipment.Stock(option), Payload.BusyUntil(option.Part),
                     DropBusy(option) ? "Сброс занят" : DeviceProblem(FunctionKind.Payload, power, option.Part, option),
-                    option.Effect.Impact.WorkReachM);
+                    option.Effect.Impact.WorkReachM,
+                    Use: option.Effect.Delivery is { Mode: not DeliveryMode.Timed } delivery
+                        ? new(delivery.Mode, delivery.DelayUs, option.ShotUj ?? Build.Assembly.ShotUj, delivery.ReachM)
+                        : null);
     }
 
     public string? DeviceProblem(FunctionKind function, PowerPlan power, string? id = null, PayloadProfile? option = null)
@@ -171,6 +174,10 @@ internal sealed partial class BattleUnit
         if (!Payload.Operational(Design.Root.Id) || !Payload.Operational(part.Id))
             return "Устройство выведено из строя";
         if (sensor && !Equipment.SensorEnabled(part.Id)) return "Датчик выключен";
+        if (option?.Effect.Delivery.Mode == DeliveryMode.Drop &&
+            (Velocity != default || Target != null || Launch.Occupied || Contact.Falling ||
+                Flight is { Rolling: true } or { Airborne: true, Mode: not AirMode.Hover }))
+            return "Для сброса остановитесь на опоре или зависните";
         if (option != null && Equipment.Stock(option) == 0)
             return "Заряды закончились";
         if (!Equipment.Available(function, part.Id, option) || !power.Supplied(part.Id))

@@ -26,6 +26,17 @@ static class SingleUseChecks
         Episode Start(Scenario? plan = null, Build? source = null) =>
             Episode.Load(Scenario.Write(new Catalog(2, [source ?? carrier, basis])), Scenario.Write(plan ?? setup));
 
+        var issued = actor with { FieldTarget = null, Directive = new("Примени payload / Метка / 44 80 0,85") };
+        using var deliberate = Start(setup with { Actors = [issued, other] });
+        deliberate.RunToEnd();
+        Check.That(deliberate.EventsFor(actor.Actor).Single(e => e.Request != null).Request is
+            { Part: "payload", Load: "Метка", TargetZ: .85 } && deliberate.Inspect(vehicle).Damage.CarrierSpent,
+            "The explicit point instruction uses the chosen single-use device once.");
+        using var automatic = Start(setup with { Actors = [issued with { CanDrive = false, Directive = null }, other] });
+        automatic.RunToEnd();
+        Check.That(automatic.EventsFor(actor.Actor).All(e => e.Request == null) && automatic.Machines[0].Charges == 1,
+            "A nearby machine does not trigger an automatic single-use command.");
+
         using var run = Start();
         run.Advance(1);
         Check.That(run.Machines[0].Charges == 1 && !run.Inspect(vehicle).Damage.CarrierSpent &&

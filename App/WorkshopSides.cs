@@ -111,11 +111,12 @@ public partial class Workshop
         var terminal = stations.Length == 0 ? null : SelectField("Удалённый терминал",
             ["Без терминала", .. stations.Select(t => t.Id)], Array.FindIndex(stations, t => t.Addresses?.Contains(person!) == true) + 1);
         var target = Coordinates(a.Destination);
+        var fieldTarget = PayloadTarget(a, role, primary, vehicles);
         Note(scenario.Terminals.Length == 0
             ? "Автоматическая сеть связывает удалённого актора с основной машиной. Для других маршрутов настройте сеть."
             : "На борту используется терминал машины. Для удалённого актора выберите станцию со связью или оставьте его изолированным.");
         form.AddChild(Act("Настроить сеть связи", OpenNetwork));
-        Note("Точка задаёт цель. Для взлёта выберите план полёта и отдельно назначьте управление движением. При смене машины предлагается план её пилота.");
+        Note("Точка X и Y задаёт цель движения. Для взлёта выберите план полёта и отдельно назначьте управление движением. При смене машины предлагается план её пилота.");
         Note("Квалификация, место работы и отдых задаются в «Техника и режим → Люди и смены». При замене человека автоматикой его профиль удаляется.");
         if (actor != null && People.Length > 1)
         {
@@ -140,6 +141,7 @@ public partial class Workshop
                 Actor = id, Role = roles[role.Selected], Division = division.Text.Trim(), Human = human.Selected == 1,
                 Superior = chief.Selected == 0 ? null : chiefs[chief.Selected], Vehicle = vehicle,
                 Local = onboard, Destination = target() ?? throw new InvalidDataException("Укажите обе координаты исходной цели."),
+                FieldTarget = fieldTarget(),
                 Flight = plan.Selected > 0 ? flights[plan.Selected - 1].Order : null,
                 CruiseAltitudeM = plan.Selected > 0 ? flights[plan.Selected - 1].Altitude : a.CruiseAltitudeM,
                 CanDrive = false, CanUsePayload = false, CanManageNodes = false
@@ -160,6 +162,93 @@ public partial class Workshop
             person = id;
             if (next.Human) staffId = id;
             UpdatePlan(edited);
+        };
+    }
+
+    private Func<Transform3?> PayloadTarget(ActorProfile actor, OptionButton role, OptionButton primary, string[] vehicles)
+    {
+        var terrain = new Terrain(scenario.Map);
+        var row = Labeled("Точка нагрузки · X, Y, Z, м", new HBoxContainer());
+        LineEdit Axis(string axis, double? value)
+        {
+            var field = Field(value?.ToString() ?? "");
+            field.Name = "Payload" + axis;
+            field.PlaceholderText = axis;
+            field.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            field.TextChanged += _ => MarkFields();
+            row.AddChild(field);
+            return field;
+        }
+        var point = actor.FieldTarget;
+        var x = Axis("X", point?.X);
+        var y = Axis("Y", point?.Y);
+        var z = Axis("Z", point?.Z);
+        row.AddChild(Act("Очистить", () =>
+        {
+            x.Text = y.Text = z.Text = "";
+            MarkFields();
+        }, edit: true));
+
+        var sites = scenario.Sites;
+        var pick = Labeled("Взять центр участка", Choice(["Выберите участок…", .. sites.Select(s => s.Id)]));
+        pick.Name = "PayloadSite";
+        pick.ItemSelected += i =>
+        {
+            if (i == 0) return;
+            pick.Select(0);
+            var body = sites[i - 1].Body;
+            if (!terrain.Contains(body.Center))
+            {
+                Alert("Центр участка вне карты. Проверьте «Препятствия и опасности».", true);
+                return;
+            }
+            x.Text = body.Center.X.ToString();
+            y.Text = body.Center.Y.ToString();
+            z.Text = ((body.BaseZ ?? terrain.HeightAt(body.Center)) + body.Height / 2).ToString();
+            MarkFields();
+        };
+        var hint = Text("", 15, Muted);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(hint);
+        void Explain()
+        {
+            var v = primary.Selected <= 0 ? null : scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicles[primary.Selected]);
+            var build = v == null ? null : ReadyBuilds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
+            var tools = build?.PayloadOptions().Where(p => p.Effect.Impact.WorkReachM > 0).ToArray() ?? [];
+            var reaches = tools.Where(p => build!.Design.Installed(p.Part)).Select(p => p.Effect.Impact.WorkReachM).Distinct().ToArray();
+            bool active = actor.Program.External || (ActorRole)role.Selected is ActorRole.Operator or ActorRole.Onboard;
+            pick.GetParent<Control>().Visible = active && reaches.Length > 0 && sites.Length > 0;
+            hint.Text = "Z — высота от нуля карты. Пустые поля снимают точку. ";
+            if (!active)
+            {
+                hint.Text += "Контрольная программа использует точку только у оператора и бортового актора.";
+                return;
+            }
+            if (actor.Program.External) hint.Text += "Использование точки определяет локальная программа. ";
+            else if (v == null) hint.Text += "Выберите основную машину.";
+            else
+            {
+                hint.Text += "Для основной машины нужны телеметрия, допуск и назначение на нагрузку. ";
+                if (tools.Length > 0) hint.Text += "Запрос на работу не повторяется автоматически. Подъезд задайте отдельно. «Работай X Y Z» имеет приоритет. ";
+                else hint.Text += "Без инструмента это цель обычной нагрузки.";
+            }
+            if (tools.Length == 0) return;
+            if (reaches.Length == 0) hint.Text += "Установите инструмент на машину.";
+            else if (sites.Length == 0) hint.Text += "Добавьте участок в разделе «Препятствия и опасности».";
+            else hint.Text += $"Досягаемость до поверхности участка с учётом высоты — {string.Join(" / ", reaches)} м. " +
+                "Сохраняются только координаты. Точка должна попасть внутрь свободного участка.";
+        }
+        Explain();
+        primary.ItemSelected += _ => Explain();
+        role.ItemSelected += _ => Explain();
+        return () =>
+        {
+            if (x.Text.Trim() == "" && y.Text.Trim() == "" && z.Text.Trim() == "") return null;
+            var next = new Transform3(Parse<double>(x.Text, "Точка нагрузки · X"), Parse<double>(y.Text, "Точка нагрузки · Y"),
+                Parse<double>(z.Text, "Точка нагрузки · Z"), point?.Yaw ?? 0);
+            if (!terrain.Contains(new(next.X, next.Y)))
+                throw new InvalidDataException($"Точка нагрузки вне карты. Укажите X от 0 до {terrain.Width} м и Y от 0 до {terrain.Height} м.");
+            return next;
         };
     }
 

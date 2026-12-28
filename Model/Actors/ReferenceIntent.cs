@@ -11,6 +11,7 @@ internal sealed class ReferenceIntent
     public Request? Device { get; private set; }
     public Transform3? Work { get; private set; }
     public bool HasRoute { get; private set; } = true;
+    public GroundOrder? Ground { get; private set; }
     public Point Destination { get; private set; }
     public bool Wait { get; private set; }
     public bool UsePayload { get; private set; } = true;
@@ -68,6 +69,16 @@ internal sealed class ReferenceIntent
 
     private void Read(string text, string primary, string slot, long revision)
     {
+        void Route(GroundOrder mode, bool report = false)
+        {
+            Ground = mode;
+            HasRoute = true;
+            followReport = report;
+            Device = null;
+            Work = null;
+            Order = mode is GroundOrder.Stop or GroundOrder.Off ? (slot, revision) : null;
+        }
+
         void Operate(MechanicalCommand command)
         {
             Work = null;
@@ -85,7 +96,9 @@ internal sealed class ReferenceIntent
                 case "жди задачи": Wait = Task == null; break;
                 case "без воздействия": UsePayload = false; break;
                 case "воздействуй": UsePayload = true; break;
-                case "к отметке": followReport = HasRoute = true; break;
+                case "к отметке": Route(GroundOrder.Go, report: true); break;
+                case "остановись": Route(GroundOrder.Stop); break;
+                case "выключи привод": Route(GroundOrder.Off); break;
                 case "отмени поручение": Cancel = true; break;
                 default:
                     string? After(string prefix) => phrase.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
@@ -96,18 +109,24 @@ internal sealed class ReferenceIntent
                         if (selected != (Vehicle ?? primary))
                         {
                             HasRoute = followReport = false;
+                            Ground = null;
                             Device = null;
                             Work = null;
                             Order = null;
                         }
                         Vehicle = selected;
                     }
-                    else if (After("К точке ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
-                        Number(x, out double a) && Number(y, out double b))
+                    else if ((After("К точке ") ?? After("Задним ходом к точке ")) is { } point)
                     {
+                        if (point.Split(' ', StringSplitOptions.RemoveEmptyEntries) is not [var x, var y] ||
+                            !Number(x, out double a) || !Number(y, out double b))
+                        {
+                            Wait = true;
+                            break;
+                        }
                         Destination = new(a, b);
-                        HasRoute = true;
-                        followReport = false;
+                        Route(phrase.StartsWith("Задним", StringComparison.OrdinalIgnoreCase)
+                            ? GroundOrder.Reverse : GroundOrder.Go);
                     }
                     else if ((After("Сбрось ") ?? After("Примени ")) is { } instruction)
                     {
@@ -132,6 +151,7 @@ internal sealed class ReferenceIntent
                         Number(north, out double py) && Number(height, out double pz))
                     {
                         Device = null;
+                        Ground = null;
                         Work = new(px, py, pz);
                         Order = (slot, revision);
                         UsePayload = true;

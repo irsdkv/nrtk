@@ -31,6 +31,33 @@ static class GroundCommandChecks
             return battle;
         }
 
+        var driver = pilot with { Program = ProgramSpec.Reference, CanUsePayload = false, Destination = new(60, 80) };
+        var player = setup with { PlayerSide = driver.Side, DurationUs = 14_000_000, Actors = [driver, setup.Actors[1]] };
+        using var guided = Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(player));
+        guided.Advance(2);
+        guided.SetDirective(driver.Actor, new("Задним ходом к точке 20 80"));
+        guided.Advance(2);
+        Check.That(guided.View(driver.Actor).Self is { Ground: GroundOrder.Reverse, Pose.Heading: 0 },
+            "The reference operator can back up without turning.");
+        guided.SetDirective(driver.Actor, new("К точке 20 80"));
+        guided.Advance(2);
+        Check.That(guided.View(driver.Actor).Self?.Ground == GroundOrder.Go,
+            "Changing direction at the same waypoint is a new order.");
+        guided.SetDirective(driver.Actor, new("Остановись"));
+        guided.Advance(2);
+        Check.That(guided.View(driver.Actor).Self is { Ground: GroundOrder.Stop, Drive: true, Guidance: null },
+            "Stopping cancels the route with the motor on.");
+        guided.SetDirective(driver.Actor, new("Выключи привод"));
+        guided.Advance(2);
+        using var restart = Episode.Resume(guided.Snapshot());
+        restart.Advance(1);
+        Check.That(restart.View(driver.Actor).Self is { Ground: GroundOrder.Off, Drive: false } &&
+            restart.EventsFor(driver.Actor).Count(e => e.Request != null) == 5, "Stay off across a save without repeats.");
+        restart.SetDirective(driver.Actor, new("К точке 20 80"));
+        restart.Advance(2);
+        Check.That(restart.View(driver.Actor).Self is { Ground: GroundOrder.Go, Drive: true },
+            "An explicit waypoint can restart the drive.");
+
         var reverse = new Request(FunctionKind.Drive, new(20, 80)) { Ground = GroundOrder.Reverse };
         var stop = new Request(FunctionKind.Drive, default) { Ground = GroundOrder.Stop };
         var off = stop with { Ground = GroundOrder.Off };

@@ -363,6 +363,20 @@ public partial class Battle
             info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
             return;
         }
+        if (Controls(FunctionKind.Drive) && sample.Ground is { } ground)
+        {
+            string mode = ground switch
+            {
+                GroundOrder.Reverse => "задний ход", GroundOrder.Go => "передний ход",
+                GroundOrder.Off => "привод выключен", _ => "остановка"
+            };
+            info.AddText($"Режим по снимку · {mode}. «Жди» приостанавливает решения. Принятый маршрут остаётся в силе.\n");
+            Example("Задним ходом к точке X Y");
+            Example("Остановись");
+            Example("Выключи привод");
+            info.AddText("При остановке привод остаётся включённым. Выключенный привод не расходует энергию. " +
+                "Обе команды отменяют маршрут. Чтобы снова поехать, укажите точку.\n");
+        }
         bool conditional = Controls(FunctionKind.Payload) && sample.Devices.Any(d => d.Use != null);
         if (conditional)
             foreach (var device in sample.Devices)

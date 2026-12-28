@@ -24,16 +24,18 @@ public static class Operators
     public static Decision Decide(ActorProfile profile, ActorView view, bool workOnly = false) =>
         Decide(profile, view, workOnly, null);
 
-    internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device)
+    internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device,
+        GroundOrder? groundOrder = null)
     {
-        var decision = Choose(profile, view, workOnly, device);
+        var decision = Choose(profile, view, workOnly, device, groundOrder);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
         return decision;
     }
 
-    private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device)
+    private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device,
+        GroundOrder? groundOrder)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -83,6 +85,26 @@ public static class Operators
             if (selected.BusyUntilUs > view.NowUs) return new(null, "Нагрузка занята");
             return new(device with { Load = selected.Load, Target = drop ? self.Pose.Position : device.Target },
                 $"{(drop ? "Сбросить груз" : "Применить одноразовый носитель")} · {selected.Part} / {selected.Load}");
+        }
+
+        // Only an explicit route can restart a switched-off drive. Changing
+        // direction matters even when the previous waypoint is still in force.
+        if (groundOrder is GroundOrder.Stop or GroundOrder.Off or GroundOrder.Reverse ||
+            groundOrder == GroundOrder.Go && self.Ground is GroundOrder.Off or GroundOrder.Reverse)
+        {
+            if (self.Ground == null) return new(null, "Нет наземного привода");
+            if (!profile.CanDrive) return new(null, "Нет назначения на движение");
+            if (groundOrder is GroundOrder.Stop or GroundOrder.Off)
+                return new(new Request(FunctionKind.Drive, default) { Ground = groundOrder },
+                    groundOrder == GroundOrder.Stop ? "Остановить движение" : "Выключить привод");
+            if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
+            if (!self.Drive && self.Ground != GroundOrder.Off) return new(null, "Привод недоступен");
+            if (self.Guidance == profile.Destination && self.Ground == groundOrder)
+                return new(null, "Маршрут уже принят");
+            if (self.Ground == GroundOrder.Stop && self.Pose.Position.DistanceTo(profile.Destination) <= 1)
+                return new(null, "Машина у цели");
+            return new(new Request(FunctionKind.Drive, profile.Destination) { Ground = groundOrder },
+                groundOrder == GroundOrder.Reverse ? "Задний ход к цели" : "Передний ход к цели");
         }
 
         // Temporary radio silence alone is not evidence of a broken node.

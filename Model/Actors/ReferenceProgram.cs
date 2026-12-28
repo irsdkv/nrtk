@@ -99,7 +99,7 @@ public sealed partial class ReferenceProgram : IActorProgram
             Flight = primary ? settings.Flight : null, CruiseAltitudeM = settings.CruiseAltitudeM,
             FieldTarget = intent.Work ?? (primary ? settings.FieldTarget : null)
         };
-        var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device);
+        var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device, intent.Ground);
         if (decision.Briefing is { } note)
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });
@@ -113,12 +113,18 @@ public sealed partial class ReferenceProgram : IActorProgram
         var self = view.Self!;
         // A discrete instruction belongs to the revision that supplied it. Other edits and
         // later snapshots do not ask for another paid operation, even if a reply was lost.
-        if (intent.Device != null || request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
-            self.Devices.Any(d => d.WorkReachM > 0))
+        if (intent.Device != null || request.Ground is GroundOrder.Stop or GroundOrder.Off ||
+            request.Function == FunctionKind.Payload && profile.FieldTarget != null && self.Devices.Any(d => d.WorkReachM > 0))
         {
             var (slot, revision) = intent.Order ?? ("site", 1L);
             if (memory.Issued?.GetValueOrDefault(slot) == revision) return "Запрос уже отправлен";
             memory = memory with { Issued = new(memory.Issued ?? []) { [slot] = revision } };
+            // A stop breaks the previous route even if the next destination is identical.
+            if (request.Ground != null)
+            {
+                if (primary) memory = memory with { Last = null };
+                else memory.Peers?.Remove(vehicle);
+            }
             actions.Add(new() { Vehicle = vehicle, Command = request });
             return decision.Reason;
         }

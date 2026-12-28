@@ -55,7 +55,7 @@ public partial class Workshop
         var hint = Text("", 15, Muted);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         form.AddChild(hint);
-        var builds = ReadyBuilds;
+        var catalog = new Catalog(supplied.Format, ReadyBuilds);
         var items = scenario.Stock.Where(i => scenario.Boards.Any(b => b.Side == Side && b.Address == i.Warehouse) &&
             !jobs.Any(w => w != current && w.Item == i.Id)).ToArray();
         var options = new List<(string Part, string? Item)>();
@@ -64,7 +64,7 @@ public partial class Workshop
             target.Clear();
             options.Clear();
             if (scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicle.Text) is not { } unit ||
-                builds.FirstOrDefault(b => b.Id == unit.BuildId && b.Version == unit.Version) is not { } build)
+                catalog.Builds.FirstOrDefault(b => b.Id == unit.BuildId && b.Version == unit.Version) is not { } build)
             {
                 hint.Text = "Выберите доступную версию в «Состав и размещение».";
                 return;
@@ -74,7 +74,7 @@ public partial class Workshop
             foreach (var part in build.Design.Parts)
             foreach (var item in items.Cast<StockItem?>().Prepend(null))
             {
-                if (item == null && reserve || !WorkOrder.Accepts(build, part, operation, item, unit.Vehicle)) continue;
+                if (item == null && reserve || !WorkOrder.Accepts(build, part, operation, item, unit.Vehicle, catalog)) continue;
                 options.Add((part.Id, item?.Id));
                 target.AddItem($"{WorkshopNames.Part(build.Design, part.Id)} · {item?.Id ?? "без поставки"}");
             }
@@ -84,7 +84,7 @@ public partial class Workshop
             hint.Text = operation switch
             {
                 WorkKind.Repair => "На ремонт уходит одна единица материала со склада.",
-                WorkKind.Replace => "Нужна сменная часть той же сборки и версии. Снятая часть возвращается на склад.",
+                WorkKind.Replace => "Нужна часть с теми же характеристиками и разъёмами. Снятая часть возвращается на склад.",
                 WorkKind.Install => "Для установки нужен закрепляемый груз на борту.",
                 WorkKind.Charge => "Для зарядки нужны батарея с подключением питания и доступная мощность.",
                 _ => "Проверка завершается только на исправной части."

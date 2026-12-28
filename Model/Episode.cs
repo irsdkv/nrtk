@@ -83,7 +83,8 @@ public sealed partial class Episode : IDisposable
         }
         foreach (var u in roster) u.Payload.RootDestroyed = () => staff.Lose(u.Vehicle);
         controls = new(scenario, Unit, Local, delivery, journal, () => NowUs, ApplyPermission, ReadPermission, staff);
-        stock = new(scenario, controls.Allowed, staff, journal, () => NowUs,
+        catalog = catalog.ForScenario(scenario);
+        stock = new(scenario, catalog, controls.Allowed, staff, journal, () => NowUs,
             (actor, warehouse) => SameStation(warehouse, actor),
             order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);

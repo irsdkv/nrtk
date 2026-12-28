@@ -111,7 +111,7 @@ internal sealed partial class Stock
             if (item.Spare != null)
             {
                 if (!state.Spares.TryGetValue(item.Id, out var part) || !Valid(part) ||
-                    item.Spare.Model != part.Model || !serials.Add(part.Serial)) throw Damage();
+                    !Catalog.Interchangeable(item.Spare.Model, part.Model) || !serials.Add(part.Serial)) throw Damage();
                 items[item.Id] = item with { Spare = part };
             }
             _ = Balance(item);

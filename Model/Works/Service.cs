@@ -7,14 +7,17 @@ internal sealed partial class Works
     // Only exchanged slots override the initial physical identity. Condition and
     // charge always come from the machine itself, even while service is queued.
     private readonly Dictionary<string, string> serials = [];
+    private readonly Dictionary<string, string> spareModels = scenario.Stock.Where(i => i.Spare != null)
+        .ToDictionary(i => i.Spare!.Serial, i => i.Spare!.Model);
 
     public Spare PartState(string vehicle, string part)
     {
         var u = unit(vehicle);
         var health = u.Payload.Capture().Parts[part];
         string original = Spare.OriginalSerial(vehicle, part);
-        return new(serials.GetValueOrDefault(original, original), WorkOrder.Model(u.Build, part),
-            health.Durability, u.Equipment.StoredUj(part), health.OutageUntilUs);
+        string serial = serials.GetValueOrDefault(original, original);
+        string model = spareModels.GetValueOrDefault(serial) ?? WorkOrder.Model(u.Build, part);
+        return new(serial, model, health.Durability, u.Equipment.StoredUj(part), health.OutageUntilUs);
     }
 
     private static void Charger(BattleUnit u, string part, bool active)

@@ -23,7 +23,7 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
         };
     }
 
-    public static bool Accepts(Build build, Part part, WorkKind kind, StockItem? item, string vehicle)
+    public static bool Accepts(Build build, Part part, WorkKind kind, StockItem? item, string vehicle, Catalog? catalog = null)
     {
         if (!MountAllows(build, part, kind)) return false;
         bool equipment = item == null || item.Kind == StockKind.Equipment && item.Id == vehicle;
@@ -35,7 +35,8 @@ public sealed record WorkOrder(string Id, string Site, string Vehicle, string Pa
                 build.Design.Connections.Any(c => c.To == part.Id && c.Service == Service.Power),
             WorkKind.Repair => item?.Kind == StockKind.Consumable,
             WorkKind.Replace => item?.Kind == (part.Profile.Kind == PartKind.Battery ? StockKind.Battery : StockKind.Module) &&
-                item.Spare is { } spare && spare.Model == Model(build, part.Id) &&
+                item.Spare is { } spare && (catalog?.Interchangeable(spare.Model, Model(build, part.Id)) ??
+                    spare.Model == Model(build, part.Id)) &&
                 spare.Durability <= part.Profile.Resistance.Durability && spare.EnergyUj <= power.InitialUj,
             _ => false
         };
@@ -99,7 +100,7 @@ internal sealed partial class Works
                     !s.Boards.Any(b => b.Address == item.Warehouse && b.Side == site.Side))
                     throw new InvalidDataException($"Укажите отдельную складскую позицию своей стороны для «{w.Id}».");
             }
-            if (!WorkOrder.Accepts(build, part, w.Kind, item, w.Vehicle))
+            if (!WorkOrder.Accepts(build, part, w.Kind, item, w.Vehicle, catalog))
                 throw new InvalidDataException($"«{w.Id}» · проверьте узел, крепление, материал и совместимость запасной части.");
         }
     }

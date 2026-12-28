@@ -56,6 +56,24 @@ static class DeviceChecks
             Payloads = [new("payload", direct, 2, 13), new("payload", light, 1), new("second", light, 2, 17)]
         };
         build.Validate();
+        var dual = build with
+        {
+            Design = build.Design with { Parts = [.. design.Parts, loose, second with
+                { Profile = second.Profile with { Functions = [FunctionKind.Payload, FunctionKind.Camera] } }] },
+            Sensors = [.. build.Sensors, new(SensorChannel.Visual, Part: second.Id)]
+        };
+        dual.Validate();
+        bool Fits(Build variant)
+        {
+            variant = variant with { Version = 2 };
+            variant.Validate();
+            return new Catalog(2, [dual, variant]).Interchangeable(
+                WorkOrder.Model(dual, second.Id), WorkOrder.Model(variant, second.Id));
+        }
+        Check.That(Fits(dual) &&
+            !Fits(dual with { Payloads = [.. dual.Payloads[..^1], dual.Payloads[^1] with { ShotUj = 18 }] }) &&
+            !Fits(dual with { Sensors = [.. dual.Sensors[..^1], dual.Sensors[^1] with { Channel = SensorChannel.Heat }] }),
+            "A replacement module must match both its own load and receiver, regardless of its generic part kind.");
         Reject(() => (build with { Sensors = [new(SensorChannel.Visual)] }).Validate());
         Reject(() => (build with { Sensors = [.. build.Sensors, build.Sensors[0]] }).Validate());
         Reject(() => (build with { Payloads = [] }).Validate());

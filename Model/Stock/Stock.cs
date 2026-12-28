@@ -1,9 +1,10 @@
 namespace Nrtk;
 
-internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool> allowed, Staff staff, Journal journal,
+internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<PermissionKey, bool> allowed, Staff staff, Journal journal,
     Func<long> now, Func<string, string, bool> local, Func<StockOrder, string?>? routeProblem = null,
     Func<StockItem, IEnumerable<string>>? recipients = null)
 {
+    public Catalog Catalog { get; } = catalog;
     private readonly Dictionary<string, StockItem> items = scenario.Stock.ToDictionary(i => i.Id);
     private readonly Dictionary<StockRef, StockRequest> requests = [];
 
@@ -172,7 +173,7 @@ internal sealed partial class Stock(Scenario scenario, Func<PermissionKey, bool>
     {
         var r = At(key, StockStage.Arrived);
         var item = Item(r.Order.Item);
-        if (item.Spare is not { } spare || spare.Model != removed.Model ||
+        if (item.Spare is not { } spare || !Catalog.Interchangeable(spare.Model, removed.Model) ||
             items.Values.Any(i => i.Spare?.Serial == removed.Serial))
             throw new InvalidOperationException("Несовместимый или уже учтённый модуль.");
         items[item.Id] = item with { Spare = removed };

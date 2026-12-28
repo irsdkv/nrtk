@@ -67,13 +67,73 @@ static class WorkChecks
             settled.Machines.Single(m => m.Vehicle == other).Camera,
             "A single swap restores power and returns the original damaged cell unchanged.");
 
-        using var cancelled = Episode.Load(catalog, Scenario.Write(s with
+        // The warehouse references v1. All deployed machines use a repainted v2 with a renamed socket occupant.
+        const string cell = "cell";
+        var repainted = build with
         {
-            Deliveries = [.. s.Deliveries, new(6 * second, actor, request with { Cancel = true })]
+            Version = 2, Design = build.Design with
+            {
+                Parts = [.. build.Design.Parts.Select(p => p.Id == battery
+                    ? p with { Id = cell, Profile = p.Profile with { Skin = "#41A57D" } } : p)],
+                Connections = [.. build.Design.Connections.Select(c => c with
+                    { From = c.From == battery ? cell : c.From, To = c.To == battery ? cell : c.To })]
+            }
+        };
+        var repaint = s with
+        {
+            Vehicles = [.. s.Vehicles.Select(p => p with { Version = 2, Conditions = [.. p.Conditions.Select(c =>
+                c.Part == battery ? c with { Part = cell } : c)] })],
+            WorkOrders = [.. s.WorkOrders.Select(w => w.Kind == WorkKind.Replace ? w with { Part = cell } : w)]
+        };
+        var versions = new Catalog(2, [build, repainted, build with { Version = 3 }]);
+        using var compatible = Episode.Load(Scenario.Write(versions), Scenario.Write(repaint));
+        var removed = compatible.PartState(other, cell);
+        compatible.Advance(3);
+        using var checkpoint = System.Text.Json.JsonDocument.Parse(compatible.Snapshot());
+        var pinned = Scenario.Read<Catalog>(checkpoint.RootElement.GetProperty("Catalog").GetRawText());
+        Check.That(pinned.Builds.Select(b => b.Version).ToHashSet().SetEquals([1, 2]),
+            "Save only the installed and spare source versions, never the latest unrelated revision.");
+        using var restored = Episode.Resume(compatible.Snapshot());
+        restored.RunToEnd();
+        using var exchanged = Episode.Resume(restored.Snapshot());
+        Check.That(exchanged.PartState(other, cell) == settled.PartState(other, battery) &&
+            exchanged.Inventory.Balances.Single(b => b.Item.Id == replacement).Item.Spare == removed,
+            "A skin and slot rename preserve the exact incoming serial, model and condition and the returned part.");
+
+        // Equal dimensions alone do not imply equal power or data limits.
+        var restricted = build with
+        {
+            Design = build.Design with
+            {
+                Parts = [.. build.Design.Parts.Select(p => p with { Profile = p.Profile with
+                {
+                    Ports = [.. p.Profile.Ports.Select(port => port.Id switch
+                    {
+                        "out" => port with { Watts = port.Watts / 2 },
+                        "bus" => port with { BytesPerSecond = port.BytesPerSecond / 2 },
+                        _ => port
+                    })]
+                } })]
+            }
+        };
+        var limited = new Catalog(2, [restricted, repainted]);
+        Check.That(!limited.Interchangeable(spare.Model, removed.Model) &&
+            !limited.Interchangeable(WorkOrder.Model(restricted, "camera"), WorkOrder.Model(repainted, "camera")),
+            "Power output and data port limits must both match before exchanging parts.");
+        try
+        {
+            using var invalid = Episode.Load(Scenario.Write(limited), Scenario.Write(repaint));
+            throw new Exception("Reject an incompatible replacement before starting the episode.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains("Обмен")) { }
+
+        using var cancelled = Episode.Load(Scenario.Write(versions), Scenario.Write(repaint with
+        {
+            Deliveries = [.. repaint.Deliveries, new(6 * second, actor, request with { Cancel = true })]
         }));
         cancelled.RunToEnd();
         Check.That(cancelled.Jobs.Last().Stage == WorkStage.Cancelled &&
-            cancelled.PartState(other, battery) == old && cancelled.People.Single(p => p.Id == "Мастер").Job == null &&
+            cancelled.PartState(other, cell) == removed && cancelled.People.Single(p => p.Id == "Мастер").Job == null &&
             cancelled.Inventory.Balances.Single(b => b.Item.Id == replacement) is { Free: 1 } returned &&
             returned.Item.Spare == spare, "Returning a spare while work is active releases the worker and prevents exchange.");
 

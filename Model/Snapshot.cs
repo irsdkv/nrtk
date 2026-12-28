@@ -20,10 +20,8 @@ public sealed partial class Episode
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
 
-    // Retain only installed build versions. A later catalog edit must not be
-    // consulted by either a continuation or a fresh start from these inputs.
-    private Catalog Installed() =>
-        new(2, roster.Select(u => u.Build).DistinctBy(b => (b.Id, b.Version)).ToArray());
+    // The stock ledger and machines share the same pinned vehicle and spare profiles.
+    private Catalog Installed() => stock.Catalog;
 
     public Episode Restart() => new(Installed(), Scenario, CutReturnUs);
 

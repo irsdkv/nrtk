@@ -109,8 +109,9 @@ public partial class Workshop
     {
         bool battery = kind == StockKind.Battery;
         var parts = (from b in ReadyBuilds
-                     where scenario.Vehicles.Any(v => v.Side == Side && v.BuildId == b.Id && v.Version == b.Version)
+                     let active = scenario.Vehicles.Any(v => v.Side == Side && v.BuildId == b.Id && v.Version == b.Version)
                      from p in b.Design.Parts
+                     where active || current?.Model == WorkOrder.Model(b, p.Id)
                      where (p.Profile.Kind == PartKind.Battery) == battery && WorkOrder.MountAllows(b, p, WorkKind.Replace)
                      select (Build: b, Part: p, Model: WorkOrder.Model(b, p.Id))).ToArray();
         if (parts.Length == 0)

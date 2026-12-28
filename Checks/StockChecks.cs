@@ -28,7 +28,7 @@ static class StockChecks
         using var journal = new Journal();
         bool canIssue = true;
         var staff = new Staff(s, journal, () => 0, ["Мастер"]);
-        Stock Ledger() => new(s, key => canIssue && key == right, staff, journal, () => 0, (_, _) => true);
+        Stock Ledger() => new(s, catalog, key => canIssue && key == right, staff, journal, () => 0, (_, _) => true);
         var stock = Ledger();
         var order = new StockOrder("А", depot, "топливо", destination, 6);
         stock.Refresh();

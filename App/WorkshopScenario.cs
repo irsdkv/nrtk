@@ -261,10 +261,7 @@ public partial class Workshop
 
     private Episode CreateBattle()
     {
-        var builds = ReadyBuilds;
-        var used = scenario.Vehicles.Select(v => builds.SingleOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)
-            ?? throw new InvalidDataException($"Не найдена версия сборки для «{v.Vehicle}».")).Distinct().ToArray();
-        var catalog = new Catalog(supplied.Format, used);
+        var catalog = new Catalog(supplied.Format, ReadyBuilds).ForScenario(scenario);
         var sources = catalog.SpareSources();
         foreach (var item in scenario.Stock)
             if (item.Kind == StockKind.Module && item.Spare is { EnergyUj: > 0 } spare && !sources.ContainsKey(spare.Model))

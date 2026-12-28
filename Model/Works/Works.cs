@@ -162,17 +162,24 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             sites.Values.Any(s => jobs.Count(j => j.Stage == WorkStage.Working && j.Order.Site == s.Id) > s.Slots))
             throw Invalid();
         foreach (var (slot, serial) in state.Serials) serials.Add(slot, serial);
-        HashSet<string> slots = [];
+        Dictionary<string, string> slots = [];
         foreach (var w in scenario.WorkOrders.Where(w => w.Kind == WorkKind.Replace))
         {
             var build = unit(w.Vehicle).Build;
-            if (!WorkOrder.Accepts(build, build.Design.Get(w.Part), w.Kind, stock.Item(w.Item!), w.Vehicle))
+            if (!WorkOrder.Accepts(build, build.Design.Get(w.Part), w.Kind, stock.Item(w.Item!), w.Vehicle, stock.Catalog))
                 throw Invalid();
-            slots.Add(Spare.OriginalSerial(w.Vehicle, w.Part));
+            slots[Spare.OriginalSerial(w.Vehicle, w.Part)] = WorkOrder.Model(build, w.Part);
         }
-        var expected = slots.Concat(scenario.Stock.Where(i => i.Spare != null).Select(i => i.Spare!.Serial)).ToHashSet();
-        if (serials.Keys.Any(k => !slots.Contains(k)) || slots.Any(k => !expected.Remove(serials.GetValueOrDefault(k, k))) ||
-            scenario.Stock.Where(i => i.Spare != null).Any(i => !expected.Remove(stock.Item(i.Id).Spare!.Serial)))
-            throw Invalid();
+        // Every serial keeps its source profile, even when a compatible slot has a different key.
+        var expected = slots.Concat(spareModels).ToDictionary();
+        if (serials.Keys.Any(k => !slots.ContainsKey(k))) throw Invalid();
+        foreach (var (slot, model) in slots)
+            if (!expected.Remove(serials.GetValueOrDefault(slot, slot), out var source) ||
+                !stock.Catalog.Interchangeable(source, model)) throw Invalid();
+        foreach (var item in scenario.Stock.Where(i => i.Spare != null))
+        {
+            var spare = stock.Item(item.Id).Spare!;
+            if (!expected.Remove(spare.Serial, out var source) || source != spare.Model) throw Invalid();
+        }
     }
 }

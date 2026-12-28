@@ -4,6 +4,31 @@ namespace Nrtk;
 
 public partial class Battle
 {
+    private static string RequestStage(StockRequest request, StockKind? kind) => request switch
+    {
+        { Stage: StockStage.Arrived, Service.Handover: true } => "Передача работы",
+        { Stage: StockStage.Arrived, Service.Working: true } => "В работе",
+        { Stage: StockStage.Arrived, Service.Working: false } => "В очереди",
+        { Stage: StockStage.Arrived } when kind is not (StockKind.Light or StockKind.Fuel) => "Доставлено",
+        { Stage: StockStage.Used, RepairSerial: not null } => "Ремонт завершён",
+        _ => StockRequest.Label(request.Stage, kind)
+    };
+
+    private static string RecipientLabel(StockDestination d, StockDestination[] choices)
+    {
+        if (d.RepairSlot == null) return d.Label;
+        bool ambiguous = choices.Any(c => c.Recipient == d.Recipient && c.RepairSlot == d.RepairSlot && c.WorkId != d.WorkId);
+        return ambiguous ? $"{d.WorkId} · {d.Recipient}" : $"{d.Recipient} · {d.Service}";
+    }
+
+    // Use only a reply and matching order in this actor's current ledger.
+    private static StockOrder? LastAnsweredOrder(StockView ledger, string? actor)
+    {
+        if (actor == null || ledger.Last is not { ReceivedUs: not null } reply) return null;
+        return ledger.Requests.FirstOrDefault(r => r.Author == actor && r.ChangedUs >= reply.SentUs &&
+            r.Order.Warehouse == reply.Warehouse && r.Order.Id == reply.Id)?.Order;
+    }
+
     private void ShowReserve()
     {
         var actor = perspectives[role]?.Actor;
@@ -37,7 +62,7 @@ public partial class Battle
             box.TooltipText = box.Text;
         }
 
-        CaptionAt("Склад и раздел", 24, 90, 417, 26, Teal, 17);
+        CaptionAt("Новая заявка · склад и раздел", 24, 90, 417, 26, Teal, 17);
         var section = Choice("StockScope", 24, 122, actor == null ? 418 : 241);
         Fill(section, scopes.Select(s => $"{s.Warehouse}  /  {s.Scope}"),
             actor == null ? "Нет разделов склада" : "Нет доступа к складам");
@@ -72,7 +97,7 @@ public partial class Battle
         var last = CaptionAt("", 24, 629, 418, 112, Muted);
         last.Name = "StockLast";
 
-        CaptionAt("Заявки и поставки", 490, 90, 644, 26, Teal, 17);
+        CaptionAt("Заявки по выбранному ресурсу", 490, 90, 644, 26, Teal, 17);
         var orders = Choice("StockOrders", 490, 122, 458);
         var cancel = SheetButton("Отменить", 961, 122, 173);
         var jobLabel = CaptionAt("Работа", 490, 174, 250, 26, Teal);
@@ -108,6 +133,7 @@ public partial class Battle
             string target = jobIds[job.Selected];
             bool redirect = target != service.WorkId;
             bool transfer = !redirect && service.Working;
+            workerLabel.Text = transfer ? "Техник для передачи" : "Техник";
             job.TooltipText = job.Text;
             workerIds = [.. ledger.Technicians.Where(c => c.Item == request.Order.Item && c.WorkId == target)
                 .Select(c => c.Worker)];
@@ -165,6 +191,7 @@ public partial class Battle
         {
             var balance = SelectedBalance();
             var target = destination.Disabled ? null : destinations[destination.Selected];
+            destination.TooltipText = target?.Label ?? destination.Text;
             var spare = RepairTarget(target);
             bool broken = target?.Replacement == true && balance?.Item.Spare?.Durability == 0;
             send.Disabled = episode.Finished || issuer.Disabled || target == null || balance is not { Free: > 0 } ||
@@ -217,22 +244,23 @@ public partial class Battle
             var item = balance?.Item;
             destinations = [.. ledger.Destinations.Where(d => d.Item == item?.Id)];
             recipientLabel.Text = destinations.Any(d => d.WorkId != null) ? "Получатель и работа" : "Получатель";
-            Fill(destination, destinations.Select(d => d.Label), "Нет маршрутов");
+            Fill(destination, destinations.Select(d => RecipientLabel(d, destinations)), "Нет маршрутов");
+            for (int i = 0; i < destinations.Length; i++)
+                destination.GetPopup().SetItemTooltip(i, destinations[i].Label);
             quantity.Text = item == null ? "Количество" : $"Кол-во, {item.Unit}";
             count.Text = "1";
             id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
             requests = [.. ledger.Requests.Where(r => r.Order.Item == item?.Id).Reverse()];
-            string Stage(StockRequest r) => r.Stage == StockStage.Arrived && r.Service != null
-                ? "Прибыло" : StockRequest.Label(r.Stage, item?.Kind);
-            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {Stage(r)}"),
+            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {RequestStage(r, item?.Kind)}"),
                 "Заявок нет", Array.FindIndex(requests, r => r.Order.Id == orderId));
             Render();
         }
 
-        void ChooseSection(int itemIndex = 0, int actorIndex = 0, string? orderId = null)
+        void ChooseSection(string? itemId = null, int actorIndex = 0, string? orderId = null)
         {
             var (warehouse, scope) = section.Disabled ? default : scopes[section.Selected];
             goods = [.. ledger.Balances.Where(b => b.Item.Warehouse == warehouse && b.Item.Scope == scope)];
+            int itemIndex = Array.FindIndex(goods, b => b.Item.Id == itemId);
             Fill(resource, goods.Select(b => $"{b.Item.Id}   ·   {b.Free} {b.Item.Unit}"), "Нет сведений о запасах", itemIndex);
             Fill(issuer, grants.Where(p => p.Allowed && p.Key.Endpoint == warehouse && p.Key.Scope == scope)
                 .Select(p => p.Key.Actor), "Нет разрешения на выдачу", actorIndex);
@@ -248,13 +276,12 @@ public partial class Battle
                 // A second click must keep even a user-edited number and recipient.
                 string number = id.Text, amount = count.Text;
                 int recipient = destination.Selected;
-                ChooseSection(resource.Selected, issuer.Selected, orderId);
+                ChooseSection(SelectedBalance()?.Item.Id, issuer.Selected, orderId);
                 if (number.Length > 0)
                 {
                     id.Text = number;
                     count.Text = amount;
                     destination.Select(recipient);
-                    destination.TooltipText = destination.Text;
                     Dispatch();
                 }
                 if (episode.Finished) return;
@@ -327,9 +354,15 @@ public partial class Battle
         section.ItemSelected += _ => ChooseSection();
         resource.ItemSelected += _ => ChooseResource();
         issuer.ItemSelected += _ => Render();
-        destination.ItemSelected += _ => { destination.TooltipText = destination.Text; Dispatch(); };
+        destination.ItemSelected += _ => Dispatch();
         orders.ItemSelected += _ => Render();
-        ChooseSection();
+        var previous = LastAnsweredOrder(ledger, actor);
+        if (previous != null && ledger.Balances.FirstOrDefault(b => b.Item.Id == previous.Item) is { } balance)
+        {
+            section.Select(Array.IndexOf(scopes, (balance.Item.Warehouse, balance.Item.Scope)));
+            ChooseSection(previous.Item, orderId: previous.Id);
+        }
+        else ChooseSection();
         if (!resource.Disabled) resource.GrabFocus();
         else if (!read.Disabled) read.GrabFocus();
     }
@@ -368,14 +401,18 @@ public partial class Battle
             if (request != null)
             {
                 var o = request.Order;
-                Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
+                Heading($"\n{RequestStage(request, item.Kind)}   ·   {At(request.ChangedUs)}");
                 Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
                 if (request.ReturnFrom != null)
                     Line("Машина ещё не выехала. Если склад получит отмену до отправки, она останется на месте.");
-                if ((request.Service?.WorkId ?? o.WorkId) is { } workId) Line($"Работа · {workId}");
-                if (request.RepairSerial != null) Line($"Ремонт экземпляра · {request.RepairSerial}");
-                if (request.Stage == StockStage.Arrived && request.Service?.Worker is { } technician)
-                    Line($"Техник · {technician}");
+                // The running job's report already names the job, serial, worker and deadline.
+                if (request is not { Stage: StockStage.Arrived, Service.Working: true, Reason: not null })
+                {
+                    if ((request.Service?.WorkId ?? o.WorkId) is { } workId) Line($"Работа · {workId}");
+                    if (request.RepairSerial != null) Line($"Ремонт экземпляра · {request.RepairSerial}");
+                    if (request.Stage == StockStage.Arrived && request.Service?.Worker is { } technician)
+                        Line($"Техник · {technician}");
+                }
                 string action = item.Kind switch
                 {
                     StockKind.Person => "Потери",

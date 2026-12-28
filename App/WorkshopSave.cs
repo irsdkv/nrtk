@@ -30,10 +30,12 @@ public partial class Workshop
             ? $"Для машины · {target}  /  Назад · {caller}" : $"Назад   ·   {caller}";
 
         bool assign = CanAssignCopy;
-        publish.Text = assign ? $"Назначить в. {baseline.Version}" : "Сохранить версию";
-        publish.TooltipText = !assign ? "Создать новую версию в каталоге" : TargetCaption != null
-            ? $"Назначить «{Caption(baseline)}» для «{TargetCaption}»"
-            : $"Выбрать машину в подготовке для «{Caption(baseline)}»";
+        publish.Text = assign ? $"Назначить в. {baseline.Version}" : "Сохранить версию для боя";
+        publish.TooltipText = !assign
+            ? "Новая версия появится в разделе «Мои версии».\nНазначение машине в подготовке нужно подтвердить отдельно."
+            : TargetCaption != null
+                ? $"Перейти к подтверждению назначения «{Caption(baseline)}» для «{TargetCaption}»."
+                : $"Выбрать машину в подготовке и подтвердить назначение «{Caption(baseline)}».";
     }
 
     private void ShowPrice(bool ready, bool savedDraft)
@@ -120,8 +122,8 @@ public partial class Workshop
         title.Text = draft.Id;
         Overview();
         view.Present(draft, selected);
-        Say(ready ? $"«{Caption(draft)}» сохранена в разделе «Мои версии». Для выбора машины нажмите «Назначить в. {draft.Version}»." :
-            $"Сохранён черновик «{draft.Id}». Чтобы взять его в бой, сохраните версию.");
+        Say(ready ? $"Версия «{Caption(draft)}» сохранена в разделе «Мои версии». Сохранение не меняет машину. Для замены нажмите «Назначить в. {draft.Version}» и подтвердите выбор." :
+            $"Черновик «{draft.Id}» сохранён. Для доработки откройте «Каталог» → «Черновики». Для боя нужна версия.");
         if (assign) AssignPublished(versions.Builds[^1]);
     }
 

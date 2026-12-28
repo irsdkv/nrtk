@@ -52,11 +52,12 @@ public partial class Workshop
         title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
         title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
         title.TextChanged += _ => RefreshCopy();
-        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 84, 154, 41);
-        Place(BenchButton("Проверить", Check), 599, 84, 108, 41);
-        Place(BenchButton("В черновики", () => Save(false)), 715, 84, 129, 41);
-        publish = Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 84, 174, 41);
-        Place(BenchButton("←  Назад", Back), 1034, 84, 106, 41).TooltipText = "Вернуться на предыдущий экран";
+        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 84, 145, 41);
+        Place(BenchButton("Проверить", Check), 590, 84, 98, 41);
+        Place(BenchButton("В черновики", () => Save(false)), 696, 84, 115, 41).TooltipText =
+            "Сохранить работу, чтобы продолжить позже.\nОткройте «Каталог» → «Черновики». Для боя нужна версия.";
+        publish = Place(BenchButton("", () => Save(true), true), 819, 84, 214, 41);
+        Place(BenchButton("←  Назад", Back), 1041, 84, 99, 41).TooltipText = "Вернуться на предыдущий экран";
 
         var summary = Place(new HBoxContainer(), 24, 129, 749, 22);
         summary.AddThemeConstantOverride("separation", 10);

@@ -264,7 +264,7 @@ internal partial class EquipmentCatalog : Control
         string hint = missingVersion ? "Откройте раздел и выберите доступную версию." :
             !emptyLibrary ? $"В разделе «{section}» совпадений нет." :
             source == Draft ? "Откройте сборку в конструкторе и нажмите «В черновики»." :
-            "В конструкторе нажмите «Сохранить версию».";
+            "В конструкторе нажмите «Сохранить версию для боя».";
         Line(grid, hint, 6, 114, 520, 34, 16, Muted);
         int y = 166;
         void Link(EquipmentSource shelf, FieldDomain? type, int count)

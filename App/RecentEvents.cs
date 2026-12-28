@@ -131,8 +131,9 @@ public partial class Battle
                 for (int i = 1; i < Math.Min(preview, slice.Observations.Length); i++)
                     tooltip += "\n" + Report(slice.Observations[i], logged: true);
                 if (slice.Observations.Length > preview)
-                    tooltip += $"\nЕщё наблюдений · {slice.Observations.Length - preview}" +
-                        "\nНажмите, чтобы открыть всю запись.";
+                    tooltip += $"\nЕщё наблюдений · {slice.Observations.Length - preview}";
+                // Three radio reports take four lines each, plus the heading and remaining count.
+                tooltip = TextPreview(tooltip, limit: 14, more: slice.Observations.Length > preview);
             }
             else if (e.Detail != detail) tooltip += "\n" + e.Detail;
             if (e is { Kind: "decision", Input: { } input, Decision.Reply: not null })
@@ -168,9 +169,8 @@ public partial class Battle
         }
     }
 
-    private string TextPreview(string text)
+    private string TextPreview(string text, int limit = 12, bool more = false)
     {
-        const int limit = 12;
         var lines = text.ReplaceLineEndings("\n").Split('\n', limit + 1);
         var font = GetThemeFont("font", "TooltipLabel");
         int size = GetThemeFontSize("font_size", "TooltipLabel");
@@ -181,7 +181,8 @@ public partial class Battle
             lines[i] = PreviewLine(lines[i]);
             shortened = true;
         }
-        return shortened ? string.Join("\n", lines.Take(limit)) + "\n… Нажмите, чтобы открыть всю запись." : text;
+        if (shortened) return string.Join("\n", lines.Take(limit)) + "\n… Нажмите, чтобы открыть всю запись.";
+        return more ? text + "\nНажмите, чтобы открыть всю запись." : text;
     }
 
     private static string PreviewLine(string source)

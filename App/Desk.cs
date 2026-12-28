@@ -825,8 +825,22 @@ public partial class Battle
         list.GetChild<Label>(roster.Length).Visible = !any;
     }
 
-    private static string Functions(VehicleRow row) => !row.Known ? "Состояние неизвестно" :
-        $"{row.DriveStatus} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
+    private static string Functions(VehicleRow row)
+    {
+        if (!row.Known) return "Состояние неизвестно";
+        if (row.Sample is { } sample)
+        {
+            int total = 0, available = 0;
+            foreach (var device in sample.Devices)
+            {
+                if (device.Function != FunctionKind.Camera) continue;
+                total++;
+                if (device.Problem == null) available++;
+            }
+            if (total > 1) return $"{row.DriveStatus} · Датчики · доступно {available} из {total}";
+        }
+        return $"{row.DriveStatus} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
+    }
 
     private void Line(string value, Color? color = null, bool strong = false)
     {
@@ -999,13 +1013,15 @@ public partial class Battle
         return $"{CommandStatus(result)} · {reason}";
     }
 
+    private static string SensorName(string part) =>
+        string.IsNullOrWhiteSpace(part) ? "Датчик" : $"Датчик «{part}»";
+
     private void ReceivedEquipment(Telemetry sample)
     {
-        int sensor = 0;
         foreach (var device in sample.Devices)
         {
             bool camera = device.Function == FunctionKind.Camera;
-            string name = camera ? $"Датчик {++sensor}" : $"{device.Load} · зарядов {device.Charges}";
+            string name = camera ? SensorName(device.Part) : $"{device.Load} · зарядов {device.Charges}";
             string state = device.Problem ?? (camera ? "включён" :
                 device.BusyUntilUs > sample.SampleUs ? $"по снимку занято до {Seconds(device.BusyUntilUs)}" : "доступно");
             if (camera && !device.Enabled && state == "Датчик выключен") state = "выключен";

@@ -235,6 +235,9 @@ public partial class Battle
             SensorChannel.Rangefinder => "Дальномер", SensorChannel.Lidar => "Лидар",
             _ => throw new InvalidOperationException()
         };
+        if (!string.IsNullOrWhiteSpace(observation.Part))
+            channel += observation.Channel == SensorChannel.Radio
+                ? $" · приёмник «{observation.Part}»" : $" «{observation.Part}»";
         string source = observation.ByOperator ? "оператор" : "прибор";
         string location = observation.Area is { } c
             ? $"X {Measure(c.Estimate.X)}  Y {Measure(c.Estimate.Y)}{HeightText(c.AltitudeM)} ±{Measure(c.ErrorM)} м"

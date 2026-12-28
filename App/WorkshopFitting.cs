@@ -85,11 +85,11 @@ public partial class Workshop
         overview.AddChild(row);
     }
 
-    private void Offer(string name, Action action)
+    private void Offer(string name, Action action, string? tooltip = null)
     {
         var button = BenchButton(name, action, true);
         button.ClipText = true;
-        button.TooltipText = name;
+        button.TooltipText = tooltip ?? name;
         button.CustomMinimumSize = new(0, 47);
         button.AddThemeFontSizeOverride("font_size", 16);
         actions.AddChild(button);
@@ -206,7 +206,7 @@ public partial class Workshop
             status = wires.Length == 0 ? "Нет провода и топлива. Задайте запас и подключите выход."
                 : "Нет топлива. «Настроить узел» → «Питание».";
         else if (wires.Length == 0)
-            status = part.Parent == null ? "Провод не подключён." : "Нет провода. Крепление не передаёт ток. Подключите выход.";
+            status = !state.Design.Installed(part.Id) ? "Провод не подключён." : "Нет провода. Крепление не передаёт ток. Подключите выход.";
         else if (!source.Running) status = "Генератор не готов.";
         else status = wires.All(c => state.Design.Get(c.To).Profile.Kind == PartKind.Battery)
             ? "Готов. Отдача зависит от нагрузки и заряда батареи."
@@ -303,6 +303,12 @@ public partial class Workshop
         }
         var controller = Design.Owner(FunctionKind.Controller);
         if (report.Problem != null) Offer("Проверить параметры", () => Details());
+        else if (ChargingPreview() is { } next)
+            Offer("Примерить провод к батарее", () =>
+            {
+                view.ShowLayer(Service.Power);
+                Preview(next);
+            }, LinkText(Design, next.Design.Connections[^1]));
         else if (Current.Profile.Ports.Any(p => p.Services.Contains(Service.Power)) && !report.Supplied.Contains(selected))
             Offer("Проверить питание", () => view.ShowLayer(Service.Power));
         else if (controller != null && Current.Profile.Functions.Length > 0 &&
@@ -311,6 +317,21 @@ public partial class Workshop
         else if (Current.Profile.Functions.Any(f => f is FunctionKind.Camera or FunctionKind.Radio))
             Offer("Проверить данные", () => view.ShowLayer(Service.Data));
         else Offer("Показать крепления", () => view.ShowLayer(Service.Mount));
+    }
+
+    private Build? ChargingPreview()
+    {
+        if (Current.Profile.Kind != PartKind.Generator || !Design.Installed(selected) || Outputs(Design).Any() ||
+            report.Sources.Single(s => s.Id == selected).FuelMl == 0) return null;
+
+        // Never choose between batteries from the assembly overview. The power layer
+        // still lets the player inspect alternatives and set the exact ports.
+        var batteries = Design.Parts.Where(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id) &&
+            (p.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, draft.Assembly)).ChargeWatts > 0)
+            .Take(2).ToArray();
+        if (batteries.Length != 1) return null;
+        try { return WorkshopAssessment.ProposeLink(draft, selected, batteries[0].Id, Service.Power); }
+        catch (ArgumentException) { return null; }
     }
 
     private void LinkActions(Service service)

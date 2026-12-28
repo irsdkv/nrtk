@@ -107,6 +107,17 @@ static class MechanicsChecks
         Check.That(restored.Loose(a.Vehicle).SequenceEqual(hill.Loose(a.Vehicle)),
             "Neither a released load nor an initial loose root is projected onto terrain again on restore.");
 
+        var detached = restored.Detached(a.Vehicle);
+        Check.That(detached.Select(part => part.Body).SequenceEqual(restored.Loose(a.Vehicle)) &&
+            detached.Single(part => part.Kind == PartKind.Generator).Body == generator &&
+            detached.Single(part => part.Id == cargo.Id).Body == mounted,
+            "Research symbols must identify both the original generator and the released cargo after resume.");
+        using var player = Episode.Load(Scenario.Write(catalog), Scenario.Write(scenario with { PlayerSide = scenario.Goals[0].Side }));
+        bool denied = false;
+        try { player.Detached(b.Vehicle); }
+        catch (InvalidOperationException) { denied = true; }
+        Check.That(denied, "Player sessions must not expose a researcher's equipment projection.");
+
         var legal = WithParts(box with { Local = new(0, 2, .8) }, loose, child, child with { Id = "right" });
         using var placed = Episode.Load(Scenario.Write(new Catalog(2, [legal])), Scenario.Write(scenario));
         Check.That(placed.Loose(a.Vehicle).Length == 5, "Preserve all the loose bodies at legal contacts.");

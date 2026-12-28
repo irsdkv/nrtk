@@ -4,31 +4,88 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    private const int MapSize = 576;
-    private static readonly Vector2 Origin = new(54, 130);
-    private static readonly Color Bronze = new("835414"), Parchment = new("f3eedc");
+    private const int MapSize = 600;
+    private static readonly Vector2 Origin = new(0, 114);
+    private static readonly Rect2 MapBounds = new(Vector2.Zero, Vector2.One * MapSize);
+    private static readonly Color Bronze = new("794b0a"), Parchment = new("f3eedc");
     private Relief relief = null!;
+    private Control mapCanvas = null!, mapTools = null!;
     private bool showGrid = true, showTask = true, contours, legend;
     private Button grid = null!, tasks = null!, shapes = null!, legendButton = null!;
-    private float ScaleM => MapSize / (float)episode.Terrain.Width;
-    private Vector2 Pixel(Point p) => Origin + new Vector2((float)p.X, (float)p.Y) * ScaleM;
+    private float zoom = 1;
+    private Vector2 offset;
+    private float ScaleM => zoom * MapSize / (float)episode.Terrain.Width;
+    private Vector2 MapPoint(Point p) => new Vector2((float)p.X, (float)p.Y) * ScaleM - offset;
+    private Vector2 Pixel(Point p) => Origin + MapPoint(p);
+    private Point Coordinates(Vector2 position)
+    {
+        Vector2 local = (position - Origin + offset) / ScaleM;
+        return new(local.X, local.Y);
+    }
 
     private void MapControls()
     {
-        var reserve = MakeButton("Резерв · R", 152, 718, 129, 32, ShowReserve);
-        reserve.TooltipText = "Запасы, заявки, поставки и работы · Пауза";
-        Paint(reserve, Teal, Colors.White);
-        grid = MakeButton("Сетка", 290, 718, 76, 32, () => { showGrid = !showGrid; RefreshControls(); });
-        tasks = MakeButton("Задача", 373, 718, 81, 32, () => { showTask = !showTask; RefreshControls(); });
-        shapes = MakeButton("Контуры", 461, 718, 94, 32, () => { contours = !contours; RefreshControls(); });
-        shapes.TooltipText = "Расчётные габариты вместо значков · K";
-        legendButton = MakeButton("Легенда", 562, 718, 96, 32, () => { legend = !legend; RefreshControls(); });
+        var frame = AtlasUi.Place(this, new Control
+        {
+            Name = "BattleMap", MouseFilter = MouseFilterEnum.Ignore, ClipContents = true
+        }, (int)Origin.X, (int)Origin.Y, MapSize, MapSize);
+        MoveChild(frame, 0); // Keep notifications above the map.
+        mapCanvas = AtlasUi.Place(frame, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, MapSize, MapSize);
+        mapCanvas.Draw += () =>
+        {
+            if (!HasSession || sheet != null) return;
+            DrawMap(view);
+            if (view == null) DrawWorld(machines);
+            else DrawEstimates(view);
+            DrawCaptions();
+            if (legend) DrawLegend();
+        };
+        mapTools = AtlasUi.Place(this, new Control { Name = "MapTools", MouseFilter = MouseFilterEnum.Ignore },
+            (int)Origin.X + MapSize, (int)Origin.Y, 102, MapSize);
+        mapTools.Draw += DrawMapTools;
+        Button Tool(string text, int y, Action action, string help, int x = 9, int width = 86)
+        {
+            var button = AtlasUi.Place(mapTools, AtlasUi.ActionButton(text, action, AtlasUi.Pale, Ink), x, y, width, 34);
+            button.TooltipText = help;
+            return button;
+        }
+        Tool("−", 174, () => Magnify(.8f, MapBounds.GetCenter()), "Отдалить · колесо вниз", 9, 40);
+        Tool("+", 174, () => Magnify(1.25f, MapBounds.GetCenter()), "Приблизить · колесо вверх", 55, 40);
+        Tool("Целиком", 215, ResetMap, "Показать всю карту. Перемещение — перетащите карту мышью.");
+        grid = Tool("Сетка", 306, () => { showGrid = !showGrid; RefreshControls(); }, "Координаты в метрах");
+        tasks = Tool("Задача", 347, () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты");
+        shapes = Tool("Контуры", 388, () => { contours = !contours; RefreshControls(); },
+            "Расчётные габариты вместо значков · K");
+        legendButton = Tool("Легенда", 457, () => { legend = !legend; RefreshControls(); }, "Условные знаки · Esc закрывает");
+        var reserve = Tool("Резерв", 558, ShowReserve, "Запасы, заявки, поставки и работы · Пауза · R");
+        AtlasUi.Paint(reserve, AtlasUi.Deep, AtlasUi.White);
+    }
+
+    private void DrawMapTools()
+    {
+        void Center(string text, int y, int size, bool strong = false) =>
+            mapTools.DrawString(strong ? AtlasUi.Bold : AtlasUi.Body, new(2, y), text,
+                HorizontalAlignment.Center, 100, size, Ink);
+        mapTools.DrawRect(new Rect2(0, 0, 102, 600), AtlasUi.Paper);
+        Center("С", 23, 16, true);
+        mapTools.DrawColoredPolygon([new(52, 31), new(41, 66), new(52, 58), new(63, 66)], Ink);
+        mapTools.DrawColoredPolygon([new(52, 39), new(52, 55), new(59, 61)], AtlasUi.Paper);
+        int distance = new[] { 80, 50, 40, 20, 10, 5 }.First(d => d * ScaleM <= 82);
+        float width = distance * ScaleM;
+        mapTools.DrawRect(new Rect2(52 - width / 2, 83, width, 6), Ink);
+        mapTools.DrawRect(new Rect2(52, 84, width / 2 - 1, 4), Colors.White);
+        Center($"{distance} м", 107, 14, true);
+        Center("Горизонтали", 135, 13);
+        Center($"через {Relief.Interval} м", 152, 13);
+        Center("СЛОИ", 293, 12, true);
+        Center($"{zoom:0.##}×", 268, 13);
+        Center("Запасы", 541, 13);
     }
 
     private void RefreshLayers()
     {
         static void Toggle(Button button, bool active) =>
-            Paint(button, active ? Ink : new("dedfce"), active ? Colors.White : Ink);
+            AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.Pale, active ? AtlasUi.White : Ink);
         Toggle(grid, showGrid);
         Toggle(tasks, showTask);
         shapes.Visible = view == null;
@@ -36,11 +93,59 @@ public partial class Battle
         Toggle(legendButton, legend);
     }
 
+    private void ResetMap() => Magnify(0, Vector2.Zero);
+
+    private void Magnify(float factor, Vector2 anchor)
+    {
+        float next = Mathf.Clamp(zoom * factor, 1, 4);
+        offset = (anchor + offset) * (next / zoom) - anchor;
+        zoom = next;
+        Pan(Vector2.Zero);
+        mapTools.QueueRedraw();
+    }
+
+    private void Pan(Vector2 delta)
+    {
+        offset = (offset - delta).Clamp(Vector2.Zero, Vector2.One * (MapSize * (zoom - 1)));
+        mapCanvas.QueueRedraw();
+    }
+
+    private void MapInput(InputEvent input)
+    {
+        if (!HasSession || !mapCanvas.IsVisibleInTree()) return;
+        if (input is InputEventMouseMotion motion && zoom > 1 &&
+            (motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Middle)) != 0 &&
+            MapBounds.HasPoint(motion.Position - Origin))
+        {
+            Pan(motion.Relative);
+            AcceptEvent();
+            return;
+        }
+        if (input is not InputEventMouseButton { Pressed: true } click || !MapBounds.HasPoint(click.Position - Origin)) return;
+        if (click.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+        {
+            Magnify(click.ButtonIndex == MouseButton.WheelUp ? 1.25f : .8f, click.Position - Origin);
+            AcceptEvent();
+            return;
+        }
+        if (click.ButtonIndex != MouseButton.Left) return;
+        float distance = 30;
+        int nearest = -1;
+        for (int i = 0; i < roster.Length; i++)
+        {
+            if (roster[i].Position is not { } p || !episode.Terrain.Contains(p) ||
+                !MapBounds.Grow(22).HasPoint(MapPoint(p))) continue;
+            float gap = click.Position.DistanceTo(Pixel(p));
+            if (gap < distance) (distance, nearest) = (gap, i);
+        }
+        if (nearest >= 0) Select(nearest);
+    }
+
     public override string _GetTooltip(Vector2 atPosition)
     {
-        if (legend || relief == null) return "";
-        var local = (atPosition - Origin) / ScaleM;
-        Point p = new(local.X, local.Y);
+        if (legend || !HasSession || mapCanvas == null || !mapCanvas.IsVisibleInTree() ||
+            !MapBounds.HasPoint(atPosition - Origin)) return "";
+        Point p = Coordinates(atPosition);
         Terrain ground = episode.Terrain;
         if (!ground.Contains(p)) return "";
         string surface = ground.SurfaceAt(p) switch
@@ -51,7 +156,12 @@ public partial class Battle
         };
         string info = $"{surface}   ·   X {p.X:0.0}   Y {p.Y:0.0}   Z {ground.HeightAt(p):0.0} м";
         var landmark = ground.Landmarks.FirstOrDefault(l => p.DistanceTo(l.Body.Center) <= l.Body.Radius);
-        if (landmark != null) info += $"\nПреграда   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
+        if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
+        if (view == null)
+            foreach (var machine in machines)
+            foreach (var part in episode.Detached(machine.Vehicle))
+                if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
+                    info += $"\n{machine.Vehicle} · {part.Name} · {part.Id} · {PositionText(part.Body.Center)}";
         return info;
     }
 
@@ -76,143 +186,205 @@ public partial class Battle
         return $"№{observation.Measurement + 1} · {channel} · {source} · {when}\n{kind} · {location}";
     }
 
+    private void MapText(float x, float y, string text, int size, Color color, bool strong = false) =>
+        mapCanvas.DrawString(strong ? AtlasUi.Bold : AtlasUi.Body, new(x, y), text, fontSize: size, modulate: color);
+
     private void DrawMap(ActorView? view)
     {
         var ground = episode.Terrain;
-        DrawRect(new Rect2(0, 76, 684, 684), Parchment);
-        DrawTextureRect(relief.Texture, new Rect2(Origin, Vector2.One * MapSize), false);
-        DrawRect(new Rect2(Origin, new Vector2(MapSize, MapSize)), new Color("898571"), false);
-        Text(23, 100, ground.Name, 16, Ink, true);
-        var time = TimeSpan.FromSeconds(episode.Scenario.Environment.StartSecond + episode.NowUs / 1_000_000);
-        Text(224, 100, $"{time:hh\\:mm\\:ss}", 14, Ink);
+        labels.Clear();
+        captions.Clear();
+        mapCanvas.DrawTextureRect(relief.Texture, new Rect2(-offset, Vector2.One * (MapSize * zoom)), false);
+        mapCanvas.DrawRect(MapBounds, new Color("898571"), false);
+        foreach (var row in roster)
+            if (row.Position is { } position && ground.Contains(position))
+                labels.Add(new Rect2(MapPoint(position) - Vector2.One * 22, Vector2.One * 44));
+        if (showGrid) DrawGrid();
+
+        if (showTask)
+        {
+            if (view == null)
+            {
+                foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
+                    Objective(goal.Center, goal.RadiusM);
+            }
+            else if (view.Objective is { } goal) Objective(goal.Center, goal.RadiusM);
+        }
+
+        var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;
+        var time = TimeSpan.FromSeconds(start + episode.NowUs / 1_000_000);
+        string heading = $"{ground.Name}   ·   {time:hh\\:mm\\:ss}";
+        float width = AtlasUi.Bold.GetStringSize(heading, fontSize: 14).X + 22;
+        var box = new Rect2(34, 26, width, 32);
+        if (labels.Any(rect => rect.Intersects(box))) box.Position = new(MapSize - width - 12, 26);
+        if (!labels.Any(rect => rect.Intersects(box)))
+        {
+            mapCanvas.DrawRect(box, AtlasUi.Deep);
+            MapText(box.Position.X + 11, box.Position.Y + 21, heading, 14, AtlasUi.White, true);
+            labels.Add(box);
+        }
+
         if (view == null)
         {
             var sky = episode.Scenario.Environment.At(episode.NowUs);
             string ceiling = sky.Clouds > 0 ? $" от {sky.CloudBaseM:0.#} м" : "";
-            Text(300, 100, $"Свет {sky.Daylight:0%}  ·  Туман {sky.Fog:0%}  ·  Облака {sky.Clouds:0%}{ceiling}", 14, Ink);
+            MapNote($"Свет {sky.Daylight:0%}  ·  Туман {sky.Fog:0%}  ·  Облака {sky.Clouds:0%}{ceiling}");
         }
-        if (showGrid)
-        {
-            var line = new Color("4b5c5340");
-            for (int m = 0; m <= ground.Width; m += Terrain.Grid)
-            {
-                DrawLine(Pixel(new(m, 0)), Pixel(new(m, ground.Height)), line);
-                DrawLine(Pixel(new(0, m)), Pixel(new(ground.Width, m)), line);
-                Text(Origin.X + m * ScaleM - 9, 123, $"{m}", 12, Ink);
-                Text(20, Origin.Y + m * ScaleM + 4, $"{m}", 12, Ink);
-            }
-        }
-        Vector2 north = new(656, 150);
-        Text(650, 128, "С", 16, Ink, true);
-        DrawColoredPolygon([north + Vector2.Up * 16, north + new Vector2(-8, 10), north, north + new Vector2(8, 10)], Ink);
-        DrawRect(new Rect2(22, 731, 20 * ScaleM, 6), Ink);
-        DrawRect(new Rect2(22 + 10 * ScaleM, 732, 10 * ScaleM - 1, 4), Colors.White);
-        Text(101, 739, "20 м", 13, Ink, true);
         foreach (var (pixel, height) in relief.Labels)
         {
-            Vector2 at = Origin + pixel;
-            DrawCircle(at, height > 9 ? 10 : 8, Parchment);
-            Text(at.X - (height > 9 ? 8 : 4), at.Y + 4, $"{height}", 12, Bronze, true);
+            Vector2 at = pixel * zoom - offset;
+            var space = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
+            if (!MapBounds.Encloses(space) || labels.Any(l => l.Intersects(space))) continue;
+            mapCanvas.DrawCircle(at, height > 9 ? 10 : 8, Parchment);
+            MapText(at.X - (height > 9 ? 7 : 3.5f), at.Y + 4, $"{height}", 12, Bronze, true);
+            labels.Add(space);
         }
-        foreach (var spot in new Point[] { new(40, 20), new(120, 40), new(40, 140), new(120, 140) })
+        foreach (float x in new[] { .25f, .75f })
+        foreach (float y in new[] { .15f, .85f })
         {
-            if (ground.Obstacles.Any(o => o.Center.DistanceTo(spot) < o.Radius + 6) ||
-                relief.Labels.Any(l => (Origin + l.Pixel).DistanceTo(Pixel(spot)) < 17)) continue;
-            var marker = Pixel(spot);
-            DrawCircle(marker, 2, Ink);
-            Text(marker.X + 4, marker.Y + 4, $"{ground.HeightAt(spot):0.0}", 13, Ink, true);
+            var at = new Vector2(x, y) * MapSize;
+            Point p = Coordinates(Origin + at);
+            var space = new Rect2(at - new Vector2(3, 10), new Vector2(42, 20));
+            if (labels.Any(l => l.Intersects(space)) ||
+                ground.Obstacles.Any(o => o.Center.DistanceTo(p) < o.Radius + 38 / ScaleM)) continue;
+            mapCanvas.DrawCircle(at, 2, Ink);
+            MapText(at.X + 5, at.Y + 4, $"{ground.HeightAt(p):0.0}", 13, Ink, true);
+            labels.Add(space);
         }
-
-        labels.Clear();
-        // Reserve only visible positions before captions compete for map space.
-        foreach (var row in roster)
-            if (row.Position is { } position && ground.Contains(position))
-                labels.Add(new Rect2(Pixel(position) - Vector2.One * 16, Vector2.One * 32));
         DrawPublications();
         if (!showTask) return;
-        // The initial waypoint and the last admitted destination can differ.
-        // An actor only sees a route received in that actor's own telemetry.
         foreach (var row in roster)
         {
             if (view == null && row != Selected) continue;
             if (row.Guidance is { } route && ground.Contains(route))
             {
-                var tint = row.Sample is { } sample && Stale(sample.SampleUs) ? Muted : Teal;
-                var age = row.Sample == null ? "" : $" · {Age(row.Sample.SampleUs)} назад";
-                DrawCircle(Pixel(route), 5, tint);
-                Caption(Pixel(route), $"Маршрут · {row.Vehicle}{age}", tint);
+                bool old = row.Sample is { } sample && Stale(sample.SampleUs);
+                var tint = old ? Muted : Teal;
+                string age = row.Sample == null ? "" : $" · {(old ? "архив · " : "")}{Age(row.Sample.SampleUs)}";
+                mapCanvas.DrawCircle(MapPoint(route), 5, tint);
+                Caption(MapPoint(route), $"Маршрут · {row.Vehicle}{age}", tint);
             }
             if (row.Destination is { } point && point != row.Guidance && ground.Contains(point))
                 DrawTarget(point, $"Исходная точка · {row.Vehicle}");
         }
-
-        void DrawTarget(Point target, string label)
-        {
-            var destination = Pixel(target);
-            DrawCircle(destination, 5, Teal, false, 2, true);
-            Caption(destination, label, Teal);
-        }
-
         if (view != null)
-        {
             foreach (var task in view.Brief.Tasks)
                 if (task is { State: TaskState.Active, Destination: { } target } && ground.Contains(target))
                     DrawTarget(target, $"Задача · {task.Id}");
-            return;
-        }
-        foreach (var goal in episode.Scenario.Goals.DistinctBy(g => (g.Center, g.RadiusM)))
+
+        void DrawTarget(Point target, string label)
         {
-            var p = Pixel(goal.Center);
-            float r = (float)goal.RadiusM * ScaleM;
-            DrawCircle(p, r, new Color("e3ae3124"));
-            for (int n = 0; n < 48; n++)
-                DrawArc(p, r, n * Mathf.Tau / 48, (n + 0.6f) * Mathf.Tau / 48, 4, Bronze, 1.8f, true);
-            Caption(p + Vector2.Up * r, "Зона цели", Bronze);
+            var destination = MapPoint(target);
+            mapCanvas.DrawCircle(destination, 5, Teal, false, 2, true);
+            Caption(destination, label, Teal);
         }
     }
 
-    private void DrawLandmark(LandmarkKind kind, Vector2 p, float r) =>
-        DrawTextureRect(Relief.Sign(kind), new Rect2(p - Vector2.One * r, Vector2.One * (2 * r)), false);
+    private void Objective(Point center, double radius)
+    {
+        var p = MapPoint(center);
+        Region(center, radius, new Color("edb43935"));
+        float r = (float)radius * ScaleM;
+        if (r <= MapSize * zoom * 1.42f)
+            for (int n = 0; n < 48; n++)
+                mapCanvas.DrawArc(p, r, n * Mathf.Tau / 48, (n + 0.6f) * Mathf.Tau / 48, 4, Bronze, 2, true);
+        mapCanvas.DrawLine(p + Vector2.Left * 9, p + Vector2.Right * 9, Bronze, 1.6f, true);
+        mapCanvas.DrawLine(p + Vector2.Up * 9, p + Vector2.Down * 9, Bronze, 1.6f, true);
+        Caption(new(p.X, Math.Max(0, p.Y - r)), "Зона цели", Bronze, 2);
+    }
+
+    private void DrawGrid()
+    {
+        int interval = Terrain.Grid;
+        while (interval * ScaleM < 55) interval *= 2;
+        var line = new Color("4b5c533b");
+        for (int m = 0; m <= episode.Terrain.Width; m += interval)
+        {
+            var at = MapPoint(new(m, m));
+            if (at.X >= 0 && at.X < MapSize)
+            {
+                mapCanvas.DrawLine(new(at.X, 0), new(at.X, MapSize), line);
+                if (at.X > 33 && at.X < MapSize - 14)
+                {
+                    var rect = new Rect2(at.X - 13, 2, 26, 17);
+                    if (!labels.Any(l => l.Intersects(rect)))
+                    {
+                        mapCanvas.DrawString(AtlasUi.Body, new(at.X - 13, 15), $"{m}",
+                            HorizontalAlignment.Center, 26, 12, Ink);
+                        labels.Add(rect);
+                    }
+                }
+            }
+            if (at.Y >= 0 && at.Y < MapSize)
+            {
+                mapCanvas.DrawLine(new(0, at.Y), new(MapSize, at.Y), line);
+                if (at.Y > 20 && at.Y < MapSize - 8)
+                {
+                    var rect = new Rect2(3, at.Y - 9, 26, 18);
+                    if (labels.Any(l => l.Intersects(rect))) continue;
+                    MapText(5, at.Y + 4, $"{m}", 12, Ink);
+                    labels.Add(rect);
+                }
+            }
+        }
+    }
+
+    private void MapNote(string text)
+    {
+        int size = AtlasUi.Body.GetStringSize(text, fontSize: 13).X > MapSize - 62 ? 11 : 13;
+        var rect = new Rect2(34, MapSize - 36, AtlasUi.Body.GetStringSize(text, fontSize: size).X + 18, 25);
+        for (int i = 0; i < 5 && labels.Any(l => l.Intersects(rect)); i++)
+            rect.Position = new(i % 2 == 0 ? MapSize - rect.Size.X - 10 : 34, MapSize - 36 - (i + 1) / 2 * 28);
+        mapCanvas.DrawRect(rect, new Color("fffdf4eb"));
+        MapText(rect.Position.X + 9, rect.Position.Y + 17, text, size, Ink);
+        labels.Add(rect);
+    }
 
     private void DrawLegend()
     {
-        DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), new Color("fffdf4"));
-        DrawRect(new Rect2(74, 150, 536, view == null ? 391 : 344), Ink, false, 1);
-        Text(96, 182, "Условные знаки", 21, Ink, true);
-        Text(300, 181, $"Горизонтали {Relief.Interval} м", 14, Muted);
-        Text(470, 181, "Esc  ·  Закрыть", 14, Muted);
-        DrawLandmark(LandmarkKind.Tree, new(114, 217), 12);
-        DrawLandmark(LandmarkKind.House, new(114, 253), 12);
-        DrawLandmark(LandmarkKind.Factory, new(114, 289), 12);
-        DrawLandmark(LandmarkKind.Rubble, new(114, 325), 12);
-        string[] landmarks = ["Дерево", "Застройка", "Производство", "Завал"];
-        for (int i = 0; i < landmarks.Length; i++) Text(139, 222 + i * 36, landmarks[i], 15, Ink);
+        mapCanvas.DrawRect(MapBounds, new Color("1b302f52"));
+        var card = new Rect2(22, 55, 556, 490);
+        mapCanvas.DrawRect(card, AtlasUi.White);
+        mapCanvas.DrawRect(card, AtlasUi.Rule, false);
+        MapText(42, 88, "Условные знаки", 21, Ink, true);
+        MapText(409, 87, "Esc  ·  Закрыть", 15, Muted);
+        (LandmarkKind Kind, string Name)[] signs = [(LandmarkKind.Tree, "Отдельное дерево"),
+            (LandmarkKind.House, "Дом"), (LandmarkKind.Block, "Крупное здание"),
+            (LandmarkKind.Factory, "Производство"), (LandmarkKind.Rubble, "Завал")];
         (string Color, string Name)[] surfaces = [("82bcb9", "Вода"), ("fff8da", "Дорога"),
-            ("dac398", "Тяжёлый грунт"), ("63554a", $"Провал на {Terrain.GapDepth} м")];
-        for (int i = 0; i < surfaces.Length; i++)
+            ("dac398", "Тяжёлый грунт"), ("63554a", $"Провал на {Terrain.GapDepth} м"), ("a9bc8d", "Лес")];
+        for (int i = 0; i < signs.Length; i++)
         {
-            var rect = new Rect2(344, 208 + i * 36, 31, 17);
-            DrawRect(rect, new Color(surfaces[i].Color));
-            DrawRect(rect, Muted, false);
-            if (i >= 2)
+            int top = 108 + i * 31;
+            mapCanvas.DrawTextureRect(Relief.Sign(signs[i].Kind), new Rect2(43, top, 24, 24), false);
+            MapText(81, top + 17, signs[i].Name, 15, Ink);
+            var rect = new Rect2(306, top + 4, 31, 17);
+            mapCanvas.DrawRect(rect, new Color(surfaces[i].Color));
+            mapCanvas.DrawRect(rect, Muted, false);
+            if (i is 2 or 3)
                 for (int x = 1; x < 5; x++)
-                    DrawLine(rect.Position + new Vector2(x * 5, 15), rect.Position + new Vector2(x * 5 + 6, 2), Bronze, 1, true);
-            Text(389, 222 + i * 36, surfaces[i].Name, 15, Ink);
+                    mapCanvas.DrawLine(rect.Position + new Vector2(x * 5, 15), rect.Position + new Vector2(x * 5 + 6, 2), Bronze, 1, true);
+            MapText(351, top + 17, surfaces[i].Name, 15, Ink);
         }
-        Text(96, 365, "X — вправо, Y — вниз. Наведите курсор, чтобы увидеть высоту.", 15, Ink);
-        Text(96, 392, "Пунктир ведёт к точке. Залитый круг — принятый маршрут.", 15, Ink);
-        Text(96, view == null ? 515 : 470, "Ромб — публикация. Серый цвет с возрастом — старая запись.", 15, Ink);
+        MapText(42, 290, $"Горизонтали через {Relief.Interval} м. X растёт вправо, Y вниз. Высота при наведении.", 14, Ink);
+        MapText(42, 317, "Колесо или + / − меняют масштаб. Перетащите карту мышью.", 14, Ink);
+        MapText(42, 344, "Пунктир ведёт к точке. Залитый круг — принятый маршрут.", 14, Ink);
+        MapText(42, 371, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
         if (view == null)
         {
-            Text(96, 419, "Слой «Контуры» показывает габариты частей в масштабе карты.", 15, Ink);
-            Text(96, 443, "Крест — объект работ или опасность. Ореол — зона эффекта.", 15, Ink);
-            Text(96, 467, "Крыло — самолётный режим доступен. Винты — только висение.", 15, Ink);
-            Text(96, 491, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 15, Ink);
+            MapText(42, 398, "Контуры · K — габариты в масштабе. Квадрат — отделённая часть.", 14, Ink);
+            MapText(42, 425, "Крест — участок работ или опасность. Ореол — зона эффекта.", 14, Ink);
+            MapText(42, 452, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
+            MapText(42, 479, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
+            MapText(42, 506, "Круг и шестиугольник обозначают разные стороны.", 14, Ink);
         }
         else
         {
-            Text(96, 419, "Круг с точкой — оценка, заливка — область неопределённости.", 15, Ink);
-            Text(96, 443, "Серый пунктир и подпись «архив» — устаревшие сведения.", 15, Ink);
+            MapText(42, 398, "Круг с точкой — оценка. Заливка — область неопределённости.", 14, Ink);
+            MapText(42, 425, "Лучами показано известное направление без точных координат.", 14, Ink);
+            MapText(42, 452, "Серый пунктир и подпись «архив» — устаревшие сведения.", 14, Ink);
+            MapText(42, 479, "Знак своей техники появляется после получения её позиции.", 14, Ink);
+            MapText(42, 506, "СТ — стационарное устройство.", 14, Ink);
         }
     }
 }

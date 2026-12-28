@@ -49,10 +49,14 @@ public sealed class Mechanics
                 yield return Subtree(root.Id).Select(LooseBody).ToArray();
     }
 
-    public IReadOnlyList<Obstacle> LooseBodies =>
+    private IEnumerable<Part> LooseParts =>
         !Design.Parts.Any(p => p.Parent == null && p.Profile.Kind != PartKind.Platform) ? [] : Design.Parts
-        .Where(p => !Design.OnBoard(p.Id) && !Design.Towed(p.Id))
-        .Select(LooseBody).ToArray();
+        .Where(p => !Design.OnBoard(p.Id) && !Design.Towed(p.Id));
+
+    public IReadOnlyList<Obstacle> LooseBodies => LooseParts.Select(LooseBody).ToArray();
+
+    internal DetachedPart[] Detached() => LooseParts.Select(p =>
+        new DetachedPart(p.Id, p.Profile.Name, p.Profile.Kind, p.Profile.Skin, LooseBody(p))).ToArray();
 
     public IReadOnlyDictionary<string, double> Requests
     {

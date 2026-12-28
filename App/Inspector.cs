@@ -239,6 +239,7 @@ public partial class Battle
         {
             if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
             legend = false;
+            ResetMap();
             Install(next, prepared);
             stationSigns.Clear();
             page = Page.Card;
@@ -320,18 +321,8 @@ public partial class Battle
 
     public override void _GuiInput(InputEvent input)
     {
-        if (home?.Visible == true || sheet != null || workshop?.Visible == true || diagnostics != null || legend ||
-            input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
-            !new Rect2(Origin, Vector2.One * MapSize).HasPoint(click.Position)) return;
-        float distance = 30;
-        int nearest = -1;
-        for (int i = 0; i < roster.Length; i++)
-        {
-            if (roster[i].Position is not { } p || !episode.Terrain.Contains(p)) continue;
-            float gap = click.Position.DistanceTo(Pixel(p));
-            if (gap < distance) (distance, nearest) = (gap, i);
-        }
-        if (nearest >= 0) Select(nearest);
+        if (home?.Visible == true || sheet != null || workshop?.Visible == true || diagnostics != null || legend) return;
+        MapInput(input);
     }
 
     private void RefreshControls()
@@ -467,10 +458,7 @@ public partial class Battle
         Text(377, 57, clock, 17, Colors.White, true);
         DrawRect(new Rect2(0, 73, 1160f * episode.NowUs / episode.Scenario.DurationUs, 3), Mint);
 
-        DrawMap(view);
-        if (view == null) DrawWorld(machines);
-        else DrawEstimates(view);
-        if (legend) DrawLegend();
+        mapCanvas.QueueRedraw();
         Text(708, 105, episode.PlayerSide == null ? "ИССЛЕДОВАНИЕ" : "ИГРА   /   АКТОР", 13, Muted, true);
         Text(928, 105, "МАШИНА   /   СТОРОНА", 13, Muted, true);
         Text(708, 518, "Журнал", 17, Ink, true);

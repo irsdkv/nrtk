@@ -120,7 +120,7 @@ public partial class Battle
             canvas.DrawTextureRect(relief.Texture, bounds, false);
             canvas.DrawRect(bounds, AtlasUi.Rule, false);
             List<Rect2> occupied = [];
-            List<(Vector2, string, Color, int)> tags = [];
+            List<MapCaption> tags = [];
             foreach (var s in symbols)
             {
                 if (!ground.Contains(s.Center)) continue;
@@ -167,7 +167,7 @@ public partial class Battle
             {
                 if (s.Kind == SummaryKind.Zone)
                 {
-                    tags.Add((DrawZone(plane, s, occupied), s.Text, s.Tint, 2));
+                    tags.Add(new(DrawZone(plane, s, occupied), s.Text, s.Tint, 2));
                     continue;
                 }
                 plane.Region(s.Center, s.Radius, new Color(s.Tint, .25f));
@@ -187,7 +187,7 @@ public partial class Battle
                     canvas.DrawCircle(p, 2, s.Tint);
                     Ring(canvas, p, 10, s.Tint, s.Old);
                 }
-                tags.Add((p, s.Text, s.Tint, s.Icon != null ? 3 : 0));
+                tags.Add(new(p, s.Text, s.Tint, s.Icon != null ? 3 : 0));
             }
             DrawCaptions(canvas, occupied, tags);
         };

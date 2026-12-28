@@ -88,25 +88,28 @@ public partial class Battle
                 mapCanvas.DrawPolyline([at + new Vector2(2,-6), at + new Vector2(-3,0),
                     at + new Vector2(3,0), at + new Vector2(-2,6)], Colors.White, 2, true);
             else mapCanvas.DrawCircle(at, 3, Colors.White);
-            Caption(at, label, Ink, Spacing(part.Body.Center).Crowded ? NearbyOnly : 0);
+            Caption(at, label, Ink, Spacing(part.Body.Center).Crowded ? NearbyOnly : 0, square.Size.X / 2);
         }
         // Draw the selection last, including when several vehicles share a map point.
         foreach (var machine in machines.OrderBy(m => m.Vehicle == Selected.Vehicle))
         {
             int index = Array.FindIndex(roster, row => row.Vehicle == machine.Vehicle);
+            var (scale, crowded) = Spacing(machine.Pose.Position, machine.Vehicle);
+            float inset = contours ? 0 : IconRadius * scale;
             if (contours)
             {
                 foreach (var body in episode.Footprint(machine.Vehicle))
                 {
                     Vector2 p = MapPoint(body.Center);
                     float radius = (float)body.Radius * ScaleM;
+                    // Offset parts and trailers do not enlarge the central disk.
+                    if (body.Center == machine.Pose.Position) inset = Math.Max(inset, radius);
                     mapCanvas.DrawCircle(p, radius, new Color(Team(index), .23f), true, -1, true);
                     mapCanvas.DrawCircle(p, radius, Team(index), false, 1, true);
                 }
             }
-            var (scale, crowded) = Spacing(machine.Pose.Position, machine.Vehicle);
             string label = crowded && index != selected ? machine.Vehicle : MachineLabel(roster[index]).Text;
-            MarkMachine(index, machine.Pose, machine.Flight, label, false, machine, scale, crowded);
+            MarkMachine(index, machine.Pose, machine.Flight, label, false, machine, scale, crowded, inset);
         }
     }
 
@@ -232,7 +235,7 @@ public partial class Battle
     }
 
     private void MarkMachine(int index, Pose pose, FlightStatus? flight, string label,
-        bool stale, Machine? actual = null, float scale = 1, bool crowded = false)
+        bool stale, Machine? actual = null, float scale = 1, bool crowded = false, float? inset = null)
     {
         var point = MapPoint(pose.Position);
         Color tint = stale ? Muted : Team(index);
@@ -245,7 +248,12 @@ public partial class Battle
                 mapCanvas.DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
             }
         }
-        if (selected == index || stale) Ring(mapCanvas, point, 4 + 17 * scale, tint, stale);
+        if (selected == index || stale)
+        {
+            float radius = 4 + 17 * scale;
+            Ring(mapCanvas, point, radius, tint, stale);
+            if (inset is { } marker) inset = Math.Max(marker, radius);
+        }
         if (actual == null || !contours)
         {
             Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
@@ -255,16 +263,17 @@ public partial class Battle
                 flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
             DrawIcon(mapCanvas, point, tint, icon, scale);
         }
-        Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1);
+        Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset);
     }
 
+    private const float IconRadius = 16;
     private readonly record struct MapIcon(double Heading, bool First, string Station, bool? Wing, Color Skin);
 
     private static void DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
     {
         var size = Vector2.One * scale;
         mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
-        mapCanvas.DrawCircle(Vector2.Zero, 16, Colors.White, true, -1, true);
+        mapCanvas.DrawCircle(Vector2.Zero, IconRadius, Colors.White, true, -1, true);
         if (icon.First) mapCanvas.DrawCircle(Vector2.Zero, 15, tint, true, -1, true);
         else mapCanvas.DrawColoredPolygon([new(-15,0), new(-9,-13), new(9,-13), new(15,0), new(9,13), new(-9,13)], tint);
         mapCanvas.DrawColoredPolygon([new(16,-5), new(23,0), new(16,5)], tint);
@@ -300,17 +309,17 @@ public partial class Battle
 
     // Place captions after all visible symbols. The selected vehicle and objective
     // get first choice; coincident vehicles keep their actual positions.
-    private readonly List<(Vector2 At, string Text, Color Color, int Priority)> captions = [];
+    private readonly record struct MapCaption(Vector2 At, string Text, Color Color, int Priority, float? Inset = null);
+    private readonly List<MapCaption> captions = [];
 
-    private void Caption(Vector2 point, string text, Color color, int priority = 0)
+    private void Caption(Vector2 point, string text, Color color, int priority = 0, float? inset = null)
     {
         if (!MapBounds.Grow(1).HasPoint(point)) return;
         labels.Add(new Rect2(point - Vector2.One * 10, Vector2.One * 20));
-        captions.Add((point, text, color, priority));
+        captions.Add(new(point, text, color, priority, inset));
     }
 
-    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels,
-        List<(Vector2 At, string Text, Color Color, int Priority)> captions)
+    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions)
     {
         var bounds = new Rect2(Vector2.Zero, mapCanvas.Size);
         var font = AtlasUi.Bold;
@@ -318,7 +327,7 @@ public partial class Battle
             TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
             TextServer.LineBreakFlag.TrimEndEdgeSpaces;
         List<(Rect2 Box, string Text, Color Color, int Size)> placed = [];
-        foreach (var (at, text, color, priority) in captions.OrderByDescending(c => c.Priority))
+        foreach (var (at, text, color, priority, inset) in captions.OrderByDescending(c => c.Priority))
         {
             int fontSize = priority > 0 ? 14 : 13;
             float width = Math.Clamp(font.GetStringSize(text, fontSize: fontSize).X + 18, 68, 260);
@@ -339,7 +348,7 @@ public partial class Battle
                 if (priority == NearbyOnly && distance > 64) continue;
                 labels.Add(box.Grow(2));
                 if (distance > 34 || priority <= 0)
-                    mapCanvas.DrawLine(at.MoveToward(edge, priority == 0 ? 8 : 17), edge, color, 1, true);
+                    mapCanvas.DrawLine(at.MoveToward(edge, inset ?? (priority == 0 ? 8 : 17)), edge, color, 1, true);
                 placed.Add((box, text, color, fontSize));
                 break;
             }

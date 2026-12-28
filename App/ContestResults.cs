@@ -1,4 +1,15 @@
+using System.Collections.Immutable;
+using Godot;
+
 namespace Nrtk;
+
+internal sealed record DefenseResult(bool Won, long TimeUs, long DurationUs, long Cost, long Limit,
+    MaterialScore Losses, ImmutableArray<(string Vehicle, string Model)> Roster)
+{
+    public string Verdict => Won ? "Победа" : "Поражение";
+    public string Estimate => $"{Cost} из {Limit} кр.";
+    public string Models => string.Join(" · ", Roster.Select(r => r.Model));
+}
 
 public partial class Battle
 {
@@ -53,18 +64,34 @@ public partial class Battle
         line("Каждая деталь учитывается один раз, если её впервые вывел из строя противник. Людей и их труд в кредитах не оценивают. Стоимость потерь не определяет победу.");
     }
 
-    private void QuickDefenseFacts(GoalBrief goal, Outcome outcome, (long Cost, string Roster) start,
-        Action<string> title, Action<string> line)
+    private DefenseResult? previousDefense;
+
+    private void QuickDefenseFacts(GoalBrief goal, Outcome outcome, DefenseResult current,
+        RichTextLabel text, Action<string> title, Action<string> line)
     {
-        var plan = episode.Scenario;
-        var score = episode.PlayerScore!;
-        line(outcome.Achieved
+        line(current.Won
             ? $"Судья   ·   Уцелела хотя бы одна защищаемая платформа. Атака не удержала круг {goal.Contest!.CaptureSeconds} с подряд без защитников."
             : SurvivalVerdict(goal, outcome));
-        title($"Время сопротивления   ·   {Seconds(episode.NowUs)} из {Seconds(plan.DurationUs)}");
-        title($"Смета обороны на старте   ·   {start.Cost} из {plan.Budget!.Limit} кр.");
-        line($"Потери атаки   ·   {score.Destroyed} кр.      Потери обороны   ·   {score.Lost} кр.");
-        line(start.Roster);
+        if (previousDefense is { } previous)
+        {
+            text.TabStops = [214, 151];
+            title($"Оборона до {Seconds(current.DurationUs)}\tЭтот бой\tПредыдущий бой");
+            line($"Итог\t{current.Verdict}\t{previous.Verdict}");
+            line($"Время сопротивления\t{Seconds(current.TimeUs)}\t{Seconds(previous.TimeUs)}");
+            line($"Смета обороны на старте\t{current.Estimate}\t{previous.Estimate}");
+            line($"Потери атаки\t{current.Losses.Destroyed} кр.\t{previous.Losses.Destroyed} кр.");
+            line($"Потери обороны\t{current.Losses.Lost} кр.\t{previous.Losses.Lost} кр.");
+            title("Состав по стартовым местам");
+            line($"Сейчас   ·   {current.Models}");
+            line($"Ранее   ·   {previous.Models}");
+        }
+        else
+        {
+            title($"Время сопротивления   ·   {Seconds(current.TimeUs)} из {Seconds(current.DurationUs)}");
+            title($"Смета обороны на старте   ·   {current.Estimate}");
+            line($"Потери атаки   ·   {current.Losses.Destroyed} кр.      Потери обороны   ·   {current.Losses.Lost} кр.");
+            line(string.Join(" · ", current.Roster.Select(r => $"{r.Vehicle} — {r.Model}")));
+        }
         line("В круге на земле нужен рабочий привод. Оружие не требуется.");
         line("Заряды и топливо входят только в смету. Потери — стоимость деталей, которые впервые вывел из строя противник. Каждую считаем один раз. Людей и труд не оцениваем. Стоимость потерь не определяет победителя.");
     }
@@ -117,17 +144,18 @@ public partial class Battle
 
 public partial class Workshop
 {
-    internal (long Cost, string Roster)? QuickDefenseStart(Episode played)
+    internal DefenseResult? QuickDefenseResult(Episode played)
     {
         if (!IsQuickDefense(played)) return null;
         // The draft may already be different. Use the lineup and catalog that launched the match.
         var plan = played.Scenario;
-        string side = plan.Budget!.Side;
-        var roster = plan.Vehicles.Where(v => v.Side == side).Select(v =>
+        var budget = plan.Budget!;
+        var roster = plan.Vehicles.Where(v => v.Side == budget.Side).Select(v =>
         {
             var model = supplied.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version);
-            return $"{v.Vehicle} — {model.Origin!.Name}";
+            return (v.Vehicle, model.Origin!.Name);
         });
-        return (Prices.Quote(plan, supplied, side).Total, string.Join(" · ", roster));
+        return new(played.Results.Single().Achieved, played.NowUs, plan.DurationUs,
+            Prices.Quote(plan, supplied, budget.Side).Total, budget.Limit, played.PlayerScore!, [.. roster]);
     }
 }

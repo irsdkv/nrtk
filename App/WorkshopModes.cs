@@ -135,7 +135,7 @@ public partial class Workshop
         else ModeActions(name, plan, x, 698, w);
     }
 
-    private void ModeActions(string name, Scenario? plan, int x, int y, int w)
+    private void ModeActions(string name, Scenario? plan, int x, int y, int w, Action<Episode>? launched = null)
     {
         var edit = A.Place(modes, A.ActionButton("В подготовку", () =>
         {
@@ -148,6 +148,8 @@ public partial class Workshop
         var play = A.Place(modes, A.ActionButton("Открыть на паузе   →", () => ConfirmStart(() =>
         {
             if (plan == null) return;
+            // A canceled or rebuilt roster no longer owns the launch callback.
+            if (launched != null && (!IsInstanceValid(edit) || !edit.IsVisibleInTree())) return;
             Episode next;
             try
             {
@@ -165,6 +167,7 @@ public partial class Workshop
             trusted.Clear();
             quickDefense = plan.Contest?.Kind == BattleKind.Endurance ? next.Scenario : null;
             Started!.Invoke(next, []);
+            launched?.Invoke(next);
         })), x + 176, y, w - 176, 47);
         play.Name = "LaunchMission";
         play.Disabled = edit.Disabled = plan == null;

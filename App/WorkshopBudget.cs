@@ -18,13 +18,14 @@ public partial class Workshop
         && played.Scenario.Vehicles.Where(v => v.Side == played.PlayerSide).Select(v => (v.BuildId, v.Version))
             .SequenceEqual(defenseRoster.Select(b => (b.Id, b.Version)));
 
-    internal void ChangeDefense(Scenario original, Action results)
+    internal void ChangeDefense(Scenario original, Action results, Action<Episode> launched)
     {
         string name = PlanKinds.Single(p => p.Kind == BattleKind.Endurance).Name;
-        ShowBudget(name, original, backToResults: () => { Go(AtlasPage.Session); results(); });
+        ShowBudget(name, original, retry: (() => { Go(AtlasPage.Session); results(); }, launched));
     }
 
-    private void ShowBudget(string name, Scenario preset, Build? selected = null, Action? backToResults = null)
+    private void ShowBudget(string name, Scenario preset, Build? selected = null,
+        (Action Back, Action<Episode> Launched)? retry = null)
     {
         var budget = preset.Budget!;
         var options = ContestPresets.DefenseOptions(supplied);
@@ -37,7 +38,7 @@ public partial class Workshop
         long left = budget.Limit - quote.Total;
 
         ModePage("Состав и бюджет", $"Оборона · {budget.Side}   /   Готовые сборки из парка. Цены в игровых кредитах на один бой.",
-            backToResults ?? (() => ShowMission(name, preset)), backToResults == null ? "К задаче" : "К итогам");
+            retry?.Back ?? (() => ShowMission(name, preset)), retry == null ? "К задаче" : "К итогам");
         ModeText(modes, "Машина и оснащение", 36, 165, 336, 34, 15, true, A.Muted);
         ModeText(modes, "Цена", 394, 165, 70, 34, 15, true, A.Muted);
         ModeText(modes, "Количество", 473, 165, 123, 34, 15, true, A.Muted);
@@ -49,7 +50,7 @@ public partial class Workshop
             long price = Prices.Quote(build).Total;
             string model = build.Origin!.Name;
             bool current = build == selected;
-            var row = A.Place(modes, A.ActionButton("", () => ShowBudget(name, preset, build, backToResults),
+            var row = A.Place(modes, A.ActionButton("", () => ShowBudget(name, preset, build, retry),
                 current ? A.Teal : A.Rule, A.Ink), 24, y, 674, 85);
             row.Name = "Option" + build.Origin.SourceId;
             row.AccessibilityName = row.TooltipText = $"{Caption(build)} · из чего складывается цена";
@@ -75,7 +76,7 @@ public partial class Workshop
             {
                 if (add) roster.Add(build);
                 else roster.RemoveAt(roster.LastIndexOf(build));
-                ShowBudget(name, preset, build, backToResults);
+                ShowBudget(name, preset, build, retry);
             }
             var minus = A.Place(modes, A.ActionButton("−", () => Change(false), A.Deep), 467, y + 22, 41, 41);
             var plus = A.Place(modes, A.ActionButton("+", () => Change(true), A.Deep), 553, y + 22, 41, 41);
@@ -125,7 +126,7 @@ public partial class Workshop
                     var button = A.Place(modes, A.ActionButton(arrow, () =>
                     {
                         (roster[index], roster[to]) = (roster[to], roster[index]);
-                        ShowBudget(name, preset, selected, backToResults);
+                        ShowBudget(name, preset, selected, retry);
                     }, A.Deep), left, top, 39, 34);
                     button.Name = $"MoveDefense{index}{(to < index ? "Up" : "Down")}";
                     button.Disabled = to < 0 || to >= slots.Length || roster[index] == roster[to];
@@ -154,6 +155,6 @@ public partial class Workshop
         bool ready = plan != null && quote.Affordable;
         A.Place(modes, new ColorRect { Color = ready ? new("d7e5d7") : new("f2d9c7") }, x + 13, 594, 388, 79);
         ModeText(modes, hint, x + 24, 596, 365, 75, 15, tint: ready ? A.Ink : A.Rust).Name = "BudgetHint";
-        ModeActions(name, ready ? plan : null, x, 698, w);
+        ModeActions(name, ready ? plan : null, x, 698, w, retry?.Launched);
     }
 }

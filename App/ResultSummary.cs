@@ -19,7 +19,11 @@ public partial class Battle
             {
                 CloseSheet();
                 EnterWorkshop(AtlasPage.Modes);
-                panel.ChangeDefense(episode.Scenario, ShowResults);
+                var completed = panel.QuickDefenseResult(episode);
+                panel.ChangeDefense(episode.Scenario, ShowResults, next =>
+                {
+                    if (episode == next) previousDefense = completed;
+                });
             }, AtlasUi.Pale, Ink), 520, 700, 172, 42).Name = "ChangeDefense";
         }
         else Put(note, 179, 700, 500, 42);
@@ -160,8 +164,8 @@ public partial class Battle
             {
                 var known = episode.View(actor.Actor);
                 void Line(string value) => text.AddText(value + "\n");
-                if (workshop?.QuickDefenseStart(episode) is { } start)
-                    QuickDefenseFacts(goal, report.Outcome, start, Heading, Line);
+                if (workshop?.QuickDefenseResult(episode) is { } current)
+                    QuickDefenseFacts(goal, report.Outcome, current, text, Heading, Line);
                 else
                 {
                     string reason = survival ? SurvivalVerdict(goal, report.Outcome) : report.Outcome.Reason;

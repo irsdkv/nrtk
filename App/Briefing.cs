@@ -317,7 +317,7 @@ public partial class Battle
         {
             info.AddText(TaskDescription(task) + "\n");
             if (program == ProgramSpec.Reference && task.State == TaskState.Active)
-                info.AddText(ReferenceHints.Summary(task.Text, episode.Terrain) + "\n");
+                info.AddText(ReferenceHints.Summary(task, episode.Terrain) + "\n");
         }
         if (program == ProgramSpec.Reference && !episode.Finished)
         {

@@ -16,8 +16,14 @@ internal static class ReferenceHints
             _ => null
         };
 
-    internal static string Summary(string text, Terrain terrain) =>
-        Summary(ReferenceProgram.Preview(text, terrain), terrain);
+    internal static string Summary(KnownTask task, Terrain terrain)
+    {
+        string text = Summary(ReferenceProgram.Preview(task.Text, terrain), terrain);
+        if (task.Destination is not { } point) return text;
+        string target = terrain.Contains(point) ? "Точка задачи задана отдельно." :
+            $"Точка задачи вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.";
+        return $"{target} {text}";
+    }
 
     private static string Summary(IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> phrases, Terrain terrain)
     {
@@ -38,7 +44,8 @@ internal static class ReferenceHints
             return $"№{outside} — точка вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.\n{detail}";
         }
         if (invalid > 0) return $"{count} №{invalid} — ошибка формата.\nТакая фраза включает ожидание.";
-        if (freeText > 0) return $"{count} №{freeText} — текст без команды.\nПример отдельной строки — «Без воздействия».";
+        if (recognized == 0) return "Свободный текст без команд.";
+        if (freeText > 0) return $"{count} №{freeText} — текст без команды.";
         return $"{count} Выполнение зависит от условий и прав.";
     }
 

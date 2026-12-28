@@ -381,7 +381,7 @@ public partial class Workshop
         if (ReferenceHints.PayloadAdvice(a.Program, a.Role) is { } advice) Note(advice);
         var text = Instruction(a, "Порученный результат", task?.Text ?? "", 116);
         var target = Coordinates(task?.Destination);
-        Note("Точку можно не задавать. Оставьте обе координаты пустыми. Номер задачи уникален у этого актора.");
+        Note("Точка задаётся отдельно от текста. Если она не нужна, оставьте оба поля пустыми. Номер задачи уникален у этого актора.");
         if (task != null)
         {
             bool linked = a.Directive?.TaskId == task.Id;

@@ -78,6 +78,15 @@ static class PriceChecks
             "Count only the side's machines, spares, fuel, materials and lights. No people, reserve aliases or trips.");
         var stocked = service with { Budget = new(side, all.Total) };
         using var stockedRun = Episode.Load(Scenario.Write(catalog), Scenario.Write(stocked));
+        var target = stocked.Vehicles[0];
+        var upgrade = catalog.Builds.Single(b => b.Id == target.BuildId && b.Version == 2);
+        var proposed = PlacementAssessment.Inspect(stocked, target, upgrade, catalog.Builds).Result!;
+        var preview = Prices.Quote(proposed, catalog, side);
+        long extra = Prices.Quote(upgrade, target).Delta(Prices.Quote(starter, target));
+        Check.That(extra > 0 && preview.Delta(all) == extra && preview.Remaining == -extra &&
+            Prices.Quote(stocked, catalog, side).Remaining == 0,
+            "Preview a swap above the cap without losing existing stock or changing the editable original.");
+        Reject(proposed, catalog, $"Не хватает {extra} ед.");
         var spare = new StockItem("Ещё", "Склад С", "Мастерская", StockKind.Module,
             Spare: new("Запас", WorkOrder.Model(starter, "generator"), 12, 500_000_000));
         Reject(stocked with { Stock = [.. stocked.Stock, spare] }, catalog, "Не хватает 20 ед.");

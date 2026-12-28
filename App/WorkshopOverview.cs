@@ -145,7 +145,8 @@ public partial class Workshop
             goals.AddText($"  —  {requirement}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.\n");
         }
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 256, 556, 528, 1);
-        CaptionAt("Ваша роль", 256, 562, 528, 28, 18, true);
+        CaptionAt("Ваша роль", 256, 562, 110, 28, 18, true);
+        if (scenario.Budget is { } budget) PlanCostButton(budget);
         for (int i = 0; i < 3; i++)
         {
             string? role = i == 2 ? null : scenario.Goals[i].Side;

@@ -136,6 +136,12 @@ public partial class Workshop
             var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
                 .Select(f => f.Actor).Distinct().ToArray();
             string control = assigned.Length == 0 ? "Без назначения" : $"Управление · {string.Join(", ", assigned)}";
+            if (scenario.Budget != null)
+            {
+                var build = ReadyBuilds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
+                string price = build == null ? "Нет сборки" : PreviewCost(() => $"{Prices.Quote(build, v).Total} кр.");
+                control = $"{price} · {control}";
+            }
             EntryButton($"Machine{n++}", $"{(current == v ? "✓  " : "")}{v.Side} · {v.Vehicle} · {v.BuildId} в. {v.Version}",
                 control, () => ChooseVehicle(v), current == v);
         }

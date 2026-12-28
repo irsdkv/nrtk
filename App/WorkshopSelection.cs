@@ -82,6 +82,7 @@ public partial class Workshop
         var text = $"{request.Caption}\n{Caption(build)}\n\n";
         if (current == null) text += "Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
         else text += $"Заменит «{current.BuildId} · в. {current.Version}» только у этой машины. Назначения и цели сохранятся.";
+        if (scenario.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
         if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
         if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
         text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";

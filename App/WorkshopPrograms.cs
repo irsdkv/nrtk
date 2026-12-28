@@ -79,7 +79,19 @@ public partial class Workshop
 
     public Action<Action> ConfirmStart { get; init; } = null!;
 
-    private void StartPlan() => ConfirmStart(PreparePrograms);
+    private void StartPlan()
+    {
+        if (scenario.Budget is { } budget)
+        {
+            var quote = PlanQuote(scenario, budget.Side);
+            if (!quote.Affordable)
+            {
+                Alert($"«{budget.Side}» · {PlanTotal(quote)} кр. Измените состав или запас перед боем.", true);
+                return;
+            }
+        }
+        ConfirmStart(PreparePrograms);
+    }
 
     private void PreparePrograms() => CheckPrograms(async token =>
     {

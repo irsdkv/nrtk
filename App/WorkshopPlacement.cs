@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -30,23 +31,24 @@ public partial class Workshop
         var map = PositionsMap(terrain, current, 418, selectVehicle: false);
         row.AddChild(map);
         var fields = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        fields.AddThemeConstantOverride("separation", 6);
+        fields.AddThemeConstantOverride("separation", 4);
         row.AddChild(fields);
         void Hint(string text)
         {
-            var label = Text(text, 15, Muted);
+            var label = A.Text(text, 15, A.Muted);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             fields.AddChild(label);
         }
 
-        fields.AddChild(Text($"{terrain.Name}  ·  {terrain.Width} × {terrain.Height} м", 20, Ink, true));
+        var title = A.Heading($"{terrain.Name}  ·  {terrain.Width} × {terrain.Height} м", 22);
+        title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        fields.AddChild(title);
         var sides = new HBoxContainer();
         fields.AddChild(sides);
         foreach (var goal in scenario.Goals)
         {
-            var sideLabel = Text("●  " + goal.Side, 15, SideColor(goal.Side), true);
-            sideLabel.ClipText = true;
-            sideLabel.TooltipText = goal.Side;
+            var sideLabel = A.Text("●  " + goal.Side, 15, SideColor(goal.Side), true);
+            sideLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             sideLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             sides.AddChild(sideLabel);
         }
@@ -62,7 +64,7 @@ public partial class Workshop
             Hint($"{(terrain.Contains(at) ? "✓ " : "")}{location} · X {at.X} м   Y {at.Y} м");
         }
 
-        fields.AddChild(Text("Щёлкните по карте или введите X и Y", 16, Teal, true));
+        fields.AddChild(A.Text("Нажмите на карту или введите X и Y", 16, A.Ink, true));
         var axes = new HBoxContainer();
         axes.AddThemeConstantOverride("separation", 10);
         fields.AddChild(axes);
@@ -71,7 +73,7 @@ public partial class Workshop
             var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             axes.AddChild(column);
             var label = $"{axis} {direction}   0–{limit} м";
-            column.AddChild(Text(label, 15, Ink, true));
+            column.AddChild(A.Text(label, 15, A.Ink, true));
             var input = Field(value?.ToString() ?? "");
             input.Name = "Placement" + axis;
             input.AccessibilityName = label;
@@ -81,7 +83,8 @@ public partial class Workshop
         }
         var x = Axis("X", "→", terrain.Width, current?.Start.Position.X);
         var y = Axis("Y", "↓", terrain.Height, current?.Start.Position.Y);
-        var proposal = Text("", 14, Teal, true);
+        var proposal = A.Text("", 14, A.Muted, true);
+        proposal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         fields.AddChild(proposal);
         EditPosition(map, terrain, current, x, y, proposal);
 
@@ -90,7 +93,7 @@ public partial class Workshop
             var line = new HBoxContainer();
             line.AddThemeConstantOverride("separation", 12);
             fields.AddChild(line);
-            line.AddChild(Text(caption, 15, Ink, true));
+            line.AddChild(A.Text(caption, 15, A.Ink, true));
             var input = Field(value);
             input.AccessibilityName = caption;
             input.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -98,23 +101,52 @@ public partial class Workshop
             line.AddChild(input);
             return input;
         }
-        var heading = Detail("Курс, рад · от +X к +Y", current?.Start.Heading.ToString() ?? "0");
+        var heading = Detail("Курс, рад", current?.Start.Heading.ToString() ?? "0");
+        heading.Name = "PlacementHeading";
+        ShowDirection(heading);
+        Hint("0 рад — вправо. Поворот по часовой стрелке.");
         var name = current == null ? Detail("Имя экземпляра", "") : null;
+        if (name != null) name.PlaceholderText = "Уникальное имя";
         Build? selectedBuild = null;
-        fields.AddChild(Text("Сборка и версия", 15, Ink, true));
-        fields.AddChild(BuildPicker("PlacementVersion", current, name, b => selectedBuild = b));
-        Hint("Заряд, урон и отказы — «Состояние техники».");
+        fields.AddChild(A.Text("Сборка и версия", 15, A.Ink, true));
+        var picker = BuildPicker("PlacementVersion", current, name, b => selectedBuild = b);
+        fields.AddChild(picker);
+        Hint(current == null ? "Имя, точка и сборка нужны для добавления машины."
+            : "Заряд, урон и отказы — в «Состоянии техники».");
         var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
         if (current != null)
-            form.AddChild(Removal("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
+            fields.AddChild(Removal("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
+
+        static double Number(LineEdit input, string label)
+        {
+            try { return Parse<double>(input.Text, label); }
+            catch (ArgumentException) { input.GrabFocus(); throw; }
+        }
+
         readPlan = () =>
         {
             string id = current?.Vehicle ?? name!.Text.Trim();
-            if (current == null) CheckAddress(id);
-            if (current == null && selectedBuild == null) throw new InvalidDataException("Выберите версию сборки.");
-            if (ReadPoint(x, y) is not { } at || !terrain.Contains(at))
-                throw new InvalidDataException("Укажите обе координаты в пределах карты.");
-            var start = new Pose(at, Parse<double>(heading.Text, "Курс"));
+            if (current == null)
+            {
+                try { CheckAddress(id); }
+                catch (InvalidDataException error)
+                {
+                    name!.GrabFocus();
+                    throw new InvalidDataException("Введите имя экземпляра. " + error.Message, error);
+                }
+                if (selectedBuild == null)
+                {
+                    picker.GrabFocus();
+                    throw new InvalidDataException("Выберите сборку в каталоге. Имя и координаты останутся в форме.");
+                }
+            }
+            var at = new Point(Number(x, "X"), Number(y, "Y"));
+            if (!terrain.Contains(at))
+            {
+                (at.X < 0 || at.X > terrain.Width ? x : y).GrabFocus();
+                throw new InvalidDataException($"Выберите точку на карте или введите X от 0 до {terrain.Width} м и Y от 0 до {terrain.Height} м.");
+            }
+            var start = new Pose(at, Number(heading, "Курс, рад"));
             var vehicle = current == null ? new Placement(id, selectedBuild!.Id, selectedBuild.Version, start) { Side = Side }
                 : current with { Start = start };
             var next = scenario with { Vehicles = current == null ? [.. scenario.Vehicles, vehicle] :
@@ -132,6 +164,46 @@ public partial class Workshop
         };
     }
 
+    private static void ShowDirection(LineEdit heading)
+    {
+        var row = heading.GetParent<HBoxContainer>();
+        var arrow = new Control { CustomMinimumSize = new(30, 30) };
+        row.AddChild(arrow);
+        var angle = A.Text("", 15, A.Teal, true);
+        angle.Name = "PlacementDegrees";
+        angle.CustomMinimumSize = new(62, 0);
+        row.AddChild(angle);
+        Vector2 direction = default;
+        arrow.Draw += () =>
+        {
+            if (direction == Vector2.Zero) return;
+            var tip = arrow.Size / 2 + direction * 12;
+            var basePoint = tip - direction * 8;
+            var wing = direction.Orthogonal() * 6;
+            arrow.DrawLine(tip - direction * 24, tip, A.Teal, 2.5f, true);
+            arrow.DrawPolyline([basePoint + wing, tip, basePoint - wing], A.Teal, 2.5f, true);
+        };
+        void Preview(string text)
+        {
+            try
+            {
+                // Keep radians intact. Only the preview wraps to one revolution.
+                var (sin, cos) = Math.SinCos(Parse<double>(text, "Курс"));
+                direction = new((float)cos, (float)sin);
+                double degrees = Math.Round(360 + Math.Atan2(sin, cos) * 180 / Math.PI, 1) % 360;
+                angle.Text = $"{degrees:0.#}°";
+            }
+            catch (ArgumentException)
+            {
+                direction = Vector2.Zero;
+                angle.Text = "—";
+            }
+            arrow.QueueRedraw();
+        }
+        heading.TextChanged += Preview;
+        Preview(heading.Text);
+    }
+
     private void EditPosition(PositionMap map, Terrain terrain, Placement? current, LineEdit x, LineEdit y, Label proposal)
     {
         map.ProposalLabel = current?.Mount == null ? "В полях" : "Без крепления";
@@ -141,8 +213,10 @@ public partial class Workshop
             try { pending = ReadPoint(x, y); }
             catch (ArgumentException) { pending = null; } // A number may be incomplete during typing.
             if (pending is { } p && !terrain.Contains(p)) pending = null;
+            bool empty = current == null && x.Text == "" && y.Text == "";
+            proposal.AddThemeColorOverride("font_color", pending == null && !empty ? A.Rust : A.Muted);
             if (pending == null)
-                proposal.Text = "Укажите обе координаты в пределах карты.";
+                proposal.Text = empty ? "Новая машина появится после «Применить»." : "Укажите обе координаты в пределах карты.";
             else if (current?.Mount == null && current?.Start.Position == pending)
             {
                 pending = null;
@@ -150,7 +224,7 @@ public partial class Workshop
             }
             else
                 proposal.Text = current?.Mount == null
-                    ? "Перекрестие — точка из полей до «Применить»."
+                    ? "Перекрестие — новая точка до «Применить»."
                     : "Перекрестие — точка без крепления.";
             map.Proposal = pending;
             map.QueueRedraw();

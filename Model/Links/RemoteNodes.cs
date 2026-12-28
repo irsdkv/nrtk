@@ -52,7 +52,7 @@ internal sealed partial class Terminals
             }
             var node = profiles[id];
             Adjust(watts, node.Part, node.TransmitWatts);
-            var power = u.Equipment.Plan(u.Transmitting, true, u.Mechanics.Requests, watts);
+            var power = u.Equipment.Plan(u.Transmitting, u.DriveEnabled, u.Mechanics.Requests, watts);
             return watts.Keys.All(power.HasPower) && power.Supplied(controller) && (!u.Transmitting || power.Radio);
         }
         return Powered(bus, remote) && Powered(remote, bus) ? null : "Не хватает мощности передатчику";

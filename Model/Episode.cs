@@ -385,11 +385,7 @@ public sealed partial class Episode : IDisposable
             }
         }
         else if (command.Function == FunctionKind.Drive)
-        {
-            bool allowed = u.Unavailable(FunctionKind.Drive, power) == null;
-            if (allowed) u.Target = command.Target == u.Pose.Position ? null : command.Target;
-            u.Result = new(command.Id, allowed, allowed ? "Движение принято" : "Привод недоступен", NowUs);
-        }
+            u.Result = u.AdmitGround(command, power, NowUs);
         else if (u.Equipment.SelectPayload(command.Part, command.Load) is not { } option)
             u.Result = new(command.Id, false, "Нагрузка недоступна · укажите устройство и нагрузку", NowUs);
         else if (u.DeviceProblem(FunctionKind.Payload, power, option.Part, option) is { } problem)
@@ -404,7 +400,7 @@ public sealed partial class Episode : IDisposable
         if (command.Function == FunctionKind.Payload && u.Result.Part == null)
             u.Result = u.Result with { Part = command.Part, Load = command.Load };
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,
-            command.Remote == null
+            command.Remote == null && command.Ground is not (GroundOrder.Stop or GroundOrder.Off)
                 ? Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})")
                 : Invariant($"№{Message.Number(command.Id)} {u.Result.Reason}"), command.Id);
     }

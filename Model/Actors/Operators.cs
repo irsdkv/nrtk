@@ -103,6 +103,9 @@ public static class Operators
             return "Команда вне срока действия";
         if ((command.Part != null || command.Load != null) && command.Function != FunctionKind.Payload)
             return "Выбор нагрузки требует команды устройству";
+        if (command.Ground is { } ground && (command.Function != FunctionKind.Drive ||
+            !Enum.IsDefined(ground) || command.Flight != null || command.TargetZ != null))
+            return "Недопустимая команда наземного движения";
         if (command.Flight != null && command.Function != FunctionKind.Drive)
             return "Задание полёта требует команды приводу";
         if (command.Remote != null && command.Function != FunctionKind.Controller)

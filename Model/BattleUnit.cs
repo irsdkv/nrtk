@@ -53,6 +53,7 @@ internal sealed partial class BattleUnit
         Launch.Mount = start.Mount;
         Z = terrain.HeightAt(Pose.Position);
         Assembly = AssemblyRuntime.Create(Vehicle, build);
+        if (build.Flight == null && Design.Owner(FunctionKind.Drive) != null) Ground = GroundOrder.Stop;
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
         Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
@@ -91,8 +92,8 @@ internal sealed partial class BattleUnit
     public bool HasPayload => Equipment.Options.Any(p => Design.Installed(p.Part));
     public bool HasBattery => Design.Parts.Any(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id));
 
-    public PowerPlan Allocate(bool? transmit = null) =>
-        Equipment.Plan(transmit ?? Transmitting, driving: true, Mechanics.Requests, TerminalWatts);
+    public PowerPlan Allocate(bool? transmit = null, bool? driving = null) =>
+        Equipment.Plan(transmit ?? Transmitting, driving ?? DriveEnabled, Mechanics.Requests, TerminalWatts);
 
     private bool Online(string id, PowerPlan power, bool sensor = false) =>
         (sensor ? Design.SensorPosition(id) : Design.Installed(id)) && Equipment.HasSupply(id, power);
@@ -116,6 +117,7 @@ internal sealed partial class BattleUnit
     public string? Unavailable(FunctionKind function, PowerPlan power)
     {
         if (!Ready) return "Машина не введена в работу";
+        if (function == FunctionKind.Drive && !DriveEnabled) return "Привод выключен";
         if (function == FunctionKind.Radio) return RemoteProblem != null ? RemoteProblem(this) : RadioRates().Problem;
         if (function is not (FunctionKind.Camera or FunctionKind.Payload)) return DeviceProblem(function, power);
         string? first = null;
@@ -184,6 +186,6 @@ internal sealed partial class BattleUnit
         return new(Vehicle, Side, Pose, Equipment.EnergyUj, Equipment.Charges,
             Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
             Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin, Build.Flight?.Wing != null)
-            { Flight = Nrtk.Flight.Inspect(this), Guidance = Flight?.Target ?? Target };
+            { Ground = Ground, Flight = Nrtk.Flight.Inspect(this), Guidance = Flight?.Target ?? Target };
     }
 }

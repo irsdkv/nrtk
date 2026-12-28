@@ -1,0 +1,115 @@
+namespace Nrtk;
+
+static class GroundCommandChecks
+{
+    private sealed class Orders(Func<long, Request?> order) : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) =>
+            ValueTask.FromResult(new ProgramReply(order(call.Id.Cycle) is { } request
+                ? [new() { Command = request }] : [], "Управление движением"));
+    }
+
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var scenario = Scenario.Read<Scenario>(Read("pass.json"));
+        var build = Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1);
+        var pilot = scenario.Actors[0] with { Local = true, Program = new("ground", "1", External: true) };
+        var setup = scenario with
+        {
+            DurationUs = 8_000_000,
+            Actors = [pilot, scenario.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false }],
+            Vehicles = [scenario.Vehicles[0] with { Start = new(new(40, 80), 0) }, scenario.Vehicles[1]]
+        };
+        Episode Start(Orders orders, string? snapshot = null, bool remote = false, Build? model = null)
+        {
+            var trial = remote ? setup with { Actors = [pilot with { Local = false }, setup.Actors[1]] } : setup;
+            var battle = snapshot == null
+                ? Episode.Load(Scenario.Write(new Catalog(2, [model ?? build])), Scenario.Write(trial))
+                : Episode.Resume(snapshot);
+            battle.Bind(pilot.Actor, orders);
+            return battle;
+        }
+
+        var reverse = new Request(FunctionKind.Drive, new(20, 80)) { Ground = GroundOrder.Reverse };
+        var stop = new Request(FunctionKind.Drive, default) { Ground = GroundOrder.Stop };
+        var off = stop with { Ground = GroundOrder.Off };
+        var go = new Request(FunctionKind.Drive, new(36, 80)) { Ground = GroundOrder.Go };
+        var program = new Orders(cycle => cycle switch { 1 => reverse, 3 => stop, 4 => off, 6 => go, _ => null });
+        using var run = Start(program);
+        run.Advance(2);
+        var moving = run.Machines[0];
+        var sample = run.View(pilot.Actor).Self!;
+        Check.That(moving is { Pose.Heading: 0, Pose.Position.X: < 40, Ground: GroundOrder.Reverse } &&
+            sample.Ground == GroundOrder.Reverse && sample.Guidance == reverse.Target &&
+            sample.ForPeer() is { Ground: GroundOrder.Reverse, Guidance: null, LastResult: null, Control: null },
+            "Reverse backs up without turning. A peer sees the drive mode but no private waypoint.");
+        using var resumed = Start(program, run.Snapshot());
+        run.Advance(1);
+        var stopped = run.Machines[0];
+        Check.That(stopped is { Ground: GroundOrder.Stop, Guidance: null, Drive: true } &&
+            stopped.Pose.Position.X < moving.Pose.Position.X, "Stop cancels the continued reverse route.");
+        run.Advance(1);
+        var idle = run.Machines[0];
+        Check.That(idle is { Ground: GroundOrder.Off, Guidance: null, Drive: false } && idle.Pose == stopped.Pose &&
+            stopped.EnergyUj - idle.EnergyUj == build.Drive.IdleWatts * 1e6 + build.Assembly.SampleUj &&
+            run.View(pilot.Actor).Self?.Ground == GroundOrder.Stop,
+            "The powered stop pays idle and sensor cost. A later switch cannot rewrite the sampled status.");
+        using var poweredDown = Start(program, run.Snapshot());
+        run.Advance(1);
+        Check.That(run.Machines[0].Pose == stopped.Pose && idle.EnergyUj - run.Machines[0].EnergyUj == build.Assembly.SampleUj &&
+            run.View(pilot.Actor).Self is { Ground: GroundOrder.Off, Drive: false, Camera: true },
+            "Switching off releases only drive demand.");
+        run.Advance(1);
+        Check.That(run.Machines[0] is { Ground: GroundOrder.Go, Drive: true } && run.Machines[0].Guidance == go.Target,
+            "An explicit new order can re-enable the drive without resurrecting the old route.");
+        run.RunToEnd();
+        resumed.RunToEnd();
+        poweredDown.RunToEnd();
+        Check.That(run.Machines[0] is { Ground: GroundOrder.Stop, Guidance: null } &&
+            run.Machines[0].Pose.Position == go.Target && resumed.Snapshot() == run.Snapshot() &&
+            poweredDown.Snapshot() == run.Snapshot(), "Both reverse and powered-off checkpoints continue exactly.");
+
+        // The drive reserves up to 460 W before this low-priority radio.
+        var radioLast = build.Design.Parts.Select(p => p.Id == "radio"
+            ? p with { Profile = p.Profile with { Power = new(Priority: 11) } } : p).ToArray();
+        var shared = build with
+        {
+            Design = build.Design with { Parts = radioLast },
+            Assembly = build.Assembly with { Battery = build.Assembly.Battery with { OutputWatts = 460 } }
+        };
+        var switchOn = new Orders(cycle => cycle switch { 1 => off, 2 => go, _ => null });
+        using var bus = Start(switchOn, model: shared);
+        Check.That(bus.Inspect(pilot.Vehicle).Unavailable[FunctionKind.Radio] != null, "The drive owns the bus.");
+        bus.Advance(1);
+        Check.That(bus.Inspect(pilot.Vehicle).Unavailable[FunctionKind.Radio] == null,
+            "Off releases previously reserved output for another device.");
+        var weak = build with { Assembly = build.Assembly with { Battery = build.Assembly.Battery with { OutputWatts = 30 } } };
+        using var failed = Start(switchOn, model: weak);
+        failed.Advance(2);
+        Check.That(failed.Events.Any(e => e.Kind == "refused" && e.TimeUs == 2_000_000) &&
+            failed.Machines[0] is { Ground: GroundOrder.Off, Guidance: null },
+            "An unpowered Go cannot replace the accepted off state.");
+
+        var delayed = new Orders(cycle => cycle switch { 1 => reverse, 2 => off, _ => null });
+        using var airwaves = Start(delayed, remote: true);
+        airwaves.Advance(2);
+        var before = airwaves.Machines[0];
+        airwaves.SetControl(pilot.Vehicle, FunctionKind.Drive, false);
+        using var changed = Start(delayed, airwaves.Snapshot());
+        changed.Advance(2);
+        Check.That(before.Ground == GroundOrder.Reverse && changed.Machines[0].Ground == GroundOrder.Reverse &&
+            changed.Machines[0].Pose.Position.X < before.Pose.Position.X &&
+            changed.Events.Any(e => e.Kind == "refused" && e.Detail.Contains("Назначение")),
+            "Revocation refuses the in-flight Off order and leaves the accepted reverse route running.");
+
+        using var mixed = Start(new(cycle => cycle == 1 ? reverse with { Flight = new(AirMode.Hover, 0, 0) } : null));
+        mixed.Advance(1);
+        Check.That(mixed.Events.Any(e => e.Kind == "refused") && mixed.Machines[0].Ground == GroundOrder.Stop,
+            "A ground order cannot also select a flight mode.");
+        using var aircraft = Start(new(cycle => cycle == 1 ? off : null), model: build with { Flight = FlightProfile.Light });
+        aircraft.Advance(1);
+        Check.That(aircraft.Machines[0].Ground == null && aircraft.Events.Any(e => e.Kind == "refused"),
+            "Ground switch commands cannot disable flight.");
+    }
+}

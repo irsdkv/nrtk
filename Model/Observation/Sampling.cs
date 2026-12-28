@@ -170,7 +170,7 @@ public sealed partial class Episode
         {
             Devices = [.. u.Devices(u.Allocate())],
             NavigationAvailable = available, NavigationUs = available ? NowUs : null,
-            AltitudeM = altitude, Flight = state.Flight, Guidance = state.Guidance
+            AltitudeM = altitude, Ground = state.Ground, Flight = state.Flight, Guidance = state.Guidance
         };
     }
 

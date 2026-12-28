@@ -78,7 +78,7 @@ public sealed partial class Episode
         {
             Assignment = known?.Number ?? 0,
             Part = request.Part, Load = request.Load,
-            Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
+            Ground = request.Ground, Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
         };
     }
 

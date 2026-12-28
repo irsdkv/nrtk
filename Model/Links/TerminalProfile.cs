@@ -26,7 +26,7 @@ public sealed partial record Telemetry
         EnergyUj == other.EnergyUj && Charges == other.Charges && Drive == other.Drive &&
         Camera == other.Camera && Payload == other.Payload && LastResult == other.LastResult &&
         ErrorM == other.ErrorM && HasBattery == other.HasBattery && HasPayload == other.HasPayload &&
-        Guidance == other.Guidance && Flight == other.Flight && NavigationAvailable == other.NavigationAvailable &&
+        Guidance == other.Guidance && Ground == other.Ground && Flight == other.Flight && NavigationAvailable == other.NavigationAvailable &&
         NavigationUs == other.NavigationUs && AltitudeM == other.AltitudeM && Control == other.Control &&
         Nodes.SequenceEqual(other.Nodes) && Devices.SequenceEqual(other.Devices);
 

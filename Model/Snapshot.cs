@@ -15,7 +15,7 @@ public sealed partial class Episode
         SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
-        InterruptedTransition? Interrupted = null);
+        InterruptedTransition? Interrupted = null, GroundOrder? Ground = null);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -34,7 +34,7 @@ public sealed partial class Episode
             u.SampleProblem, u.Intercepts, u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
-            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
+            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground)).ToArray();
         return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
@@ -98,6 +98,13 @@ public sealed partial class Episode
             u.Interrupted = state.Interrupted;
             Contacts.Validate(u);
             Flight.Validate(u);
+            // Older waypoint-only snapshots have no explicit direction.
+            var ground = state.Ground ?? (state.Target != null ? GroundOrder.Go : u.Ground);
+            if ((u.Ground == null) != (ground == null) ||
+                (ground is GroundOrder.Go or GroundOrder.Reverse) != (state.Target != null) ||
+                state.Target is Point target && !Terrain.Contains(target))
+                throw new InvalidDataException("Проверьте режим и цель наземного движения.");
+            u.Ground = ground;
             u.Target = state.Target;
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;

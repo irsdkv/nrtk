@@ -52,7 +52,7 @@ public sealed partial class Episode
                 var target = u.Mechanics.RequiresStop || u.Unavailable(FunctionKind.Drive, u.Power) != null
                     ? null : u.Target;
                 u.Motion = GroundMotion.Propose(u.Pose, target, Terrain, u.Build.Drive,
-                    u.Power.DriveWatts, elapsed, u.Design, obstacles, extraLoadKg: mounted);
+                    u.Power.DriveWatts, elapsed, u.Design, obstacles, reverse: u.Ground == GroundOrder.Reverse, extraLoadKg: mounted);
                 u.Path = GroundMotion.Path(u.Position, u.Motion, Terrain);
                 u.Watts = u.Motion.Watts;
             }
@@ -89,6 +89,7 @@ public sealed partial class Episode
             if (u.Motion.Reached || u.Motion.Blocked && u.Contact.Touches == null)
             {
                 u.Target = null;
+                u.Ground = GroundOrder.Stop;
                 journal.Add(NowUs, "stop", u.Vehicle, u.Motion.Reached ? "Цель достигнута" : "Препятствие");
             }
         }

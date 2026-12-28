@@ -14,7 +14,8 @@ static class FieldTrialChecks
         foreach (var build in ready.Builds)
         foreach (var side in pass.Goals.Select(g => g.Side))
         {
-            var plan = FieldTrial.Prepare(pass, ready, build, side).Plan.ExplicitControl();
+            var trial = FieldTrial.Prepare(pass, ready, build, side);
+            var plan = trial.Plan.ExplicitControl();
             var catalog = ready.ForScenario(plan);
             using var episode = Episode.Load(Scenario.Write(catalog), Scenario.Write(plan));
             var selected = episode.Scenario.Vehicles[0];
@@ -24,6 +25,13 @@ static class FieldTrialChecks
                 episode.View(lead.Actor).Objective?.Vehicles is [var scorer] && scorer == lead.Vehicle &&
                 episode.View(FieldTrial.Support).Self?.Vehicle == FieldTrial.Vehicle,
                 $"Exact helper and scoring player's view · {build.Id} · {side}");
+            var support = episode.View(FieldTrial.Support);
+            Check.That(support.Objective == null && support.Brief.InitialInfo == trial.Brief &&
+                trial.Brief.Split('\n') is [{ Length: > 0 }, { Length: > 0 }] &&
+                support.Brief.Directive == null && support.Brief.Tasks.IsEmpty &&
+                lead.InitialInfo.Length > 0 && lead.InitialInfo != trial.Brief &&
+                plan.Actors[2].InitialInfo == pass.Actors.Single(a => a.Side != side).InitialInfo,
+                "Personal trial notes must not expose the objective, create orders or inform the opponent.");
             if (side != pass.Goals[0].Side) continue;
             switch (build.Origin?.SourceId ?? build.Id)
             {
@@ -38,8 +46,14 @@ static class FieldTrialChecks
                     break;
                 case "sensor-ardronis-detect":
                     episode.Advance(25);
-                    Check.That(episode.EventsFor(lead.Actor).Any(e => e.Live is
-                        { Source: FieldTrial.Vehicle, Observations.Length: > 0 }), "Deliver sensor reports to the scoring pilot.");
+                    Check.That(trial.Brief.Contains(lead.Actor) && episode.EventsFor(lead.Actor).Any(e => e.Live is
+                        { Source: FieldTrial.Vehicle, Observations.Length: > 0 }), "Deliver sensor reports to the named pilot.");
+                    using (var resumed = Episode.Resume(episode.Snapshot()))
+                    {
+                        Check.That(resumed.View(FieldTrial.Support).Brief.InitialInfo == trial.Brief &&
+                            resumed.View(lead.Actor).Brief.InitialInfo == lead.InitialInfo,
+                            "Resume with both exact personal briefings.");
+                    }
                     break;
                 case "sensor-pitbull-101":
                     episode.Advance(27);
@@ -59,6 +73,13 @@ static class FieldTrialChecks
                     episode.Advance(34);
                     Check.That(episode.Events.Any(e => e.Kind == "work.done" && e.Source == FieldTrial.Vehicle) &&
                         episode.Fields.ActiveSites.Count == 0, "Clear the allied approach with the mounted tool.");
+                    var plain = plan with { Actors = [.. plan.Actors.Select(a => a with { InitialInfo = "" })] };
+                    using (var control = Episode.Load(Scenario.Write(catalog), Scenario.Write(plain)))
+                    {
+                        control.Advance(34);
+                        Check.That(episode.Events.Select(e => e.Decision).SequenceEqual(control.Events.Select(e => e.Decision)),
+                            "The retry example must not change the decisions or issue another order.");
+                    }
                     break;
             }
         }

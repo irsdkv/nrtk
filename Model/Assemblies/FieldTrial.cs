@@ -48,6 +48,63 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             FieldTarget = work ? new(site.X, site.Y, new Terrain(pass.Map).HeightAt(site) + 1) : null
         };
         if (radio) ally = ally with { Feeds = [.. ally.Feeds, new(Vehicle, Live: camera)] };
+        // InitialInfo is visible in the role's own briefing and survives a save.
+        // A task or a directive would also feed the command interpreter.
+        string purpose, action, lead;
+        if (helper.FieldTarget is { } target)
+        {
+            purpose = $"Расчистите проезд для машины «{ally.Vehicle}».";
+            action = "Работа у завала начнётся автоматически. Через 30 с проверьте журнал. " +
+                $"Если работа прервана, повторите «Работай {target.X} {target.Y} {target.Z:0.#}».";
+            lead = $"На пути завал. Машина «{Vehicle}» расчищает проезд. Следите за движением своей машины.";
+        }
+        else if (jammer)
+        {
+            purpose = "Создавайте помехи у зоны. Подавитель работает автоматически.";
+            action = "Следите за питанием модуля. Помехи могут затронуть и свою сторону.";
+            lead = $"Рядом с зоной работает подавитель. Следите за временем получения данных машины «{ally.Vehicle}».";
+        }
+        else if (relay)
+        {
+            purpose = $"Поддерживайте связь с машиной «{ally.Vehicle}».";
+            action = $"Команды и телеметрия проходят через ретранслятор. Получатель данных — оператор «{ally.Actor}».";
+            lead = $"Связь с машиной «{ally.Vehicle}» идёт через ретранслятор «{Vehicle}». Сверяйте время замера и получения.";
+        }
+        else if (cargo && mobile)
+        {
+            purpose = $"Доставьте груз к точке ({destination.X}, {destination.Y}).";
+            action = "Следите за скоростью и запасом энергии с грузом.";
+            lead = $"Машина «{Vehicle}» везёт груз. Оставьте ей место на подходе к зоне.";
+        }
+        else if (load != null)
+        {
+            purpose = $"Прикройте машину «{ally.Vehicle}» на подходе к зоне.";
+            action = "Следите за свежими отметками и расходом зарядов.";
+            lead = $"Машина «{Vehicle}» прикрывает подход. Сохраните заряд собственной нагрузки к концу боя.";
+        }
+        else if (camera)
+        {
+            purpose = "Наблюдайте за подходом к зоне." + (radio ? $" Снимки получает оператор «{ally.Actor}»." : "");
+            action = "Проверяйте время отметки. Иногда известно только направление, без точных координат.";
+            lead = $"Машина «{Vehicle}» наблюдает за подходом к зоне.";
+        }
+        else
+        {
+            purpose = "Проверьте работу оборудования по телеметрии.";
+            action = "Следите за питанием и доступностью устройств.";
+            lead = $"За оборудование машины «{Vehicle}» отвечает оператор «{Support}».";
+        }
+        if (flight != null) action = (runway ? "Старт с разбега. " : "Вертикальный взлёт. ") + action;
+        if (helper.CanDrive)
+        {
+            if (!cargo) action += $" Маршрут к точке ({destination.X}, {destination.Y}).";
+            action += $" Чтобы изменить маршрут, введите «К точке {destination.X} {destination.Y + 2}».";
+        }
+        if (build.Appearance?.Kit == KitKind.Carrier) action += " В этой пробе носитель без второго аппарата.";
+        if (radio && camera) lead += $" В списке машин выберите «{Vehicle}» и проверьте свежесть наблюдений.";
+        ally = ally with { InitialInfo = lead };
+        helper = helper with { InitialInfo = $"{purpose}\n{action}" };
+
         var plan = pass with
         {
             PlayerSide = side, Actors = [ally, helper, rival], Vehicles = [placement, .. pass.Vehicles],
@@ -55,18 +112,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             Sites = work ? [new("Завал на пути", SiteKind.Rubble, new(site, .75, 2))] : []
         };
 
-        string task = work ? $"Расчистите завал на пути «{ally.Vehicle}». Работа начнётся автоматически. Через 30 с проверьте проход. При срыве повторите «Работай {site.X} {site.Y} 1»." :
-            jammer ? "Подавитель работает автоматически. Проследите за задержками и потерями связи у зоны. Помехи затрагивают и своих." :
-            relay ? $"Команды и телеметрия «{ally.Vehicle}» идут через вашу технику. Следите за свежестью данных у «{ally.Actor}»." :
-            cargo && mobile ? $"Доставьте груз к точке {destination.X} {destination.Y}. Следите за скоростью и запасом энергии." :
-            load != null ? "Поддержите союзника. Следите за свежими отметками и расходом зарядов." :
-            camera ? "Наблюдайте за подходом к зоне. Отметка может показать только направление, без точных координат." :
-            "Проверьте питание и доступность оборудования в телеметрии.";
-        if (flight != null) task = (runway ? "Старт с разбега. " : "Вертикальный взлёт. ") + task;
-        if (helper.CanDrive) task += $" Маршрут задан. Чтобы изменить его, введите «К точке {destination.X} {destination.Y + 2}».";
-        if (build.Appearance?.Kit == KitKind.Carrier) task += " В этой пробе носитель без второго аппарата.";
-        if (radio && camera) task += $" Поток наблюдений получает «{ally.Actor}».";
-        return new(Network(plan, ready, build, relay), task);
+        return new(Network(plan, ready, build, relay), helper.InitialInfo);
     }
 
     private static Scenario Network(Scenario plan, Catalog ready, Build build, bool relay)

@@ -11,7 +11,7 @@ public partial class Workshop
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";
-    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor)> undo = new();
+    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor, (string Side, string? Vehicle)? Focus)> undo = new();
     private Scenario scenario = null!;
     private LineEdit planName = null!;
     private RichTextLabel status = null!;
@@ -133,7 +133,7 @@ public partial class Workshop
             Vehicles = plan.Data.Vehicles.Select(v => v with { Side = plan.Data.SideOf(v.Vehicle) }).ToArray()
         };
         Organization.Validate(data);
-        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null));
+        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null, (Side, placementId)));
         trusted.Clear();
         scenario = data;
         tab = worldTab = 0;
@@ -174,19 +174,24 @@ public partial class Workshop
 
     private void UpdatePlan(Scenario next, string? approvedActor = null)
     {
-        undo.Push((new(planName.Text, scenario), currentName, approvedActor));
+        undo.Push((new(planName.Text, scenario), currentName, approvedActor, null));
         scenario = next;
         RecordPlan();
     }
 
     private void Undo()
     {
-        var (previous, source, approvedActor) = undo.Pop();
+        var (previous, source, approvedActor, focus) = undo.Pop();
         // Different files can advertise identical program metadata.
         if (approvedActor != null) trusted.Remove(approvedActor);
         currentName = source;
         scenario = previous.Data;
         planName.Text = previous.Name;
+        if (focus is { } previousFocus)
+        {
+            SelectSide(previousFocus.Side, previousFocus.Vehicle);
+            showActors = false;
+        }
         RecordPlan();
     }
 

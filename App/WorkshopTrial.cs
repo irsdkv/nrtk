@@ -50,7 +50,7 @@ public partial class Workshop
             if (trial == null) return;
             Go(AtlasPage.Setup);
             LoadPlan(new($"Проба · {Caption(build)} · {trial.Plan.PlayerSide}", trial.Plan));
-            Alert($"Выберите роль «{FieldTrial.Support}» (Page Down) в бою. {trial.Brief}");
+            Alert($"В бою выберите «{FieldTrial.Support}» в списке «Чьи сведения» (Page Down).\n{trial.Brief.Split('\n')[0]}");
         };
         Preview();
         dialog.PopupCentered();

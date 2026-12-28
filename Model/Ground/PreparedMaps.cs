@@ -27,23 +27,76 @@ public sealed partial class Terrain
     private readonly int[,] heights;
     private readonly SurfacePatch? gap;
 
+    public static IReadOnlyList<string> MapIds { get; }
+
     // Prepared common geography only. Live obstacles are supplied per query.
     public Terrain(string map = Id)
     {
-        MapId = map;
-        Name = map switch
-        {
-            Id => "Лесостепь", City => "Целый город", Ruins => "Разрушенный город",
-            _ => throw new InvalidDataException("Неизвестная карта.")
-        };
-        heights = map == Id ? Hills : TownHeights;
-        Surfaces = Array.AsReadOnly(map == Id ? Valley : Streets);
+        var plan = Maps.FirstOrDefault(m => m.Id == map) ?? throw new InvalidDataException("Неизвестная карта.");
+        MapId = plan.Id;
+        Name = plan.Name;
+        heights = plan.Heights;
+        Surfaces = Array.AsReadOnly(plan.Surfaces);
         gap = Surfaces.SingleOrDefault(s => s.Kind == SurfaceKind.Gap);
-        Landmarks = Array.AsReadOnly(map switch { Id => Groves, City => Town, _ => DamagedTown });
+        Landmarks = Array.AsReadOnly(plan.Landmarks);
         Obstacles = Array.AsReadOnly(Landmarks.Select(l => l.Body).ToArray());
     }
 
-    // Height samples in metres, north to south. All maps have a central valley.
+    private sealed record Map(string Id, string Name, int[,] Heights, SurfacePatch[] Surfaces, Landmark[] Landmarks)
+    {
+        public Map Damaged(string id, string name, string[] buildings, params Landmark[] rubble) =>
+            new(id, name, Heights, Surfaces,
+                [.. Landmarks.Select(l => buildings.Contains(l.Id)
+                    ? l with { Body = l.Body with { Height = l.Body.Height * .35 } } : l), .. rubble]);
+    }
+
+    private static readonly Map[] Maps;
+
+    static Terrain()
+    {
+        var town = new Map(City, "Целый город", TownHeights, Streets, Town);
+        var canal = Canal();
+        var works = WorksDistrict();
+        Maps =
+        [
+            new(Id, "Лесостепь", Hills, Valley, Groves), town,
+            town.Damaged(Ruins, "Разрушенный город", ["b3", "b7", "h3", "f1"],
+                new("r1", LandmarkKind.Rubble, new(new(44, 44), 7, 3)),
+                new("r2", LandmarkKind.Rubble, new(new(44, 118), 6, 2)),
+                new("r3", LandmarkKind.Rubble, new(new(108, 94), 6, 2))),
+            Ford(), Ridge(), ThreeGroves(), canal,
+            canal.Damaged("canal-ruins-1", "Набережная · руины", ["Гостиница", "Склад", "Школа"],
+                new("Северный мост", LandmarkKind.Rubble, new(new(120, 40), 8, 3)),
+                new("Обвал у школы", LandmarkKind.Rubble, new(new(60, 180), 7, 3)),
+                new("Завал у склада", LandmarkKind.Rubble, new(new(180, 180), 8, 3))),
+            works,
+            works.Damaged("works-ruins-1", "Заводы · руины", ["Литейный цех", "Элеватор", "Управление", "Депо"],
+                new("Завал у проходной", LandmarkKind.Rubble, new(new(120, 240), 12, 4)),
+                new("Северные ворота", LandmarkKind.Rubble, new(new(240, 120), 11, 4)),
+                new("Обвал у депо", LandmarkKind.Rubble, new(new(360, 240), 12, 4)),
+                new("Южные ворота", LandmarkKind.Rubble, new(new(240, 360), 11, 4)))
+        ];
+        MapIds = Array.AsReadOnly(Maps.Select(m => m.Id).ToArray());
+    }
+
+    // Fixed hill profiles are sampled once on the same triangular mesh as the hand-drawn grids.
+    private static int[,] Relief(int size, params (int X, int Y, int RadiusX, int RadiusY, int Height)[] hills)
+    {
+        int count = size / Grid + 1;
+        var samples = new int[count, count];
+        for (int y = 0; y < count; y++)
+        for (int x = 0; x < count; x++)
+        foreach (var hill in hills)
+        {
+            double dx = (double)(x * Grid - hill.X) / hill.RadiusX;
+            double dy = (double)(y * Grid - hill.Y) / hill.RadiusY;
+            double profile = Math.Max(0, 1 - dx * dx - dy * dy);
+            samples[y, x] = Math.Max(samples[y, x], (int)Math.Round(hill.Height * profile * profile));
+        }
+        return samples;
+    }
+
+    // Height samples in metres, north to south.
     private static readonly int[,] Hills =
     {
         { 3,  6, 4, 2, 0, 2,  4,  3, 1 },
@@ -144,14 +197,5 @@ public sealed partial class Terrain
         new("f1", LandmarkKind.Factory, new(new(108, 113), 12, 11)),
         new("f2", LandmarkKind.Factory, new(new(97, 141), 11, 10)),
         new("f3", LandmarkKind.Factory, new(new(122, 144), 10, 8))
-    ];
-
-    private static readonly Landmark[] DamagedTown =
-    [
-        .. Town.Select(l => l.Id is "b3" or "b7" or "h3" or "f1"
-            ? l with { Body = l.Body with { Height = l.Body.Height * .35 } } : l),
-        new("r1", LandmarkKind.Rubble, new(new(44, 44), 7, 3)),
-        new("r2", LandmarkKind.Rubble, new(new(44, 118), 6, 2)),
-        new("r3", LandmarkKind.Rubble, new(new(108, 94), 6, 2))
     ];
 }

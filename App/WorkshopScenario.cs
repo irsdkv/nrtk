@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public partial class Workshop
 {
-    private static readonly string[] Maps = [Terrain.Id, Terrain.City, Terrain.Ruins];
+    private static readonly string[] Maps = [.. Terrain.MapIds];
     private static readonly (string Id, string Name)[] Presets =
         [("pass", "Наземный бой"), ("mixed", "Земля и воздух"), ("communications", "Связь и обмен"),
             ("command", "Командование"), ("campaign", "Трое суток"), ("service", "Снабжение и замена")];

@@ -164,8 +164,10 @@ public partial class Workshop
         var menu = new PopupMenu();
         foreach (var kind in Enum.GetValues<PartKind>().Skip(1))
             menu.AddItem(NameOf(kind), (int)kind);
+        PersonalParts(menu);
         menu.IdPressed += id =>
         {
+            if (id == 0) return;
             try { AddPart(PartTemplates.Create((PartKind)id)); }
             catch (Exception error) { Say(LocalFile.Explain(error), true); }
         };

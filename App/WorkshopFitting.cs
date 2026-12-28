@@ -162,6 +162,7 @@ public partial class Workshop
         row.AddChild(edit);
         if (Current != Design.Root)
         {
+            overview.AddChild(BenchButton("Сохранить как комплектующее", SavePart));
             var remove = BenchButton("Удалить", RemovePart);
             remove.CustomMinimumSize = new(96, 34);
             row.AddChild(remove);

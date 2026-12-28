@@ -216,7 +216,10 @@ public partial class Workshop : Control
         if (!Clean()) return;
         int number = 1;
         string id;
-        do id = $"{profile.Kind.ToString().ToLowerInvariant()}{number++}"; while (rows.ContainsKey(id));
+        // Incomplete drafts can still refer to a missing slot. Don't adopt its settings.
+        do id = $"{profile.Kind.ToString().ToLowerInvariant()}{number++}";
+        while (rows.ContainsKey(id) || draft.Sensors.Any(s => s?.Part == id) || draft.Payloads.Any(p => p?.Part == id) ||
+            draft.RemoteNodes?.Parts.Contains(id) == true || draft.RemoteNodes?.Selected == id);
         var part = new Part(id, profile, null, null, LoosePosition(profile));
         var next = draft with { Design = Design with { Parts = [.. Design.Parts, part] } };
         if (adapt != null) next = adapt(next, id);
@@ -241,9 +244,14 @@ public partial class Workshop : Control
             Connections = Design.Connections.Where(c => c.From != selected && c.To != selected).ToArray()
         };
         design.Validate(false);
+        bool lastCamera = Current.Profile.Functions.Contains(FunctionKind.Camera) && design.Owner(FunctionKind.Camera) == null;
+        var sensors = draft.Sensors.Where(s => s == null || (s.Part == null ? !lastCamera : s.Part != selected)).ToArray();
+        // A build without cameras still requires a dormant default channel.
+        if (lastCamera && sensors.Length == 0) sensors = [new(SensorChannel.Visual)];
+        var loads = draft.Payloads.Where(p => p?.Part != selected).ToArray();
         editor.Hide();
-        Replace(draft with { Design = design }, design.Root.Id, true);
-        Say("Часть и её соединения удалены из рабочей копии.");
+        Replace(draft with { Design = design, Sensors = sensors, Payloads = loads }, design.Root.Id, true);
+        Say("Узел, его соединения, каналы и нагрузки удалены из рабочей копии.");
     }
 
     private AssemblyDesign Reweigh(Part[] parts, string[] included) => Design with

@@ -65,6 +65,9 @@ internal sealed class JournalIndex
     // A single area hit can destroy several platforms before reaching the last part.
     internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/platform", vehicle);
 
+    // A relay is the event source, but the feed belongs to the original sender.
+    internal void RecordFeedExpiry(Entry expiry, string sender) => Remember(expiry, "expired/feed", sender);
+
     private void Remember(Entry e, string group, string key)
     {
         if (!Samples.TryGetValue(group, out var sources)) Samples[group] = sources = [];

@@ -139,6 +139,19 @@ static class LinksChecks
             "A deadline at arrival blocks delivery without notifying the sender of in-flight expiry.");
 
         Reset();
+        link.TrySend(new(41, "v", ["a"], 0, 2_500_000, 1024, new(Reading: Sample)),
+            2, "v", [new("a", "a")]);
+        Step(0);
+        Step(2_000_000);
+        Step(2_500_000);
+        var expired = journal.Index.Highlights().Single();
+        Check.That(expired.Kind == "expired" && expired.Source == "v" &&
+            expired.Detail == "Телеметрия · замер №1 → a · срок доставки истёк · пакет №41 · попытка 2" &&
+            journal.Entries[expired.Order - 1].Audience == null && journal.For("v").Last().Kind == "sent" &&
+            journal.For("a").Count == 0,
+            "Only research links an expired reading to its sample, recipient and distinct packet number.");
+
+        Reset();
         Send(due: 1_000_000);
         Read(Sample);
         Step(0);

@@ -263,6 +263,23 @@ internal sealed partial class Transport
         string source = b.Hop == 0 ? m.Sender : b.Node;
         bool visible = local && b.Hop == 0 && m.Body.Ack == null;
         string targets = visible ? "" : " → " + string.Join(", ", b.Copies.Select(c => c.Target.Address));
+        if (!visible && kind == "expired")
+        {
+            string? feed = m.Body switch
+            {
+                { Live: { } live } => $"Поток наблюдений · замер №{live.Sequence}",
+                { Reading: { } reading } => $"Телеметрия · замер №{reading.Self.Sequence}",
+                _ => null
+            };
+            if (feed != null)
+            {
+                string sender = b.Hop == 0 ? "" : $" · {m.Sender}";
+                journal.Add(NowUs, kind, source,
+                    $"{feed}{sender}{targets} · {text} · пакет №{Message.Number(m.Id)} · попытка {b.Attempt}");
+                journal.Index.RecordFeedExpiry(journal.Entries[^1], m.Sender);
+                return;
+            }
+        }
         journal.Add(NowUs, kind, source, $"№{Message.Number(m.Id)} · попытка {b.Attempt}{targets}. {text}",
             m.Body.Command?.Id, visible ? m.Sender : null);
     }

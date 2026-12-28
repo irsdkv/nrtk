@@ -503,10 +503,14 @@ public partial class Battle
         }
         var old = change.Before;
         Line($"{old.Vehicle} · {FunctionTitle(old.Function)}", Ink, true);
-        Line($"По данным на {At(change.InputUs)} · №{old.Number} · {old.Actor ?? "не назначен"}");
+        Line($"По данным на {At(change.InputUs)} · назначение №{old.Number} · {old.Actor ?? "не назначен"}");
         Line($"Запрос №{id} в {At(change.IssuedUs)} → {change.Candidate ?? "снять назначение"}");
         if (change.Refusal is { } response) Line($"Отказ в {At(response.TimeUs)} · {response.Detail}", Red);
-        else if (latest.Number == old.Number) Line("Новых сведений о назначении нет.", Muted);
+        else if (latest == old)
+        {
+            Line("Новых сведений о назначении нет.", Muted);
+            return;
+        }
         Line($"Известно · назначение №{latest.Number} · {latest.Actor ?? "не назначен"}", Teal, true);
     }
 

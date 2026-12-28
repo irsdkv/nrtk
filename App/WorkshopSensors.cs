@@ -14,12 +14,16 @@ public partial class Workshop
     private Func<Build> Sensors()
     {
         var sensors = draft.Sensors;
-        Browse(sensors.Select((s, i) => $"{i + 1}   ·   {(s == null ? "Канал не задан" : NameOf(s.Channel))}")
+        var cameras = Design.Providers(FunctionKind.Camera).Select(p => p.Id).ToArray();
+        string Caption(SensorProfile s) => s.Part != null ? DeviceName(s.Part) :
+            cameras.Length == 1 ? PartName(cameras[0]) : "Без привязки";
+        Browse(sensors.Select(s => s == null ? "Канал не задан" : $"{NameOf(s.Channel)} · {Caption(s)}")
             .Append("+ Новый канал"));
         var sensor = sensors.ElementAtOrDefault(item);
+        var receiver = cameras.Length == 0 && sensor?.Part == null ? null : DevicePicker(cameras, sensor?.Part);
         var channels = Enum.GetValues<SensorChannel>();
         var type = Pick(channels.Select(NameOf).Prepend("Выберите канал"), sensor == null ? 0 : (int)sensor.Channel + 1);
-        Hint("Нужен хотя бы один канал. Повторы запрещены. Пустые поля ниже используют дальность, качество и ошибку из «Наблюдения».");
+        Hint("Каждому датчику нужен хотя бы один канал. Один и тот же канал можно выбрать на разных датчиках. Пустые поля берут значения из «Наблюдения».");
         var range = Optional("Дальность, м > 0", sensor?.RangeM);
         var quality = Optional("Качество   0…1", sensor?.Quality);
         var error = Optional("Ошибка отметки, м > 0", sensor?.ErrorM);
@@ -53,8 +57,13 @@ public partial class Workshop
             double? d = detect(), c = classify(), l = locate();
             Processing? processing = d == null && c == null && l == null ? null : new(d ?? 1, c ?? 0, l ?? 1);
             var channel = channels[type.Selected - 1];
-            var next = new SensorProfile(channel, range(), quality(), error(), band(), processing, bearing.ButtonPressed,
-                channel == SensorChannel.Radio ? resistance() : 0, sensor?.Part,
+            string? id = receiver?.Invoke();
+            if (sensors.Where((_, i) => i != item).Any(s => s != null && s.Channel == channel &&
+                (cameras.Length <= 1 ? draft.SensorPart(s) : s.Part) == id))
+                throw new ArgumentException("На этом датчике уже есть такой канал.");
+            var next = new SensorProfile(channel, range(), quality(), error(), band(), processing,
+                bearing.Disabled ? sensor!.BearingOnly : bearing.ButtonPressed,
+                channel == SensorChannel.Radio ? resistance() : 0, cameras.Length <= 1 && sensor?.Part == null ? null : id,
                 channel == SensorChannel.Radio ? sensor?.RadioFix : null);
             return draft with { Sensors = item == sensors.Length ? [.. sensors, next]
                 : sensors.Select((s, i) => i == item ? next : s).ToArray() };

@@ -173,27 +173,88 @@ public partial class Workshop
         };
     }
 
+    private string DeviceName(string id) => Design.Parts.Any(p => p.Id == id) ? PartName(id) : $"Нет части «{id}»";
+
+    private Func<string> DevicePicker(string[] ids, string? current)
+    {
+        int index = current == null && ids.Length == 1 ? 0 : Array.IndexOf(ids, current);
+        var picker = Pick(ids.Select(PartName).Prepend("Выберите устройство"), index + 1);
+        if (ids.Length == 0) Hint("Назначьте части соответствующую функцию в разделе «Функции и управление».");
+        return () => picker.Selected > 0 ? ids[picker.Selected - 1]
+            : throw new ArgumentException("Выберите устройство для этой записи.");
+    }
+
     private Func<Build> Payload()
     {
-        Browse(["Доставка и расход", "Воздействие"]);
-        var e = draft.Effect;
-        if (item == 1) return Impact(e.Impact);
+        var providers = Design.Providers(FunctionKind.Payload).Select(p => p.Id).ToArray();
+        var options = draft.PayloadOptions();
+        var menu = options.SelectMany(p => p == null ? new[] { "Нагрузка не задана", "Воздействие не задано" } : new[]
+        {
+            $"{p.Effect.Load.Name} · расход · {DeviceName(p.Part)}",
+            $"{p.Effect.Load.Name} · воздействие · {DeviceName(p.Part)}"
+        });
+        if (providers.Length > 0) menu = menu.Append("+ Новая нагрузка");
+        else if (options.Length == 0)
+        {
+            Hint("Устройства нагрузки нет. Профиль будет работать после назначения функции «Применение нагрузки».");
+            menu = ["Доставка и расход", "Воздействие"];
+        }
+        Browse(menu);
+        int index = item / 2;
+        var current = options.ElementAtOrDefault(index);
+        var e = current?.Effect ?? draft.Effect;
+        bool single = draft.Payloads.Length == 0 && providers.Length <= 1 && index == 0;
+        Build Save(PayloadProfile next)
+        {
+            if (single) return draft with { Effect = next.Effect,
+                Assembly = draft.Assembly with { Charges = next.Charges, ShotUj = next.ShotUj ?? draft.Assembly.ShotUj } };
+            if (options.Where((_, i) => i != index).Any(p => p != null && p.Part == next.Part && p.Effect.Load.Name == next.Effect.Load.Name))
+                throw new ArgumentException("На этом устройстве уже есть нагрузка с таким названием.");
+            return draft with { Payloads = index == options.Length ? [.. options, next]
+                : options.Select((p, i) => i == index ? next : p).ToArray() };
+        }
+        if (item % 2 == 1)
+        {
+            if (current == null && !single)
+            {
+                Hint("Сначала задайте нагрузку в параметрах расхода.");
+                return () => throw new ArgumentException("Сначала задайте нагрузку.");
+            }
+            var impact = Impact(e.Impact);
+            return () => Save((current ?? new("", e, draft.Assembly.Charges)) with { Effect = e with { Impact = impact() } });
+        }
+        var device = options.Length == 0 ? null : DevicePicker(providers, current?.Part);
+        var load = InputField("Название нагрузки", current == null && !single ? "" : e.Load.Name, true);
+        var count = Number("Число зарядов ≥ 0", current?.Charges ?? draft.Assembly.Charges);
+        var shot = Micro("На применение, Дж > 0", current?.ShotUj ?? draft.Assembly.ShotUj);
         var method = InputField("Способ доставки", e.Delivery.Method, true);
         var delay = Micro("Доставка, с > 0", e.Delivery.DelayUs);
         var busy = Micro("Занятость, с > 0", e.Delivery.BusyUs);
         var chance = Number("Попадание   0…1", e.Delivery.HitChance);
-        var load = InputField("Название нагрузки", e.Load.Name, true);
-        var count = Number("Число зарядов ≥ 0", draft.Assembly.Charges);
-        var shot = Micro("На применение, Дж > 0", draft.Assembly.ShotUj);
         var energy = Number("Энергия заряда > 0", e.Load.Energy);
         var factor = Number("Передача на 1 м   0…1", e.Load.TransmissionPerM);
-        return () => draft with { Effect = e with
+        if (current == null && !single) Hint("Примените поля, затем выберите «Воздействие» для новой нагрузки.");
+        if (index < options.Length && (options.Length > 1 || providers.Length == 0))
+            fields.AddChild(Button("Удалить нагрузку", () =>
+            {
+                if (Clean()) Delete(draft with { Payloads = options.Where((_, i) => i != index).ToArray() });
+            }));
+        return () =>
         {
-            Delivery = new(method.Text, delay(), busy(), chance()), Load = new(load.Text, energy(), factor())
-        }, Assembly = draft.Assembly with { Charges = count(), ShotUj = shot() } };
+            string id = device?.Invoke() ?? "";
+            int charges = count();
+            long cost = shot();
+            if (string.IsNullOrWhiteSpace(load.Text) || charges < 0 || cost <= 0)
+                throw new ArgumentException("Проверьте название нагрузки, число зарядов и расход энергии.");
+            var effect = e with
+            {
+                Delivery = new(method.Text, delay(), busy(), chance()), Load = new(load.Text, energy(), factor())
+            };
+            return Save(new(id, effect, charges, current?.ShotUj == null && cost == draft.Assembly.ShotUj ? null : cost));
+        };
     }
 
-    private Func<Build> Impact(ImpactProfile impact)
+    private Func<ImpactProfile> Impact(ImpactProfile impact)
     {
         int active = impact.Zone != null ? 1 : impact.WorkReachM > 0 ? 2 : 0;
         var mode = Pick(["Урон или отказ", "Временная зона", "Инженерные работы"], active);
@@ -212,7 +273,7 @@ public partial class Workshop
 
         int work = fields.GetChildCount();
         var reach = Number("Досягаемость, м > 0", impact.WorkReachM);
-        Hint("В разделе «Доставка и расход» задайте вероятность попадания 1. Занятость должна быть не короче доставки, которая определяет время работы.");
+        Hint("В параметрах расхода задайте вероятность попадания 1. Занятость должна быть не короче доставки, которая определяет время работы.");
         void ShowMode(long selectedMode)
         {
             for (int i = harm; i < fields.GetChildCount(); i++)
@@ -220,11 +281,11 @@ public partial class Workshop
         }
         ShowMode(active);
         mode.ItemSelected += ShowMode;
-        return () => draft with { Effect = draft.Effect with { Impact = mode.Selected switch
+        return () => mode.Selected switch
         {
             0 => new(damage(), outage(), radius()),
             1 => new(0, 0, range(), new(duration(), light(), visibility())),
             _ => new(0, 0, WorkReachM: reach())
-        } } };
+        };
     }
 }

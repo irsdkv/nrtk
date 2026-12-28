@@ -197,8 +197,29 @@ public partial class Workshop
             Vehicles = scenario.Vehicles.Select(v => v == vehicle ? edited : v).ToArray()
         });
         Note($"{Caption(build)}. Оставьте поле пустым для значения сборки. Звёздочкой отмечены изменённые части.");
-        var charges = Entry("Зарядов нагрузки, шт.", vehicle.Charges?.ToString() ?? "");
-        charges.PlaceholderText = $"По сборке · {build.Assembly.Charges}";
+        var options = build.PayloadOptions();
+        var saved = vehicle.PayloadCharges;
+        bool scalar = options.Length == 1 && saved.Length == 0 && (vehicle.Charges != null || build.Payloads.Length == 0);
+        var stocks = options.Select(option =>
+        {
+            string name = option.Effect.Load.Name;
+            int? count = scalar ? vehicle.Charges :
+                saved.FirstOrDefault(s => s != null && s.Part == option.Part && s.Load == name)?.Charges;
+            string label = $"{name} · {WorkshopNames.Part(design, option.Part)}";
+            var input = Entry(label, count?.ToString() ?? "");
+            input.PlaceholderText = "По сборке";
+            input.GetParent().AddChild(Text($"из {option.Charges} шт.", 15, Muted));
+            input.AddThemeColorOverride("font_placeholder_color", Muted);
+            return (option, input);
+        }).ToArray();
+        bool mismatch = vehicle.Charges != null && !scalar && !(options.Length == 0 && vehicle.Charges == 0) ||
+            saved.Any(s => s == null || !options.Any(o => o.Part == s.Part && o.Effect.Load.Name == s.Load)) ||
+            saved.DistinctBy(s => (s.Part, s.Load)).Count() != saved.Length;
+        if (mismatch)
+        {
+            Note("Запасы не соответствуют этой версии сборки. Верните прежнюю версию или сбросьте запасы.");
+            form.AddChild(Act("Сбросить только запасы нагрузок", () => Save(vehicle with { Charges = null, PayloadCharges = [] })));
+        }
         Labeled("Часть", Navigate("ConditionPart", ids.Select(i => WorkshopNames.Part(design, i) +
             (vehicle.Conditions.Any(c => c.Part == i) ? " *" : "")), index, i => conditionPart = ids[i]));
         var durability = Entry("Прочность, ед.", current?.Durability?.ToString() ?? "");
@@ -208,31 +229,42 @@ public partial class Workshop
         var fuel = part.Kind == PartKind.Generator ? Entry("Остаток топлива, мл", current?.FuelMl?.ToString() ?? "") : null;
         if (energy != null) energy.PlaceholderText = $"По сборке · {power.CapacityUj / 1_000_000m}";
         if (fuel != null) fuel.PlaceholderText = $"По сборке · {power.FuelMl}";
-        foreach (var input in new[] { charges, durability, energy, fuel })
+        foreach (var input in new[] { durability, energy, fuel })
             input?.AddThemeColorOverride("font_placeholder_color", Muted);
         string capacity = energy != null ? $" · заряд {power.CapacityUj / 1_000_000m} Дж" :
             fuel != null ? $" · топливо {power.FuelMl} мл" : "";
-        Note($"Пределы сборки · зарядов {build.Assembly.Charges} · прочность {part.Resistance.Durability}{capacity}. " +
+        Note($"Пределы сборки · прочность {part.Resistance.Durability}{capacity}. " +
             "Нулевая прочность означает разрушение. Временный отказ возможен при ненулевой прочности.");
-        if (vehicle.Conditions.Length != 0 || vehicle.Charges != null)
+        if (vehicle.Conditions.Length != 0 || vehicle.Charges != null || saved.Length > 0)
             form.AddChild(Act("Восстановить состояние всей машины по сборке", () =>
-                Save(vehicle with { Conditions = [], Charges = null })));
+                Save(vehicle with { Conditions = [], Charges = null, PayloadCharges = [] })));
         readPlan = () =>
         {
-            int? count = string.IsNullOrWhiteSpace(charges.Text) ? null : Parse<int>(charges.Text, "Число зарядов");
+            if (mismatch) throw new InvalidDataException("Исправьте привязку запасов к сборке.");
+            var next = new List<PayloadStock>();
+            int? count = vehicle.Charges;
+            foreach (var (option, input) in stocks)
+            {
+                string name = option.Effect.Load.Name;
+                int? value = string.IsNullOrWhiteSpace(input.Text) ? null : Parse<int>(input.Text, name);
+                if (value < 0 || value > option.Charges)
+                    throw new InvalidDataException($"«{name}», {WorkshopNames.Part(design, option.Part)}. Допустимо от 0 до {option.Charges} шт.");
+                if (scalar) count = value;
+                else if (value != null) next.Add(new(option.Part, name, value.Value));
+            }
             var condition = new PartCondition(id,
                 string.IsNullOrWhiteSpace(durability.Text) ? null : Parse<double>(durability.Text, "Прочность"),
                 string.IsNullOrWhiteSpace(outage.Text) ? 0 : Micros(outage, "Отказ до"),
                 string.IsNullOrWhiteSpace(energy?.Text) ? null : Parse<decimal>(energy.Text, "Заряд батареи") * 1_000_000m,
                 string.IsNullOrWhiteSpace(fuel?.Text) ? null : Parse<decimal>(fuel.Text, "Остаток топлива"));
-            if (count < 0 || count > build.Assembly.Charges || condition.Durability < 0 ||
+            if (condition.Durability < 0 ||
                 condition.Durability > part.Resistance.Durability || condition.OutageUntilUs < 0 ||
                 condition.Durability == 0 && condition.OutageUntilUs != 0 ||
                 condition.EnergyUj < 0 || condition.EnergyUj > power.CapacityUj ||
                 condition.FuelMl < 0 || condition.FuelMl > power.FuelMl)
                 throw new InvalidDataException("Проверьте остатки и прочность в пределах от нуля до значений сборки. Разрушенной части не задают время восстановления.");
             var others = vehicle.Conditions.Where(c => c.Part != id);
-            Save(vehicle with { Charges = count, Conditions = condition == new PartCondition(id)
+            Save(vehicle with { Charges = count, PayloadCharges = [.. next], Conditions = condition == new PartCondition(id)
                 ? others.ToArray() : [.. others, condition] });
         };
     }

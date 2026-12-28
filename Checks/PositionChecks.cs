@@ -4,11 +4,12 @@ namespace Nrtk;
 
 static class PositionChecks
 {
-    private sealed class Interrupt : IActorProgram
+    private sealed class Interrupt(bool repeat = false) : IActorProgram
     {
         public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) =>
             ValueTask.FromResult(new ProgramReply([new() { Command = new(FunctionKind.Drive, default)
-                { Ground = call.Id.Cycle == 1 ? GroundOrder.Off : GroundOrder.Stop } }], "Остановить привод"));
+                { Ground = call.Id.Cycle == 1 || repeat && call.Id.Cycle % 2 == 1
+                    ? GroundOrder.Off : GroundOrder.Stop } }], "Остановить привод"));
     }
 
     private sealed class Pending : IActorProgram
@@ -93,6 +94,13 @@ static class PositionChecks
             { Contest: { Attacking: true, CaptureSeconds: 2 }, Vehicles: ["Атлас"] } brief &&
             brief.Center == defense.Center && early.View("Бета").Objective?.Contest?.Attacking == false,
             "The same public point and opposite roles are declared before telemetry, without a free tick.");
+        Check.That(early.CaptureHistory("Альфа") is [{ TimeUs: 0, Stage: CaptureStage.Started }] &&
+            early.CaptureHistory("Бета").SequenceEqual(early.CaptureHistory(null)) &&
+            early.CaptureHistory("нет").Length == 0, "The public clock starts at zero for both declared roles.");
+        using var observer = Start(scenario with
+            { Actors = [scenario.Actors[0] with { Role = ActorRole.Observer }, scenario.Actors[1]] });
+        Check.That(observer.CaptureHistory("Альфа").Length == 0 && observer.CaptureHistory(null).Length == 1,
+            "A role without the objective does not acquire its timeline.");
         early.RunToEnd();
         Check.That(early.Results is [{ Achieved: true }, { Achieved: false }] && early.NowUs == 2_000_000 &&
             early.EndedEarly && early.Events.Count(e => e.Kind == "call-discarded") == 2 &&
@@ -109,6 +117,11 @@ static class PositionChecks
             Connections = [.. build.Design.Connections.Select(c =>
                 c.To == "drive" && c.Service == Service.Power ? c with { Line = "drive" } : c)]
         } };
+        using var tied = Episode.Load(Scenario.Write(new Catalog(2, [wired])), Scenario.Write(scenario));
+        tied.CutLine(north.Vehicle, "drive");
+        using var reset = Episode.Resume(tied.Snapshot());
+        Check.That(reset.CaptureHistory(null) is [{ TimeUs: 0, Stage: CaptureStage.Started },
+            { TimeUs: 0, Stage: CaptureStage.Reset }], "A same-time reset retains both notices in order after restore.");
         foreach (bool cutAttacker in new[] { true, false })
         {
             var zone = defense with { RadiusM = cutAttacker ? 5 : 130, Function = FunctionKind.Drive };
@@ -155,15 +168,18 @@ static class PositionChecks
         Check.That(run.NowUs == 2_415_123 && run.Snapshot() == loaded.Snapshot() && run.Snapshot() == restart.Snapshot() &&
             done.Snapshot() == run.Snapshot() && done.Results is [{ Side: "Юг", Achieved: false }] &&
             done.ActorResult("Бета").Objective?.Contest?.Progress.HeldUs == 2_000_000 &&
+            done.CaptureHistory("Бета") is [{ TimeUs: 415_123, Stage: CaptureStage.Started },
+                { TimeUs: 2_415_123, Stage: CaptureStage.Completed }] &&
+            done.CaptureHistory("Альфа").Length == 0 && done.CaptureHistory(null).Length == 0 &&
             !Scenario.Write(done.Results).Contains(north.Vehicle),
             "Progress is independent of split advances, speed and restart. A defender sees no enemy id.");
 
-        Episode WithInterrupt(long interval, long duration)
+        Episode WithInterrupt(long interval, long duration, bool repeat = false)
         {
             var driver = first.Actors[0] with { Local = true, Program = new("interrupt", "1", External: true) };
             var battle = Start(scenario with { Actors = [driver, scenario.Actors[1]], IntervalUs = interval,
                 DurationUs = duration, Contest = new(BattleKind.Position, 1) });
-            battle.Bind(driver.Actor, new Interrupt());
+            battle.Bind(driver.Actor, new Interrupt(repeat));
             battle.RunToEnd();
             return battle;
         }
@@ -172,6 +188,14 @@ static class PositionChecks
         Check.That(interrupted.NowUs == 1_600_000 && interrupted.Events.Count(e => e.Kind == "position") == 3 &&
             !deadline.Results[0].Achieved && deadline.Events.Count(e => e.Kind == "decision") == 2,
             "A gap shorter than a second resets progress. At the deadline the final complete group counts first.");
+
+        using var repeated = WithInterrupt(100_000, 1_000_000, true);
+        using var recent = Episode.Resume(repeated.Snapshot());
+        var notices = recent.CaptureHistory("Бета");
+        Check.That(notices is [{ TimeUs: 300_000, Stage: CaptureStage.Reset }, ..,
+            { TimeUs: 1_000_000, Stage: CaptureStage.Started }] && notices.Length == 8 &&
+            notices.SequenceEqual(repeated.CaptureHistory(null)) && !repeated.Results[0].Achieved,
+            "The final incomplete hold adds no completion. Keep only the latest eight changes after reload.");
 
         using var crossing = Start(scenario with
         {

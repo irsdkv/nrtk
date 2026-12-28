@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 namespace Nrtk;
 
 public enum BattleKind { Position, Elimination, Endurance, Flag }
+public enum CaptureStage { Started, Reset, Completed }
+public sealed record CaptureNotice(long TimeUs, CaptureStage Stage);
 
 public sealed record ContestRules(BattleKind Kind, int CaptureSeconds = 0)
 {
@@ -89,6 +91,21 @@ public sealed partial class Episode
 
     public ContestProgress? Contest => Scenario.Contest == null ? null : new(HeldUs, FlagStatus, flag?.DroppedAt);
 
+    // Public clock changes only. Neither the research journal order nor the
+    // machines that started or stopped the clock are visible in this timeline.
+    public CaptureNotice[] CaptureHistory(string? actor)
+    {
+        if (Scenario.Contest?.TimedCapture != true) return [];
+        if (actor == null && PlayerSide != null) return [];
+        if (actor != null && (objectives.GetValueOrDefault(actor) == null || Opponent(Actor(actor)))) return [];
+        var past = journal.Index.InterruptedCaptures ?? [];
+        if (heldSinceUs is not long since) return [.. past];
+        var start = new CaptureNotice(since, CaptureStage.Started);
+        return Finished && PositionTaken
+            ? [.. past.TakeLast(JournalIndex.RecentLimit - 2), start, new(NowUs, CaptureStage.Completed)]
+            : [.. past.TakeLast(JournalIndex.RecentLimit - 1), start];
+    }
+
     private GoalBrief BriefAt(GoalBrief goal, ActorProfile? actor = null)
     {
         if (Scenario.Contest is not { } rules) return goal;
@@ -131,6 +148,7 @@ public sealed partial class Episode
         if (!Scenario.Contest!.TimedCapture) return;
         bool capturing = Capturing();
         if (capturing == heldSinceUs.HasValue) return;
+        if (heldSinceUs is long since) journal.Index.RecordReset(since, NowUs);
         heldSinceUs = capturing ? NowUs : null;
         journal.Add(NowUs, "position", Scenario.EndWhen!, capturing ? "Начался захват позиции" : "Захват позиции прерван");
     }

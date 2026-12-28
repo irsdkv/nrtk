@@ -56,6 +56,7 @@ static class EliminationChecks
         using var occupied = Run(endurance with { PlayerSide = attack.Side });
         using var defended = Run(endurance with { Goals = [attack, defense with { Center = defender.Start.Position }] });
         Check.That(occupied.Results is [{ Achieved: true }] && occupied.NowUs == 2_000_000 &&
+            occupied.CaptureHistory("Альфа") is [{ Stage: CaptureStage.Started }, { Stage: CaptureStage.Completed }] &&
             occupied.Machines.All(m => m.Drive) && defended.Results[1].Achieved && !defended.EndedEarly,
             "Endurance can end by capture despite an intact defender. Budget ownership is independent of perspective.");
 
@@ -77,6 +78,7 @@ static class EliminationChecks
             using var done = Episode.Resume(continued.Snapshot());
             Check.That(battle.EndedEarly && battle.NowUs == battle.Events.Single(e => e.Kind == "hazard").TimeUs &&
                 battle.Results is [{ Achieved: true }] && battle.Contest?.HeldUs == 0 &&
+                done.CaptureHistory("Альфа").Length == 0 &&
                 !Scenario.Write(battle.Results).Contains(defender.Vehicle) && done.Snapshot() == battle.Snapshot(),
                 "Destruction ends either contest at the world event without exposing the hidden victim.");
         }

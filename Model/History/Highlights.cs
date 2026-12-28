@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 // The index contains counts and small bookmarks, never actor inputs or replies.
@@ -7,6 +9,17 @@ public sealed record Highlight(int Order, long TimeUs, string Kind, string Sourc
 
 internal sealed class JournalIndex
 {
+    public const int RecentLimit = 8;
+
+    // Only interrupted attempts need history. The current start, even when
+    // loading an older archive, belongs to the model clock.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CaptureNotice[]? InterruptedCaptures { get; set; }
+
+    public void RecordReset(long since, long nowUs) =>
+        InterruptedCaptures = [.. (InterruptedCaptures ?? []).TakeLast(RecentLimit - 2),
+            new(since, CaptureStage.Started), new(nowUs, CaptureStage.Reset)];
+
     public Dictionary<string, List<GoalEvidence>> Changes { get; init; } = [];
     public Dictionary<string, int> Counts { get; init; } = [];
     public Dictionary<string, int> Actions { get; init; } = [];
@@ -23,7 +36,7 @@ internal sealed class JournalIndex
         if (e.Change != null && e.Audience is { } actor)
         {
             if (!Changes.TryGetValue(actor, out var recent)) Changes[actor] = recent = [];
-            if (recent.Count == 8) recent.RemoveAt(0);
+            if (recent.Count == RecentLimit) recent.RemoveAt(0);
             recent.Add(e.Change);
         }
         if (e.Kind == "decision")

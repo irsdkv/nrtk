@@ -20,13 +20,37 @@ public partial class Workshop
         var function = scenario.Functions.Single(f => f.Vehicle == vehicle && f.Function == kind);
         string[] people = People;
         var assigned = SelectField("Управляет в начале", ["Никто", .. people], Array.IndexOf(people, function.Actor) + 1);
-        Note("Управляющему нужен допуск. Контрольная программа управляет основной машиной у оператора или бортового актора. Отдельно проверьте связь и телеметрию.");
+        Note(kind switch
+        {
+            FunctionKind.Camera => "Управляющий включает и выключает датчики. Получение наблюдений задаётся в «Данных машин».",
+            FunctionKind.Mechanics => "Управляющий перемещает механизмы и освобождает крепления. Сведения о механизмах приходят ему с телеметрией.",
+            FunctionKind.Controller => "Управляющий выбирает и развёртывает выносные узлы связи, если они есть в сборке.",
+            FunctionKind.Payload => "Управляющий применяет установленную нагрузку с учётом её состояния и доступного запаса.",
+            _ => "Управляющий задаёт движение машины. Для старта аппарата проверьте план полёта в «Участниках»."
+        });
+        Note("Машина принимает команды только от назначенного актора с допуском. Право сменить управляющего позволяет назначить другого допущенного актора или освободить функцию.");
         GrantHeader("Актор", PermissionKind.Candidate, PermissionKind.ManageFunction);
         var edits = new Dictionary<PermissionKey, OptionButton>();
         foreach (string name in people)
         {
             var left = GrantField(name, new(name, PermissionKind.Candidate, vehicle, kind), edits);
             GrantField("", new(name, PermissionKind.ManageFunction, vehicle, kind), edits, left);
+        }
+        Note($"Если человек принимает или сдаёт управление, подготовка занимает {Seconds(scenario.HandoverUs)} с. До её завершения действует прежнее назначение. Отсчёт начинается при получении распоряжения машиной.");
+        var row = Row();
+        row.AddChild(Act("Подготовка смены", () => { staffTab = 2; ShowPlanDetails(0, 7); }));
+        if (function.Actor != null)
+        {
+            var holder = scenario.Actors.Single(a => a.Actor == function.Actor);
+            row.AddChild(Act("Данные управляющего", () => { communicationTab = 2; ShowPlanDetails(4, actor: holder); }));
+            row.AddChild(Act("Программа управляющего", () => ShowPlanDetails(7, actor: holder)));
+            if (!holder.Program.External)
+            {
+                if (holder.Role is not (ActorRole.Operator or ActorRole.Onboard))
+                    Note("Контрольная программа подаёт команды машине только в роли оператора или бортового актора.");
+                else if (holder.Vehicle != vehicle)
+                    Note($"Для выбора этой машины укажите контрольной программе «Машина {vehicle}» и подключите телеметрию.");
+            }
         }
         readPlan = () =>
         {
@@ -146,6 +170,10 @@ public partial class Workshop
             (k.Function is { } f ? $" · {FunctionProfile.Label(f)}" : k.Scope == null ? "" : $" · {k.Scope}");
         form.AddChild(Navigate("AdminKey", keys.Select(Label), keyIndex, i => keyIndex = i));
         Note($"Кто вправе выдать или отозвать выбранное право у «{actor.Actor}» во время боя?");
+        if (key.Kind == PermissionKind.Candidate)
+            Note("Отзыв допуска освобождает функцию, если ею управляет этот актор. Повторная выдача допуска сама по себе не возвращает управление.");
+        if (key.Kind is PermissionKind.Telemetry or PermissionKind.Live)
+            Note("После отзыва новые данные этого вида недоступны. Уже полученные сведения сохраняются.");
         var admins = People.Where(id => id != actor.Actor).ToDictionary(id => id,
             id => YesNo(id, scenario.PermissionAdmins.Contains(new(id, key))));
         if (admins.Count == 0) { Note("Актор не может расширить свои права сам."); return; }

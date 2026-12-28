@@ -6,7 +6,7 @@ namespace Nrtk;
 public sealed record Feed(string Source, bool Telemetry = true, bool Live = false);
 public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000, int RawBytes = 128)
 {
-    internal int PortionBytes(bool raw) => raw ? checked(Bytes + RawBytes) : Bytes;
+    public int PortionBytes(bool raw) => raw ? checked(Bytes + RawBytes) : Bytes;
 }
 public sealed record PeerTelemetry(Telemetry State, long ReceivedUs)
 {

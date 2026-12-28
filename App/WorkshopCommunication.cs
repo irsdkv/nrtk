@@ -84,16 +84,49 @@ public partial class Workshop
 
     private void Feeds(ActorProfile a)
     {
-        Note("Телеметрия показывает состояние машины. Поток передаёт порции наблюдений. Без доставки новых сведений не будет.");
+        Note("Телеметрия сообщает состояние машины, поток передаёт наблюдения датчиков. Работающий контроллер формирует их раз в секунду. Доступ к данным не даёт права командовать.");
+        if (!a.Program.External && a.Role is ActorRole.Operator or ActorRole.Onboard)
+            Note($"Для команд контрольной программе нужна телеметрия моложе {Seconds(a.MaxAgeUs)} с от замера. При обрыве остаются последние полученные сведения.");
+        var row = Row();
+        row.AddChild(Act("Настроить сеть связи", OpenNetwork));
+        row.AddChild(Act("Распорядители прав", () => { rightsTab = 2; ShowPlanDetails(6); }));
         var fields = new Dictionary<string, OptionButton>();
-        foreach (var vehicle in Fleet)
+        var ready = ReadyBuilds;
+        foreach (var v in scenario.Vehicles.Where(v => v.Side == Side))
         {
+            string vehicle = v.Vehicle;
+            bool primary = vehicle == a.Vehicle;
             var feed = a.Feeds.FirstOrDefault(f => f.Source == vehicle);
             int flags = feed == null ? 0 : 1 + (feed.Telemetry ? 1 : 0) + (feed.Live ? 2 : 0);
-            fields[vehicle] = SelectField(vehicle,
-                [vehicle == a.Vehicle ? "Основная · телеметрия" : "Не подключено",
+            var choice = SelectField(vehicle,
+                [primary ? "По умолчанию · телеметрия основной машины" : "Не подключено",
                     "Запрет обоих", "Телеметрия", "Поток наблюдений", "Телеметрия и поток"], flags);
+            fields[vehicle] = choice;
+            var radio = ready.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)?.Radio;
+            var cost = Text("", 15, Muted);
+            cost.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            form.AddChild(cost);
+            void ShowCost()
+            {
+                bool telemetry = choice.Selected is 2 or 4 || choice.Selected == 0 && primary;
+                bool live = choice.Selected is 3 or 4;
+                cost.Visible = telemetry || live;
+                if (!cost.Visible) return;
+                var packets = new List<string>();
+                if (telemetry) packets.Add(radio == null ? "Уточните версию для телеметрии" :
+                    $"Снимок {radio.ReadingBytes} Б, срок {Seconds(radio.LifetimeUs)} с");
+                if (live)
+                {
+                    bool raw = primary && a.Interpretation != null;
+                    string type = raw ? "Поток с исходными сигналами" : "Поток";
+                    packets.Add($"{type} {scenario.Live.PortionBytes(raw)} Б, срок {Seconds(scenario.Live.LifetimeUs)} с");
+                }
+                cost.Text = string.Join(" · ", packets) + ". " + FeedPath(a, vehicle);
+            }
+            choice.ItemSelected += _ => ShowCost();
+            ShowCost();
         }
+        Note("Для каждого пакета указан срок доставки. На каждом участке он занимает место в очереди и расходует полосу. «Запрет обоих» оставляет источник для выдачи прав во время боя.");
         readPlan = () =>
         {
             var next = WithActor(a with
@@ -104,6 +137,17 @@ public partial class Workshop
             RequireAdminKeys(next);
             UpdatePlan(next);
         };
+    }
+
+    private string FeedPath(ActorProfile a, string source)
+    {
+        if (a.Local && source == a.Vehicle) return "На борту, без расхода канала.";
+        if (scenario.Terminals.Length == 0)
+            return source == a.Vehicle ? "Нужна связь с основной машиной." : "Для другой машины настройте сеть.";
+        string? Port(string address) => scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(address) == true)?.Id;
+        if (Port(source) is not { } from) return "Назначьте терминал машины в сети.";
+        if (Port(a.Actor) is not { } to) return "Назначьте терминал актора в «Участниках».";
+        return $"Нужен путь между терминалами «{from}» → «{to}».";
     }
 
     private void Publications(ActorProfile a)

@@ -12,12 +12,12 @@ public partial class Workshop
     private void RefreshCopy()
     {
         bool ready = SavedVersion;
-        string source = ready ? $"Версия {baseline.Version}" :
-            drafts.Builds.Any(b => ReferenceEquals(b, baseline)) ? "Черновик" : "Новая платформа";
+        bool savedDraft = !ready && drafts.Builds.Any(b => ReferenceEquals(b, baseline));
+        string source = ready ? $"Версия {baseline.Version}" : savedDraft ? "Черновик" : "Новая платформа";
         string state = trial != null ? "Примерка · ещё не применено" : dirty ? "Правки в полях" :
             HasWorkshopChanges ? "Не сохранено" : "Рабочая копия";
-        ShowPrice();
-        subtitle.Text = subtitle.TooltipText = $"{source}    /    {state}";
+        ShowPrice(ready, savedDraft);
+        subtitle.Text = subtitle.TooltipText = $"{source}  /  {state}";
         string caller = route.Count < 2 ? "" : route[^2] switch
         {
             AtlasPage.Catalog => "Каталог", AtlasPage.Setup => "Подготовка",
@@ -34,7 +34,7 @@ public partial class Workshop
             exact && TargetCaption != null ? $"Назначить «{Caption(baseline)}» для «{TargetCaption}»" : "Создать новую версию в каталоге";
     }
 
-    private void ShowPrice()
+    private void ShowPrice(bool ready, bool savedDraft)
     {
         if (dirty && trial == null)
         {
@@ -51,19 +51,22 @@ public partial class Workshop
         var value = trial?.Build ?? draft;
         var before = trial == null ? baseline : draft;
         bool compare = !ReferenceEquals(value, before) && (trial == null ? validBaseline : report.Problem == null);
+        string comparison = "";
         price.Text = PreviewCost(() =>
         {
             var quote = Prices.Quote(value);
             string text = $"Штатная цена · {quote.Total} кр.";
             if (!compare) return text;
-            long delta = quote.Delta(Prices.Quote(before));
-            return text + (delta == 0 ? " · без изменений" : $" ({delta:+0;-0})");
+            var previous = Prices.Quote(before);
+            long delta = quote.Delta(previous);
+            string basis = trial != null ? "рабочей копии" : ready ? $"версии {baseline.Version}" :
+                savedDraft ? (delta == 0 ? "черновике" : "черновику") : "исходной сборке";
+            string origin = trial != null ? "Рабочая копия до примерки" :
+                ready ? Caption(before) : savedDraft ? $"Черновик «{before.Id}»" : "Исходная сборка";
+            comparison = $"\n{origin} · {previous.Total} → {quote.Total} кр.";
+            return text + (delta == 0 ? $" · как в {basis}" : $" · {delta:+0;-0} к {basis}");
         });
-        string hint = price.Text;
-        if (compare) hint += trial == null
-            ? "\nРазница с исходной сборкой при открытии или последнем сохранении."
-            : "\nРазница с рабочей копией до примерки.";
-        price.TooltipText = hint + "\nУчтены все узлы, даже стоящие отдельно, штатное топливо и заряды." +
+        price.TooltipText = price.Text + comparison + "\nУчтены все узлы, даже стоящие отдельно, штатное топливо и заряды." +
             "\nВ подготовке цена зависит от запасов конкретной машины.";
     }
 

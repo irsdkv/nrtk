@@ -33,17 +33,25 @@ public partial class Workshop
         title.AddThemeStyleboxOverride("normal", Box(AtlasUi.Paper));
         title.AddThemeStyleboxOverride("read_only", Box(AtlasUi.Paper));
         title.TextChanged += _ => RefreshCopy();
-        subtitle = Place(AtlasUi.Text("", 14, AtlasUi.Muted), 24, 120, 403, 23);
-        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 90, 154, 41);
-        Place(BenchButton("Проверить", Check), 599, 90, 108, 41);
-        Place(BenchButton("В черновики", () => Save(false)), 715, 90, 129, 41);
-        publish = Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 90, 174, 41);
-        Place(BenchButton("←  Назад", Back), 1034, 90, 106, 41).TooltipText = "Вернуться на предыдущий экран";
+        Place(BenchButton("Каталог техники", () => Go(AtlasPage.Catalog)), 437, 84, 154, 41);
+        Place(BenchButton("Проверить", Check), 599, 84, 108, 41);
+        Place(BenchButton("В черновики", () => Save(false)), 715, 84, 129, 41);
+        publish = Place(BenchButton("Сохранить версию", () => Save(true), true), 852, 84, 174, 41);
+        Place(BenchButton("←  Назад", Back), 1034, 84, 106, 41).TooltipText = "Вернуться на предыдущий экран";
 
-        price = Place(AtlasUi.Text("", 14, AtlasUi.Teal, true), 437, 132, 336, 22);
-        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 782, 132, 358, 22);
+        var summary = Place(new HBoxContainer(), 24, 129, 749, 22);
+        summary.AddThemeConstantOverride("separation", 10);
+        subtitle = AtlasUi.Text("", 14, AtlasUi.Muted);
+        subtitle.MouseFilter = MouseFilterEnum.Pass;
+        subtitle.CustomMinimumSize = new(270, 22);
+        summary.AddChild(subtitle);
+        price = AtlasUi.Text("", 14, AtlasUi.Teal, true);
+        price.HorizontalAlignment = HorizontalAlignment.Center;
+        price.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        summary.AddChild(price);
+        address = Place(AtlasUi.Text("", 14, AtlasUi.Deep, true), 782, 129, 358, 22);
         address.HorizontalAlignment = HorizontalAlignment.Right;
-        foreach (var line in new[] { subtitle, price, address })
+        foreach (var line in new[] { price, address })
         {
             line.ClipText = true;
             line.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;

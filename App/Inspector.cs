@@ -523,8 +523,7 @@ public partial class Battle
 
     private long BattleDurationUs => view?.Map?.DurationUs ?? episode.Scenario.DurationUs;
     private bool ShowElapsedClock => BattleDurationUs >= 1_000_000_000;
-    private string ElapsedClock =>
-        $"{episode.NowUs / 3_600_000_000:00}:{episode.NowUs / 60_000_000 % 60:00}:{episode.NowUs / 1_000_000 % 60:00}";
+    private string ElapsedClock => AtlasUi.ElapsedClock(episode.NowUs - episode.NowUs % 1_000_000);
 
     public override void _Draw()
     {

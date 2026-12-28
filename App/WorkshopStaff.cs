@@ -114,9 +114,6 @@ public partial class Workshop
             restStart = restored.StartUs;
     }
 
-    private static string ElapsedClock(long us) =>
-        $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
-
     private static long ElapsedMicros(LineEdit field, string label)
     {
         var text = field.Text.Trim().Replace(',', '.');
@@ -146,13 +143,13 @@ public partial class Workshop
     private void RestForm(PersonProfile p)
     {
         var current = restStart == null ? p.Rest.FirstOrDefault() : p.Rest.FirstOrDefault(r => r.StartUs == restStart);
-        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {ElapsedClock(r.StartUs)}–{ElapsedClock(r.EndUs)}";
+        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {AtlasUi.ElapsedClock(r.StartUs)}–{AtlasUi.ElapsedClock(r.EndUs)}";
         Labeled("Интервал", Navigate(RestSelector, [.. p.Rest.Select(Label), "+ Новый интервал"],
             current == null ? p.Rest.Length : Array.IndexOf(p.Rest, current),
             i => restStart = i == p.Rest.Length ? -1 : p.Rest[i].StartUs));
         var kind = SelectField("Отдых", ["Перерыв", "Сон"], current?.Sleep == true ? 1 : 0);
-        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : ElapsedClock(current.StartUs));
-        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : ElapsedClock(current.EndUs));
+        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.StartUs));
+        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.EndUs));
         Note("Считайте часы от начала боя. Например, 60:00:00 — это 2 суток и 12 часов. Можно ввести 216000 секунд.");
         Note("Интервалы могут идти подряд. На отдыхе человек не работает, утомление снижается. Сон также уменьшает недосып.");
         var others = p.Rest.Where(r => r != current);

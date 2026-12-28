@@ -520,9 +520,7 @@ public partial class Battle
         if (world && episode.ResearchNextDelivery() is { } next)
         {
             var order = next.Order;
-            long us = next.AtUs;
-            string time = $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
-            heading($"\nДалее по плану   ·   подача в {time} от начала боя");
+            heading($"\nДалее по плану   ·   подача в {AtlasUi.ElapsedClock(next.AtUs)} от начала боя");
             line($"{(order.Cancel ? "Запрос на отмену или возврат" : "Заявка")} «{order.Id}»   ·   {next.Author}");
             line($"{order.Warehouse}   ·   {order.Item} → {order.Recipient}");
         }
@@ -630,8 +628,7 @@ public partial class Battle
                 {
                     bool started = rest.StartUs <= episode.NowUs;
                     long us = started ? rest.EndUs : rest.StartUs;
-                    string time = us < 3_600_000_000 ? Seconds(us)
-                        : $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
+                    string time = us < 3_600_000_000 ? Seconds(us) : AtlasUi.ElapsedClock(us);
                     plan = $" · {(rest.Sleep ? "сон" : "перерыв")} {(started ? "до" : "с")} {time}";
                 }
                 line($"Утомление {p.Fatigue * 100:0.###} % · недосып {p.SleepDebt * 100:0.###} %{plan}");

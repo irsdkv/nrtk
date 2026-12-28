@@ -14,6 +14,9 @@ internal static class AtlasUi
     public static Font Bold { get; } = new SystemFont { FontNames = ["Helvetica Neue", "Arial", "DejaVu Sans"], FontWeight = 700 };
     public static Font Display { get; } = new SystemFont { FontNames = ["Georgia", "Times New Roman", "DejaVu Serif"] };
 
+    public static string ElapsedClock(long us) =>
+        $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
+
     public static T Place<T>(Control parent, T child, int x, int y, int width, int height) where T : Control
     {
         parent.AddChild(child);

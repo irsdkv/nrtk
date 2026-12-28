@@ -18,11 +18,14 @@ internal partial class EquipmentCatalog
 
     private void Preview(EquipmentFamily family, Build build, bool comparing, long? price, int offset = 0)
     {
-        Clear(details);
         bool field = family.Source == Field, draft = family.Source == Draft;
+        var placement = draft ? null : target?.Assess(build);
+        ClearPreview(placement);
         var basis = build.Origin;
         string title = field ? basis!.Original : build.Id;
-        Line(details, Library(family.Source).ToUpperInvariant(), 20, 13, field ? 128 : 296, 26, 13, Muted, true);
+        string shelf = Library(family.Source).ToUpperInvariant();
+        if (placement != null && !field) shelf += $" · ВЕРСИЯ {build.Version}";
+        Line(details, shelf, 20, 13, field ? 128 : 296, 26, 13, Muted, true);
         int width = field ? 190 : 296;
         int size = title.Length > 18 ? 21 : 27;
         if (Display.GetStringSize(title, fontSize: size).X > width) size = 17;
@@ -54,7 +57,7 @@ internal partial class EquipmentCatalog
             top = Summary(stats, top + 22);
         }
 
-        string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : target?.Rejection(build);
+        string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : placement?.Rejection;
         bool second = target != null || prepare != null || draft;
         int bottom = second ? 470 : 522;
         int end = bottom - 10;
@@ -79,6 +82,8 @@ internal partial class EquipmentCatalog
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
+        if (placement?.Startup is { } startup) Note($"На старте · {startup}", true);
+        if (placement?.Warnings.FirstOrDefault() is { } warning) Note(warning, false, Rust);
         if (stats != null)
         {
             var p = stats.Preset;
@@ -91,7 +96,7 @@ internal partial class EquipmentCatalog
                 Note((p.Domain == FieldDomain.Device ? "Каналы · " : $"Обзор до {range} м · ") + string.Join(", ", p.Channels.Select(Channel)));
             if (p.SingleUse) Note("Одноразовый носитель");
             else if (p.Kit == KitKind.Drop) Note($"Предметов для сброса · {p.Charges}");
-            else if (p.Charges > 0) Note($"Зарядов · {p.Charges}");
+            else if (p.Charges > 0) Note($"Зарядов по штату · {p.Charges}");
             if (p.Domain != FieldDomain.Device && stats.Suppression is { } suppression) Note($"Подавление до {suppression} м");
             RuleLine();
             Note("Основа игрового варианта", true);
@@ -111,7 +116,8 @@ internal partial class EquipmentCatalog
         else
         {
             var design = build.Design;
-            Note((draft ? "Черновик" : $"Версия {build.Version}") + $" · {Purpose(build)}", true);
+            string version = draft ? "Черновик" : $"Версия {build.Version}";
+            Note(placement == null ? $"{version} · {Purpose(build)}" : Purpose(build), true);
             if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
             else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
@@ -139,7 +145,7 @@ internal partial class EquipmentCatalog
                     .Select(s => Channel(s.Channel)).Distinct().ToArray();
                 if (channels.Length > 0) Note("Рабочие каналы · " + string.Join(", ", channels));
                 if (assessment.Functions.Any(d => d.Function == FunctionKind.Payload))
-                    Note($"Зарядов · {assessment.Functions.Sum(d => (long)d.Charges)}");
+                    Note($"Зарядов по штату · {assessment.Functions.Sum(d => (long)d.Charges)}");
             }
         }
 

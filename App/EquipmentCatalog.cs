@@ -4,7 +4,7 @@ using static Nrtk.EquipmentSource;
 
 namespace Nrtk;
 
-internal sealed record CatalogTarget(string Caption, Func<Build, string?> Rejection,
+internal sealed record CatalogTarget(string Caption, Func<Build, PlacementAssessment> Assess,
     Action<Build> Assign, FieldDomain? Preferred = null);
 
 internal partial class EquipmentCatalog : Control
@@ -14,6 +14,7 @@ internal partial class EquipmentCatalog : Control
     private Action<Build, bool> edit = null!;
     private Action<Build>? prepare, components;
     private CatalogTarget? target;
+    private Label? goal;
     private LineEdit search = null!;
     private OptionButton country = null!, frame = null!;
     private Control menu = null!, grid = null!, details = null!;
@@ -45,16 +46,26 @@ internal partial class EquipmentCatalog : Control
 
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
         Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
-        Place(this, Text("Каталог техники", 33, Ink), 24, 73, 460, 46).AddThemeFontOverride("font", Display);
-        string intro = target == null
-            ? $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога."
-            : $"Выбор для участника «{target.Caption}». Для назначения нужна сохранённая версия.";
-        Line(this, intro, 24, 117, 750, 28, 15, Muted);
+        Place(this, Text("Каталог техники", 33, Ink), 24, 73, 408, 46).AddThemeFontOverride("font", Display);
+        goal = null;
+        if (target == null)
+            Line(this, $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога.",
+                24, 117, 750, 28, 15, Muted);
+        else
+        {
+            var participant = Line(this, $"Выбор для «{target.Caption}»", 24, 118, 368, 32, 16, Ink, true);
+            participant.TooltipText = participant.Text;
+            participant.MouseFilter = MouseFilterEnum.Pass;
+            goal = Line(this, "", 408, 118, 728, 32, 15, Ink, true);
+            goal.Name = "CatalogGoal";
+            goal.MouseFilter = MouseFilterEnum.Pass;
+            goal.HorizontalAlignment = HorizontalAlignment.Right;
+        }
         search = Place(this, new LineEdit
         {
             Name = "CatalogSearch", PlaceholderText = "Название, страна, роль или шасси",
             ClearButtonEnabled = true, MaxLength = 100
-        }, 790, 86, 346, 46);
+        }, 790, target == null ? 86 : 74, 346, target == null ? 46 : 42);
         var style = new StyleBoxFlat { BgColor = White, BorderColor = Rule, ContentMarginLeft = 12, ContentMarginRight = 8 };
         style.SetCornerRadiusAll(5);
         style.SetBorderWidthAll(1);
@@ -85,6 +96,14 @@ internal partial class EquipmentCatalog : Control
         grid = Place(this, new Control(), 256, 156, 532, 584);
         details = Place(this, new ColorRect { Color = Pale }, 804, 156, 336, 584);
         Filter(focus);
+    }
+
+    private void ClearPreview(PlacementAssessment? placement = null)
+    {
+        Clear(details);
+        if (goal == null) return;
+        goal.Text = placement?.GoalHint ?? "";
+        goal.TooltipText = placement == null ? "" : string.Join("\n", placement.Warnings);
     }
 
     private static void Clear(Control parent)
@@ -165,16 +184,16 @@ internal partial class EquipmentCatalog : Control
         country.Visible = frame.Visible = source == Field;
         var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s).ToArray());
         Clear(menu);
-        if (target?.Preferred != null)
+        if (target?.Preferred is { } kind)
         {
-            void Mode(string caption, bool value, int x)
+            void Mode(string caption, bool value, int x, int width)
             {
                 var button = ActionButton(caption, () => { preferred = value; Filter(); },
                     preferred == value ? Deep : Pale, preferred == value ? White : Ink);
-                Place(menu, button, x, 79, 139, 36).Name = value ? "Preferred" : "ShowAll";
+                Place(menu, button, x, 77, width, 38).Name = value ? "Preferred" : "ShowAll";
             }
-            Mode("Подходящие", true, 493);
-            Mode("Показать все", false, 634);
+            Mode(kind == FieldDomain.Device ? "Без привода" : Category(kind), true, 450, 190);
+            Mode("Все типы", false, 644, 129);
         }
         void Tab(EquipmentSource shelf, FieldDomain? type, int y)
         {
@@ -213,7 +232,7 @@ internal partial class EquipmentCatalog : Control
     private void EmptySection(Dictionary<EquipmentSource, EquipmentFamily[]> entries, bool missingVersion)
     {
         Clear(grid);
-        Clear(details);
+        ClearPreview();
         string section = source == Field ? Category(domain) : Library(source);
         Line(grid, section, 0, 0, 524, 28, 16, Ink, true);
         int total = entries.Values.Sum(shelf => shelf.Length);

@@ -80,7 +80,7 @@ public partial class Workshop
     }
 
     private CatalogTarget? SelectionTarget() => selection is { } request ?
-        new(request.Caption, b => Inspect(request, b).Rejection, b => Assign(request, b), request.Preferred) : null;
+        new(request.Caption, b => Inspect(request, b), b => Assign(request, b), request.Preferred) : null;
 
     private PlacementAssessment Inspect(Selection request, Build build)
     {

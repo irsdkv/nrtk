@@ -97,7 +97,7 @@ internal partial class EquipmentCatalog
 
     private void Away(Build selected, int number, Action back)
     {
-        Clear(details);
+        ClearPreview();
         Line(details, "ВЫБРАНО НА ДРУГОЙ СТРАНИЦЕ", 20, 18, 296, 24, 13, Muted, true);
         Place(details, MachinePortrait.Create(selected), 20, 55, 296, 160);
         string version = source == Draft ? "Черновик" : $"в. {selected.Version}";

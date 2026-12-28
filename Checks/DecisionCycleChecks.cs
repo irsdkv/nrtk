@@ -28,10 +28,47 @@ static class DecisionCycleChecks
     private static ActorView Input(string actor) => new(actor, 0, null, null, null, null);
     private static ProgramReply Reply(string state) => new([], "Нет действия", state);
 
+    private static void CheckRetryBeforePoll(DecisionMode mode)
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var scenario = Scenario.Read<Scenario>(Read("pass.json"));
+        var spec = new ProgramSpec("local", "1", true, InitialMemory: "initial");
+        var actors = scenario.Actors.Select(a => a with { Program = spec }).ToArray();
+        string first = actors[0].Actor, second = actors[1].Actor;
+        foreach (bool poll in new[] { true, false })
+        {
+            using var run = Episode.Load(Read("catalog.json"), Scenario.Write(scenario with { Actors = actors, Mode = mode }));
+            Agent a = new(), b = new();
+            run.Bind(first, a);
+            run.Bind(second, b);
+            run.Advance(.5);
+            a.Current.Result.SetException(new IOException("FirstFailure"));
+            run.Advance(.5);
+            run.Paused = true;
+            b.Current.Result.SetException(new IOException("SecondFailure"));
+            Check.That(run.Cycle.TechnicalPause && run.Cycle.Status[1].Error == "SecondFailure",
+                "The second failure arrives while the first holds the group.");
+            if (poll) run.Advance(0);
+            Check.That(run.Cycle.Retry(second) && run.Cycle.Retry(first), "Both actors may retry during the pause.");
+            b.Current.Result.SetResult(Reply("second"));
+            a.Current.Result.SetResult(Reply("first"));
+            run.Paused = false;
+            run.Advance(0);
+
+            var failures = run.Events.Where(e => e.Kind == "program-error").ToArray();
+            Check.That(failures.Select(e => (e.Source, e.Detail)).SequenceEqual([(first, "FirstFailure"), (second, "SecondFailure")]) &&
+                failures.All(e => e.Decision == new DecisionEvidence(1, 1, "initial", null)) &&
+                actors.All(a => run.EventsFor(a.Actor).All(e => e.Kind != "program-error")) &&
+                run.Events.Count(e => e.Kind == "decision" && e.Decision?.Attempt == 2) == 2 && run.CanSave,
+                $"Only the researcher retains both original failures once, regardless of polling ({poll}). Got {string.Join(", ", failures.Select(e => e.Detail))}.");
+        }
+    }
+
     public static void Run()
     {
         foreach (var mode in Enum.GetValues<DecisionMode>())
         {
+            CheckRetryBeforePoll(mode);
             var clock = new Clock();
             Agent a = new(), b = new();
             IActorProgram Resolve(string actor) => actor == "a" ? a : b;

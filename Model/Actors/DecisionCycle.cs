@@ -198,6 +198,7 @@ public sealed class DecisionCycle
         {
             if (!TechnicalPause || !index.TryGetValue(actor, out int i) || calls[i] is not { Reply: null } pending)
                 return false;
+            ReportFailures();
             var id = pending.Call.Id;
             retry = new(pending.Call with { Id = id with { Attempt = id.Attempt + 1 } });
             calls[i] = retry;

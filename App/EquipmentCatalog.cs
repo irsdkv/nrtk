@@ -47,7 +47,7 @@ internal partial class EquipmentCatalog : Control
         Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
         Place(this, Text("Каталог техники", 33, Ink), 24, 73, 460, 46).AddThemeFontOverride("font", Display);
         string intro = target == null
-            ? $"Образцов — {index.Find(Field).Count()}  ·  Игровых вариантов — {FieldCatalog.All.Count}. Выберите образец для сравнения."
+            ? $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога."
             : $"Выбор для участника «{target.Caption}». Для назначения нужна сохранённая версия.";
         Line(this, intro, 24, 117, 750, 28, 15, Muted);
         search = Place(this, new LineEdit
@@ -133,7 +133,7 @@ internal partial class EquipmentCatalog : Control
     private static string Category(FieldDomain? kind) => kind switch
     {
         FieldDomain.Ground => "Наземная техника", FieldDomain.Air => "Воздушная техника",
-        FieldDomain.Device => "Наблюдение и связь", _ => "Все образцы"
+        FieldDomain.Device => "Наблюдение и связь", _ => "Все аналоги"
     };
 
     private static string Library(EquipmentSource source) => source switch
@@ -187,13 +187,13 @@ internal partial class EquipmentCatalog : Control
             int count = entries[shelf].Count(f => type == null || f.Domain == type);
             Line(button, count.ToString(), 168, 0, 30, 42, 14, color, true).HorizontalAlignment = HorizontalAlignment.Right;
         }
-        Line(menu, "ПО НАЗНАЧЕНИЮ", 25, 156, 200, 28, 13, Muted, true);
+        Line(menu, "ОБРАЗЦЫ РАЗНЫХ СТРАН", 25, 156, 200, 28, 13, Muted, true);
         Tab(Field, null, 187);
         Tab(Field, FieldDomain.Ground, 230);
         Tab(Field, FieldDomain.Air, 273);
         Tab(Field, FieldDomain.Device, 316);
         Place(menu, new ColorRect { Color = Rule }, 20, 367, 207, 1);
-        Line(menu, "МАСТЕРСКАЯ", 25, 371, 200, 28, 13, Muted, true);
+        Line(menu, "ИГРА И МАСТЕРСКАЯ", 25, 371, 200, 28, 13, Muted, true);
         Tab(Example, null, 399);
         Tab(Published, null, 442);
         Tab(Draft, null, 485);
@@ -214,18 +214,22 @@ internal partial class EquipmentCatalog : Control
     {
         Clear(grid);
         Clear(details);
-        Line(grid, source == Field ? Category(domain) : Library(source), 0, 0, 524, 28, 16, Ink, true);
-        bool noResults = entries.Values.All(shelf => shelf.Length == 0);
+        string section = source == Field ? Category(domain) : Library(source);
+        Line(grid, section, 0, 0, 524, 28, 16, Ink, true);
+        int total = entries.Values.Sum(shelf => shelf.Length);
         bool emptyLibrary = source is Draft or Published && !index.Find(source).Any();
-        string message = missingVersion ? "Исходная версия недоступна" :
-            noResults ? "Совпадений нет ни в одном разделе" :
-            !emptyLibrary ? "В этом разделе совпадений нет" :
-            source == Draft ? "Черновиков пока нет" : "Сохранённых версий пока нет";
+        string query = search.Text.Trim();
+        string message = $"«{query}» · найдено {total}";
+        if (missingVersion) message = "Исходная версия недоступна";
+        else if (total == 0) message = "Совпадений нет ни в одном разделе";
+        else if (emptyLibrary) message = source == Draft ? "Черновиков пока нет" : "Сохранённых версий пока нет";
+        else if (query.Length == 0 || Bold.GetStringSize(message, fontSize: 24).X > 520)
+            message = $"Найдено в других разделах · {total}";
         Line(grid, message, 6, 62, 520, 44, 24, Ink, true);
-        if (noResults)
+        if (total == 0)
         {
             Line(grid, "Измените запрос или сбросьте фильтры.", 6, 114, 520, 34, 16, Muted);
-            Place(grid, ActionButton("Сбросить и показать все образцы", () =>
+            Place(grid, ActionButton("Сбросить и показать все аналоги", () =>
             {
                 source = Field;
                 domain = null;
@@ -235,7 +239,7 @@ internal partial class EquipmentCatalog : Control
         }
 
         string hint = missingVersion ? "Откройте раздел и выберите доступную версию." :
-            !emptyLibrary ? "Совпадения в других разделах" :
+            !emptyLibrary ? $"В разделе «{section}» совпадений нет." :
             source == Draft ? "Откройте сборку в конструкторе и нажмите «В черновики»." :
             "В конструкторе нажмите «Сохранить версию».";
         Line(grid, hint, 6, 114, 520, 34, 16, Muted);
@@ -243,8 +247,8 @@ internal partial class EquipmentCatalog : Control
         void Link(EquipmentSource shelf, FieldDomain? type, int count)
         {
             string caption = shelf == Field ? Category(type) : Library(shelf);
-            var button = ActionButton($"{caption}  ·  {count}   →", () => OpenSection(shelf, type));
-            Place(grid, button, 6, y, 278, 42).Name = $"Matches{type?.ToString() ?? shelf.ToString()}";
+            var button = ActionButton($"Открыть «{caption}»  ·  {count}   →", () => OpenSection(shelf, type));
+            Place(grid, button, 6, y, 356, 42).Name = $"Matches{type?.ToString() ?? shelf.ToString()}";
             y += 52;
         }
         foreach (var group in entries[Field].GroupBy(f => f.Domain))

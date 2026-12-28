@@ -83,8 +83,12 @@ public static class GroundMotion
         Mounted(design).Select(p => Obstacle.From(World(pose, terrain, design, p.Id), p.Profile)).ToArray();
 
     public static bool CanStand(Pose pose, Terrain terrain, AssemblyDesign design,
-        IReadOnlyList<Obstacle>? obstacles = null)
+        IReadOnlyList<Obstacle>? obstacles = null) => CanStand(pose, terrain, design, obstacles, out _);
+
+    internal static bool CanStand(Pose pose, Terrain terrain, AssemblyDesign design,
+        IReadOnlyList<Obstacle>? obstacles, out Obstacle? blocker)
     {
+        blocker = null;
         if (!terrain.Contains(pose.Position)) return false;
         foreach (var part in Mounted(design))
         {
@@ -94,7 +98,7 @@ public static class GroundMotion
         foreach (var part in Mounted(design))
         {
             var body = Obstacle.From(World(pose, terrain, design, part.Id), part.Profile);
-            if (!terrain.CanStand(body, obstacles) || NeedsClearance(part, Support(design, part.Id)) &&
+            if (!terrain.CanStand(body, obstacles, out blocker) || NeedsClearance(part, Support(design, part.Id)) &&
                 body.Bottom(terrain) < terrain.HeightAt(body.Center) - 1e-9) return false;
         }
         return true;

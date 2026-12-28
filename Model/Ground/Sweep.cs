@@ -92,8 +92,16 @@ public sealed record Obstacle(Point Center, double Radius, double Height, double
 public sealed partial class Terrain
 {
     public bool CanStand(Obstacle body, IReadOnlyList<Obstacle>? obstacles = null) =>
-        InBounds(body.Center, body.Radius) && !Obstacles.Any(o => o.Overlaps(body, this)) &&
-        (obstacles == null || !obstacles.Any(o => o.Overlaps(body, this)));
+        CanStand(body, obstacles, out _);
+
+    internal bool CanStand(Obstacle body, IReadOnlyList<Obstacle>? obstacles, out Obstacle? blocker)
+    {
+        blocker = null;
+        if (!InBounds(body.Center, body.Radius)) return false;
+        blocker = Obstacles.FirstOrDefault(o => o.Overlaps(body, this))
+            ?? obstacles?.FirstOrDefault(o => o.Overlaps(body, this));
+        return blocker == null;
+    }
 
     private bool InBounds(Point p, double r) =>
         p.X >= r - 1e-9 && p.X <= Width - r + 1e-9 && p.Y >= r - 1e-9 && p.Y <= Height - r + 1e-9;

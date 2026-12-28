@@ -2,7 +2,7 @@ namespace Nrtk;
 
 public sealed partial class Episode
 {
-    private void PlaceUnits()
+    private void PlaceUnits(bool draft)
     {
         foreach (var u in units)
         {
@@ -12,19 +12,37 @@ public sealed partial class Episode
             u.Position = carrier.Position.Then(mount.Offset);
         }
         Launches.Validate(units, Terrain);
+        // Only the author of a fresh draft sees the other participants' names.
+        var owners = draft ? new Dictionary<Obstacle, string>(ReferenceEqualityComparer.Instance) : null;
         foreach (var u in units)
-            if (!CanPlace(u, u.Pose))
-                throw new InvalidDataException($"Проверьте размещение машины «{u.Vehicle}» и её частей на старте.");
+        {
+            owners?.Clear();
+            if (CanPlace(u, u.Pose, out var blocker, owners)) continue;
+            string hint = owners == null ? " и её частей на старте." : ". " + PlacementHint(blocker, owners);
+            throw new InvalidDataException($"Проверьте размещение машины «{u.Vehicle}»{hint}");
+        }
     }
 
-    private bool CanPlace(BattleUnit u, Pose pose)
+    private string PlacementHint(Obstacle? blocker, Dictionary<Obstacle, string> owners)
     {
-        List<Obstacle> occupied = [.. OtherBodies(u)];
+        if (blocker == null) return "Выберите ровный участок вдали от края карты.";
+        if (owners.TryGetValue(blocker, out var vehicle)) return $"Перенесите старт дальше от машины «{vehicle}».";
+        var name = Terrain.Landmarks.FirstOrDefault(l => ReferenceEquals(l.Body, blocker))?.Id
+            ?? Fields.ActiveSites.FirstOrDefault(s => ReferenceEquals(s.Body, blocker))?.Id;
+        return name != null ? $"Перенесите старт дальше от препятствия «{name}»." : "Разнесите пересекающиеся части сборки.";
+    }
+
+    private bool CanPlace(BattleUnit u, Pose pose) => CanPlace(u, pose, out _);
+
+    private bool CanPlace(BattleUnit u, Pose pose, out Obstacle? blocker, Dictionary<Obstacle, string>? owners = null)
+    {
+        blocker = null;
+        var occupied = Occupied(u, owners);
         foreach (var group in u.Mechanics.LooseGroups())
         {
             foreach (var body in group)
             {
-                if (!Terrain.CanStand(body, occupied)) return false;
+                if (!Terrain.CanStand(body, occupied, out blocker)) return false;
                 double bottom = body.Bottom(Terrain);
                 // A retained body may be on the lower side of a vertical lip.
                 double floor = u.LeftLoose ? Terrain.ContactHeight(body.Center, bottom) : Terrain.HeightAt(body.Center);
@@ -32,9 +50,14 @@ public sealed partial class Episode
             }
             occupied.AddRange(group);
         }
-        return u.Launch.Mount == null
-            ? GroundMotion.CanStand(pose, Terrain, u.Design, occupied)
-            : u.Bodies().All(b => Terrain.CanStand(b, occupied) && b.Bottom(Terrain) >= Terrain.HeightAt(b.Center));
+        if (u.Launch.Mount == null) return GroundMotion.CanStand(pose, Terrain, u.Design, occupied, out blocker);
+        foreach (var body in u.Bodies())
+        {
+            if (Terrain.CanStand(body, occupied, out blocker) && body.Bottom(Terrain) >= Terrain.HeightAt(body.Center))
+                continue;
+            return false;
+        }
+        return true;
     }
 
     // Compute all trajectories before settling a single source. A guide can use

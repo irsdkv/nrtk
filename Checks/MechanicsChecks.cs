@@ -54,15 +54,17 @@ static class MechanicsChecks
         var build = catalog.Get("Гранит", 1);
         var a = scenario.Vehicles[0] with { Start = new(new(50, 80), 0) };
         var b = scenario.Vehicles[1] with { Start = new(new(50, 84), Math.PI) };
-        void Reject(Scenario setup, Build first, string reason)
+        string Reject(Scenario setup, Build first, string reason)
         {
             try { using var unused = Episode.Load(Scenario.Write(new Catalog(2, [first])), Scenario.Write(setup)); }
-            catch (InvalidDataException ex) when (ex.Message.Contains("размещение машины")) { return; }
+            catch (InvalidDataException ex) when (ex.Message.Contains("размещение машины")) { return ex.Message; }
             throw new Exception(reason);
         }
 
         // Both generators occupy (50, 82). Neither touches a platform.
-        Reject(scenario with { Vehicles = [a, b] }, build, "Overlapping loose parts from two vehicles.");
+        var conflict = Reject(scenario with { Vehicles = [a, b] }, build, "Overlapping loose parts from two vehicles.");
+        Check.That(conflict.Contains(a.Vehicle) && conflict.Contains(b.Vehicle),
+            "The startup error must identify both vehicles even when only their loose equipment overlaps.");
         var box = new Part("box", PartTemplates.Create(PartKind.Cargo), null, null, new(0, 2, .2));
         Build WithParts(params Part[] parts) => build with
             { Design = build.Design with { Parts = [.. build.Design.Parts, .. parts] } };

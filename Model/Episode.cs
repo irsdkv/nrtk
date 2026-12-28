@@ -44,9 +44,10 @@ public sealed partial class Episode : IDisposable
     private double budgetUs;
 
     public static Episode Load(string catalogJson, string scenarioJson, long? cutReturnUs = null) =>
-        new(Scenario.Read<Catalog>(catalogJson), Scenario.Read<Scenario>(scenarioJson), cutReturnUs);
+        new(Scenario.Read<Catalog>(catalogJson), Scenario.Read<Scenario>(scenarioJson), cutReturnUs, draft: true);
 
-    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null, Journal? history = null)
+    private Episode(Catalog catalog, Scenario scenario, long? cutReturnUs, SavedBattle? saved = null,
+        Journal? history = null, bool draft = false)
     {
         journal = history ?? new();
         Scenario = scenario;
@@ -71,7 +72,7 @@ public sealed partial class Episode : IDisposable
         sideGoals = scenario.Goals.ToDictionary(g => g.Side, g => GoalBrief.Declare(scenario, g));
         objectives = scenario.Actors.ToDictionary(a => a.Actor, a => sideGoals[a.Side].For(a));
         if (scenario.Contest?.Kind == BattleKind.Flag) flag = new();
-        PlaceUnits();
+        PlaceUnits(draft);
 
         if (cutReturnUs < 0)
             throw new ArgumentOutOfRangeException(nameof(cutReturnUs));
@@ -200,9 +201,22 @@ public sealed partial class Episode : IDisposable
 
     private IEnumerable<BattleUnit> FieldOwners => roster.Where(u => u.PartsOnMap);
 
-    private Obstacle[] OtherBodies(BattleUnit u) =>
-        [.. Fields.Obstacles, .. FieldOwners.Where(v => v != u)
-            .SelectMany(v => (v.Present ? v.Bodies() : []).Concat(v.Mechanics.LooseBodies))];
+    private Obstacle[] OtherBodies(BattleUnit u) => [.. Occupied(u)];
+
+    private List<Obstacle> Occupied(BattleUnit u, Dictionary<Obstacle, string>? owners = null)
+    {
+        List<Obstacle> occupied = [.. Fields.Obstacles];
+        foreach (var other in FieldOwners)
+        {
+            if (other == u) continue;
+            foreach (var body in (other.Present ? other.Bodies() : []).Concat(other.Mechanics.LooseBodies))
+            {
+                occupied.Add(body);
+                owners?.Add(body, other.Vehicle);
+            }
+        }
+        return occupied;
+    }
 
     private Obstacle[] Obstacles() => [.. Fields.Obstacles, .. FieldOwners.SelectMany(u => u.Mechanics.LooseBodies)];
 

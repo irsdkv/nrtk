@@ -142,6 +142,7 @@ public partial class Workshop
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 256, 556, 528, 1);
         CaptionAt("Ваша роль", 256, 562, 110, 28, 18, true);
         if (scenario.Budget is { } budget) PlanCostButton(budget);
+        else FeedButton();
         for (int i = 0; i < 3; i++)
         {
             string? role = i == 2 ? null : scenario.Goals[i].Side;
@@ -166,6 +167,33 @@ public partial class Workshop
         {
             help.Text = "Занятость и утомление людей — в «Резерве» (R).\nПрокрутите правую колонку до раздела «Люди».";
             help.TooltipText += "\n" + help.Text;
+        }
+    }
+
+    private void FeedButton()
+    {
+        var fleet = Fleet;
+        var recipients = scenario.Actors.Where(a => a.Side == Side && !a.Local && fleet.Contains(a.Vehicle))
+            .OrderByDescending(a => a.Vehicle == placementId).ThenByDescending(a => a.Actor == person);
+        foreach (var actor in recipients)
+        {
+            var extra = actor.Feeds.FirstOrDefault(f => f.Source != actor.Vehicle && fleet.Contains(f.Source));
+            if (extra == null) continue;
+            var other = fleet.FirstOrDefault(id => id != actor.Vehicle && !actor.Feeds.Any(f => f.Source == id)) ?? actor.Vehicle;
+            var button = Link($"{actor.Actor} · Состояние и наблюдения  ›", () =>
+            {
+                if (person != actor.Actor) taskId = null;
+                person = actor.Actor;
+                communicationTab = 2;
+                ShowPlanDetails(4);
+            }, 368, 558, 416, 34);
+            button.Name = "PlanFeeds";
+            button.AccessibilityName = button.TooltipText = $"Данные машин · получатель «{actor.Actor}». " +
+                $"Сравните строки «{extra.Source}» и «{other}».\n" +
+                "Телеметрия сообщает состояние машины, поток передаёт наблюдения датчиков. Доставка зависит от связи и прав.";
+            if (A.Bold.GetStringSize(button.Text, fontSize: 15).X > button.Size.X - 16)
+                button.Text = "Данные машин · состояние и наблюдения  ›";
+            return;
         }
     }
 

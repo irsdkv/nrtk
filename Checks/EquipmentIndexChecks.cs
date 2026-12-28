@@ -55,6 +55,21 @@ static class EquipmentIndexChecks
             "A country selection matches either origin country exactly, without selecting substrings.");
 
         var catalog = new EquipmentIndex(FieldCatalog.Extend(supplied), versions, drafts);
+        // The catalog opens the first variant on the first result card. Both siblings
+        // share the original title, even when it includes a specific model number.
+        string?[] FirstCard(string query, string? country = null) => catalog.Find(EquipmentSource.Field,
+            query: query, country: country).First().Variants.Select(b => b.Origin!.Variant).ToArray();
+        Check.That(FirstCard("m30t").SequenceEqual(["M30T", "M30"]) &&
+            FirstCard("S350F").SequenceEqual(["S350F", "S350"]) &&
+            FirstCard("Wingman 105").SequenceEqual(["105", "103"]) &&
+            FirstCard("RF-360T", "США").SequenceEqual(["RF-360T", "RF-360"]) &&
+            FirstCard("тень V4 Про").SequenceEqual(["V4 Про", "V4"]),
+            "A specific model must open ahead of matches found only in the shared family title.");
+        Check.That(FirstCard("Wingman").SequenceEqual(["103", "105"]) &&
+            FirstCard("Supercam S350 / S350F").SequenceEqual(["S350", "S350F"]) &&
+            FirstCard("RF-360").SequenceEqual(["RF-360", "RF-360T"]),
+            "Broad or tied searches keep all matching variants in authored order.");
+
         var originals = catalog.Find(EquipmentSource.Field).ToArray();
         Check.That(originals.Length == FieldCatalog.All.DistinctBy(p => p.SourceId).Count() &&
             originals.SelectMany(f => f.Variants).Select(b => (b.Id, b.Version)).ToHashSet()

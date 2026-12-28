@@ -49,14 +49,20 @@ public sealed class EquipmentIndex
             return terms.All(term => text.Contains(term, StringComparison.OrdinalIgnoreCase));
         }
 
+        // Shared titles such as "Wingman 103 / 105" match both siblings. Order by
+        // exact variant words within that family, retaining authored order for ties.
+        int VariantScore(Build build) => build.Origin?.Variant is { } variant
+            ? Normalize(variant).Split(' ').Intersect(terms, StringComparer.OrdinalIgnoreCase).Count() : 0;
+
         foreach (var family in families)
         {
             if (family.Source != source || domain != null && family.Domain != domain) continue;
             if (terms.Length == 0 && country == null) yield return family;
             else
             {
-                // Never offer a non-matching sibling when the query names a particular variant.
                 var matches = family.Variants.Where(Matches).ToArray();
+                if (terms.Length > 0 && matches.Length > 1)
+                    matches = matches.OrderByDescending(VariantScore).ToArray();
                 if (matches.Length > 0) yield return family with { Variants = matches };
             }
         }

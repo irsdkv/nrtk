@@ -28,7 +28,8 @@ public sealed partial class Episode
             {
                 var e = events[through];
                 if (e.Kind is "queued" or "sending" or "sent" or "expired" or "overflow" or "conflict" or
-                    "ack" or "unconfirmed" or "action-refused" or "control-answer" or "board-reply" or "stock-reply")
+                    "ack" or "unconfirmed" or "action-refused" or "compute-wait" or "control-answer" or
+                    "board-reply" or "stock-reply")
                 {
                     added ??= pending.ToBuilder();
                     added.Add(new(e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId));
@@ -46,6 +47,33 @@ public sealed partial class Episode
     }
 
     private readonly Dictionary<string, FeedbackCursor> feedback = [];
+
+    // One slot pays for one call, even for an empty reply. The controller's
+    // power demand is already part of the shared plan. No turn is spent while
+    // offline. DecisionCycle still invokes and applies calls in scenario order.
+    private List<ActorView> DecisionInputs()
+    {
+        List<ActorView> inputs = [];
+        foreach (var actor in Scenario.Actors)
+            if ((!actor.Local || actor.Human) && Ready(actor) && (!actor.Human || staff.CanDecide(actor.Actor)))
+                inputs.Add(DecisionInput(actor.Actor));
+
+        foreach (var unit in units)
+        {
+            var programs = unit.OnboardPrograms;
+            if (programs.Length == 0 || unit.Unavailable(FunctionKind.Controller, unit.Power) != null) continue;
+            int slots = Math.Min(unit.Build.ComputeSlots, programs.Length);
+            for (int i = 0; i < programs.Length; i++)
+            {
+                string actor = programs[(unit.ComputeCursor + i) % programs.Length];
+                if (i < slots) inputs.Add(DecisionInput(actor));
+                else journal.Add(NowUs, "compute-wait", actor,
+                    $"«{unit.Vehicle}» · лимит бортовых решений за интервал исчерпан, вызов отложен", audience: actor);
+            }
+            unit.ComputeCursor = (unit.ComputeCursor + slots) % programs.Length;
+        }
+        return inputs;
+    }
 
     private ActorView DecisionInput(string actor)
     {

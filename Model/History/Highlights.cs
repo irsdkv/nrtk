@@ -26,7 +26,7 @@ internal sealed class JournalIndex
             }
             else Missed[e.Source] = Missed.GetValueOrDefault(e.Source) + 1;
         }
-        else if (e.Kind is not ("intervention" or "program-error" or "assignment" or "task" or
+        else if (e.Kind is not ("intervention" or "compute-wait" or "program-error" or "assignment" or "task" or
             "person-lost" or "accepted" or "refused" or "action-refused" or "control-refused" or
             "handover-refused" or "unconfirmed" or "interrupted" or "sample.missed" or "depleted" or
             "contact" or "hazard" or "effect.hit" or "effect.miss" or "effect.recovered" or "launch" or

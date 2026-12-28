@@ -6,6 +6,9 @@ namespace Nrtk;
 public sealed partial record Build(string Id, int Version, AssemblyProfile Assembly, DriveProfile Drive,
     CameraProfile Camera, EffectProfile Effect, RadioProfile Radio, AssemblyDesign Design)
 {
+    // A powered controller serves this many autonomous decisions per interval.
+    public int ComputeSlots { get; init; } = 4;
+
     [JsonIgnore] internal double DriveFloorWatts => Flight == null ? Drive.IdleWatts : 0;
 
     public void Validate()
@@ -13,6 +16,8 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         if (string.IsNullOrWhiteSpace(Id) || Version <= 0)
             throw new InvalidDataException("Укажите название и положительный номер версии сборки.");
         if (Design == null) throw new InvalidDataException("Не задан состав сборки.");
+        if (ComputeSlots <= 0)
+            throw new InvalidDataException("Укажите положительное число решений бортового контроллера за интервал.");
         Assembly.Validate(fixedBattery: false);
         Drive.Validate();
         Flight?.Validate(Drive.MaxWatts);

@@ -47,6 +47,8 @@ public sealed partial class Episode : IDisposable
         Fields = new(scenario.Sites, Terrain, scenario.DurationUs);
         roster = scenario.Vehicles.Select((v, i) => new BattleUnit(scenario.SideOf(v.Vehicle), v, builds[i], Terrain)).ToArray();
         machines = roster.ToDictionary(u => u.Vehicle);
+        foreach (var group in scenario.Actors.Where(a => a.Local && !a.Human).GroupBy(a => a.Vehicle))
+            Unit(group.Key).OnboardPrograms = [.. group.Select(a => a.Actor)];
         foreach (var item in scenario.Stock.Where(i => i.Kind == StockKind.Equipment))
         {
             var reserve = Unit(item.Id);
@@ -219,11 +221,7 @@ public sealed partial class Episode : IDisposable
         {
             boundaryUs = NextBoundaryUs;
             if (boundaryUs != long.MaxValue)
-            {
-                var inputs = Scenario.Actors.Where(a => Ready(a) && (!a.Human || staff.CanDecide(a.Actor)))
-                    .Select(a => DecisionInput(a.Actor)).ToArray();
-                Cycle.Open(NowUs / Scenario.IntervalUs + 1, inputs);
-            }
+                Cycle.Open(NowUs / Scenario.IntervalUs + 1, DecisionInputs());
         }
         ObserveRadio(nodes.Where(n => transport.Emitting(n.Id)).Select(n => terminals.Endpoint(n.Id)));
         NowUs += elapsed;

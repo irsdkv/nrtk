@@ -15,7 +15,7 @@ public sealed partial class Episode
         SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
-        InterruptedTransition? Interrupted = null, GroundOrder? Ground = null);
+        InterruptedTransition? Interrupted = null, GroundOrder? Ground = null, int ComputeCursor = 0);
     private sealed record SavedPart(string Id, string? Parent, string? Mount, Transform3 Local, bool Cargo, double Offset);
 
     public long? CutReturnUs => cutUs == long.MaxValue ? null : cutUs;
@@ -32,7 +32,7 @@ public sealed partial class Episode
             u.SampleProblem, u.Intercepts, u.Design.Parts.Select(p =>
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
-            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground)).ToArray();
+            u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted, u.Ground, u.ComputeCursor)).ToArray();
         return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
@@ -68,7 +68,9 @@ public sealed partial class Episode
         Results = saved.Results;
         foreach (var (u, state) in roster.Zip(saved.Units))
         {
-            if (state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||
+            int maxCursor = u.OnboardPrograms.Length > u.Build.ComputeSlots ? u.OnboardPrograms.Length - 1 : 0;
+            if (state.ComputeCursor < 0 || state.ComputeCursor > maxCursor ||
+                state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||
                 state.Parts.Length != u.Design.Parts.Length || !Terrain.Contains(state.Pose.Position) ||
                 state.Connections.Except(u.Design.Connections).Any())
                 throw new InvalidDataException($"Повреждено состояние машины «{u.Vehicle}».");
@@ -83,6 +85,7 @@ public sealed partial class Episode
             }).ToArray();
             u.Assembly.Design = u.Design with { Parts = parts, Connections = state.Connections };
             u.Design.Validate();
+            u.ComputeCursor = state.ComputeCursor;
             u.Present = state.Present;
             u.Ready = state.Ready;
             u.Pose = state.Pose;

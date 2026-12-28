@@ -8,6 +8,8 @@ internal sealed partial class BattleUnit
     public bool Present = true;
     public bool Ready = true;
     public readonly Build Build;
+    public string[] OnboardPrograms = [];
+    public int ComputeCursor;
     public readonly AssemblyRuntime Assembly;
     public readonly Equipment Equipment;
     public readonly int InitialCharges;

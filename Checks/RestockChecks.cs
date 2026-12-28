@@ -196,6 +196,48 @@ static class RestockChecks
             !kept.Machines.Any(m => m.Vehicle == reserve) && kept.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
             "A departed machine cannot be recalled into place.");
 
+        using var asleep = Start(held.Scenario with
+        {
+            People = [.. held.Scenario.People.Select(p => p.Id == "Мастер С" ? p with
+                { Rest = [new(31_000_000, 70_000_000, true)] } : p),
+                new("Смена", "Север", false, true, 0, 0) { Rest = [new(0, 31_000_000, false)] }]
+        });
+        asleep.Advance(32);
+        using var paused = Episode.Resume(asleep.Snapshot());
+        paused.RequestStock(actor, entry with { WithdrawReturn = paused.Inventory.Requests[0].ReturnRevision });
+        paused.Advance(37);
+        Check.That(paused.Jobs is [{ Stage: WorkStage.Waiting, PreviousWorker: "Мастер С", RemainingUs: 2_000_000 }] &&
+            paused.People.Single(p => p.Id == "Смена").EffortUs == 0,
+            "Withdrawing a recall cannot silently transfer interrupted work to a free technician.");
+        paused.Advance(5);
+        Check.That(paused.Jobs is [{ Stage: WorkStage.Completed, Worker: "Мастер С", StartedUs: 70_000_000 }] &&
+            paused.Events.Count(e => e.Kind == "work-end") == 1,
+            "Without handover the original technician resumes the remaining work after sleep.");
+
+        const string post = "Пост С";
+        using var loss = Start(waiting.Scenario with
+        {
+            WorkSites = [new("Мастерская С", "Север", 1, post), new("Ремонт", "Север", 1)],
+            WorkOrders = [.. waiting.Scenario.WorkOrders,
+                new("Ремонт", "Ремонт", post, "hull", WorkKind.Repair, 1_000_000, kit)],
+            People = [.. setup.People.Select(p => p.Id == "Мастер С" ? p with { Vehicle = post } : p),
+                new("Ремонтник", "Север", false, true, 0, 0)],
+            Deliveries = [.. waiting.Scenario.Deliveries, new(26_000_000, actor, new("Латка", warehouse, kit, post)),
+                new(26_000_000, actor, new("Замена", warehouse, "Сменщик С", post))],
+            Impacts = [new(warehouse, 26_000_000, setup.Vehicles.Single(v => v.Vehicle == post).Start.Position, 4, 1000, 1)]
+        });
+        loss.Advance(26);
+        using var lost = Episode.Resume(loss.Snapshot());
+        Check.That(lost.People.Single(p => p.Id == "Мастер С") is { Duty: Duty.Lost, EffortUs: 2_000_000 } &&
+            lost.Jobs is [{ Stage: WorkStage.Waiting, RemainingUs: 4_000_000, Reason: { } why }] &&
+            lost.Events.Count(e => e.Kind == "work-wait" && e.Detail.Contains(why)) == 1 &&
+            lost.PartState(reserve, "battery").EnergyUj > 0 && lost.Inventory.Requests[1].Remaining == 10,
+            "A lost technician cannot resume. Restart the operation without refunding labor, fuel or charge.");
+        lost.Advance(29);
+        Check.That(lost.Jobs[0] is { Stage: WorkStage.Completed, Worker: "Сменщик С", StartedUs: 50_000_000,
+                EndUs: >= 54_000_000 } && lost.Inventory.Requests[0].Stage == StockStage.Ready,
+            "After workshop repair the replacement must perform the entire operation before acceptance.");
+
         // Each worker needs 1.75 s per second of base work. Rest splits the charge exactly in half.
         var shifts = waiting.Scenario with
         {

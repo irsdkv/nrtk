@@ -19,6 +19,7 @@ internal sealed partial class Staff
             var s = p.Data;
             if (s.Side != side || s.Vehicle != vehicle || !p.Profile.Technician ||
                 p.Duties != 0 || s.Duty != Duty.Waiting || s.InStock || s.Reservation != null) continue;
+            if (handoverUs == 0 && previousWorker != null && s.Id != previousWorker) continue;
             if (p.Rest == null) { yield return s.Id; continue; }
             long available = p.Rest.StartUs - now();
             // A split shift must leave some productive time after receiving the job.

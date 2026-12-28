@@ -98,6 +98,11 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         NextUs = Math.Min(NextUs, active.EndUs!.Value);
     }
 
+    // Keep PreviousWorker on the paused job until work starts again. A part exchange
+    // must still recheck the interrupted operation even if the worker was lost.
+    private bool RestartRequired(WorkJob job, WorkSite site) =>
+        site.HandoverUs == 0 && job.PreviousWorker is { } id && staff.Lost(id);
+
     // Free all due workers and places before scanning admissions in queue order.
     // A missing resource blocks its own job only. A cancelled delivery can no
     // longer pay for work, even if it leaves on the completion boundary.
@@ -152,16 +157,29 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             if (j.Stage != WorkStage.Waiting) continue;
             var w = j.Order;
             var site = sites[w.Site];
+            bool restart = RestartRequired(j, site);
+            string? interruption = null;
+            if (restart)
+            {
+                interruption = $"Техник «{j.PreviousWorker}» выбыл · сменщику придётся начать заново";
+                if (j.RemainingUs < w.DurationUs)
+                {
+                    Update(i, j with { RemainingUs = w.DurationUs }, "work-wait", interruption);
+                    j = jobs[i];
+                }
+            }
+            else if (site.HandoverUs == 0 && j.PreviousWorker != null)
+                interruption = $"Продолжить может только «{j.PreviousWorker}» · передача не предусмотрена";
             string? reason = Blocked(w);
             if (reason == null && w.Kind != WorkKind.RepairStock && jobs.Any(a => a.Stage == WorkStage.Working && a.Order.Vehicle == w.Vehicle))
                 reason = "Машина на обслуживании";
             if (reason == null && jobs.Count(a => a.Stage == WorkStage.Working && a.Order.Site == w.Site) >= site.Slots)
                 reason = "Нет свободного рабочего места";
             string? worker = reason == null ? staff.FindWorker(site.Side, site.Vehicle, j.RemainingUs,
-                site.HandoverUs, j.PreviousWorker, j.RequestedWorker) : null;
+                site.HandoverUs, restart ? null : j.PreviousWorker, j.RequestedWorker) : null;
             if (worker == null)
             {
-                reason ??= j.RequestedWorker == null ? "Нет свободного техника на время работы" :
+                reason ??= j.RequestedWorker == null ? interruption ?? "Нет свободного техника на время работы" :
                     $"Назначенный техник «{j.RequestedWorker}» недоступен";
                 if (j.Reason != reason) Update(i, j, "work-wait", reason);
                 continue;

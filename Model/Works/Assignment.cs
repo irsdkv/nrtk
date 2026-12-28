@@ -26,8 +26,9 @@ internal sealed partial class Works
         if (target == null) return "Этот запас не подходит для выбранной работы или машины";
 
         var site = sites[target.Site];
-        string? previous = redirect ? null : job.Worker ?? job.PreviousWorker;
-        long remaining = redirect ? target.DurationUs : job.RemainingAt(t);
+        bool restart = redirect || RestartRequired(job, site);
+        string? previous = restart ? null : job.Worker ?? job.PreviousWorker;
+        long remaining = restart ? target.DurationUs : job.RemainingAt(t);
         if (!redirect && (job.Worker != null ? change.Worker == null || change.Worker == job.Worker
             : change.Worker == job.RequestedWorker)) return "Выберите другого техника";
         if (previous != null && change.Worker != null && previous != change.Worker && site.HandoverUs == 0)

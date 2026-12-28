@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Nrtk;
 
 static class DropChecks
@@ -47,6 +49,7 @@ static class DropChecks
             Vehicles = [scenario.Vehicles[0] with { BuildId = carrier.Id, Start = new(new(50, 80), 0) },
                 scenario.Vehicles[1] with { Start = new(new(47, 84), 0) }]
         };
+        LooseSupport(setup, build);
         string a = setup.Vehicles[0].Vehicle, b = actor.Vehicle;
         using var run = Episode.Load(Scenario.Write(new Catalog(2, [carrier, recipient])), Scenario.Write(setup));
         var pilot = new Receiver();
@@ -119,6 +122,36 @@ static class DropChecks
         Check.That(loose.Events.Count(e => e.Kind == "contact") == 2 &&
             loose.PartState(b, support.Id).Durability < stand.Durability && loose.PartState(b, "hull") == hull &&
             Math.Abs(loose.Loose(a).Single().BaseZ!.Value - .6) < 1e-7, "Only the two touching parts take damage.");
+    }
+
+    private static void LooseSupport(Scenario setup, Build build)
+    {
+        var box = new Part("box", PartTemplates.Create(PartKind.Cargo), null, null, new(0, 5, 1.3));
+        var owner = build with { Id = "Груз", Design = build.Design with { Parts = [.. build.Design.Parts, box] } };
+        var a = setup.Vehicles[0] with { BuildId = owner.Id, Start = new(new(50, 79), 0) };
+        var b = setup.Vehicles[1] with { Start = new(new(50, 84), 0) };
+        using var run = Episode.Load(Scenario.Write(new Catalog(2, [owner, build])),
+            Scenario.Write(setup with { Vehicles = [a, b] }));
+        var pilot = new Receiver(leaveEarly: true);
+        run.Bind(setup.Actors[1].Actor, pilot);
+        Obstacle Body() => run.Detached(a.Vehicle).Single(d => d.Id == box.Id).Body;
+        var start = Body();
+        run.Advance(1);
+        var old = JsonNode.Parse(run.Snapshot())!;
+        old["Units"]![0]!["Mechanics"]!.AsObject().Remove("AboveGround");
+        using var resumed = Episode.Resume(old.ToJsonString());
+        resumed.Bind(setup.Actors[1].Actor, pilot);
+        run.Advance(.3);
+        Check.That(Body() == start && run.Footprint(b.Vehicle).Any(o => Contacts.RestsOn(start, o, run.Terrain)),
+            "An authored loose load stays at rest until its last support departs.");
+        run.Advance(.15);
+        Check.That(run.NowUs == 1_441_769 && Math.Abs(Body().BaseZ!.Value - (1.1 - .5 * 9.81 * .1 * .1)) < 1e-8 &&
+            run.Inspect(a.Vehicle).Mechanics.Active == null, "The load falls for 100 milliseconds with no active release command.");
+        run.RunToEnd();
+        resumed.RunToEnd();
+        Check.That(Body().BaseZ == 0 && Body().Center == start.Center &&
+            run.Events.Single(e => e.Kind == "contact").TimeUs == 1_815_331 &&
+            run.Snapshot() == resumed.Snapshot(), "An older checkpoint recovers support and the same single impact.");
     }
 
     private static void Paired(Scenario scenario, Build high)

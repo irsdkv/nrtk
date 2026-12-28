@@ -33,6 +33,20 @@ public sealed partial class Mechanics
             if (terrain.Contains(center)) at = at with { Z = at.Z + terrain.HeightAt(center) };
             return part with { Local = at };
         }).ToArray() };
+        TrackLooseSupports();
+    }
+
+    // A loose assembly above the terrain may rest on another moving body.
+    // Older saves record only released loads. Preserve their actual speeds.
+    private void TrackLooseSupports()
+    {
+        foreach (var root in Design.Parts)
+        {
+            if (root.Parent != null || root == Design.Root || active?.PartId == root.Id) continue;
+            if (Subtree(root.Id).Select(LooseBody).All(body =>
+                terrain.Contains(body.Center) && Clearance(body) > 1e-9))
+                aboveGround.TryAdd(root.Id, 0);
+        }
     }
 
     public Func<string, bool> Operational { get; set; } = _ => true;
@@ -329,5 +343,6 @@ public sealed partial class Mechanics
         }
         active = state.Active;
         fallSpeed = state.FallSpeedMps;
+        TrackLooseSupports();
     }
 }

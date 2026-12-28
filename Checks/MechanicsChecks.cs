@@ -93,6 +93,27 @@ static class MechanicsChecks
         var uphill = scenario with { Vehicles = [slope, scenario.Vehicles[1]] };
         Reject(uphill, WithParts(loose with { Local = new(0, 6, .6, Math.PI) }, child),
             "A child can penetrate rising terrain while the loose frame remains clear.");
+        // One child on terrain supports its entire loose subtree.
+        var touching = loose with { Local = new(0, 6, .55) };
+        using var stable = Episode.Load(Scenario.Write(new Catalog(2, [WithParts(touching, child)])), Scenario.Write(flat));
+        Check.That(stable.Inspect(a.Vehicle).Mechanics.AboveGround == null,
+            "A raised loose parent resting on its child needs no fall.");
+
+        var highBox = box with { Local = new(0, 6, 6.2) };
+        using var high = Episode.Load(Scenario.Write(new Catalog(2, [WithParts(highBox)])), Scenario.Write(uphill));
+        high.Advance(1);
+        using var midair = Episode.Resume(high.Snapshot());
+        var falling = midair.Detached(a.Vehicle).Single(p => p.Id == highBox.Id).Body;
+        double grade = high.Terrain.HeightAt(falling.Center);
+        Check.That(grade > 0 && Math.Abs(falling.Bottom(high.Terrain) - grade - 1.095) < 1e-8 &&
+            midair.Inspect(a.Vehicle).Mechanics.AboveGround![highBox.Id] == 9.81,
+            "An unsupported authored load preserves its height and speed over the slope.");
+        high.Advance(1);
+        midair.Advance(1);
+        Check.That(midair.Snapshot() == high.Snapshot() &&
+            Math.Abs(high.Detached(a.Vehicle).Single(p => p.Id == highBox.Id).Body.Bottom(high.Terrain) - grade) < 1e-8,
+            "The same load settles on its local grade across resume.");
+
         var cargo = box with { Parent = "hull", Mount = "deck", Local = new(0, -1.14, .4), Cargo = true };
         using var hill = Episode.Load(Scenario.Write(new Catalog(2, [WithParts(cargo)])), Scenario.Write(uphill));
         var generator = hill.Loose(a.Vehicle).Single();

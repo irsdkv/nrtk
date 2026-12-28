@@ -295,6 +295,21 @@ public partial class Battle
                 Line($"Постановка в очередь · {Seconds(j.QueuedUs)}" +
                     (j.StartedUs is long start ? $"   ·   последний этап с {Seconds(start)}" : "") +
                     (j.EndUs is long end ? $"   ·   {finish} {Seconds(end)}" : ""));
+                var (untilWhat, at) = j.Stage switch
+                {
+                    WorkStage.Completed => ("завершения", j.EndUs!.Value),
+                    WorkStage.Cancelled => ("отмены", j.EndUs!.Value),
+                    _ => ("конца боя", episode.NowUs)
+                };
+                string elapsed = $"От постановки до {untilWhat} · {Hours(at - j.QueuedUs)}";
+                // A restart replaces StartedUs. Earlier time can include work and handovers as well as waiting.
+                if (j.Stage is WorkStage.Completed or WorkStage.Working && j.HandoverUntilUs == null &&
+                    j.StartedUs is long since && since >= j.QueuedUs && since <= at)
+                {
+                    if (since > j.QueuedUs) elapsed += $"   ·   до последнего этапа {Hours(since - j.QueuedUs)}";
+                    elapsed += $"   ·   работа на последнем этапе {Hours(at - since)}";
+                }
+                Line(elapsed);
                 if (j.HandoverUntilUs is long until)
                     Line($"{j.PreviousWorker} → {j.Worker} · передача до {Seconds(until)}");
                 else if (j.Worker != null) Line($"Исполнитель · {j.Worker}");

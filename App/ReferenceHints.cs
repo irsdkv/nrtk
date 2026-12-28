@@ -16,16 +16,25 @@ internal static class ReferenceHints
             _ => null
         };
 
+    internal static string? WaitLabel(ReferenceWait wait) => wait switch
+    {
+        ReferenceWait.Always => "Ожидание.",
+        ReferenceWait.WithoutTask => "Без задачи — ожидание.",
+        _ => null
+    };
+
     internal static string Summary(KnownTask task, Terrain terrain)
     {
-        string text = Summary(ReferenceProgram.Preview(task.Text, terrain), terrain);
+        var phrases = ReferenceProgram.Preview(task.Text, terrain, out var wait);
+        string text = Summary(phrases, terrain, wait);
         if (task.Destination is not { } point) return text;
         string target = terrain.Contains(point) ? "Точка задачи задана отдельно." :
             $"Точка задачи вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.";
         return $"{target} {text}";
     }
 
-    private static string Summary(IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> phrases, Terrain terrain)
+    private static string Summary(IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> phrases,
+        Terrain terrain, ReferenceWait wait)
     {
         if (phrases.Count == 0) return "В тексте нет команд.";
         int recognized = 0, freeText = 0, invalid = 0, outside = 0;
@@ -37,15 +46,16 @@ internal static class ReferenceHints
             else if (phrases[i].Syntax == ReferenceSyntax.Text && freeText == 0) freeText = i + 1;
         }
         string count = $"Распознано фраз · {recognized} из {phrases.Count}.";
+        string suffix = WaitLabel(wait) is { } label ? $" {label}" : "";
         if (outside > 0)
         {
-            string detail = invalid > 0 ? $"№{invalid} — ошибка формата, ожидание." :
+            string detail = invalid > 0 ? $"№{invalid} — ошибка формата." :
                 freeText > 0 ? $"№{freeText} — текст без команды." : count;
-            return $"№{outside} — точка вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.\n{detail}";
+            return $"№{outside} — точка вне карты. X 0…{terrain.Width}, Y 0…{terrain.Height} м.\n{detail}{suffix}";
         }
-        if (invalid > 0) return $"{count} №{invalid} — ошибка формата.\nТакая фраза включает ожидание.";
+        if (invalid > 0) return $"{count} №{invalid} — ошибка формата.{suffix}";
         if (recognized == 0) return "Свободный текст без команд.";
-        if (freeText > 0) return $"{count} №{freeText} — текст без команды.";
+        if (freeText > 0) return $"{count} №{freeText} — текст без команды.{suffix}";
         return $"{count} Выполнение зависит от условий и прав.";
     }
 
@@ -93,7 +103,7 @@ internal static class ReferenceHints
         void Update()
         {
             var phrases = ReferenceProgram.Preview(editor.Text, terrain, out var wait);
-            hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain);
+            hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain, wait);
             if (live)
             {
                 bool warning = phrases.Any(p => p.Syntax != ReferenceSyntax.Command);
@@ -113,7 +123,7 @@ internal static class ReferenceHints
             {
                 ReferenceSyntax.OutsideMap => $"Распознано, точка вне карты · {p.Phrase}",
                 ReferenceSyntax.Command => $"Распознано · {p.Phrase}",
-                ReferenceSyntax.Invalid => $"Ошибка формата, ожидание · {p.Phrase}",
+                ReferenceSyntax.Invalid => $"Ошибка формата · {p.Phrase}",
                 _ => $"Свободный текст без команды · {p.Phrase}"
             }));
         }

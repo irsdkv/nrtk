@@ -14,6 +14,7 @@ public partial class Battle
     private VBoxContainer list = null!;
     private ActorView? view;
     private IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> directivePhrases = [];
+    private ReferenceWait directiveWait;
     private (int Order, Command Request)? directiveRequest;
     private IReadOnlyList<Machine> machines = [];
     private VehicleRow[] roster = [];
@@ -67,9 +68,12 @@ public partial class Battle
         view = perspectives[role] is { } actor ? episode.View(actor.Actor) : null;
         if (view?.Brief is not { Role: ActorRole.Operator or ActorRole.Onboard, Directive: { } directive } ||
             perspectives[role]!.Program != ProgramSpec.Reference)
+        {
             directivePhrases = [];
+            directiveWait = ReferenceWait.None;
+        }
         else if (!ReferenceEquals(previous?.Brief.Directive, directive))
-            directivePhrases = ReferenceProgram.Preview(directive.Text, episode.Terrain);
+            directivePhrases = ReferenceProgram.Preview(directive.Text, episode.Terrain, out directiveWait);
         ReadDirectiveRequest(previous);
         if (view == null)
         {
@@ -682,6 +686,8 @@ public partial class Battle
     private void DirectiveDetails(ActorBrief brief, ActiveDirective order)
     {
         Line($"Указание №{brief.DirectiveRevision} · {At(order.ChangedUs)} · «{order.Text}»", Ink, true);
+        if (ReferenceHints.WaitLabel(directiveWait) is { } wait)
+            Line($"{wait} Переход в ожидание не отменяет принятый маршрут.", Muted);
         foreach (var (phrase, syntax) in directivePhrases)
             if (syntax != ReferenceSyntax.Command)
             {
@@ -708,19 +714,20 @@ public partial class Battle
     private (string Text, Color Color, bool Strong)? DirectiveHint(ActorView actor)
     {
         var phrases = directivePhrases;
+        string? wait = ReferenceHints.WaitLabel(directiveWait);
         int recognized = phrases.Count(p => p.Syntax == ReferenceSyntax.Command);
         if (phrases.Any(p => p.Syntax == ReferenceSyntax.OutsideMap))
-            return ("Точка вне карты. Текст в «Деталях».", Red, true);
+            return ("Точка вне карты. " + (wait ?? "Текст в «Деталях»."), Red, true);
         if (phrases.Any(p => p.Syntax == ReferenceSyntax.Invalid))
-            return ("Ошибка формата. Текст в «Деталях».", Red, true);
+            return ("Ошибка формата. " + (wait ?? "Текст в «Деталях»."), Red, true);
         if (recognized == 0)
             return (roster.Length > 0 && Selected.Sample?.Ground != null && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Drive)
                 ? "В тексте нет команд. Стоп — «Остановись»."
                 : "В тексте нет команд. См. «Детали».", Red, true);
         if (recognized < phrases.Count)
-            return ($"Фраз с командами · {recognized} из {phrases.Count}. См. «Детали».", Red, true);
-        if (phrases.Count == 1 && phrases[0].Phrase.Equals("Жди", StringComparison.OrdinalIgnoreCase))
-            return ("«Жди» · движение может продолжаться.", Muted, false);
+            return ($"Распознано {recognized} из {phrases.Count}. " + (wait ?? "См. «Детали»."), Red, true);
+        if (wait != null && directiveRequest == null)
+            return ($"{wait} Движение возможно.", Muted, false);
         if (phrases.Any(p => p.Phrase.Equals("Без воздействия", StringComparison.OrdinalIgnoreCase)) &&
             AnswerFor(actor.Brief) is { Decision.Reply: { } reply })
             return (reply.Actions.Any(a => a.Command?.Function == FunctionKind.Payload)

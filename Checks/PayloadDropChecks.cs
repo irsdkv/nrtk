@@ -36,6 +36,39 @@ static class PayloadDropChecks
             { Part: "payload", Load: "Метка", TargetZ: null } && directed.Machines[0].Charges == 1 &&
             directed.Events.Count(e => e.Kind == "drop.release") == 1 && resumedOrder.Snapshot() == directed.Snapshot(),
             "One revision operates one selected physical load, including after a resume.");
+        // Issue from reserve with one armed and one inert object. Recall while the slide is moving.
+        const string depot = "Склад";
+        var entry = new StockOrder("Ввод", depot, id, id);
+        var reserve = scenario with
+        {
+            DurationUs = 16_000_000, Actors = [operatorProfile, other],
+            Vehicles = [scenario.Vehicles[0] with { Charges = 1 }, scenario.Vehicles[1]],
+            Boards = [new(actor.Side, depot, [], [])],
+            Terminals = [new(id, id, "radio", 4096, Addresses: [id, actor.Actor, depot]),
+                new(other.Vehicle, other.Vehicle, "radio", 4096, Addresses: [other.Vehicle, other.Actor])],
+            Permissions = [new(new(actor.Actor, PermissionKind.IssueStock, depot, Scope: "резерв"))],
+            Stock = [new(id, depot, "резерв", StockKind.Equipment)],
+            SupplyRoutes = [new(depot, id, true, 1, 1_000_000, 1_000_000)],
+            Deliveries = [new(0, actor.Actor, entry), new(5_000_000, actor.Actor, entry with { Cancel = true }),
+                new(10_000_000, actor.Actor, entry with { Id = "Повтор" })]
+        };
+        using var issued = Episode.Load(Scenario.Write(new Catalog(2, [carrier, basis])), Scenario.Write(reserve));
+        issued.Advance(5);
+        Check.That(issued.Inventory.Requests.Single().ReturnFrom == StockStage.Ready &&
+            issued.Inspect(id).Mechanics.Active?.PartId == "first", "No departure during the release.");
+        var serial = issued.PartState(id, "first").Serial;
+        issued.Advance(4);
+        Check.That(issued.Inventory.Balances.Single().Free == 1 && !issued.Machines.Any(m => m.Vehicle == id),
+            "A spent object on the ground cannot hold its former carrier in the field.");
+        var body = issued.Detached(id).Single();
+        using var stored = Episode.Resume(issued.Snapshot());
+        issued.RunToEnd();
+        stored.RunToEnd();
+        Check.That(stored.Snapshot() == issued.Snapshot() && stored.Detached(id).Single() == body &&
+            stored.Machines.Single(m => m.Vehicle == id).Charges == 0 && stored.PartState(id, "first").Serial == serial &&
+            stored.Inspect(id).Design.OnBoard("second") && stored.Inspect(id).Design.LoadKg == carrier.Design.LoadKg - .25 &&
+            stored.Events.Count(e => e.Kind == "drop.release") == 1, "Reissue cannot reload or move the spent object.");
+
         foreach (var rejected in new[] { operatorProfile with { CanUsePayload = false },
             operatorProfile with { Directive = new("Сбрось payload / Другая") },
             operatorProfile with { Directive = new("Примени payload / Метка / 40 80 1") },

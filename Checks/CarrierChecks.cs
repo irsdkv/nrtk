@@ -123,6 +123,20 @@ static class CarrierChecks
             rejected.Inventory.Requests[0].Stage == StockStage.Transit && rejected.Jobs.Length == 0,
             "A destroyed recipient cannot accept cargo even after the carrier has arrived.");
 
+        var reserve = new StockOrder("Ввод", depot, target, vehicle);
+        using var pickup = Start(plan with
+        {
+            Stock = [.. plan.Stock, new(target, depot, "запас", StockKind.Equipment)],
+            SupplyRoutes = [.. plan.SupplyRoutes, new(depot, vehicle, true, 1, second, second)],
+            Deliveries = [new(0, driver, reserve), new(0, driver, kit), new(15 * second, driver, kit with { Cancel = true }),
+                new(15 * second, driver, reserve with { Cancel = true })]
+        });
+        pickup.Advance(18);
+        Check.That(pickup.Inventory.Requests is [{ ReturnFrom: StockStage.Ready },
+                { Stage: StockStage.Returning, Remaining: 1 }] && pickup.Trips.Length == 0 &&
+            pickup.Machines.Any(m => m.Vehicle == target) && Load(pickup) == 0,
+            "The driver left before pickup. The recipient must wait with the uncollected material.");
+
         var aircraft = build with
         {
             Id = "Борт", Flight = FlightProfile.Heavy, Launch = new(Release: true),

@@ -8,6 +8,10 @@ public sealed partial record Catalog
 
 internal sealed partial class Supply
 {
+    // Until physical pickup the returning load still belongs at the recipient.
+    public bool AwaitingPickup(string vehicle) => stock.Requests.Any(r => r.Order.Recipient == vehicle &&
+        r.Stage == StockStage.Returning && Route(r.Order).Carrier != null && !trips.ContainsKey(r.Order.Key));
+
     private double Mass(StockRequest request) =>
         stock.Catalog.CargoKg(stock.Item(request.Order.Item)) * request.Remaining;
 

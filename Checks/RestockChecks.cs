@@ -151,6 +151,7 @@ static class RestockChecks
         kept.RequestStock(actor, recall);
         var late = entry with { WithdrawReturn = kept.Inventory.Requests[0].ReturnRevision };
         kept.Advance(4);
+        kept.CutLine(reserve, "feed");
         kept.RequestStock(actor, late);
         Check.That(kept.Trips is [{ Stage: TripStage.Returning }] && kept.Inventory.Requests[0].ReturnFrom == null &&
             !kept.Machines.Any(m => m.Vehicle == reserve) && kept.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
@@ -191,6 +192,7 @@ static class RestockChecks
             Deliveries = [.. shifts.Deliveries, new(28_000_000, actor, shifts.Deliveries[0].Order with { Cancel = true })]
         });
         recalled.Advance(28);
+        recalled.CutLine(reserve, "feed");
         Check.That(recalled.Jobs is [{ Stage: WorkStage.Cancelled, RemainingUs: 2_000_000 }] &&
             recalled.People.Single(p => p.Id == "Смена") is { Job: null, EffortUs: 500_000 } &&
             recalled.PartState(reserve, "battery").EnergyUj == energy && recalled.Inventory.Requests[1].Remaining == 10,
@@ -257,6 +259,7 @@ static class RestockChecks
             Deliveries = [.. intake.Deliveries, new(51_000_000, actor, intake.Deliveries[0].Order with { Cancel = true })]
         });
         interrupted.Advance(51);
+        interrupted.CutLine(reserve, "feed");
         using var withdrawn = Episode.Resume(interrupted.Snapshot());
         withdrawn.Advance(12);
         Check.That(withdrawn.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Cancelled }] &&

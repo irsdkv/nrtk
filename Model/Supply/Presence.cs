@@ -41,9 +41,10 @@ public sealed partial class Episode
             controls.Preparations.Any(p => p.Request.Vehicle == vehicle) ||
             staff.View().Any(p => p.Vehicle == vehicle && p.LostUs == null))
             return "Машина занята или на ней есть люди";
-        if (u.Design.Parts.Any(p => u.Design.Towed(p.Id) ||
-            u.Build.Design.OnBoard(p.Id) && !u.Design.OnBoard(p.Id)))
-            return "Соберите отсоединённые части и освободите буксир";
+        if (u.Design.Parts.Any(p => u.Design.Towed(p.Id))) return "Освободите буксир";
+        if (supply.AwaitingPickup(vehicle)) return "Дождитесь передачи возвращаемого запаса перевозчику";
+        if (u.Design.Connections.Any(c => u.Design.OnBoard(c.From) != u.Design.OnBoard(c.To)))
+            return "Машина соединена проводами с оставленными на месте частями";
 
         u.Contact = new();
         u.Intercepts.Clear();

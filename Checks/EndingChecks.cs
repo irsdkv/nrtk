@@ -2,6 +2,19 @@ namespace Nrtk;
 
 static class EndingChecks
 {
+    private sealed class Agent : IActorProgram
+    {
+        public readonly TaskCompletionSource<ProgramReply> Reply = new();
+        public ProgramCall Call = null!;
+        public CancellationToken Stop;
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            Call = call;
+            Stop = token;
+            return new(Reply.Task);
+        }
+    }
+
     public static void Run()
     {
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
@@ -24,9 +37,45 @@ static class EndingChecks
                 battle.Results[0].Achieved && battle.Machines[0].Charges == 1 &&
                 battle.Events.Count(e => e.Kind == "decision") == (until > s.IntervalUs ? 2 : 0),
                 "Restored drive ends at its actual event. Only earlier complete groups may commit.");
+            var discarded = battle.Events.Where(e => e.Kind == "call-discarded").ToArray();
+            Check.That(discarded.Length == (until == 0 ? 0 : 2) && discarded.All(e =>
+                e.TimeUs == until && e.Input?.NowUs == (until > s.IntervalUs ? s.IntervalUs : 0) &&
+                e.Decision is { Attempt: 1, Reply: null } && e.Request == null && e.CommandId == null),
+                "An early goal, including at the boundary, records only calls actually opened.");
+            if (until == 400_001) CheckDiscard(s, catalog);
             using var restored = Episode.Resume(battle.Snapshot());
             restored.RunToEnd();
             Check.That(restored.Snapshot() == battle.Snapshot(), "A finished checkpoint is read-only.");
         }
+    }
+
+    private static void CheckDiscard(Scenario s, string catalog)
+    {
+        var actor = s.Actors[0] with { Charter = "Ждать", Program = new("external", "1", true, InitialMemory: "before") };
+        var setup = Scenario.Write(s with { Actors = [actor, s.Actors[1]] });
+        var reply = new ProgramReply([new() { Command = new(FunctionKind.Drive, actor.Destination) }], "Ход", "after");
+        string Run(bool ready)
+        {
+            using var battle = Episode.Load(catalog, setup);
+            var agent = new Agent();
+            battle.Bind(actor.Actor, agent);
+            battle.Advance(.2);
+            battle.SetCharter(actor.Actor, "Действовать");
+            if (ready) agent.Reply.SetResult(reply);
+            battle.RunToEnd();
+            string saved = battle.Snapshot();
+            if (!ready) agent.Reply.SetResult(reply);
+            using var loaded = Episode.Resume(saved);
+            var entry = loaded.Events.Single(e => e.Kind == "call-discarded" && e.Source == actor.Actor);
+            Check.That(agent.Stop.IsCancellationRequested && battle.Snapshot() == saved &&
+                entry.Input != null && Scenario.Write(entry.Input) == Scenario.Write(agent.Call.Input) &&
+                entry.Decision == new DecisionEvidence(1, 1, "before", null) &&
+                loaded.View(actor.Actor).Brief.Charter.Text == "Действовать" && loaded.Cycle.Memory(actor.Actor) == "before" &&
+                loaded.EventsFor(s.Actors[1].Actor).All(e => e.Source != actor.Actor || e.Decision == null) &&
+                !loaded.Events.Any(e => e.Kind == "decision" || e.Request != null),
+                "An abandoned attempt keeps its own original input. Neither its response nor its memory can commit.");
+            return saved;
+        }
+        Check.That(Run(true) == Run(false), "Receipt timing must not alter the archive of a discarded group.");
     }
 }

@@ -203,18 +203,20 @@ public sealed class DecisionCycle
 
     public void Abort() => Cancel(true);
 
-    // At an early goal no unfinished decision is applied or saved.
-    internal void Discard() => Cancel(false);
+    // A goal closes the group regardless of reply timing. Keep only the issued inputs.
+    internal ProgramCall[] Discard() => Cancel(false);
 
-    private void Cancel(bool abort)
+    private ProgramCall[] Cancel(bool abort)
     {
         lock (gate)
         {
             aborted |= abort;
+            var discarded = abort ? [] : calls.OfType<Attempt>().Select(a => a.Call).ToArray();
             foreach (var a in calls)
                 if (a != null) _ = a.Stop.CancelAsync();
             Array.Clear(calls);
             TechnicalPause = Opened = Waiting = false;
+            return discarded;
         }
     }
 }

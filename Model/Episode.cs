@@ -306,7 +306,9 @@ public sealed partial class Episode : IDisposable
                 transport.Settle(delivery.Completed, delivery.Receive);
                 transport.RecheckRoutes();
             }
-            Cycle.Discard();
+            foreach (var call in Cycle.Discard())
+                journal.Add(NowUs, "call-discarded", call.Id.Actor, "Вызов отменён при досрочном завершении",
+                    input: call.Input, decision: new(call.Id.Cycle, call.Id.Attempt, call.Memory, null));
             journal.Add(NowUs, "discard", Scenario.EndWhen, "Незавершённая группа решений отменена");
         }
         Finish();

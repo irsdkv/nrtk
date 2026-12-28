@@ -89,10 +89,16 @@ public sealed partial class Episode
 {
     private readonly Supply supply;
     public Trip[] Trips => supply.Capture().Trips;
+
+    public ScheduledDelivery? ResearchNextDelivery() =>
+        PlayerSide == null && !Finished ? supply.NextScheduled : null;
 }
 
 internal sealed partial class Supply
 {
+    internal ScheduledDelivery? NextScheduled =>
+        cursor < schedule.Length && schedule[cursor].AtUs <= scenario.DurationUs ? schedule[cursor] : null;
+
     public static string? Check(Scenario scenario, StockOrder order, Catalog catalog)
     {
         var item = scenario.Stock.FirstOrDefault(i => i.Id == order.Item && i.Warehouse == order.Warehouse);

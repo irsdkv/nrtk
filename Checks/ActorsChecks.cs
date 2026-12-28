@@ -101,6 +101,19 @@ static class ActorsChecks
             Run(redirect with { Brief = brief with { Tasks = [] } }).Actions.Length == 0 &&
             Run(flight with { NowUs = 4_000_000 }).Actions.Length == 0,
             "A task cannot replace delivered telemetry, permission or assignment. The personal charter can require a task.");
+
+        var mixed = redirect with { Brief = brief with
+            { Directive = new("К точке 45 82; Доложи Штаб", "route", TextAuthor.Player, 1) } };
+        var blocked = Run(mixed);
+        var reporting = mixed with { Addresses = [new("Штаб")] };
+        var requested = Run(reporting);
+        Check.That(blocked.Actions.SequenceEqual(reply.Actions) && blocked.Memory == reply.Memory &&
+            blocked.Reason == $"{reply.Reason} · Недоступен адрес доклада" &&
+            requested.Actions is [{ Command.Function: FunctionKind.Drive }, { Send.Address: "Штаб" }] &&
+            requested.Reason == $"{reply.Reason} · Доклад · Штаб" &&
+            Run(reporting with { ContactReceivedUs = null }).Reason == reply.Reason &&
+            Run(mixed with { Self = null }) is { Actions: [], Reason: "Нет телеметрии назначенной машины · Недоступен адрес доклада" },
+            "An independent observation report must not hide the operator's command or the reason for its absence.");
     }
 
     private static void Secondary(ActorProfile profile, ActorView view)

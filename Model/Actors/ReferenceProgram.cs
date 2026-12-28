@@ -96,17 +96,20 @@ public sealed partial class ReferenceProgram : IActorProgram
         if (intent.Change == null && memory.Change != null) memory = memory with { Change = null };
         if (intent.Supply == null && memory.Requested != null) memory = memory with { Requested = null };
         List<ActorAction> actions = [];
-        string reason = intent.Wait ? "Ожидание по инструкции" : "Ожидание новых сведений";
+        string? operation = null, report = null, reason = null;
         if (!intent.Wait)
         {
             if (view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
-                reason = Operate(view, assignment, intent, actions, ref memory);
+                operation = Operate(view, assignment, intent, actions, ref memory);
             if (view.Brief.Role == ActorRole.Supply)
                 reason = Respond(view, actions, ref memory);
             if (intent.Change != null)
                 reason = Transfer(view, intent, actions, ref memory);
             if (intent.ReportTo != null || view.Brief.Role == ActorRole.Observer)
-                reason = Observe(view, intent, actions, ref memory) ?? reason;
+            {
+                report = Observe(view, intent, actions, ref memory);
+                if (operation == null) reason = report ?? reason;
+            }
             if (intent.Supply is { } to && to != memory.Requested && CanSend(view, to))
             {
                 actions.Add(new() { Send = new(to, SupplyRequest, Confirm: true) });
@@ -117,6 +120,10 @@ public sealed partial class ReferenceProgram : IActorProgram
         if (view.Brief.Role is ActorRole.Commander or ActorRole.Leader || intent.DelegateTo != null ||
             memory.Delegated != null)
             reason = Delegate(view, intent, actions, ref memory) ?? reason;
+        // A report can fail even while the same decision requests movement.
+        if (operation != null && report != null)
+            reason = $"{operation} · {report}" + (reason == null ? "" : $" · {reason}");
+        reason ??= operation ?? (intent.Wait ? "Ожидание по инструкции" : "Ожидание новых сведений");
         return new(new ProgramReply([.. actions], reason, before == memory ? call.Memory : Scenario.Write(memory)));
     }
 

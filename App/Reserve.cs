@@ -206,9 +206,11 @@ public partial class Battle
 
         string BrokenSpare(string item)
         {
-            const string warning = "Деталь сломана. Новая замена не начнётся.\n";
+            string warning = actor == null
+                ? "Деталь сломана. Новая замена не начнётся.\n"
+                : "По отчёту деталь сломана. Для новой замены нужен ремонт. ";
             if (ledger.Destinations.FirstOrDefault(d => d.RepairSlot == item) is { } fix)
-                return warning + $"Для ремонта выберите «{fix.Item}» → «{RecipientLabel(fix, ledger.Destinations)}».";
+                return warning + $"Выберите «{fix.Item}» → «{RecipientLabel(fix, ledger.Destinations)}».";
             return warning + (read.Visible
                 ? "Нет сведений о ремонте на складе. Нажмите «Запросить учёт»."
                 : "В подготовке нового боя задайте ремонт в разделе «Запасы и снабжение» → «Работы».");
@@ -232,10 +234,11 @@ public partial class Battle
                 : balance == null ? "Запросите учёт и продолжите бой для доставки ответа."
                 : destination.Disabled ? "Для этого ресурса нет подходящего маршрута."
                 : balance.Free == 0 && balance.Item.Spare != null ? SpareStatus(ledger, balance)
+                : balance.Free == 0 && read.Visible ? "По отчёту свободного остатка нет. Нажмите «Запросить учёт»."
                 : balance.Free == 0 ? "Свободного остатка нет."
                 : target?.RepairSlot != null && spare == null ? "Запросите учёт детали для ремонта."
                 : spare != null ? SpareStatus(ledger, spare) +
-                    (spare.Free == 1 ? "\nПри заказе ремонта деталь уйдёт в резерв." : "")
+                    (spare.Free == 1 ? "\nЕсли заявку примут, деталь уйдёт в резерв." : "")
                 : broken ? BrokenSpare(balance.Item.Id)
                 : "Повтор с тем же номером не создаёт новую поставку.";
             status.TooltipText = status.Text;

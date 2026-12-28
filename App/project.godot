@@ -16,7 +16,7 @@ window/stretch/aspect="keep"
 project/assembly_name="Nrtk"
 
 [gui]
-theme/custom="res://Atlas/Tooltips.tres"
+theme/custom="res://Tooltips.tres"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

@@ -57,9 +57,21 @@ public partial class Workshop
         reset.Visible = submit.Visible = readPlan != null;
     }
 
+    private Point NewActorDestination()
+    {
+        var goal = scenario.Goals[side];
+        if (scenario.Contest == null) return goal.Center;
+        var terrain = new Terrain(scenario.Map);
+        var area = scenario.UsesGoalArea(goal) ? goal : scenario.Goals.FirstOrDefault(scenario.UsesGoalArea);
+        if (area != null && terrain.Contains(area.Center)) return area.Center;
+        var start = scenario.Vehicles.FirstOrDefault(v => v.Side == Side && v.Mount == null && !InReserve(v) &&
+            terrain.Contains(v.Start.Position));
+        return start?.Start.Position ?? new Point(terrain.Width / 2, terrain.Height / 2);
+    }
+
     private void Participant(ActorProfile? actor)
     {
-        var a = actor ?? new ActorProfile(Side, "", "", scenario.Goals[side].Center, false, false, 3_000_000, false);
+        var a = actor ?? new ActorProfile(Side, "", "", NewActorDestination(), false, false, 3_000_000, false);
         var name = actor == null ? Entry("Имя и адрес", "") : null;
         var roles = Enum.GetValues<ActorRole>();
         var role = SelectField("Роль", roles.Select(Organization.RoleName), (int)a.Role);

@@ -30,6 +30,7 @@ public partial class Workshop
         {
             foreach (var goal in scenario.Goals)
             {
+                if (!scenario.UsesGoalArea(goal)) continue;
                 var center = Pixel(goal.Center);
                 float radius = (float)goal.RadiusM * scale;
                 if (radius <= 0) continue;

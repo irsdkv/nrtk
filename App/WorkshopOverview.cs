@@ -119,31 +119,15 @@ public partial class Workshop
             538, 252, 246, 26);
         Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 287, 246, 36);
         Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 331, 246, 36);
-        Link("Изменить цель · " + Side, () => ShowPlanDetails(0, 5), 538, 375, 246, 36);
+        Link("Тип боя и цель · " + Side, () => ShowPlanDetails(0, 5), 538, 375, 246, 36).Name = "PlanRules";
 
         var goals = A.Place(planOverview, new RichTextLabel { Name = "PlanGoals", SelectionEnabled = true },
             256, 424, 528, 127);
         goals.AddThemeFontOverride("normal_font", A.Body);
         goals.AddThemeFontSizeOverride("normal_font_size", 15);
         goals.AddThemeColorOverride("default_color", A.Ink);
-        if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{scenario.EndWhen}».\n");
-        goals.AddText("К концу боя в круге нужна хотя бы одна из указанных машин с работающей функцией.\n");
-        foreach (var g in scenario.Goals)
-        {
-            string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
-            string requirement = g.Function switch
-            {
-                FunctionKind.Payload => "нагрузка с питанием, управлением и зарядом",
-                FunctionKind.Camera => "камера с питанием, управлением и данными",
-                FunctionKind.Drive => "движение", FunctionKind.Controller => "контроллер", _ => "связь"
-            };
-            goals.PushFont(A.Bold);
-            goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
-            goals.AddText($"{g.Side}  ·  {string.Join(" или ", ids)}");
-            goals.Pop();
-            goals.Pop();
-            goals.AddText($"  —  {requirement}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.\n");
-        }
+        if (scenario.Contest is { } contest) DescribeContest(goals, contest);
+        else DescribeClassic(goals);
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 256, 556, 528, 1);
         CaptionAt("Ваша роль", 256, 562, 110, 28, 18, true);
         if (scenario.Budget is { } budget) PlanCostButton(budget);
@@ -163,6 +147,28 @@ public partial class Workshop
             : "В бою вы даёте указания участникам своей стороны. Каждый действует по своим сведениям и полномочиям.",
             256, 633, 528, 50);
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+    }
+
+    private void DescribeClassic(RichTextLabel goals)
+    {
+        if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{scenario.EndWhen}».\n");
+        goals.AddText("К концу боя в круге нужна хотя бы одна из указанных машин с работающей функцией.\n");
+        foreach (var g in scenario.Goals)
+        {
+            string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
+            string requirement = g.Function switch
+            {
+                FunctionKind.Payload => "нагрузка с питанием, управлением и зарядом",
+                FunctionKind.Camera => "камера с питанием, управлением и данными",
+                FunctionKind.Drive => "движение", FunctionKind.Controller => "контроллер", _ => "связь"
+            };
+            goals.PushFont(A.Bold);
+            goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
+            goals.AddText($"{g.Side}  ·  {string.Join(" или ", ids)}");
+            goals.Pop();
+            goals.Pop();
+            goals.AddText($"  —  {requirement}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.\n");
+        }
     }
 
     private void SelectSide(string team, string? id = null)

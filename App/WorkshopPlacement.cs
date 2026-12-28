@@ -278,24 +278,93 @@ public partial class Workshop
     {
         var goal = scenario.Goals[side];
         var sides = scenario.Goals.Select(g => g.Side).ToArray();
+        int end = Array.IndexOf(sides, scenario.EndWhen);
+        var type = SelectField("Тип боя", PlanKinds.Select(p => p.Name),
+            Array.FindIndex(PlanKinds, p => p.Kind == scenario.Contest?.Kind));
+        type.Name = "BattleType";
         var stop = SelectField("Общее завершение", ["По времени", .. sides.Select(s => $"Досрочно по цели «{s}»")],
-            Array.IndexOf(sides, scenario.EndWhen) + 1);
-        Note("Досрочное условие проверяется при старте и на событиях модели, в том числе между решениями. Итог каждой стороны определяется отдельно.");
-        Note($"Цель «{Side}» · в заданной области нужна хотя бы одна выбранная машина с работающей функцией.");
+            scenario.Contest == null ? end + 1 : 0);
+        var attacker = SelectField("Сторона атаки", sides, Math.Max(0, end));
+        attacker.Name = "AttackSide";
+        var capture = Entry("Захват подряд, с", scenario.Contest is { CaptureSeconds: > 0 } rules ? rules.CaptureSeconds.ToString() : "");
+        capture.Name = "CaptureSeconds";
+        capture.PlaceholderText = scenario.DurationUs >= 1_000_000 ? $"Целое число от 1 до {scenario.DurationUs / 1_000_000} с"
+            : "Увеличьте длительность боя до 1 с или больше";
+        var limit = Entry("Бюджет, кр.", scenario.Budget?.Limit.ToString() ?? "");
+        limit.Name = "PlanLimit";
+        var cost = Text("", 15, Muted);
+        cost.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(cost);
+        var guide = Text("", 15, Muted);
+        guide.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        form.AddChild(guide);
         var center = Coordinates(goal.Center);
-        var radius = Entry("Радиус цели, м", goal.RadiusM.ToString());
-        var function = SelectField("Функция", ["Движение", "Наблюдение", "Нагрузка", "Контроллер", "Связь"], (int)goal.Function);
+        var coordinates = form.GetChild<Control>(-1);
+        var radius = Entry("Радиус зоны, м", goal.RadiusM.ToString());
+        var function = SelectField("Функция", GoalFunctions, (int)goal.Function);
         var members = Fleet.ToDictionary(id => id, id => YesNo(id, goal.Vehicles?.Contains(id) ?? true));
+
+        BattleKind? Kind() => PlanKinds[type.Selected].Kind;
+        string Defender() => sides[1 - attacker.Selected];
+        void ShowRules()
+        {
+            var kind = Kind();
+            bool attacking = attacker.Selected == side;
+            stop.GetParent<Control>().Visible = kind == null;
+            attacker.GetParent<Control>().Visible = kind != null;
+            capture.GetParent<Control>().Visible = kind is BattleKind.Position or BattleKind.Endurance;
+            coordinates.Visible = radius.GetParent<Control>().Visible = Scenario.UsesGoalArea(kind, attacking);
+            function.GetParent<Control>().Visible = kind != BattleKind.Elimination;
+            guide.Text = $"«{Side}» · {GoalGuide(kind, attacking, Defender())}";
+            bool required = kind == BattleKind.Endurance;
+            cost.Visible = limit.GetParent<Control>().Visible = required || scenario.Budget != null;
+            if (!cost.Visible) return;
+            string team = required ? Defender() : scenario.Budget!.Side;
+            string Total(string who) => PreviewCost(() => $"{PlanQuote(scenario, who).Total} кр.");
+            string total = Total(team);
+            limit.PlaceholderText = required ? $"Для текущего состава нужно {total}" : "Пустое поле снимает лимит";
+            cost.Text = $"Бюджет «{team}» · текущий состав и запасы — {total}. " +
+                (required ? $"У атаки — {Total(sides[attacker.Selected])}. Лимит обороны можно превысить до запуска."
+                    : "Лимит сохранится независимо от типа боя. Очистите поле, чтобы снять его.");
+        }
+        type.ItemSelected += _ => ShowRules();
+        attacker.ItemSelected += _ => ShowRules();
+        ShowRules();
         readPlan = () =>
         {
-            var selected = members.Where(m => m.Value.Selected == 1).Select(m => m.Key).ToArray();
-            var meters = Parse<double>(radius.Text, "Радиус цели");
-            if (center() is not { } point || !new Terrain(scenario.Map).Contains(point) || meters <= 0 || selected.Length == 0)
-                throw new InvalidDataException("Укажите центр в пределах карты, положительный радиус и хотя бы одну машину.");
-            var next = goal with { Center = point, RadiusM = meters, Function = (FunctionKind)function.Selected, Vehicles = selected };
+            var kind = Kind();
+            int seconds = 0;
+            if (kind is BattleKind.Position or BattleKind.Endurance)
+            {
+                seconds = Parse<int>(capture.Text, "Захват подряд");
+                if (seconds <= 0 || seconds * 1_000_000L > scenario.DurationUs)
+                    throw new InvalidDataException("Задайте положительное время захвата в пределах длительности боя.");
+            }
+            Budget? budget = null;
+            if (kind == BattleKind.Endurance || scenario.Budget != null && !string.IsNullOrWhiteSpace(limit.Text))
+            {
+                long amount = Parse<long>(limit.Text, "Бюджет");
+                if (amount <= 0) throw new InvalidDataException("Укажите положительный бюджет.");
+                budget = new(kind == BattleKind.Endurance ? Defender() : scenario.Budget!.Side, amount);
+            }
+            // Keep the declared order: it breaks ties for a simultaneous flag pickup.
+            var selected = (goal.Vehicles ?? []).Union(members.Keys)
+                .Where(id => members.TryGetValue(id, out var field) && field.Selected == 1).ToArray();
+            if (selected.Length == 0) throw new InvalidDataException("Выберите хотя бы одну машину стороны.");
+            var next = goal with { Vehicles = selected };
+            if (kind != BattleKind.Elimination) next = next with { Function = (FunctionKind)function.Selected };
+            if (Scenario.UsesGoalArea(kind, attacker.Selected == side))
+            {
+                var meters = Parse<double>(radius.Text, "Радиус зоны");
+                if (center() is not { } point || !new Terrain(scenario.Map).Contains(point) || meters <= 0)
+                    throw new InvalidDataException("Укажите центр в пределах карты и положительный радиус.");
+                next = next with { Center = point, RadiusM = meters };
+            }
             UpdatePlan(scenario with
             {
-                EndWhen = stop.Selected == 0 ? null : sides[stop.Selected - 1],
+                Contest = kind is { } battle ? new(battle, seconds) : null,
+                EndWhen = kind != null ? sides[attacker.Selected] : stop.Selected == 0 ? null : sides[stop.Selected - 1],
+                Budget = budget,
                 Goals = scenario.Goals.Select(g => g == goal ? next : g).ToArray()
             });
         };

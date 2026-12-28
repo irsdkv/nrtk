@@ -6,7 +6,8 @@ namespace Nrtk;
 public partial class Workshop
 {
     private readonly ScrollContainer scroll = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
-    private readonly VBoxContainer fields = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private readonly MarginContainer fieldInset = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private readonly VBoxContainer fields = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
     private Button apply = null!;
     private int page, item;
     private bool dirty;
@@ -27,7 +28,7 @@ public partial class Workshop
 
     private void Properties(int index, int? channel = null)
     {
-        heading.Text = PartName(selected);
+        heading.Text = heading.TooltipText = PartName(selected);
         section.Clear();
         foreach (string name in new[] { "Свойства и внешний вид", "Размещение", "Крепления и разъёмы",
             "Соединения", "Функции и управление", "Питание", "Защита" })
@@ -58,6 +59,7 @@ public partial class Workshop
             fields.RemoveChild(field);
             field.QueueFree();
         }
+        fieldInset.AddThemeConstantOverride("margin_right", page == 0 ? 8 : 0);
         fields.AddThemeConstantOverride("separation", 7);
         read = section.GetItemId(index) switch
         {
@@ -94,7 +96,18 @@ public partial class Workshop
     private void Apply()
     {
         var next = read();
-        next.Design.Validate(false);
+        if (page == 0 && ReferenceEquals(next, draft))
+        {
+            ShowPage(page);
+            Say(report.Problem ?? "Свойства совпадают с рабочей копией. Изменений нет.", report.Problem != null);
+            return;
+        }
+        try { next.Design.Validate(false); }
+        catch (ArgumentException error) when (page == 0)
+        {
+            Say($"{error.Message} Исправьте значения или нажмите «Сбросить поля».", true);
+            return;
+        }
         if (section.GetItemId(page) is 1 or 3)
         {
             Preview(next);
@@ -145,9 +158,8 @@ public partial class Workshop
         string? mass = after.MassKg == before.MassKg ? null : $"{after.MassKg} → {before.MassKg} кг";
         bool renamed = after.Name != before.Name;
         if (renamed) subject += $" → {PartName(selected)}";
-        // General rewrites the skin as lower-case HTML even for an unchanged colour.
-        var rest = after with { Name = before.Name, MassKg = before.MassKg, Skin = before.Skin };
-        if (rest == before && string.Equals(before.Skin, after.Skin, StringComparison.OrdinalIgnoreCase) &&
+        var rest = after with { Name = before.Name, MassKg = before.MassKg };
+        if (rest == before &&
             next.Design.CapacityKg == Design.CapacityKg &&
             next.Design.Included.Contains(selected) == Design.Included.Contains(selected))
         {
@@ -171,7 +183,7 @@ public partial class Workshop
 
     private void Hint(string text)
     {
-        var label = Text(text, 14, Muted);
+        var label = page == 0 ? AtlasUi.Text(text, 14, AtlasUi.Muted) : Text(text, 14, Muted);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         fields.AddChild(label);
     }
@@ -179,9 +191,11 @@ public partial class Workshop
     private LineEdit InputField(string label, string value, bool wide = false)
     {
         var row = wide ? (BoxContainer)new VBoxContainer() : new HBoxContainer();
-        var caption = Text(label, 14, Ink);
+        var caption = page == 0 ? AtlasUi.Text(label, 14, Ink, true) : Text(label, 14, Ink);
         caption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var control = Editable(value, 103);
+        if (page == 0) caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        var control = Editable(value, page == 0 ? 220 : 103);
+        control.AccessibilityName = label;
         row.AddChild(caption);
         row.AddChild(control);
         fields.AddChild(row);
@@ -254,39 +268,71 @@ public partial class Workshop
 
     private Func<Build> General()
     {
+        Func<double> Measure(string label, double value, bool allowZero = false)
+        {
+            var input = InputField(label, value.ToString(CultureInfo.InvariantCulture));
+            return () =>
+            {
+                double amount = Parse<double>(input.Text, label);
+                if (amount > 0 || allowZero && amount == 0) return amount;
+                input.GrabFocus();
+                throw new ArgumentException($"«{label}» · введите число " +
+                    (allowZero ? "не меньше нуля." : "больше нуля."));
+            };
+        }
+
         var p = Current.Profile;
         var name = InputField("Название", p.Name, true);
-        Hint("Идентификатор узла для команд");
-        var id = Field(selected);
-        id.Editable = false;
-        id.AddThemeStyleboxOverride("read_only", Box(Pale));
-        id.AddThemeColorOverride("font_uneditable_color", Ink);
-        fields.AddChild(id);
-        var mass = Number("Масса, кг > 0", p.MassKg);
+        var mass = Measure("Масса, кг", p.MassKg);
         Hint(p.Functions.Contains(FunctionKind.Camera)
-            ? "От массы не зависят дальность камеры, защита и цена. Загрузка может влиять на скорость и расход энергии."
-            : "От массы не зависят защита и цена. Загрузка может влиять на скорость и расход энергии.");
-        var length = Number("Длина, м > 0", p.LengthM);
-        var width = Number("Ширина, м > 0", p.WidthM);
-        var height = Number("Высота, м > 0", p.HeightM);
-        Hint("Габариты влияют на выбор крепления и столкновения.");
-        var color = new ColorPickerButton { Color = Color.FromString(p.Skin, Teal), EditAlpha = false, CustomMinimumSize = new(0, 30) };
-        color.ColorChanged += _ => Changed();
-        Hint("Цвет скина не влияет на свойства");
-        fields.AddChild(color);
-        var capacity = Current == Design.Root ? Number("Доп. нагрузка, кг ≥ 0", Design.CapacityKg) : null;
-        var tow = Current != Design.Root ? Number("Буксировка, Дж/м ≥ 0", p.TowJoulesPerMeter) : null;
+            ? "Масса не меняет дальность камеры, защиту и цену. Загрузка может влиять на скорость и расход энергии."
+            : "Масса не меняет защиту и цену. Загрузка может влиять на скорость и расход энергии.");
+        var length = Measure("Длина, м", p.LengthM);
+        var width = Measure("Ширина, м", p.WidthM);
+        var height = Measure("Высота, м", p.HeightM);
+        Hint("Размеры влияют на монтаж и столкновения.");
+
+        fields.AddChild(new ColorRect { Color = AtlasUi.Rule, CustomMinimumSize = new(0, 1) });
+        var capacity = Current == Design.Root ? Measure("Доп. нагрузка, кг", Design.CapacityKg, true) : null;
+        var tow = Current != Design.Root ? Measure("Буксировка, Дж/м", p.TowJoulesPerMeter, true) : null;
         Hint(Current == Design.Root
             ? "Лимит массы съёмных узлов и груза влияет на цену платформы."
             : "Расход энергии на метр пути, когда этот узел буксируют.");
-        var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", Design.Included.Contains(selected));
-        Hint($"Опорная масса · {Kg(Design.ReferenceKg)}. Постоянные узлы входят в массу машины и не расходуют запас для груза.");
+        bool included = Design.Included.Contains(selected);
+        var fixedPart = Current == Design.Root ? null : Tick("В опорной комплектации", included);
+        Hint($"Опорная масса · {Kg(Design.ReferenceKg)}. Постоянные узлы нельзя снять. Их масса уже учтена и не расходует запас для груза.");
+
+        var original = Color.FromString(p.Skin, Teal);
+        var color = new ColorPickerButton
+        {
+            Color = original, EditAlpha = false, CustomMinimumSize = new(0, 32), AccessibilityName = "Цвет узла"
+        };
+        color.ColorChanged += _ => Changed();
+        Hint("Цвет узла не влияет на свойства.");
+        fields.AddChild(color);
+        Hint("Идентификатор узла для команд");
+        var id = Field(selected);
+        id.Editable = false;
+        id.AccessibilityName = "Идентификатор узла для команд";
+        fields.AddChild(id);
         return () =>
         {
-            var next = Update(p with { Name = name.Text.Trim(), MassKg = mass(), LengthM = length(), WidthM = width(),
-                HeightM = height(), Skin = "#" + color.Color.ToHtml(false), TowJoulesPerMeter = tow?.Invoke() ?? 0 },
-                fixedPart?.ButtonPressed);
-            return next with { Design = next.Design with { CapacityKg = capacity?.Invoke() ?? Design.CapacityKg } };
+            if (string.IsNullOrWhiteSpace(name.Text))
+            {
+                name.GrabFocus();
+                throw new ArgumentException("Введите название узла.");
+            }
+            var profile = p with
+            {
+                Name = name.Text == p.Name ? p.Name : name.Text.Trim(), MassKg = mass(), LengthM = length(),
+                WidthM = width(), HeightM = height(), TowJoulesPerMeter = tow?.Invoke() ?? p.TowJoulesPerMeter,
+                Skin = color.Color == original ? p.Skin : "#" + color.Color.ToHtml(false)
+            };
+            double limit = capacity?.Invoke() ?? Design.CapacityKg;
+            if (profile == p && limit == Design.CapacityKg && (fixedPart?.ButtonPressed ?? included) == included)
+                return draft;
+            var next = Update(profile, fixedPart?.ButtonPressed);
+            return next with { Design = next.Design with { CapacityKg = limit } };
         };
     }
 

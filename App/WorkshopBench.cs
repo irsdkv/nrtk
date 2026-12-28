@@ -175,8 +175,10 @@ public partial class Workshop
     private void LayoutEditor()
     {
         Place(editor, 804, 152, 336, 516);
-        heading = AtlasUi.Place(editor, AtlasUi.Text("", 18, Ink, true), 0, 0, 226, 35);
+        heading = AtlasUi.Place(editor, A.Heading("", 23), 0, 0, 226, 35);
         heading.ClipText = true;
+        heading.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        heading.MouseFilter = MouseFilterEnum.Pass;
         AtlasUi.Place(editor, BenchButton("К обзору", CloseDetails), 234, 0, 102, 35);
         section = AtlasUi.Place(editor, Choice([]), 0, 46, 336, 36);
         section.ItemSelected += i =>
@@ -186,7 +188,8 @@ public partial class Workshop
             SettingsGuide();
         };
         AtlasUi.Place(editor, scroll, 0, 93, 336, 374);
-        scroll.AddChild(fields);
+        scroll.AddChild(fieldInset);
+        fieldInset.AddChild(fields);
         apply = AtlasUi.Place(editor, BenchButton("Применить", Apply, true), 0, 477, 170, 39);
         AtlasUi.Place(editor, BenchButton("Сбросить поля", () =>
         {
@@ -208,7 +211,7 @@ public partial class Workshop
     private void SettingsGuide()
     {
         Say(page == 0
-            ? "Вы задаёте игровые свойства этого узла в рабочей копии. Чтобы добавить другой узел из каталога, выберите «+ Модуль»."
+            ? "Здесь вы задаёте свойства узла в рабочей копии. Для выбора другого узла откройте «+ Модуль».\nВ полях — точные значения. В сводке под моделью числа округлены."
             : "Выберите раздел настройки. Правки относятся только к рабочей копии.");
     }
 

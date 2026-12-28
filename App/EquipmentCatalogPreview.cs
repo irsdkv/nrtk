@@ -115,8 +115,7 @@ internal partial class EquipmentCatalog
         int end = browse == null ? editTop : editTop - 42;
         var scroll = Place(details, new ScrollContainer
         {
-            Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            DrawFocusBorder = true, ScrollHintMode = ScrollContainer.ScrollHintModeEnum.TopAndBottom
+            Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         }, 20, top, 334, end - top - 8);
         if (browse != null)
             Place(details, ActionButton("Комплектующие сборки   ›", () => browse(build), AtlasAction.Link),
@@ -125,24 +124,7 @@ internal partial class EquipmentCatalog
             Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, false), AtlasAction.Secondary),
                 20, editTop, 324, 42).Name = "EditBuild";
 
-        var ring = AtlasUi.Focus(new("ad5200"));
-        ring.SetContentMarginAll(5);
-        scroll.AddThemeStyleboxOverride("focus", ring);
-        var bar = scroll.GetVScrollBar();
-        bar.AccessibilityName = "Подробности сборки";
-        bar.FocusMode = FocusModeEnum.All;
-        bar.GuiInput += input =>
-        {
-            if (input is not InputEventKey { Pressed: true } key) return;
-            double step = key.Keycode switch
-            {
-                Key.Pagedown => bar.Page, Key.Pageup => -bar.Page,
-                Key.Down => 24, Key.Up => -24, _ => 0
-            };
-            if (step == 0) return;
-            bar.Value += step;
-            bar.AcceptEvent();
-        };
+        StyleDetails(scroll, "Подробности сборки");
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(text);

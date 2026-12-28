@@ -79,12 +79,36 @@ internal static partial class AtlasUi
         return box;
     }
 
-    internal static StyleBoxFlat Focus(Color stroke, int radius = 4)
+    private static StyleBoxFlat Focus(Color stroke, int radius = 4)
     {
         var focus = Frame(Colors.Transparent, 0, radius: radius);
         focus.BorderColor = stroke;
         focus.SetBorderWidthAll(3);
         return focus;
+    }
+
+    public static void StyleDetails(ScrollContainer scroll, string name)
+    {
+        scroll.DrawFocusBorder = true;
+        scroll.ScrollHintMode = ScrollContainer.ScrollHintModeEnum.TopAndBottom;
+        var ring = Focus(new("ad5200"));
+        ring.SetContentMarginAll(5);
+        scroll.AddThemeStyleboxOverride("focus", ring);
+        var bar = scroll.GetVScrollBar();
+        bar.AccessibilityName = name;
+        bar.FocusMode = Control.FocusModeEnum.All;
+        bar.GuiInput += input =>
+        {
+            if (input is not InputEventKey { Pressed: true } key) return;
+            double step = key.Keycode switch
+            {
+                Key.Pagedown => bar.Page, Key.Pageup => -bar.Page,
+                Key.Down => 24, Key.Up => -24, _ => 0
+            };
+            if (step == 0) return;
+            bar.Value += step;
+            bar.AcceptEvent();
+        };
     }
 
     public static void Paint(Button button, Color fill, Color ink, int radius = 5, int inset = 0)

@@ -44,7 +44,7 @@ public partial class Workshop
 
     private void BrowseParts(Build? focus)
     {
-        var shade = A.Place(this, new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
+        var shade = A.Place(this, new ColorRect { Color = new("102b2acc") }, 0, 0, 1160, 760);
         var dialog = new Window
         {
             Name = "PartBrowser", Visible = false, Borderless = true, Transient = true, Exclusive = true,
@@ -63,50 +63,66 @@ public partial class Workshop
         };
         var paper = new ColorRect { Color = A.Paper, Size = dialog.MinSize };
         dialog.AddChild(paper);
-        A.Place(paper, A.Text("Комплектующие", 31, A.Ink), 28, 16, 380, 46).AddThemeFontOverride("font", A.Display);
         bool canAdd = openedConstructor && !dirty && trial == null;
-        string recipient = openedConstructor
-            ? $"Рабочая копия «{title.Text}»" + (SavedVersion ? $"  ·  основа «{Caption(baseline)}»" : "") +
-                (TargetCaption == null ? "" : $"  ·  для «{TargetCaption}»")
-            : "Для установки откройте нужную машину в конструкторе и нажмите «+ Модуль».";
+        A.Place(paper, A.Heading(canAdd ? "Добавить модуль" : "Комплектующие", 31), 28, 16, 440, 44);
+        string recipient = "Чтобы добавить узел, откройте нужную сборку в конструкторе и нажмите «+ Модуль».";
+        if (openedConstructor)
+        {
+            recipient = $"Рабочая копия · {title.Text}";
+            if (SavedVersion)
+                recipient += title.Text == baseline.Id ? $"  ·  основа в. {baseline.Version}" : $"  ·  основа «{Caption(baseline)}»";
+            if (TargetCaption != null) recipient += $"  ·  для «{TargetCaption}»";
+        }
         var address = A.Place(paper, A.Text(recipient, 16, A.Teal, true), 28, 65, 1008, 28);
         address.ClipText = true;
         address.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        address.MouseFilter = MouseFilterEnum.Pass;
-        address.TooltipText = recipient;
+        bool addressClipped = A.Bold.GetStringSize(recipient, fontSize: 16).X > address.Size.X;
+        if (addressClipped)
+        {
+            address.MouseFilter = MouseFilterEnum.Pass;
+            address.TooltipText = recipient;
+        }
         A.Place(paper, new ColorRect { Color = A.Rule }, 28, 102, 1008, 1);
         A.Place(paper, new ColorRect { Color = A.Pale }, 494, 118, 542, 478);
-        var scroll = A.Place(paper, new ScrollContainer
-        {
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        }, 515, 134, 510, 446);
-        var details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        details.AddThemeConstantOverride("separation", 8);
-        scroll.AddChild(details);
         var shelf = focus == null ? PartShelf.Templates : PartShelf.Assembly;
-        var search = A.Place(paper, Field(""), 28, 171, 444, 37);
+        var tabStrip = A.Place(paper, new Control(), 28, 118, 444, 41);
+        Label FilterLabel(string caption, int x, int y, int width) =>
+            A.Place(paper, A.Text(caption, 14, A.Muted, true), x, y, width, 24);
+        FilterLabel("Поиск", 28, 171, 90);
+        var search = A.Place(paper, Field(""), 118, 165, 354, 37);
         search.Name = "PartSearch";
         search.ClearButtonEnabled = true;
-        var donor = A.Place(paper, Choice([]), 28, 216, 444, 37);
+        var donorLabel = FilterLabel("Сборка-источник", 28, 206, 444);
+        var donor = A.Place(paper, Choice([]), 28, 231, 444, 37);
         donor.Name = "PartDonor";
         donor.AllowReselect = true;
         var kinds = Enum.GetValues<PartKind>().Skip(1).ToArray();
-        var type = A.Place(paper, Choice(kinds.Select(NameOf).Prepend("Все типы узлов")), 28, 261, 444, 37);
+        var typeLabel = FilterLabel("Тип узла", 28, 272, 200);
+        var mountLabel = FilterLabel("Крепление", 236, 272, 236);
+        var type = A.Place(paper, Choice(kinds.Select(NameOf).Prepend("Все типы узлов")), 28, 296, canAdd ? 200 : 444, 37);
         type.Name = "PartKind";
-        var mount = A.Place(paper, Choice(["Любое крепление", "Есть место для примерки"]), 236, 261, 236, 37);
+        var mount = A.Place(paper, Choice(["Все варианты", "Есть место для примерки"]), 236, 296, 236, 37);
         mount.Name = "PartMount";
-        mount.Visible = canAdd;
-        if (canAdd) type.Size = new(200, 37);
+        mount.Visible = mountLabel.Visible = canAdd;
         var list = A.Place(paper, new ItemList
         {
             Name = "PartList", AllowReselect = true, FixedColumnWidth = 406
-        }, 28, 310, 444, 286);
+        }, 28, 342, 444, 254);
         list.AddThemeFontOverride("font", A.Body);
         list.AddThemeFontSizeOverride("font_size", 16);
         list.AddThemeConstantOverride("v_separation", 12);
         list.AddThemeStyleboxOverride("panel", Box(A.White));
         StylePartRows(list, Box(A.Deep));
-        var cancel = A.Place(paper, A.ActionButton("Отмена", Close, A.Pale, A.Ink), 28, 619, 137, 43);
+        var scroll = A.Place(paper, new ScrollContainer
+        {
+            Name = "PartDetails", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        }, 508, 128, 516, 458);
+        A.StyleDetails(scroll, "Подробности комплектующего");
+        var details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        details.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(details);
+        A.Place(paper, new ColorRect { Color = A.Rule }, 28, 608, 1008, 1);
+        var cancel = A.Place(paper, A.ActionButton("Отмена", Close, AtlasAction.Secondary), 28, 623, 137, 43);
         Build? candidate = null;
         var accept = A.Place(paper, A.ActionButton("Добавить рядом", () =>
         {
@@ -114,9 +130,11 @@ public partial class Workshop
             Close();
             Go(AtlasPage.Constructor);
             AddPart(candidate);
-        }), 811, 619, 225, 43);
+        }, AtlasAction.Primary), 795, 623, 241, 43);
         accept.Name = "AddPart";
-        var hint = A.Place(paper, A.Text("", 15, A.Muted), 187, 604, 604, 70);
+        accept.Visible = canAdd;
+        var hint = A.Place(paper, A.Text("", 15, A.Muted), 184, 610, canAdd ? 600 : 852, 70);
+        hint.ClipText = true;
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
 
         var index = new EquipmentIndex(supplied, versions, drafts);
@@ -134,7 +152,7 @@ public partial class Workshop
         for (int i = 0; i < labels.Length; i++)
         {
             var tab = (PartShelf)i;
-            tabs[i] = A.Place(paper, A.ActionButton(labels[i], () => ChangeShelf(tab)), 28 + 150 * i, 118, 144, 41);
+            tabs[i] = A.Place(tabStrip, A.ActionButton(labels[i], () => ChangeShelf(tab), AtlasAction.Secondary), 150 * i, 0, 144, 41);
         }
         type.ItemSelected += _ => Populate();
         donor.ItemSelected += _ =>
@@ -153,17 +171,19 @@ public partial class Workshop
             if (shelf != next) picked = null;
             shelf = next;
             for (int i = 0; i < tabs.Length; i++)
-                A.Paint(tabs[i], i == (int)shelf ? A.Deep : A.Pale, i == (int)shelf ? A.White : A.Ink);
+                A.Paint(tabs[i], i == (int)shelf ? AtlasAction.Selected : AtlasAction.Secondary);
             search.Text = "";
             search.PlaceholderText = shelf == PartShelf.Assembly ? "Сборка, вариант или роль" : "Название узла или тип";
             type.Select(0);
             mount.Select(0);
-            donor.Visible = shelf == PartShelf.Assembly;
-            int offset = donor.Visible ? 0 : 45;
-            type.Position = new(28, 261 - offset);
-            mount.Position = new(236, 261 - offset);
-            list.Position = new(28, 310 - offset);
-            list.Size = new(444, 286 + offset);
+            donor.Visible = donorLabel.Visible = shelf == PartShelf.Assembly;
+            int offset = donor.Visible ? 0 : 66;
+            typeLabel.Position = new(28, 272 - offset);
+            mountLabel.Position = new(236, 272 - offset);
+            type.Position = new(28, 296 - offset);
+            mount.Position = new(236, 296 - offset);
+            list.Position = new(28, 342 - offset);
+            list.Size = new(444, 254 + offset);
             Filter();
         }
 
@@ -221,7 +241,7 @@ public partial class Workshop
                 string label = p.Name == NameOf(p.Kind) ? name : $"{NameOf(p.Kind)} · {name}";
                 if (shelf != PartShelf.Templates) label += $" · в. {p.Version}";
                 int row = list.AddItem(label);
-                list.SetItemTooltip(row, label);
+                list.SetItemTooltipEnabled(row, false);
             }
             int choice = picked == null ? -1 : Array.IndexOf(entries, picked);
             if (choice < 0)
@@ -244,6 +264,7 @@ public partial class Workshop
             scroll.ScrollVertical = 0;
             candidate = null;
             accept.Disabled = true;
+            accept.Text = "Добавить рядом";
             hint.Text = "";
             void Note(string text, Color color, bool strong)
             {
@@ -255,7 +276,8 @@ public partial class Workshop
             {
                 string empty = shelf == PartShelf.Personal && saved.Parts.Length == 0
                     ? readError ?? "Личных версий пока нет. В конструкторе выберите узел и нажмите «Сохранить как комплектующее»."
-                    : mount.Selected == 1 ? "Нет узлов для примерки. Выберите «Любое крепление», чтобы увидеть все варианты."
+                    : shelf == PartShelf.Assembly && builds.Length == 0 ? "Сборки не найдены. Измените запрос."
+                    : mount.Selected == 1 ? "Нет узлов для примерки. Выберите «Все варианты» в поле «Крепление»."
                     : "Нет совпадений. Измените запрос или выберите все типы узлов.";
                 Note(empty, A.Ink, true);
                 return;
@@ -264,23 +286,28 @@ public partial class Workshop
             {
                 var snapshot = entry.Snapshot(focus);
                 var profile = snapshot?.Profile ?? entry.Profile;
-                Note($"{EntryName(entry)}  ·  {Kg(profile.MassKg)}", A.Ink, true);
-                if (entry.Slot != null)
-                {
-                    var origin = focus!.Origin;
-                    Note(Caption(focus) + (origin == null ? "" : $"  ·  {origin.Variant ?? origin.Original}"), A.Muted, false);
-                }
+                string version = snapshot == null ? "Типовой узел" : $"в. {profile.Version}";
+                Note($"{EntryName(entry)}  ·  {version}  ·  {Kg(profile.MassKg)}", A.Ink, true);
+                if (entry.Slot != null) Note($"Источник · {donor.Text}", A.Muted, false);
                 if (canAdd)
                 {
                     candidate = PartCandidate(entry, snapshot);
-                    DescribeFit(candidate, Note);
-                    hint.Text = "Узел появится рядом с машиной. Установка, подключение и назначение — отдельные действия.";
+                    bool valid = DescribeFit(candidate, Note);
+                    if (!valid)
+                    {
+                        accept.Text = "Добавить для правки";
+                        hint.Text = "Узел появится рядом без проводов и вложенных частей. Для сохранения версии исправьте ошибку.";
+                    }
+                    else hint.Text = snapshot == null
+                        ? "Узел появится рядом и войдёт в цену сборки. Крепление и провода настраиваются отдельно."
+                        : "Копия появится рядом без проводов и вложенных частей. Установка и подключение — отдельные действия. Источник сохранится.";
                     accept.Disabled = false;
                 }
                 else hint.Text = openedConstructor
                     ? "Для расчёта цены и добавления узла завершите правки или примерку в конструкторе."
                     : "Изменение цены зависит от сборки, в которую вы добавите узел.";
-                DescribePart(profile, snapshot, Note);
+                DescribePart(profile, snapshot, canAdd ? draft : null, Note);
+                if (addressClipped) Note(recipient, A.Teal, true);
             }
             catch (Exception error)
             {

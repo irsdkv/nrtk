@@ -26,7 +26,7 @@ public static partial class FieldCatalog
             speed * .8, rolling * 1.4, RoughSpeedFactor: p.Frame switch
             {
                 FrameKind.Tracks => .7, FrameKind.Legs => .85, _ => .5
-            });
+            }, MinRadiusM: mobile && p.Frame == FrameKind.Wheels ? p.LengthM : 0);
         int output = checked((int)Math.Ceiling(rated) + 100);
         var design = Assemble(p, output, effect.Delivery.Method, relay);
         var sensors = p.Channels.Select(channel => Sensor(channel, p.RadioFix)).ToArray();

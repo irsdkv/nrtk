@@ -35,6 +35,17 @@ static class GroundCommandChecks
         var stop = new Request(FunctionKind.Drive, default) { Ground = GroundOrder.Stop };
         var off = stop with { Ground = GroundOrder.Off };
         var go = new Request(FunctionKind.Drive, new(36, 80)) { Ground = GroundOrder.Go };
+        var steer = new Orders(cycle => cycle == 1 ? go with { Target = new(44, 88) } : null);
+        using var wheels = Start(steer, model: build with { Drive = build.Drive with { MinRadiusM = 4 } });
+        wheels.Advance(2);
+        Check.That(wheels.Machines[0] is { Pose.Position.X: > 40, Pose.Position.Y: > 80, Pose.Heading: > 0 and < 1.5 },
+            "An accepted route turns a moving chassis.");
+        using var duringBend = Start(steer, wheels.Snapshot());
+        wheels.RunToEnd();
+        duringBend.RunToEnd();
+        Check.That(wheels.Machines[0] is { Pose.Position.X: 44, Pose.Position.Y: 88, Ground: GroundOrder.Stop } &&
+            wheels.Snapshot() == duringBend.Snapshot(), "A checkpoint during a bend preserves the drive, path and energy.");
+
         var program = new Orders(cycle => cycle switch { 1 => reverse, 3 => stop, 4 => off, 6 => go, _ => null });
         using var run = Start(program);
         run.Advance(2);

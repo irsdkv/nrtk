@@ -49,6 +49,12 @@ internal static partial class Contacts
     // split only an interval whose expanded chord could actually hit.
     private static double Curvature(Trajectory path, double offset)
     {
+        if (path.GroundArc is { } arc)
+        {
+            double radius = double.Hypot(path.Start.X - arc.Pivot.X, path.Start.Y - arc.Pivot.Y) + offset;
+            double angle = path.End.Yaw - path.Start.Yaw;
+            return radius * angle * angle * Math.Max(1, double.Hypot(arc.Slope.X, arc.Slope.Y)) / 8;
+        }
         double seconds = path.IntervalUs / 1e6;
         double Bound(double delta, double left, double right)
         {

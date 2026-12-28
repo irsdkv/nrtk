@@ -256,6 +256,8 @@ static class FieldCatalogChecks
             var step = GroundMotion.Propose(first.Start, new(40, 80), terrain, build.Drive, power.DriveWatts,
                 100_000, design);
             Check.That(step.Pose.Position.X > first.Start.Position.X, $"{p.Name}: unable to drive.");
+            Check.That(build.Drive.MinRadiusM == (p.Frame == FrameKind.Wheels ? p.LengthM : 0),
+                $"{p.Name}: only wheeled game profiles require room for a turn.");
         }
 
         var scenario = example with

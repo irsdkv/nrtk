@@ -6,16 +6,34 @@ namespace Nrtk;
 public readonly record struct Trajectory(Transform3 Start, Transform3 End,
     Transform3 Before, Transform3 After, long IntervalUs)
 {
+    // A steered ground span sweeps the same circle as its rigid assembly.
+    // Its yaw is continuous even for a turn beyond half a revolution.
+    internal (Point Pivot, Point Slope)? GroundArc { get; init; }
+
     public Transform3 At(double fraction)
     {
         if (fraction == 0) return Start;
         if (fraction == 1) return End;
+        if (GroundArc is { } arc)
+        {
+            double turn = End.Yaw - Start.Yaw;
+            var at = new Path2(new(Start.X, Start.Y), default, arc.Pivot, turn).At(fraction);
+            double rise = arc.Slope.X * (at.X - Start.X) + arc.Slope.Y * (at.Y - Start.Y);
+            return new(at.X, at.Y, Start.Z + rise, Start.Yaw + turn * fraction);
+        }
         double t = fraction, s = 1 - t, seconds = IntervalUs / 1e6;
         return Interpolate(t * t * (3 - 2 * t), seconds * s * s * t, -seconds * s * t * t);
     }
 
     public Transform3 Velocity(double fraction)
     {
+        if (GroundArc is { } arc)
+        {
+            var at = At(fraction);
+            double rate = (End.Yaw - Start.Yaw) * 1e6 / IntervalUs;
+            double x = rate * (arc.Pivot.Y - at.Y), y = rate * (at.X - arc.Pivot.X);
+            return new(x, y, x * arc.Slope.X + y * arc.Slope.Y, rate);
+        }
         if (fraction == 0) return Before;
         if (fraction == 1) return After;
         double t = fraction, s = 1 - t;

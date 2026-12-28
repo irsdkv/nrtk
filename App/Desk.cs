@@ -1016,15 +1016,21 @@ public partial class Battle
     private static string SensorName(string part) =>
         string.IsNullOrWhiteSpace(part) ? "Датчик" : $"Датчик «{part}»";
 
+    private static string SensorState(DeviceStatus device)
+    {
+        string state = device.Enabled ? "включён" : "выключен";
+        if (device.Problem == null || !device.Enabled && device.Problem == "Датчик выключен") return state;
+        return $"{state} · {device.Problem}";
+    }
+
     private void ReceivedEquipment(Telemetry sample)
     {
         foreach (var device in sample.Devices)
         {
             bool camera = device.Function == FunctionKind.Camera;
             string name = camera ? SensorName(device.Part) : $"{device.Load} · зарядов {device.Charges}";
-            string state = device.Problem ?? (camera ? "включён" :
-                device.BusyUntilUs > sample.SampleUs ? $"по снимку занято до {Seconds(device.BusyUntilUs)}" : "доступно");
-            if (camera && !device.Enabled && state == "Датчик выключен") state = "выключен";
+            string state = camera ? SensorState(device) : device.Problem ??
+                (device.BusyUntilUs > sample.SampleUs ? $"по снимку занято до {Seconds(device.BusyUntilUs)}" : "доступно");
             if (device.WorkReachM > 0) name += $" · вылет {Measure(device.WorkReachM)}\u00a0м";
             Line($"{name} · {state}", device.Problem == null ? Teal : Red);
         }

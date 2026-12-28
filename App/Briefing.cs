@@ -519,7 +519,7 @@ public partial class Battle
         {
             foreach (var device in sample.Devices.Where(d => d.Function == FunctionKind.Camera))
             {
-                info.AddText($"{SensorName(device.Part)} · {(device.Enabled ? "включён" : "выключен")}\n");
+                info.AddText($"{SensorName(device.Part)} · {SensorState(device)}\n");
                 if (ReferenceHints.CanName(device.Part))
                     Example($"{(device.Enabled ? "Выключи" : "Включи")} датчик {device.Part}");
                 else info.AddText("Идентификатор датчика не подходит для команды.\n");

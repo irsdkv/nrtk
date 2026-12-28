@@ -134,7 +134,7 @@
       "MaxAgeUs": 8000000,
       "Local": false,
       "Human": true,
-      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимать заявки"}]
+      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимайте заявки. В разделе «Резерв» выберите «Камера С» → «Пост С» и отправьте заявку. Дождитесь возврата снятой камеры. Для ремонта отправьте «Комплект С» → «Склад С · Ремонт на складе»."}]
     },
     {
       "Side": "Юг",
@@ -177,7 +177,7 @@
       "MaxAgeUs": 8000000,
       "Local": false,
       "Human": true,
-      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимать заявки"}]
+      "InitialTasks": [{"Id": "Дежурство", "Text": "Принимайте заявки. В разделе «Резерв» выберите «Камера Ю» → «Пост Ю» и отправьте заявку. Дождитесь возврата снятой камеры. Для ремонта отправьте «Комплект Ю» → «Склад Ю · Ремонт на складе»."}]
     }
   ],
   "Goals": [
@@ -302,11 +302,13 @@
     {"Warehouse": "Склад С", "Recipient": "Заря С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
     {"Warehouse": "Склад С", "Recipient": "Зарядная С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
     {"Warehouse": "Склад С", "Recipient": "Вездеход С", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад С", "Recipient": "Склад С", "External": false, "WarehouseRepairOnly": true, "Slots": 1, "PreparationUs": 1000000, "TransportUs": 1000000},
     {"Warehouse": "Склад Ю", "Recipient": "Пост Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
     {"Warehouse": "Склад Ю", "Recipient": "Резерв Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
     {"Warehouse": "Склад Ю", "Recipient": "Заря Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
     {"Warehouse": "Склад Ю", "Recipient": "Зарядная Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
-    {"Warehouse": "Склад Ю", "Recipient": "Вездеход Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000}
+    {"Warehouse": "Склад Ю", "Recipient": "Вездеход Ю", "External": true, "Slots": 1, "PreparationUs": 3000000, "TransportUs": 9000000},
+    {"Warehouse": "Склад Ю", "Recipient": "Склад Ю", "External": false, "WarehouseRepairOnly": true, "Slots": 1, "PreparationUs": 1000000, "TransportUs": 1000000}
   ],
   "Deliveries": [],
   "WorkSites": [{"Id": "Мастерская С", "Side": "Север", "Slots": 1}, {"Id": "Мастерская Ю", "Side": "Юг", "Slots": 1}],
@@ -315,9 +317,11 @@
     {"Id": "Смена камеры С", "Site": "Мастерская С", "Vehicle": "Пост С", "Part": "camera", "Kind": "Replace", "DurationUs": 8000000, "Item": "Камера С"},
     {"Id": "Приёмка С", "Site": "Мастерская С", "Vehicle": "Резерв С", "Part": "camera", "Kind": "Inspect", "DurationUs": 12000000, "Item": "Резерв С"},
     {"Id": "Смена батареи С", "Site": "Мастерская С", "Vehicle": "Вездеход С", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея С"},
+    {"Id": "Ремонт камеры С", "Site": "Мастерская С", "Vehicle": "Склад С", "Part": "Камера С", "Kind": "RepairStock", "DurationUs": 8000000, "Item": "Комплект С"},
     {"Id": "Осмотр Ю", "Site": "Мастерская Ю", "Vehicle": "Зарядная Ю", "Part": "hull", "Kind": "Inspect", "DurationUs": 30000000},
     {"Id": "Смена камеры Ю", "Site": "Мастерская Ю", "Vehicle": "Пост Ю", "Part": "camera", "Kind": "Replace", "DurationUs": 8000000, "Item": "Камера Ю"},
     {"Id": "Приёмка Ю", "Site": "Мастерская Ю", "Vehicle": "Резерв Ю", "Part": "camera", "Kind": "Inspect", "DurationUs": 12000000, "Item": "Резерв Ю"},
-    {"Id": "Смена батареи Ю", "Site": "Мастерская Ю", "Vehicle": "Вездеход Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея Ю"}
+    {"Id": "Смена батареи Ю", "Site": "Мастерская Ю", "Vehicle": "Вездеход Ю", "Part": "battery", "Kind": "Replace", "DurationUs": 12000000, "Item": "Батарея Ю"},
+    {"Id": "Ремонт камеры Ю", "Site": "Мастерская Ю", "Vehicle": "Склад Ю", "Part": "Камера Ю", "Kind": "RepairStock", "DurationUs": 8000000, "Item": "Комплект Ю"}
   ]
 }

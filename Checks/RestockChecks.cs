@@ -19,30 +19,44 @@ static class RestockChecks
         const string camera = "Камера С", kit = "Комплект С", warehouse = "Склад С";
         var swapCamera = new StockOrder("Смена", warehouse, camera, "Пост С");
         var fix = new StockOrder("На ремонт", warehouse, kit, warehouse) { WorkId = "Ремонт камеры С" };
-        var bench = setup with
-        {
-            SupplyRoutes = [.. setup.SupplyRoutes, new(warehouse, warehouse, false, 1, 1_000_000, 1_000_000)],
-            WorkOrders = [.. setup.WorkOrders, new(fix.WorkId, "Мастерская С", warehouse, camera, WorkKind.RepairStock, 8_000_000, kit)],
-            Deliveries = [new(0, actor, swapCamera), new(60_000_000, actor, fix)]
-        };
-        using var workshop = Start(bench);
+        // The same preset supports a scheduled exercise in the north and live orders in the south.
+        using var workshop = Start(setup with { Deliveries = [new(0, actor, swapCamera), new(60_000_000, actor, fix)] });
+        const string supplier = "Снабженец Ю", south = "Склад Ю";
+        var original = workshop.PartState("Пост Ю", "camera");
+        workshop.RequestStock(supplier, new("Смена", south, "Камера Ю", "Пост Ю"));
         var broken = workshop.PartState(swapCamera.Recipient, "camera");
         workshop.Advance(55);
         var ledger = workshop.View(actor).Stock;
         Check.That(ledger.Balances.Single(b => b.Item.Id == camera).Item.Spare == broken && broken.Durability == 0 &&
             ledger.Destinations.Any(d => d.Item == kit && d.Recipient == generator) &&
-            ledger.Destinations.Any(d => d.Item == kit && d.RepairSlot == camera),
+            ledger.Destinations.Single(d => d.Recipient == warehouse) is { Item: kit, RepairSlot: camera },
             "A warehouse job preserves direct kit destinations and identifies the removed camera in the ledger.");
         workshop.RequestStock(actor, fix with { RepairSerial = camera });
-        Check.That(workshop.Inventory.Requests.Length == 1, "Stale shelf knowledge must not authorize work on a different camera.");
+        Check.That(workshop.Inventory.Requests.Length == 2, "Stale shelf knowledge must not authorize work on a different camera.");
+        var report = workshop.View(supplier).Stock;
+        var returnedCamera = report.Balances.Single(b => b.Item.Id == "Камера Ю");
+        var target = report.Destinations.Single(d => d.Recipient == south);
+        Check.That(returnedCamera.Free == 1 && returnedCamera.Item.Spare == original && original.Durability == 0 &&
+            target.Item == "Комплект Ю" && target.RepairSlot == returnedCamera.Item.Id,
+            "The supplier sees the returned camera and its repair kit.");
+        workshop.RequestStock(supplier, new("На ремонт", south, target.Item, target.Recipient)
+            { WorkId = target.WorkId, RepairSerial = returnedCamera.Item.Spare!.Serial });
         workshop.Advance(10);
         using var repaired = Episode.Resume(workshop.Snapshot());
         repaired.RunToEnd();
-        Check.That(repaired.Inventory.Requests.Last() is { Stage: StockStage.Used } r && r.RepairSerial == broken.Serial &&
+        var scheduled = repaired.Inventory.Requests.Single(q => q.Order == fix);
+        Check.That(scheduled.Stage == StockStage.Used && scheduled.RepairSerial == broken.Serial &&
             repaired.Inventory.Balances.Single(b => b.Item.Id == kit).Free == 1 &&
             repaired.Inventory.Balances.Single(b => b.Item.Id == camera).Item.Spare == (broken with { Durability = 12 }) &&
             repaired.Jobs.Single(j => j.Order.Id == fix.WorkId).Stage == WorkStage.Completed,
             "Scheduled work binds the returned camera on acceptance and consumes one kit after resume.");
+        var finished = repaired.View(supplier).Stock;
+        Check.That(finished.Balances.Single(b => b.Item.Id == target.Item).Free == 1 &&
+            finished.Balances.Single(b => b.Item.Id == returnedCamera.Item.Id) is { Free: 1 } restored &&
+            restored.Item.Spare == (original with { Durability = 12 }) &&
+            repaired.Jobs.Single(j => j.Order.Id == target.WorkId) is
+                { Stage: WorkStage.Completed, Worker: "Мастер Ю", StartedUs: 57_000_000, Order.DurationUs: 8_000_000 },
+            "The live request spends one kit and the technician's time to repair the same serial after resume.");
 
         using var loaded = Start(deliveries);
         loaded.Advance(11);

@@ -109,8 +109,8 @@ public partial class Workshop
                 "В этом бою нет зоны захвата. Положение машины в момент окончания боя не влияет на победу."),
             BattleKind.Endurance => (
                 "Удержите позицию до конца боя",
-                $"Сохраните хотя бы одну машину. Не дайте Северу продержаться в круге {rules.CaptureSeconds} с подряд без защитников. Нужен рабочий привод.",
-                $"На отряд есть {plan.Budget!.Limit} кр. Выберите от одной до трёх машин. Цена включает оснащение и заряды. Операторы направят их в круг.",
+                $"Сохраните хотя бы одну платформу. Она может уцелеть и без привода. Не дайте Северу удержать круг {rules.CaptureSeconds} с подряд без защитников.",
+                $"В круге учитываются машины на земле с рабочим приводом. Ваша машина прерывает захват даже без орудия. На 1–3 машины с оснащением и зарядами — {plan.Budget!.Limit} кр.",
                 $"У Севера {plan.Vehicles.Count(v => v.Side == plan.EndWhen)} машин на {Prices.Quote(plan, supplied, plan.EndWhen!).Total} кр. Пополнений нет. Стоимость уничтоженной и потерянной техники считается отдельно."),
             _ => (
                 attacking ? "Доставьте флаг на свою базу" : "Защитите флаг",
@@ -127,7 +127,9 @@ public partial class Workshop
         ModeText(modes, action, x, 434, w, 92, 17).VerticalAlignment = VerticalAlignment.Top;
         A.Place(modes, new ColorRect { Color = A.Pale }, x, 536, w, 100);
         ModeText(modes, rule, x + 18, 543, w - 36, 86);
-        ModeText(modes, "Нажмите «Начать бой» на карте. Программы могут действовать без ваших указаний.", x, 643, w, 49, 15, tint: A.Muted);
+        ModeText(modes, endurance ? "На карте нажмите «Начать бой». Операторы сами поведут машины в круг."
+            : "Нажмите «Начать бой» на карте. Программы могут действовать без ваших указаний.",
+            x, 643, w, 49, 15, tint: A.Muted);
         if (endurance)
             A.Place(modes, A.ActionButton("Собрать отряд   →", () => ShowBudget(name, plan)), x, 698, w, 47).Name = "ChooseDefense";
         else ModeActions(name, plan, x, 698, w);

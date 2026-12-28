@@ -57,9 +57,17 @@ public partial class Workshop
             A.Place(row, new ColorRect { Color = current ? new("e1eee2") : A.White, MouseFilter = MouseFilterEnum.Ignore },
                 border, border, 674 - 2 * border, 85 - 2 * border);
             A.Place(row, MachinePortrait.Create(build), 9, 5, 98, 75);
-            ModeText(row, model, 119, 11, 242, 32, 17, true, current ? A.Teal : A.Ink);
-            ModeText(row, $"{build.Drive.SpeedMps:0.#} м/с   ·   " + (build.Assembly.Charges == 0
-                ? "без орудия" : $"зарядов — {build.Assembly.Charges}"), 119, 43, 246, 29, 15, tint: A.Muted);
+            ModeText(row, model, 119, 5, 246, 26, 17, true, current ? A.Teal : A.Ink);
+            string role = build.PayloadOptions() switch
+            {
+                [] => "Разведка · без орудия",
+                [{ Effect.Impact: { RadiusM: > 0, DamagePerEnergy: > 0 } } load] =>
+                    $"Огонь по площади · зарядов {load.Charges}",
+                var loads => $"Зарядов — {loads.Sum(p => p.Charges)}"
+            };
+            ModeText(row, role, 119, 31, 246, 24, 15);
+            ModeText(row, $"{build.Drive.SpeedMps:0.#} м/с   ·   обзор до {build.Camera.RangeMeters} м",
+                119, 55, 246, 24, 15, tint: A.Muted);
             ModeText(row, $"{price}", 370, 0, 62, 85);
             ModeText(row, $"{count}", 484, 0, 45, 85, 17, true).HorizontalAlignment = HorizontalAlignment.Center;
             ModeText(row, $"{count * price}", 598, 0, 73, 85, 17, true);

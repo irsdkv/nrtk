@@ -266,10 +266,18 @@ public partial class Battle
             else
             {
                 Title($"{Organization.RoleName(view.Brief.Role)}   ·   {view.Actor}");
-                var task = view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
+                bool reference = perspectives[role]!.Program == ProgramSpec.Reference;
+                var task = reference ? ReferenceProgram.SelectTask(view.Brief) :
+                    view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
+                if (task != null)
+                {
+                    objective.AddText(TaskDescription(task, compact: reference));
+                    if (reference)
+                        objective.TooltipText = $"Автор · {task.Author ?? "сценарий"}\nРедакция {task.Revision} от {At(task.ChangedUs)}";
+                    return;
+                }
                 string purpose = view.Brief.InitialInfo.Split('\n', 2)[0].Trim();
-                objective.AddText(task != null ? TaskDescription(task) : purpose.Length > 0
-                    ? purpose : "Общая цель и действующие поручения неизвестны.");
+                objective.AddText(purpose.Length > 0 ? purpose : "Общая цель и действующие поручения неизвестны.");
             }
             return;
         }
@@ -704,11 +712,13 @@ public partial class Battle
     private static string AssignmentText(FunctionKind kind, long number, string? actor) =>
         $"{FunctionProfile.Label(kind)} · №{number} · {actor ?? "не назначен"}";
 
-    private static string TaskDescription(KnownTask task)
+    private static string TaskDescription(KnownTask task, bool compact = false)
     {
+        string title = $"Задача {task.Id} · ред. {task.Revision}";
+        string point = task.Destination is { } target ? $" · {PositionText(target)}" : "";
+        if (compact) return $"{title}{point}\n{task.Text}";
         string state = task.State switch { TaskState.Active => "действует", TaskState.Cancelled => "отменена", _ => "завершена" };
-        return $"Задача {task.Id} · {task.Author ?? "сценарий"} · {state} · {task.Text}" +
-            (task.Destination is { } target ? $" · {PositionText(target)}" : "");
+        return $"{title} · {task.Author ?? "сценарий"} · {state} · {task.Text}{point}";
     }
 
     private static string NodeStatus(RemoteStatus node, int number)

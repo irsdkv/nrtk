@@ -12,6 +12,17 @@ public sealed partial class ReferenceProgram
 
     public static IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> Preview(string text, Terrain terrain) =>
         ReferenceIntent.Preview(text, terrain);
+
+    public static KnownTask? SelectTask(ActorBrief brief)
+    {
+        string? bound = brief.Directive?.TaskId;
+        KnownTask? selected = null;
+        foreach (var task in brief.Tasks)
+            if (task.State == TaskState.Active && (bound == null || bound == task.Id) &&
+                (selected == null || task.ChangedUs >= selected.ChangedUs))
+                selected = task;
+        return selected;
+    }
 }
 
 // Only the program interprets the three sources. Free text remains part of the actor's input.
@@ -46,11 +57,7 @@ internal sealed class ReferenceIntent
                 when brief.Role is ActorRole.Operator or ActorRole.Onboard => point,
             _ => assignment.Destination
         };
-        string? selected = brief.Directive?.TaskId;
-        foreach (var task in brief.Tasks)
-            if (task.State == TaskState.Active && (selected == null || selected == task.Id) &&
-                (Task == null || task.ChangedUs >= Task.ChangedUs))
-                Task = task;
+        Task = ReferenceProgram.SelectTask(brief);
 
         Read(brief.Charter.Text, assignment.Vehicle, "charter", brief.Charter.Revision);
         if (Task != null)

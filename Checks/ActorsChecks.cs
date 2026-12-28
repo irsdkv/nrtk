@@ -66,6 +66,15 @@ static class ActorsChecks
             InitialTasks = [new("route", "Занять точку", profile.Destination)]
         };
         var brief = Organization.Initial(pilot);
+        var first = brief.Tasks[0];
+        var other = first with { Id = "other", Destination = new(45, 82) };
+        var both = brief with { Tasks = [first, other] };
+        var amended = first with { Revision = 2, ChangedUs = 1 };
+        Check.That(ReferenceProgram.SelectTask(both) == other &&
+            ReferenceProgram.SelectTask(both with { Tasks = [amended, other] }) == amended &&
+            ReferenceProgram.SelectTask(both with { Directive = new("Действуй", first.Id, TextAuthor.Player, 2) }) == first &&
+            ReferenceProgram.SelectTask(both with { Tasks = [first, other with { State = TaskState.Cancelled }] }) == first,
+            "The reference task follows a binding or the latest active change, with the last entry winning ties.");
         var self = view.Self! with
         {
             Flight = new(AirMode.Hover, 4, 0, null, false, false, LaunchAction.None, null, null),

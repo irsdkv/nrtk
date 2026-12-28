@@ -195,6 +195,7 @@ public partial class Battle
         feed.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage && detailed;
         bool showingEvent = page == Page.Event;
         eventSource.Visible = eventStamp.Visible = backToEvents.Visible = showingEvent;
+        UpdateNewerEvent();
         if (!showingEvent) eventSource.Text = eventStamp.Text = "";
         panel.Position = new(742, showingEvent ? 406 : 345);
         panel.Size = new(398, summaryPage ? 131 : showingEvent ? 250 : 311);

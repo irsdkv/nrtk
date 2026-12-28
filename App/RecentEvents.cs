@@ -31,10 +31,9 @@ public partial class Battle
             AtlasUi.Place(button, AtlasUi.Text("›", 20, Teal, true), 386, 0, 12, 44);
         }
         eventSource = Line(this, 345, true, 742, 280);
-        newerEvent = AtlasUi.Place(eventSource, AtlasUi.Text("В сводке есть события новее", 13, Teal), 0, 20, 280, 16);
+        newerEvent = AtlasUi.Place(this, AtlasUi.Text("В сводке есть новые события", 13, Teal), 742, 365, 280, 16);
         eventStamp = Line(this, 382, false, 742);
         backToEvents = MakeButton("К сводке", 1028, 345, 112, 32, () => ShowPage(Page.Guide));
-        UpdateNewerEvent();
         Paint(backToEvents, Teal, Colors.White);
 
         Label Line(Control parent, int y, bool heading, int x = 0, int width = 398)
@@ -58,9 +57,8 @@ public partial class Battle
         if (!recentPanel.IsVisibleInTree() || index >= recent.Count) return;
         // Order is local to the selected timeline. Read once, before later events move the row.
         var item = Entries[recent[^(index + 1)].Order - 1];
-        ShowPage(Page.Event);
         openedOrder = item.Order;
-        UpdateNewerEvent();
+        ShowPage(Page.Event);
         string source = EventSource(item);
         eventSource.Text = source.ReplaceLineEndings(" ");
         if (eventSource.Text != source || AtlasUi.Bold.GetStringSize(source, fontSize: 14).X > eventSource.Size.X)
@@ -85,7 +83,6 @@ public partial class Battle
     {
         bool newer = page == Page.Event && recent.Count > 0 && recent[^1].Order > openedOrder;
         newerEvent.Visible = newer;
-        backToEvents.Text = newer ? "К сводке •" : "К сводке";
         backToEvents.TooltipText = newer ? "В сводке есть более свежие события · Esc" : "Вернуться к сводке · Esc";
     }
 

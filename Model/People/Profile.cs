@@ -23,6 +23,9 @@ public sealed record PersonState(string Id, string Side, string? Vehicle, Duty D
     double Fatigue, double SleepDebt, long OnMapWorkUs, long OffMapWorkUs,
     long WaitUs, long BreakUs, long SleepUs, string? Job, long? LostUs)
 {
+    // Equivalent time at full load is distinct from elapsed time on the job.
+    public double Load { get; init; }
+    public double EffortUs { get; init; }
     public bool InStock { get; init; }
     public string? Reservation { get; init; }
 }

@@ -15,17 +15,40 @@ internal sealed partial class Staff
         public PersonState Data = new(profile.Id, profile.Side, profile.Vehicle, Duty.Waiting,
             profile.Fatigue, profile.SleepDebt, 0, 0, 0, 0, 0, null, null);
         public long SinceUs;
-        public int Duties;
+        public ActorRole? Role;
+        public int Tasks;
+        public int Controls;
+        public int Duties => Tasks + Controls;
+        public long AttentionUntilUs;
         public RestPeriod? Rest;
 
         public Duty Current(long at) => Data.LostUs != null ? Duty.Lost
             : Rest != null && Rest.StartUs <= at ? Rest.Sleep ? Duty.Sleeping : Duty.Break
-            : Duties > 0 || Data.Job != null ? Duty.Working : Duty.Waiting;
+            : Controls > 0 || AttentionUntilUs > at || Data.Job != null ? Duty.Working : Duty.Waiting;
+
+        // A control post requires continuous watch. An open text assignment
+        // reserves the person but costs effort only while handling it.
+        public double Intensity(Duty duty)
+        {
+            if (duty != Duty.Working) return 0;
+            if (Data.Job != null) return 1;
+            if (AttentionUntilUs == 0) return Math.Min(.5, .25 + .125 * (Controls - 1));
+            double active = Role switch
+            {
+                ActorRole.Observer => .625,
+                ActorRole.Commander or ActorRole.Leader => .875,
+                _ => .75
+            };
+            return Math.Min(1, active + .125 * Math.Max(0, Duties - 1));
+        }
 
         public (double Fatigue, double Debt) Load(long at)
         {
             double hours = (at - SinceUs) / 3_600_000_000d;
-            double rate = Data.Duty switch { Duty.Working => .1, Duty.Break => -.2, Duty.Sleeping => -.25, _ => 0 };
+            double rate = Data.Duty switch
+            {
+                Duty.Working => .1 * Data.Load, Duty.Break => -.2, Duty.Sleeping => -.25, _ => 0
+            };
             return (Math.Clamp(Data.Fatigue + hours * rate, 0, 1),
                 Math.Clamp(Data.SleepDebt + hours * (Data.Duty == Duty.Sleeping ? -.125 : .025), 0, 1));
         }
@@ -35,7 +58,10 @@ internal sealed partial class Staff
             if (Data.Duty == Duty.Lost || at == SinceUs) return Data;
             long elapsed = at - SinceUs;
             var (fatigue, debt) = Load(at);
-            var state = Data with { Fatigue = fatigue, SleepDebt = debt };
+            var state = Data with
+            {
+                Fatigue = fatigue, SleepDebt = debt, EffortUs = Data.EffortUs + elapsed * Data.Load
+            };
             return state.Duty switch
             {
                 Duty.Working when state.Vehicle != null => state with { OnMapWorkUs = state.OnMapWorkUs + elapsed },
@@ -83,10 +109,26 @@ internal sealed partial class Staff
         foreach (var id in reserved ?? [])
             people[id].Data = people[id].Data with { InStock = true };
         foreach (var actor in scenario.Actors)
-            if (actor.Human) people[actor.Actor].Duties = actor.InitialTasks.Length;
+            if (actor.Human)
+            {
+                var p = people[actor.Actor];
+                p.Role = actor.Role;
+                p.Tasks = actor.InitialTasks.Length;
+            }
     }
 
-    public long NextUs { get; private set; } = long.MaxValue;
+    private long nextRestUs = long.MaxValue;
+    public long NextUs
+    {
+        get
+        {
+            long next = nextRestUs;
+            foreach (var p in people.Values)
+                if (p.AttentionUntilUs > 0) next = Math.Min(next, p.AttentionUntilUs);
+            return next;
+        }
+    }
+
     public PersonState[] View() => [.. people.Values.Select(p => p.At(now()))];
 
     public void Start() => Schedule(initial: true);
@@ -98,12 +140,12 @@ internal sealed partial class Staff
 
     private void Schedule(bool initial, bool restoring = false)
     {
-        NextUs = long.MaxValue;
+        nextRestUs = long.MaxValue;
         foreach (var p in people.Values)
         {
             p.Rest = p.Profile.Rest.FirstOrDefault(r => r.EndUs > now());
             if (p.Rest is { } rest)
-                NextUs = Math.Min(NextUs, rest.StartUs > now() ? rest.StartUs : rest.EndUs);
+                nextRestUs = Math.Min(nextRestUs, rest.StartUs > now() ? rest.StartUs : rest.EndUs);
             if (!restoring) Refresh(p, initial);
         }
     }
@@ -111,9 +153,13 @@ internal sealed partial class Staff
     private void Refresh(Person p, bool force = false)
     {
         var duty = p.Current(now());
-        if (!force && p.Data.Duty == duty) return;
-        p.Data = p.At(now()) with { Duty = duty };
+        if (duty != Duty.Working || p.AttentionUntilUs <= now()) p.AttentionUntilUs = 0;
+        double load = p.Intensity(duty);
+        bool changed = force || p.Data.Duty != duty;
+        if (!changed && p.Data.Load == load) return;
+        p.Data = p.At(now()) with { Duty = duty, Load = load };
         p.SinceUs = now();
+        if (!changed) return;
         var s = p.Data;
         journal.Add(now(), duty == Duty.Lost ? "person-lost" : "person-duty", s.Id,
             $"{PersonProfile.Label(duty)} · {s.Vehicle ?? "вне карты"}" + (s.Job == null ? "" : $" · {s.Job}"));
@@ -149,8 +195,28 @@ internal sealed partial class Staff
     public void Assigned(string? actor, int delta, bool initial = false)
     {
         if (actor == null || !people.TryGetValue(actor, out var p)) return;
-        p.Duties += delta;
+        p.Controls += delta;
         if (!initial) Refresh(p);
+    }
+
+    public void TaskChanged(string actor, TaskOperation operation)
+    {
+        if (!people.TryGetValue(actor, out var p)) return;
+        p.Tasks += operation switch { TaskOperation.Assign => 1, TaskOperation.Amend => 0, _ => -1 };
+        Attend(actor);
+    }
+
+    // Processing new information takes one model second, acting takes two.
+    // Overlap extends the same interval, never a queue of charges per packet.
+    private const long ActionUs = 2_000_000;
+
+    public void Attend(string actor, bool action = false)
+    {
+        if (!people.TryGetValue(actor, out var p) || !CanAct(actor)) return;
+        long at = now();
+        long until = at + Math.Min(long.MaxValue - at, action ? ActionUs : 1_000_000);
+        p.AttentionUntilUs = Math.Max(p.AttentionUntilUs, until);
+        Refresh(p);
     }
 
     private const string Shift = "Подготовка смены";
@@ -159,7 +225,7 @@ internal sealed partial class Staff
     {
         var p = people[actor];
         if (!p.Profile.Operator) return "Нет квалификации оператора";
-        if (p.Data.Duty != Duty.Waiting || p.Rest != null && now() + durationUs >= p.Rest.StartUs)
+        if (p.Duties != 0 || p.Data.Duty != Duty.Waiting || p.Rest != null && now() + durationUs >= p.Rest.StartUs)
             return "Кандидат занят, отдыхает или недоступен";
         p.Data = p.Data with { Job = Shift };
         Refresh(p);

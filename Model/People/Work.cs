@@ -13,7 +13,7 @@ internal sealed partial class Staff
         {
             var s = p.Data;
             if (s.Side == side && s.Vehicle == vehicle && p.Profile.Technician &&
-                s.Duty == Duty.Waiting && !s.InStock && s.Reservation == null &&
+                p.Duties == 0 && s.Duty == Duty.Waiting && !s.InStock && s.Reservation == null &&
                 (p.Rest == null || Duration(p, baseDurationUs) <= p.Rest.StartUs - now())) return s.Id;
         }
         return null;

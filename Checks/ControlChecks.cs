@@ -153,7 +153,7 @@ static class ControlChecks
             "Regrant cannot revive cancelled preparations or let a delayed grant overwrite a withdrawal.");
         using var resumed = Start(s, orders, e.Snapshot());
         resumed.RunToEnd();
-        Check.That(resumed.People.Single() is { OnMapWorkUs: 5_000_000, WaitUs: 7_000_000,
+        Check.That(resumed.People.Single() is { OnMapWorkUs: 5_000_000, WaitUs: 7_000_000, EffortUs: 3_875_000,
             Duty: Duty.Waiting, Fatigue: > .3, SleepDebt: > .1 },
             "Cancelled preparation, completed preparation and the held post all cost time without resetting fatigue.");
         Check.That(resumed.Events.Where(x => x.Kind == "assignment").Select(x => x.TimeUs)

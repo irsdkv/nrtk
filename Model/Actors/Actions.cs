@@ -60,6 +60,7 @@ public sealed partial class Episode
         foreach (var (call, reply) in group)
         {
             if (reply == null) continue;
+            if (reply.Actions.Length > 0) staff.Attend(call.Id.Actor, action: true);
             foreach (var action in reply.Actions)
             {
                 if (!LocalChange(call.Id.Actor, action)) continue;

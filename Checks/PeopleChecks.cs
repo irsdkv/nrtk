@@ -38,6 +38,38 @@ static class PeopleChecks
         Check.That(night.EventsFor(b.Actor).Count(x => x.Kind == "decision") == 4,
             "The same rested operator gets a slower decision cadence at night.");
 
+        var command = Scenario.Read<Scenario>(Read("command.json"));
+        using var reports = Start(command);
+        reports.RunToEnd();
+        var observer = reports.People.Single(p => p.Id == "Дозор");
+        int actions = reports.EventsFor("Дозор").Count(e => e.Decision?.Reply?.Actions.Length > 0);
+        Check.That(reports.View("Старший").Inbox.Any(m => m.Sender == "Дозор" && m.Forwarded != null) &&
+            actions > 0 && observer.OffMapWorkUs > actions * 2_000_000L && observer.WaitUs > 0 &&
+            observer.WaitUs + observer.OffMapWorkUs == reports.NowUs &&
+            observer.EffortUs == observer.OffMapWorkUs * .625 && observer.Fatigue > 0,
+            "New observations cost effort even between the reports made without a control post.");
+
+        using var idle = Start(command with { Actors = [.. command.Actors.Select(x => x.Actor != "Дозор" ? x :
+            x with { Feeds = [], InitialTasks = [new("1", "Ожидание"), new("2", "Ожидание")] })] });
+        idle.RunToEnd();
+        Check.That(idle.People.Single(p => p.Id == "Дозор") is { OffMapWorkUs: 0, EffortUs: 0 } &&
+            idle.EventsFor("Дозор").Any(e => e.Kind == "decision"),
+            "Polling with two open tasks but no new data or action does not cost a full shift.");
+
+        var sender = a with { CanDrive = false, CanUsePayload = false, Local = true,
+            Addresses = [new("Связист")], Briefing = new("Связист", "Проверка") };
+        var peer = sender with { Actor = "Связист", Briefing = null, Addresses = [] };
+        using var mail = Start(s with { DurationUs = 5_000_000, Actors = [sender, peer, s.Actors[1]] });
+        mail.Advance(1);
+        using var copy = Episode.Resume(mail.Snapshot());
+        mail.RunToEnd();
+        copy.RunToEnd();
+        Check.That(mail.View(peer.Actor).Inbox.Count == 1 &&
+            mail.People.Single(p => p.Id == sender.Actor).OnMapWorkUs == 2_000_000 &&
+            mail.People.Single(p => p.Id == peer.Actor).OnMapWorkUs == 1_000_000 &&
+            copy.Snapshot() == mail.Snapshot(),
+            "An actual reply and receipt start bounded work once, including across a save with both windows open.");
+
         var at = s.Vehicles[0].Start.Position;
         var hazard = new FieldSite("опасность", SiteKind.Tripwire, new(at, .5, 1), new(1000, 0));
         using var risk = Start(profile with

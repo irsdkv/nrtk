@@ -189,12 +189,16 @@ public sealed partial class Episode
         else if (body.Live is { } slice)
         {
             if (KnowledgeOf(recipient).ReceiveLive(slice, NowUs))
+            {
+                if (!slice.Observations.IsEmpty) staff.Attend(recipient);
                 journal.Add(NowUs, "live", slice.Source,
                     $"Наблюдение №{slice.Sequence} · отметок {slice.Observations.Length}", audience: recipient, live: slice);
+            }
         }
         else
         {
             KnowledgeOf(recipient).ReceiveMail(message, NowUs);
+            staff.Attend(recipient);
             journal.Add(NowUs, "mail", message.Sender, body.Text ?? "Переслана отметка", audience: recipient);
             return new();
         }

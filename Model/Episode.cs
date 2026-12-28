@@ -356,6 +356,7 @@ public sealed partial class Episode : IDisposable
             return;
         }
         var delivered = known.View(NowUs);
+        if (interpretation != null && delivered.Observations.Any(o => o.ByOperator)) staff.Attend(actor);
         string contact = delivered.ContactReceivedUs == NowUs && delivered.Contact is { } c
             ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
         string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";

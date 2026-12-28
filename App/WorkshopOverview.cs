@@ -171,26 +171,33 @@ public partial class Workshop
 
     private bool DriveHandoverHint(Label help, string player)
     {
+        bool FreeAtStart(ActorProfile a) => !a.Human ||
+            a.InitialTasks.Length == 0 && !scenario.Functions.Any(f => f.Actor == a.Actor) &&
+            !scenario.People.Any(p => p.Id == a.Actor && (!p.Operator || p.Rest.Any(r => r.StartUs == 0)));
+
         foreach (var grant in scenario.Permissions.Where(p => p.Allowed &&
             p.Key is { Kind: PermissionKind.ManageFunction, Function: FunctionKind.Drive }))
         {
             var id = grant.Key.Endpoint;
-            var manager = grant.Key.Actor;
-            if (!scenario.Actors.Any(a => a.Side == player && a.Actor == manager && a.Program == ProgramSpec.Reference) ||
-                InStaffReserve(manager)) continue;
+            var manager = scenario.Actors.FirstOrDefault(a => a.Side == player && a.Actor == grant.Key.Actor);
+            if (manager == null || manager.Program != ProgramSpec.Reference || InStaffReserve(manager.Actor)) continue;
             var vehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == player && v.Vehicle == id);
             if (vehicle == null || InReserve(vehicle) || PinnedBuild(vehicle)?.Design.Owner(FunctionKind.Drive) == null) continue;
             var holder = scenario.Functions.FirstOrDefault(f => f.Vehicle == id && f.Function == FunctionKind.Drive)?.Actor;
-            if (holder == null) continue;
+            if (holder == null || id.IndexOfAny(['/', ';', '\n', '\r']) >= 0) continue;
             var candidate = scenario.Actors.FirstOrDefault(a => a.Side == player && a.Actor != holder &&
-                !InStaffReserve(a.Actor) && !scenario.People.Any(p => p.Id == a.Actor && !p.Operator) &&
+                !InStaffReserve(a.Actor) && FreeAtStart(a) && a.Actor.IndexOfAny([';', '\n', '\r']) < 0 &&
                 scenario.Permissions.Any(p => p.Allowed &&
                     p.Key == new PermissionKey(a.Actor, PermissionKind.Candidate, id, FunctionKind.Drive)));
-            if (candidate == null || id.Contains('/') || (id + candidate.Actor).IndexOfAny([';', '\n', '\r']) >= 0) continue;
+            if (candidate == null) continue;
 
-            var route = $"«Чьи сведения» → «{manager}» → «Дать указание».";
-            var example = $"Запрос смены · «Передай движение {id} / {candidate.Actor}».";
-            help.TooltipText = $"{route}\n{example}\nНа старте движением управляет «{holder}». " +
+            var action = manager.Directive == null ? "Дать указание" : "Изменить указание";
+            var route = $"«Чьи сведения» → «{manager.Actor}» → «{action}».";
+            var example = $"«Передай движение {id} / {candidate.Actor}». Если ждёт, начните с «Действуй;».";
+            help.TooltipText = $"{route}\nЗапрос смены · {example}\n" +
+                "«Действуй» снимает ожидание по инструкции и может возобновить другие действия. Устав не меняется.\n" +
+                (manager.Directive == null ? "" : "«Заменить указание» заменит весь текст предыдущего указания.\n") +
+                $"На старте движением управляет «{holder}». " +
                 $"При участии человека подготовка займёт {Seconds(scenario.HandoverUs)} с после приёма запроса.\n{help.Text}";
             if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
                 route = "Смена управляющего движением · имя в подсказке.";

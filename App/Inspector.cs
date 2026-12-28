@@ -287,7 +287,7 @@ public partial class Battle
 
     private void ChangeRole(int index)
     {
-        if ((uint)index >= (uint)perspectives.Length) return;
+        if ((uint)index >= (uint)perspectives.Length || index == role) return;
         string? vehicle = perspectives[index] == null && roster.Length > 0 ? Selected.Vehicle : null;
         role = index;
         page = Page.Guide;

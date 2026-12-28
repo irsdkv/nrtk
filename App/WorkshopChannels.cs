@@ -7,6 +7,12 @@ public partial class Workshop
     private string? resourceId, channelId;
     private int channelMode, outageIndex;
 
+    private static string ChannelLabel(TransportLink link)
+    {
+        string direction = $"{link.From} → {link.To}";
+        return link.Id == direction ? direction : $"{direction} · {link.Id}";
+    }
+
     private void TransmissionResources()
     {
         var all = scenario.Resources;
@@ -26,7 +32,7 @@ public partial class Workshop
             {
                 var source = scenario.Terminals.Single(t => t.Id == link.From);
                 string team = source.Station?.Side ?? scenario.SideOf(source.Vehicle);
-                Note($"{team} · {link.From} → {link.To} · {link.Id}");
+                Note($"{team} · {ChannelLabel(link)}");
             }
         }
         readPlan = () =>
@@ -46,7 +52,7 @@ public partial class Workshop
         var links = scenario.Links.Where(l => ports.Any(t => t.Id == l.From)).ToArray();
         var current = links.FirstOrDefault(l => l.Id == channelId) ?? (channelId == "" ? null : links.FirstOrDefault());
         Labeled("Направление", Navigate("Channel",
-            [.. links.Select(l => $"{l.From} → {l.To} · {l.Id}"), "+ Новое направление"],
+            [.. links.Select(ChannelLabel), "+ Новое направление"],
             current == null ? links.Length : Array.IndexOf(links, current), i =>
             {
                 channelId = i == links.Length ? "" : links[i].Id;

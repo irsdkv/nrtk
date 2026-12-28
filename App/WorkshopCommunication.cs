@@ -103,15 +103,18 @@ public partial class Workshop
                     "Запрет обоих", "Телеметрия", "Поток наблюдений", "Телеметрия и поток"], flags);
             fields[vehicle] = choice;
             var radio = ready.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version)?.Radio;
+            var details = Row();
             var cost = Text("", 15, Muted);
+            cost.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             cost.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            form.AddChild(cost);
+            details.AddChild(cost);
+            string path = FeedPath(a, vehicle, details);
             void ShowCost()
             {
                 bool telemetry = choice.Selected is 2 or 4 || choice.Selected == 0 && primary;
                 bool live = choice.Selected is 3 or 4;
-                cost.Visible = telemetry || live;
-                if (!cost.Visible) return;
+                details.Visible = telemetry || live;
+                if (!details.Visible) return;
                 var packets = new List<string>();
                 if (telemetry) packets.Add(radio == null ? "Уточните версию для телеметрии" :
                     $"Снимок {radio.ReadingBytes} Б, срок {Seconds(radio.LifetimeUs)} с");
@@ -121,7 +124,7 @@ public partial class Workshop
                     string type = raw ? "Поток с исходными сигналами" : "Поток";
                     packets.Add($"{type} {scenario.Live.PortionBytes(raw)} Б, срок {Seconds(scenario.Live.LifetimeUs)} с");
                 }
-                cost.Text = string.Join(" · ", packets) + ". " + FeedPath(a, vehicle);
+                cost.Text = string.Join(" · ", packets) + ". " + path;
             }
             choice.ItemSelected += _ => ShowCost();
             ShowCost();
@@ -139,15 +142,31 @@ public partial class Workshop
         };
     }
 
-    private string FeedPath(ActorProfile a, string source)
+    private string FeedPath(ActorProfile a, string source, HBoxContainer details)
     {
         if (a.Local && source == a.Vehicle) return "На борту, без расхода канала.";
         if (scenario.Terminals.Length == 0)
-            return source == a.Vehicle ? "Нужна связь с основной машиной." : "Для другой машины настройте сеть.";
+            return source == a.Vehicle ? "Автоматическая сеть основной машины." : "Для другой машины настройте сеть.";
         string? Port(string address) => scenario.Terminals.FirstOrDefault(t => t.Addresses?.Contains(address) == true)?.Id;
         if (Port(source) is not { } from) return "Назначьте терминал машины в сети.";
-        if (Port(a.Actor) is not { } to) return "Назначьте терминал актора в «Участниках».";
-        return $"Нужен путь между терминалами «{from}» → «{to}».";
+        if (Port(a.Actor) is not { } to) return "Назначьте терминал получателя в «Участниках».";
+        string direction = $"«{from}» → «{to}»";
+        var links = scenario.Links.Where(l => l.From == from && l.To == to).ToArray();
+        if (links.Length == 0)
+            return $"Нет прямого направления {direction}. Проверьте сеть и ретрансляцию.";
+        if (links.Length > 1)
+            return $"{direction} · прямых направлений — {links.Length}. Сравните их в разделе «Направления».";
+        var link = links[0];
+        details.AddChild(Act("Открыть направление", () =>
+        {
+            networkTab = 3;
+            channelId = link.Id;
+            channelMode = outageIndex = 0;
+            ShowPlanDetails(0, 10);
+        }));
+        return $"Задано направление {direction}" +
+            (scenario.Outages.Any(o => o.Link == link.Id) ? " · есть перерывы" : "") +
+            (scenario.Networks.Any(n => n.Link == link.Id) ? " · есть окно связи" : "") + ".";
     }
 
     private void Publications(ActorProfile a)

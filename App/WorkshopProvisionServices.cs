@@ -17,7 +17,7 @@ public partial class Workshop
             return;
         }
         provisionRow = Math.Min(provisionRow, links.Length - 1);
-        Labeled("Канал связи", Navigate("ServiceLink", links.Select(l => $"{l.From} → {l.To} · {l.Id}" +
+        Labeled("Канал связи", Navigate("ServiceLink", links.Select(l => ChannelLabel(l) +
             (scenario.Networks.Any(n => n.Link == l.Id) ? " · есть окно" : "")), provisionRow, i => provisionRow = i));
         WindowFields(links[provisionRow].Id);
     }

@@ -68,6 +68,7 @@ public partial class Battle
                     Title($"{roleName}   ·   {outcome.Side}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
                 }
                 ContestFacts(contest.Kind, episode.Results[0].Reason, scenario.DurationUs, Title, Line);
+                CaptureTimeline(contest.Kind, null, Title, Line);
                 Title("\nЧто проверить в следующем бою");
                 Line(ContestRetry(contest.Kind));
                 return;

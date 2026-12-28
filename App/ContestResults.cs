@@ -37,6 +37,34 @@ public partial class Battle
         line("Каждая деталь учитывается один раз, если её впервые вывел из строя противник. Людей и их труд в кредитах не оценивают. Стоимость потерь не определяет победу.");
     }
 
+    private void CaptureTimeline(BattleKind kind, string? actor, Action<string> title, Action<string> line)
+    {
+        if (kind is not (BattleKind.Position or BattleKind.Endurance)) return;
+        var notices = episode.CaptureHistory(actor);
+        if (notices.Length == 0)
+        {
+            line("Нет доступных отметок судьи о захвате.");
+            return;
+        }
+
+        title("Захват   ·   последние отметки судьи");
+        // The first reset may predate the oldest retained start.
+        string start = "";
+        foreach (var notice in notices)
+        {
+            string at = Seconds(notice.TimeUs);
+            if (notice.Stage == CaptureStage.Started)
+            {
+                start = $"{at} — начало   →   ";
+                continue;
+            }
+            string result = notice.Stage == CaptureStage.Completed ? "позиция взята" : "сброс";
+            line($"{start}{at} — {result}");
+            start = "";
+        }
+        if (start.Length != 0) line(start + "к концу боя захват не завершён");
+    }
+
     // Flag and elimination have no per-vehicle zone evidence. Use only received telemetry.
     private static string LastContestSample(ActorView actor)
     {

@@ -78,6 +78,8 @@ public partial class Battle
         verdict.AddThemeFontOverride("font", AtlasUi.Display);
         text.Position = new(left, 178);
         text.Size = new(width, 359);
+        if (contest?.Kind is BattleKind.Position or BattleKind.Endurance)
+            text.AddThemeConstantOverride("line_separation", 1);
 
         void Heading(string caption)
         {
@@ -141,7 +143,9 @@ public partial class Battle
             if (contest != null)
             {
                 var known = episode.View(actor.Actor);
-                ContestFacts(contest.Kind, report.Outcome.Reason, known.Map!.DurationUs, Heading, s => text.AddText(s + "\n"));
+                void Line(string value) => text.AddText(value + "\n");
+                ContestFacts(contest.Kind, report.Outcome.Reason, known.Map!.DurationUs, Heading, Line);
+                CaptureTimeline(contest.Kind, actor.Actor, Heading, Line);
                 if (report.Evidence.Length == 0)
                 {
                     Heading("\nПоследний полученный снимок");

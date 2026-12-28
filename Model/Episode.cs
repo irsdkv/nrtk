@@ -345,22 +345,16 @@ public sealed partial class Episode : IDisposable
 
     private void Receive(string actor, Reading reading)
     {
-        var owner = Actor(actor);
         var known = KnowledgeOf(actor);
         // A grant may have been withdrawn during transmission. Never refresh a
         // delayed report from the current holder, only filter the saved values.
         var state = Filter(actor, reading.Self);
-        if (!known.Receive(reading with { Self = state }, NowUs)) return;
+        if (!known.ReceiveFiltered(state, NowUs)) return;
         controls.Observe(actor, state);
-        if (state.Vehicle != owner.Vehicle)
-        {
-            journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: actor);
-            return;
-        }
         string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";
         if (!state.Payload)
             receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
-        journal.Add(NowUs, "telemetry", owner.Vehicle, $"Снимок №{state.Sequence}{receipt}",
+        journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}{receipt}",
             state.LastResult?.CommandId, actor);
     }
 

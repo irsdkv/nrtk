@@ -6,17 +6,18 @@ public sealed partial class Knowledge(string actor, string vehicle)
     private Telemetry? self;
     private long? selfReceivedUs;
 
-    public bool Receive(Reading reading, long receivedUs)
-    {
-        if (Access(reading.Self.Vehicle)?.Telemetry != true) return false;
-        if (reading.Self.Vehicle != vehicle)
-            return ReceivePeer(reading.Self, receivedUs);
-        if (reading.Self.Sequence <= self?.Sequence)
-            return false;
+    public bool Receive(Reading reading, long receivedUs) =>
+        ReceiveFiltered(reading.Self.Vehicle == vehicle ? reading.Self : reading.Self.ForPeer(), receivedUs);
 
-        self = KeepNavigation(reading.Self, self);
-        if (self.LastResult is { } result)
-            self = self with { LastResult = result with { CommandId = Message.Number(result.CommandId) } };
+    internal bool ReceiveFiltered(Telemetry state, long receivedUs)
+    {
+        if (Access(state.Vehicle)?.Telemetry != true) return false;
+        if (state.LastResult is { } result)
+            state = state with { LastResult = result with { CommandId = Message.Number(result.CommandId) } };
+        if (state.Vehicle != vehicle) return ReceivePeer(state, receivedUs);
+        if (state.Sequence <= self?.Sequence) return false;
+
+        self = KeepNavigation(state, self);
         selfReceivedUs = receivedUs;
         return true;
     }

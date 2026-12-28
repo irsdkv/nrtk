@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
@@ -9,8 +10,18 @@ public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000, i
 }
 public sealed record PeerTelemetry(Telemetry State, long ReceivedUs)
 {
-    // This boundary also applies to historical decision inputs loaded from a save.
+    // Unaddressed samples, including older saves, carry only public status.
     public Telemetry State { get; } = State.ForPeer();
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? Recipient { get; }
+
+    [JsonConstructor]
+    internal PeerTelemetry(Telemetry state, long receivedUs, string? recipient = null) : this(state, receivedUs)
+    {
+        if (recipient == null) return;
+        Recipient = recipient;
+        State = state;
+    }
 }
 
 public sealed record ObservationSlice(string Source, long Sequence, long SampleUs,
@@ -38,7 +49,17 @@ public sealed partial record ActorProfile
 public sealed partial record ActorView
 {
     public ImmutableArray<Feed> Feeds { get; init; } = [];
-    public ImmutableArray<PeerTelemetry> Peers { get; init; } = [];
+    public ImmutableArray<PeerTelemetry> Peers
+    {
+        get;
+        init
+        {
+            foreach (var peer in value)
+                if (peer?.Recipient is { } recipient && recipient != Actor)
+                    throw new InvalidDataException("Снимок управления адресован другому актору.");
+            field = value;
+        }
+    } = [];
     public ImmutableArray<ReceivedSlice> Streams { get; init; } = [];
 }
 
@@ -82,7 +103,8 @@ public sealed partial class Knowledge
     {
         var previous = peers.FirstOrDefault(p => p.State.Vehicle == state.Vehicle);
         if (state.Sequence <= previous?.State.Sequence) return false;
-        var next = new PeerTelemetry(KeepNavigation(state, previous?.State), receivedUs);
+        var next = new PeerTelemetry(KeepNavigation(state, previous?.State), receivedUs,
+            state.Control != null ? actor : null);
         peers = previous == null ? peers.Add(next) : peers.Replace(previous, next);
         return true;
     }

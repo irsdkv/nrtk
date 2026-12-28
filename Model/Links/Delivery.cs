@@ -51,7 +51,10 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public ImmutableArray<MailAddress> Addresses(string actor) => addresses[actor];
 
-    public bool SentBy(string actor, long id) => id >> 32 == slots[actor];
+    public FunctionKind? CommandFunction(string actor, string vehicle, ActionResult result) =>
+        received.GetValueOrDefault(result.CommandId) is [{ Message.Body.Command: { } command } receipt] &&
+        command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result
+            ? command.Function : null;
 
     public void SetReceiveMail(string actor, bool permitted)
     {

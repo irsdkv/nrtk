@@ -22,12 +22,15 @@ public sealed partial class Episode
     {
         if (state.Control == null) return state.ForPeer();
         var visible = controls.Visible(actor, state.Vehicle, state.Control);
+        if (visible == null) return state.ForPeer();
         return state with
         {
             Control = visible,
-            Guidance = visible?.Drive.Actor == actor && Unit(state.Vehicle).Control.Drive.Actor == actor
+            Guidance = visible.Drive.Actor == actor && visible.Drive == Unit(state.Vehicle).Control.Drive
                 ? state.Guidance : null,
-            LastResult = state.LastResult is { } r && delivery.SentBy(actor, r.CommandId) ? r : null
+            LastResult = state.LastResult is { } result &&
+                delivery.CommandFunction(actor, state.Vehicle, result) is { } function &&
+                controls.Allowed(new(actor, PermissionKind.Candidate, state.Vehicle, function)) ? result : null
         };
     }
 
@@ -44,7 +47,7 @@ public sealed partial class Episode
             string actor = receiver.Actor;
             if (access.Telemetry)
             {
-                var visible = receiver.Vehicle == source ? Filter(actor, state) : state.ForPeer();
+                var visible = Filter(actor, state);
                 delivery.Send(source, actor, new(Reading: new(visible, null, 0)), radio.ReadingBytes, radio.LifetimeUs,
                     replaceKey: source, local: local);
             }

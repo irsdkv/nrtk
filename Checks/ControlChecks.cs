@@ -71,6 +71,91 @@ static class ControlChecks
         InFlight(s);
         LostReply(s);
         RevokeFeed(s);
+        SecondaryVehicle(s);
+    }
+
+    private static void SecondaryVehicle(Scenario s)
+    {
+        const string second = "Резерв";
+        var drive = new PermissionKey(A, PermissionKind.Candidate, second, Drive);
+        var target = new Point(25, 80);
+        var order = new ActorAction { Vehicle = second, Command = new(Drive, target) { Ground = GroundOrder.Reverse } };
+        s = s with
+        {
+            Vehicles = [.. s.Vehicles, s.Vehicles[0] with { Vehicle = second, Start = new(new(45, 80), 0) }],
+            Actors = [s.Actors[0] with { Feeds = [new(second)] }, s.Actors[1] with { Feeds = [new(second)] },
+                s.Actors[2] with { Vehicle = second, Feeds = [] }, s.Actors[3]],
+            Goals = [s.Goals[0] with { Vehicles = [Vehicle, second] }, s.Goals[1]],
+            Functions = [.. s.Functions, new(second, Drive, A), new(second, FunctionKind.Payload, A)],
+            Permissions = [.. s.Permissions, new(drive), new(drive with { Function = FunctionKind.Payload })],
+            PermissionAdmins = [new(Chief, drive)],
+            Mail = new(MessageBytes: 64),
+            Links = [new("up", Vehicle, second, ["up"], 512, 0),
+                new("down", second, Vehicle, ["down"], 512, 1_100_000)],
+            Resources = [new("up", 512), new("down", 512)]
+        };
+        var orders = new Orders((actor, cycle) => (actor, cycle) switch
+        {
+            (A, 1) => [Move(), order],
+            (A, 5) => [new() { Vehicle = second, Command = new(FunctionKind.Payload, new(45, 63))
+                { Part = "payload", Load = "Учебный заряд" } }],
+            _ => []
+        });
+        using var e = Start(s, orders);
+        e.Advance(4);
+        var view = e.View(A);
+        var peer = view.Peers.Single();
+        Check.That(view.Self is { Vehicle: Vehicle, LastResult.CommandId: 1, Ground: GroundOrder.Go } &&
+            view.Self.Guidance == Move().Command!.Target &&
+            peer.State is { Vehicle: second, SampleUs: 2_000_000, Drive: true, Ground: GroundOrder.Reverse,
+                Control.Drive.Actor: A, LastResult: { CommandId: 2, Accepted: true }, Devices.Length: > 0 } &&
+            peer.State.Guidance == target && peer.ReceivedUs > peer.State.SampleUs &&
+            e.View(B).Peers.Single().State == peer.State.ForPeer(),
+            "One operator sees each vehicle's own delayed target, mode and receipt. An observer sees only status.");
+        try
+        {
+            Scenario.Read<ActorView>(Scenario.Write(view with { Actor = B }));
+            throw new Exception("An addressed private snapshot cannot become another actor's history.");
+        }
+        catch (InvalidDataException) { }
+        e.Advance(1);
+        using var resumed = Start(s, orders, e.Snapshot());
+        var frozen = resumed.EventsFor(A).Last(x => x.Input != null).Input!;
+        Check.That(resumed.View(A) == e.View(A) && frozen.Peers.Single() == peer,
+            "Saved peer telemetry and frozen decision inputs retain the same filtered snapshot.");
+
+        resumed.SetControl(second, Drive, false);
+        resumed.SetControl(second, Drive, true);
+        resumed.Advance(2);
+        Check.That(resumed.View(A).Peers.Single().State is { Control.Drive.Number: 1, Guidance: null } &&
+            frozen.Peers.Single().State.Guidance == target,
+            "Returning the same driver cannot refresh an old packet or alter an earlier decision.");
+        resumed.Advance(1);
+        var update = resumed.View(A).Peers.Single().State;
+        Check.That(resumed.View(A).Controls.Single(f => f.Vehicle == second && f.Function == Drive).Number == 3 &&
+            update.Guidance == target && update.LastResult is
+                { CommandId: 3, Accepted: true, Part: "payload", Load: "Учебный заряд" } &&
+            update.Devices.Any(d => d.Part == "payload" && d.Load == "Учебный заряд" && d.Charges == 3),
+            "The next authorized peer snapshot carries the new assignment, chosen device, load and stock.");
+
+        var revoke = new Orders((actor, cycle) => (actor, cycle) switch
+        {
+            (A, 1) => [Move(), order],
+            (Chief, 3) => [Change(drive, 1, false)],
+            (Chief, 5) => [Change(drive, 2, true)],
+            _ => []
+        });
+        using var before = Start(s, revoke);
+        before.Advance(3);
+        using var delayed = Start(s, revoke, before.Snapshot());
+        delayed.Advance(1);
+        Check.That(delayed.View(A).Peers.Single().State is
+            { SampleUs: 2_000_000, Control.Drive.Number: 0, Guidance: null, LastResult: null, Ground: GroundOrder.Reverse },
+            "Revoking drive before arrival hides that assignment and receipt despite a separate payload permission.");
+        delayed.Advance(2);
+        Check.That(delayed.Permissions.Single(p => p.Key == drive).Allowed &&
+            delayed.View(A).Peers.Single().State is { SampleUs: 4_000_000, Control.Drive.Number: 0, LastResult: null },
+            "Regranting access after sampling cannot reveal an assignment or receipt omitted at dispatch.");
     }
 
     private static void MixedReply(Scenario profile)

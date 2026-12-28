@@ -76,13 +76,13 @@ public partial class Workshop
         bool hasSession = sessionReturn != null;
         if (reason != null)
         {
-            var warning = CaptionAt(hasSession ? "Новый бой  ·  " + reason : reason, 24, 124, 1112, 22, 14, true);
+            var warning = CaptionAt(hasSession ? "Новый бой  ·  " + reason : reason, 24, 128, 1112, 20, 14, true);
             if (missing == null && disconnected == null) warning.TooltipText += "\n" + PayloadHelp;
             warning.Name = "PlanWarning";
             warning.AddThemeColorOverride("font_color", A.Rust);
         }
         else CaptionAt(hasSession ? "Подготовка  ·  Изменения относятся к новому бою."
-            : "Подготовка  ·  Выберите сценарий, роль и состав сторон.", 24, 123, 810, 22)
+            : "Подготовка  ·  Выберите сценарий, роль и состав сторон.", 24, 128, 810, 20)
             .AddThemeColorOverride("font_color", A.Muted);
 
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 238, 152, 1, 521);
@@ -116,6 +116,7 @@ public partial class Workshop
         }
         var draft = Link("Вернуть черновик", RestorePlan, 24, saved.Disabled ? 558 : 582, 204, 38);
         draft.Name = "RestorePlan";
+        draft.TooltipText = "Открыть последнее автосохранение, если оно есть. «Отменить правку» вернёт текущий сценарий.";
         A.Paint(draft, AtlasAction.Link);
         var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 24, 633, 204, 41);
         settings.Name = "PlanSettings";
@@ -349,23 +350,35 @@ public partial class Workshop
 
     private void DescribeClassic(RichTextLabel goals)
     {
+        static string Requirement(Goal g) => g.Function switch
+        {
+            FunctionKind.Payload => "рабочая нагрузка с питанием, каналом управления и зарядом",
+            FunctionKind.Camera => "включённая камера с питанием, управлением и данными",
+            FunctionKind.Drive => "включённый исправный привод",
+            FunctionKind.Controller => "работающий контроллер",
+            _ => "работающая радиосвязь"
+        };
+
+        var first = scenario.Goals[0];
+        var second = scenario.Goals[1];
+        bool shared = first.Center == second.Center && first.RadiusM == second.RadiusM && first.Function == second.Function;
         if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{scenario.EndWhen}».\n");
-        goals.AddText("К концу боя в круге нужна хотя бы одна из указанных машин с работающей функцией.\n");
+        if (shared)
+        {
+            goals.AddText($"К концу боя в круге нужна хотя бы одна машина из списка стороны.\nТребуется {Requirement(first)}.\n");
+            goals.AddText($"Центр круга · X {first.Center.X} м, Y {first.Center.Y} м. Радиус {first.RadiusM} м.\n");
+        }
+        else goals.AddText("К концу боя в круге нужна хотя бы одна из указанных машин с работающей функцией.\n");
         foreach (var g in scenario.Goals)
         {
             string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
-            string requirement = g.Function switch
-            {
-                FunctionKind.Payload => "нагрузка с питанием, управлением и зарядом",
-                FunctionKind.Camera => "камера с питанием, управлением и данными",
-                FunctionKind.Drive => "движение", FunctionKind.Controller => "контроллер", _ => "связь"
-            };
             goals.PushFont(A.Bold);
             goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
             goals.AddText($"{g.Side}  ·  {string.Join(" или ", ids)}");
             goals.Pop();
             goals.Pop();
-            goals.AddText($"  —  {requirement}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.\n");
+            if (!shared) goals.AddText($"  —  {Requirement(g)}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.");
+            goals.AddText("\n");
         }
     }
 

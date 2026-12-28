@@ -205,7 +205,7 @@ public partial class Workshop
         currentName = savedIndex < 0 ? null : plan.Name;
         SelectPlanSource(savedIndex);
         RefreshPlan();
-        Alert("Перед заменой другого черновика попросим подтверждение. При открытии боя проверим совместимость техники и программ.");
+        Alert("Проверьте состав и цели сторон. Бой откроется на паузе после проверки сценария.");
     }
 
     private void SelectPlanSource(int savedIndex)
@@ -366,7 +366,7 @@ public partial class Workshop
             (sessionReturn != null ? "       /       Изменения относятся к новому бою" : "");
         planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);
         planName.AddThemeFontSizeOverride("font_size", planEditor.Visible ? 15 : 30);
-        planName.Position = planEditor.Visible ? Vector2.Zero : new(-317, -11);
+        planName.Position = planEditor.Visible ? Vector2.Zero : new(-317, -4);
         planName.Size = planEditor.Visible ? new(245, 36) : new(562, 44);
         if (planEditor.Visible) ShowSection();
         else DrawOverview();

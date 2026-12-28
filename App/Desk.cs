@@ -26,6 +26,12 @@ public partial class Battle
             (Sample != null && PositionTime(Sample) != null ? Sample.Pose.Position : null);
         public bool Known => World != null || Sample != null;
         public bool? Drive => World?.Drive ?? Sample?.Drive;
+        // A stopped, switched-off or damaged drive still reports a ground or flight mode.
+        public bool Station => Drive == false && Guidance == null &&
+            (World?.Ground ?? Sample?.Ground) == null && (World?.Flight ?? Sample?.Flight) == null;
+        public string DriveStatus => Station ? "Станция без привода" :
+            (World?.Ground ?? Sample?.Ground) == GroundOrder.Off ? "Привод выключен" :
+            Drive == true ? "Привод доступен" : "Привод недоступен";
         private string? GroundMode => Sample?.Ground switch
         {
             GroundOrder.Go => "Режим по снимку · вперёд",
@@ -38,15 +44,17 @@ public partial class Battle
             ? $"{mode}. Скорость не передаётся." : null;
         public bool? Camera => World?.Camera ?? Sample?.Camera;
         public bool? Payload => World?.Payload ?? Sample?.Payload;
+        public bool? HasPayload => World?.HasPayload ?? Sample?.HasPayload;
         public string Energy => (World?.HasBattery ?? Sample?.HasBattery) switch
         {
             true => $"{(World?.EnergyUj ?? Sample!.EnergyUj) / 3.6e9:0.00} Вт·ч",
             false => "Без батареи", _ => "Заряд неизвестен"
         };
-        public string Control => World == null
+        public string? Control => Station && Operator == null ? null : World == null
             ? Operator == null ? "Управление движением неизвестно" : $"Управление движением · {Operator}"
             : Operator == null ? "Нет связанного актора" : (Local ? "На борту" : "Связь") + $" · {Operator}";
-        public string Task => Destination is { } p ? $"Точка по плану · {PositionText(p)}" : "Точка не задана или неизвестна";
+        public string PlanLabel => Station ? "Позиция по плану" : "Точка по плану";
+        public string Task => Destination is { } p ? $"{PlanLabel} · {PositionText(p)}" : "Точка не задана или неизвестна";
     }
 
     private void ReadDesk()
@@ -131,7 +139,7 @@ public partial class Battle
     private void BuildList()
     {
         states.Clear();
-        foreach (string state in new[] { "Вся техника", "Привод недоступен", "Нагрузка недоступна" })
+        foreach (string state in new[] { "Вся техника", "Нет привода или он недоступен", "Нет нагрузки или она недоступна" })
             states.AddItem(state);
         if (view == null) states.AddItem("Нет пути в одном из направлений");
         else
@@ -414,10 +422,10 @@ public partial class Battle
                 Line("Запустите бой. Данные появятся после доставки первого снимка.", Muted);
             if (row.Known)
             {
-                bool installed = row.World?.HasPayload ?? row.Sample!.HasPayload;
+                bool installed = row.HasPayload == true;
                 int charges = row.World?.Charges ?? row.Sample!.Charges;
                 var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
-                Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Без нагрузки") + $"    {row.Energy}");
+                Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Нагрузка не установлена") + $"    {row.Energy}");
                 if (row.GroundCue is { } cue) Line(cue, Muted);
                 if (row.Sample?.LastResult is { } result)
                     Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
@@ -515,16 +523,18 @@ public partial class Battle
             };
             if (!button.Visible) continue;
             any = true;
-            string payload = row.Payload == null ? "" : row.Payload == true ? " · нагрузка доступна" : " · нагрузка недоступна";
+            string payload = row.HasPayload == null ? "" : row.HasPayload == false ? " · нагрузка не установлена" :
+                row.Payload == true ? " · нагрузка доступна" : " · нагрузка недоступна";
             string ground = row.GroundCue is { } cue ? cue + "\n" : "";
-            button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}    ·    {row.Control}\n" +
+            string control = row.Control is { } detail ? $"    ·    {detail}" : "";
+            button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}{control}\n" +
                 $"{row.Energy}{payload}\n{Functions(row)}\n{ground}{row.Task}\n{link.Text}";
         }
         list.GetChild<Label>(roster.Length).Visible = !any;
     }
 
     private static string Functions(VehicleRow row) => !row.Known ? "Состояние неизвестно" :
-        $"Привод {(row.Drive == true ? "доступен" : "недоступен")} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
+        $"{row.DriveStatus} · Датчик {(row.Camera == true ? "работает" : "недоступен")}";
 
     private void Line(string value, Color? color = null, bool strong = false)
     {
@@ -546,7 +556,7 @@ public partial class Battle
             Line($"Замер {At(row.Sample.SampleUs)}   ·   Получено {At(receipt)}", Muted);
         if (view != null && !row.Local && (old || row.Sample == null))
             Line("Текущее состояние канала неизвестно", Muted);
-        Line(row.Control);
+        if (row.Control is { } control) Line(control);
         Line(row.Task);
         if (row.World is { } world)
         {
@@ -571,9 +581,9 @@ public partial class Battle
         if (row.Known)
         {
             int charges = row.World?.Charges ?? row.Sample!.Charges;
-            bool installed = row.World?.HasPayload ?? row.Sample!.HasPayload;
+            bool installed = row.HasPayload == true;
             var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
-            string payload = $"Нагрузка   {state.Title}" + (installed ? $"   ·   Заряды {charges}" : "");
+            string payload = installed ? $"Нагрузка   {state.Title}   ·   Заряды {charges}" : "Нагрузка не установлена";
             if (row.Sample is { } snapshot)
             {
                 Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5} Вт·ч"

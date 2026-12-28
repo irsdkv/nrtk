@@ -292,7 +292,7 @@ public partial class Battle
                 Caption(MapPoint(route), $"Маршрут · {row.Vehicle}{age}", tint);
             }
             if (row.Destination is { } point && point != row.Guidance && ground.Contains(point))
-                DrawTarget(point, $"Точка по плану · {row.Vehicle}");
+                DrawTarget(point, $"{row.PlanLabel} · {row.Vehicle}");
         }
         if (view != null)
             foreach (var task in view.Brief.Tasks)

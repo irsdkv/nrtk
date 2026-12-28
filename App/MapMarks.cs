@@ -229,7 +229,8 @@ public partial class Battle
         if ((row.World?.Ground ?? row.Sample?.Ground) == GroundOrder.Off) title += " · привод выключен";
         if ((row.World?.Flight ?? row.Sample?.Flight) != null)
             return (title + HeightText(row.World?.Z ?? row.Sample?.AltitudeM), false);
-        var state = PayloadState(row.World?.HasPayload ?? row.Sample!.HasPayload, row.Payload == true,
+        if (row.Station && row.HasPayload == false) return ($"{title} · станция", false);
+        var state = PayloadState(row.HasPayload == true, row.Payload == true,
             row.World?.Charges ?? row.Sample!.Charges, row.World?.Durability);
         return (title + state.Marker, false);
     }
@@ -239,7 +240,8 @@ public partial class Battle
     {
         var point = MapPoint(pose.Position);
         Color tint = stale ? Muted : Team(index);
-        if (showTask && (roster[index].Guidance ?? roster[index].Destination) is { } destination &&
+        var row = roster[index];
+        if (showTask && (row.Guidance ?? (row.Station ? null : row.Destination)) is { } destination &&
             episode.Terrain.Contains(destination) && (actual == null || selected == index))
         {
             var target = MapPoint(destination);
@@ -258,7 +260,7 @@ public partial class Battle
         {
             Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
             string station = actual != null ? StationSign(actual) :
-                roster[index].Sample is { Flight: null, Ground: null } ? "СТ" : "";
+                row.Station ? "СТ" : "";
             var icon = new MapIcon(pose.Heading, FirstSide(index), station,
                 flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
             DrawIcon(mapCanvas, point, tint, icon, scale);

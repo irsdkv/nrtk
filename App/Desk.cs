@@ -14,6 +14,7 @@ public partial class Battle
     private VBoxContainer list = null!;
     private ActorView? view;
     private IReadOnlyList<(string Phrase, ReferenceSyntax Syntax)> directivePhrases = [];
+    private (int Order, Command Request)? directiveRequest;
     private IReadOnlyList<Machine> machines = [];
     private VehicleRow[] roster = [];
 
@@ -68,6 +69,7 @@ public partial class Battle
             directivePhrases = [];
         else if (!ReferenceEquals(previous?.Brief.Directive, directive))
             directivePhrases = ReferenceProgram.Preview(directive.Text, episode.Terrain);
+        ReadDirectiveRequest(previous);
         if (view == null)
         {
             machines = episode.Machines;
@@ -227,7 +229,7 @@ public partial class Battle
         double offset = panel.GetVScrollBar().Value;
         panel.Clear();
         if (page == Page.Card && view?.Brief is { Directive: { } order, Role: ActorRole.Operator or ActorRole.Onboard } brief)
-            Line($"Указание №{brief.DirectiveRevision} · {At(order.ChangedUs)} · «{order.Text}»", Ink, true);
+            DirectiveDetails(brief, order);
         if (page == Page.Guide) Guide();
         else if (view == null && roster.Length == 0)
             Line("На карте нет техники. Проверьте сроки поставок на складе.", Muted);
@@ -542,9 +544,12 @@ public partial class Battle
                 Line("Запустите бой. Данные появятся после доставки первого снимка.", Muted);
             if (row.Known)
             {
-                bool installed = row.HasPayload == true;
-                int charges = row.World?.Charges ?? row.Sample!.Charges;
-                Line($"{PayloadLine(installed, row.Payload == true, charges, row.World?.Durability)}  {row.Energy}");
+                bool compact = view?.Brief is { Role: ActorRole.Operator or ActorRole.Onboard, Directive: not null };
+                if (row.Access || !compact || row.GroundMode == null)
+                {
+                    int charges = row.World?.Charges ?? row.Sample!.Charges;
+                    Line($"{PayloadLine(row.HasPayload == true, row.Payload == true, charges, row.World?.Durability)}  {row.Energy}");
+                }
                 if (row.GroundMode is { } mode)
                 {
                     if (!row.CurrentFix)
@@ -553,7 +558,12 @@ public partial class Battle
                     else Line(row.GroundCue!, Muted);
                 }
                 if (row.Sample?.LastResult is { } result)
-                    Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
+                {
+                    bool different = directiveRequest is { Request: var command } &&
+                        (command.Vehicle != row.Vehicle || command.Id != result.CommandId);
+                    string status = compact ? CommandStatus(result, different) : CommandAnswer(row.Sample, result);
+                    Line(status, result.Accepted ? Teal : Red);
+                }
                 else if (row.Guidance is { } point) Line($"Принятый маршрут · {PositionText(point)}");
                 else Line(Functions(row));
             }
@@ -627,6 +637,57 @@ public partial class Battle
         else if (ShiftDesk) ShiftGuide(view!);
     }
 
+    // Only a command attached to this actor's decision has a known input revision.
+    // Standalone commands, even at the same instant, cannot be linked by time.
+    private void ReadDirectiveRequest(ActorView? previous)
+    {
+        if (view is not { Brief: { Role: ActorRole.Operator or ActorRole.Onboard, Directive: { } directive } } actor)
+        {
+            directiveRequest = null;
+            return;
+        }
+        var events = Entries;
+        int first = Math.Max(0, events.Count - PageSize * 2);
+        int cursor = previous == null ? 0 : checkedThrough;
+        if (cursor == 0 || directiveRequest?.Order <= first ||
+            previous?.Brief.DirectiveRevision != actor.Brief.DirectiveRevision || previous?.Brief.Directive != directive)
+            directiveRequest = null;
+        for (int i = events.Count - 1; i >= Math.Max(first, cursor); i--)
+        {
+            if (events[i] is not { Kind: "decision", Input: { } input, Request: { } command } entry ||
+                input.Actor != actor.Actor || command.Actor != actor.Actor ||
+                input.Brief.DirectiveRevision != actor.Brief.DirectiveRevision || input.Brief.Directive != directive) continue;
+            directiveRequest = (entry.Order, command);
+            break;
+        }
+    }
+
+    private void DirectiveDetails(ActorBrief brief, ActiveDirective order)
+    {
+        Line($"Указание №{brief.DirectiveRevision} · {At(order.ChangedUs)} · «{order.Text}»", Ink, true);
+        foreach (var (phrase, syntax) in directivePhrases)
+            if (syntax != ReferenceSyntax.Command)
+            {
+                string label = syntax switch
+                {
+                    ReferenceSyntax.Text => "Свободный текст без команды",
+                    ReferenceSyntax.OutsideMap => "Точка вне карты",
+                    _ => "Ошибка формата"
+                };
+                Line($"{label} · {phrase}", Red);
+            }
+        if (AnswerFor(brief) is { Decision.Reply: { } reply } decision)
+            Line($"Ответ программы в {At(decision.TimeUs)} · {reply.Reason}");
+        if (directiveRequest is not { Request: var command }) return;
+        string action = command.Function == FunctionKind.Drive
+            ? DriveText(command.Target, command.Ground, command.Flight) : FunctionTitle(command.Function);
+        Line($"При указании №{brief.DirectiveRevision} во вводных · запрос №{command.Id} в {At(command.IssuedUs)} · {command.Vehicle} · {action}", Teal, true);
+        if (roster.Length == 0 || command.Vehicle != Selected.Vehicle || Selected.Sample is not { } sample) return;
+        Line(sample.LastResult is not { } result ? "В снимке нет ответа на этот запрос." :
+            result.CommandId == command.Id ? "В снимке есть ответ на этот запрос." :
+            $"В снимке ответ на другую команду №{result.CommandId}.", Muted);
+    }
+
     private void DirectiveHint(ActorView actor, ActiveDirective order)
     {
         var phrases = directivePhrases;
@@ -649,6 +710,12 @@ public partial class Battle
                 ? "В ответе есть запрос на нагрузку."
                 : phrases.Count == 1 ? "«Без воздействия» · нет запроса на нагрузку."
                 : "В ответе нет запроса на нагрузку.", Teal, true);
+        else if (directiveRequest is { Request: var command })
+        {
+            string target = roster.Length == 0 || command.Vehicle != Selected.Vehicle ? command.Vehicle :
+                command.Ground == GroundOrder.Stop ? "стоп" : FunctionTitle(command.Function);
+            Line($"Во вводных №{actor.Brief.DirectiveRevision} · запрос №{command.Id} в {At(command.IssuedUs)} · {target}", Teal, true);
+        }
         else Line($"«{order.Text}»", Teal, true);
     }
 
@@ -889,6 +956,9 @@ public partial class Battle
         }
     }
 
+    private static string CommandStatus(ActionResult result, bool different = false) =>
+        $"{(different ? "Другая команда" : "Команда")} №{Message.Number(result.CommandId)} · {(result.Accepted ? "принята" : "отклонена")} в {At(result.AtUs)}";
+
     private static string CommandAnswer(Telemetry sample, ActionResult result)
     {
         // Shorten equipment references only in the card. The journal keeps the original answer.
@@ -897,7 +967,7 @@ public partial class Battle
             reason = reason.Replace($" «{part}»", "").Replace($" · {part}", "");
         for (int i = 0; i < sample.Nodes.Length; i++)
             reason = reason.Replace($" {sample.Nodes[i].Part}.", $" · узел {i + 1}.");
-        return $"Команда №{Message.Number(result.CommandId)} · {(result.Accepted ? "принята" : "отклонена")} в {At(result.AtUs)} · {reason}";
+        return $"{CommandStatus(result)} · {reason}";
     }
 
     private void ReceivedEquipment(Telemetry sample)

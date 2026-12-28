@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public enum BattleKind { Position, Elimination, Endurance }
+public enum BattleKind { Position, Elimination, Endurance, Flag }
 
 public sealed record ContestRules(BattleKind Kind, int CaptureSeconds = 0)
 {
@@ -19,6 +19,9 @@ public sealed record ContestRules(BattleKind Kind, int CaptureSeconds = 0)
             throw new InvalidDataException("В этом виде боя нет отсчёта времени захвата.");
         if (Kind == BattleKind.Endurance && scenario.Budget?.Side != scenario.DefendedGoal.Side)
             throw new InvalidDataException("Для боя на истощение задайте бюджет обороняющейся стороны.");
+        if (Kind == BattleKind.Flag && scenario.Goals[0].Center.DistanceTo(scenario.Goals[1].Center) <=
+            scenario.Goals[0].RadiusM + scenario.Goals[1].RadiusM)
+            throw new InvalidDataException("Задайте непересекающиеся зоны флага и доставки.");
         if (EliminateDefenders)
         {
             // Only warehouse equipment may leave the field. Neither reserve
@@ -41,8 +44,9 @@ public sealed partial record Scenario
 }
 
 // The referee announces progress without publishing the participants or their positions.
-public sealed record ContestProgress(long HeldUs);
-public sealed record ContestBrief(BattleKind Kind, bool Attacking, int CaptureSeconds, ContestProgress Progress);
+public sealed record ContestProgress(long HeldUs, FlagState? Flag = null, Point? DroppedAt = null);
+public sealed record ContestBrief(BattleKind Kind, bool Attacking, int CaptureSeconds, ContestProgress Progress,
+    Point? Home = null, double HomeRadiusM = 0, bool Carrying = false);
 
 public sealed partial class Episode
 {
@@ -54,7 +58,7 @@ public sealed partial class Episode
     {
         get
         {
-            if (PositionTaken) return true;
+            if (PositionTaken || FlagStatus == FlagState.Delivered) return true;
             if (Scenario.Contest?.EliminateDefenders != true) return false;
             foreach (string id in sideGoals[Scenario.DefendedGoal.Side].Vehicles)
             {
@@ -65,36 +69,46 @@ public sealed partial class Episode
         }
     }
 
-    public ContestProgress? Contest => Scenario.Contest == null ? null : new(HeldUs);
+    public ContestProgress? Contest => Scenario.Contest == null ? null : new(HeldUs, FlagStatus, flag?.DroppedAt);
 
-    private GoalBrief BriefAt(GoalBrief goal)
+    private GoalBrief BriefAt(GoalBrief goal, ActorProfile? actor = null)
     {
         if (Scenario.Contest is not { } rules) return goal;
-        return goal with { Contest = new(rules.Kind, goal.EndsOnSuccess, rules.CaptureSeconds, Contest!) };
+        bool carrying = actor is { Role: ActorRole.Operator or ActorRole.Onboard } &&
+            flag?.Carrier == actor.Vehicle && FlagStatus == FlagState.Carried;
+        var home = flag == null ? null : Home;
+        return goal with { Contest = new(rules.Kind, goal.EndsOnSuccess, rules.CaptureSeconds,
+            Contest!, home?.Center, home?.RadiusM ?? 0, carrying) };
     }
 
-    private GoalBrief? ObjectiveAt(string actor) => objectives[actor] is { } goal ? BriefAt(goal) : null;
+    private GoalBrief? ObjectiveAt(string actor) => objectives[actor] is { } goal ? BriefAt(goal, Actor(actor)) : null;
 
     private bool Grounded(BattleUnit u) => u.Present && !u.Launch.Occupied && !u.Contact.Falling &&
         u.Flight is not ({ Airborne: true } or { Rolling: true }) && Contacts.OnGround(u, Terrain) &&
         Terrain.HasSupport(u.Pose.Position) && Terrain.SurfaceAt(u.Pose.Position) != SurfaceKind.Water;
 
-    private bool Occupied(GoalBrief goal)
+    private bool Eligible(BattleUnit u, GoalBrief goal) =>
+        Grounded(u) && u.Unavailable(goal.Function, u.Allocate()) == null;
+
+    // Declared candidate order breaks simultaneous ties on one side.
+    private string? Touching(GoalBrief goal, Point point)
     {
         foreach (string id in goal.Vehicles)
         {
             var u = Unit(id);
-            if (u.Pose.Position.DistanceTo(goal.Center) <= goal.RadiusM && Grounded(u) &&
-                u.Unavailable(goal.Function, u.Allocate()) == null) return true;
+            if (u.Pose.Position.DistanceTo(point) <= goal.RadiusM && Eligible(u, goal)) return id;
         }
-        return false;
+        return null;
     }
+
+    private bool Occupied(GoalBrief goal) => Touching(goal, goal.Center) != null;
 
     private bool Capturing() =>
         Occupied(sideGoals[Scenario.EndWhen!]) && !Occupied(sideGoals[Scenario.DefendedGoal.Side]);
 
     private void UpdateContest()
     {
+        if (flag != null) UpdateFlag();
         if (!Scenario.Contest!.TimedCapture) return;
         bool capturing = Capturing();
         if (capturing == heldSinceUs.HasValue) return;
@@ -107,6 +121,7 @@ public sealed partial class Episode
         bool won = AttackSucceeded;
         string reason = Scenario.Contest!.Kind switch
         {
+            BattleKind.Flag => won ? "Флаг доставлен на базу наступающей стороны" : "До конца боя флаг не доставлен",
             _ when PositionTaken => $"Позиция захвачена за {Scenario.Contest.CaptureSeconds} с непрерывного контроля",
             _ when won => "Все защищаемые платформы уничтожены",
             BattleKind.Elimination => "К концу боя уцелела хотя бы одна защищаемая платформа",
@@ -131,12 +146,14 @@ public sealed partial class Episode
     private long LimitContest(long elapsed)
     {
         if (Scenario.Contest!.Kind == BattleKind.Elimination) return elapsed;
+        if (flag?.Carrier is { } carrier)
+            return Math.Min(elapsed, ZoneChange(Unit(carrier).Path, Home.Center, Home.RadiusM));
         foreach (var goal in sideGoals.Values)
         foreach (string id in goal.Vehicles)
         {
             var u = Unit(id);
             if (!Grounded(u)) continue;
-            elapsed = Math.Min(elapsed, ZoneChange(u.Path, goal.Center, goal.RadiusM));
+            elapsed = Math.Min(elapsed, ZoneChange(u.Path, flag?.DroppedAt ?? goal.Center, goal.RadiusM));
         }
         return elapsed;
     }

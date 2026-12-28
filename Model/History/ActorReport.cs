@@ -77,7 +77,7 @@ public sealed partial class Episode
         // Never promote a dated report to the actual final cause.
         var verdict = PublicVerdict(profile.Side);
         if (ObjectiveAt(actor) is not { } goal) return new(actor, verdict, null, [], []);
-        if (goal.Contest?.Kind == BattleKind.Elimination) return new(actor, verdict, goal, [], []);
+        if (goal.Contest?.Kind is BattleKind.Elimination or BattleKind.Flag) return new(actor, verdict, goal, [], []);
         var known = KnowledgeOf(actor);
         var rows = goal.Vehicles.Select(vehicle =>
         {

@@ -11,6 +11,8 @@ public sealed partial class Episode
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        FlagToken? Flag = null,
         string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         long? HeldSinceUs = null,
@@ -54,7 +56,7 @@ public sealed partial class Episode
             random.Capture(), states, [.. PendingDeliveries()],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), actualResults, Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
-            Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
+            Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(), flag,
             ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs,
             Losses: Scenario.Budget == null ? null : [.. losses.Select(pair => new Loss(pair.Key, pair.Value))]);
     }
@@ -167,6 +169,7 @@ public sealed partial class Episode
         SetResults(saved.Results);
         transport.Restore(saved.Transport);
         ValidateWork();
+        RestoreFlag(saved.Flag);
         RestoreContest(saved.HeldSinceUs);
         if (EndedEarly && !actualResults.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
             Finished && !actualResults.SequenceEqual(Scenario.Goals.Select(Evaluate)))

@@ -70,6 +70,7 @@ public sealed partial class Episode : IDisposable
         mapBrief = new(Terrain.MapId, scenario.Environment.StartSecond, scenario.DurationUs);
         sideGoals = scenario.Goals.ToDictionary(g => g.Side, g => GoalBrief.Declare(scenario, g));
         objectives = scenario.Actors.ToDictionary(a => a.Actor, a => sideGoals[a.Side].For(a));
+        if (scenario.Contest?.Kind == BattleKind.Flag) flag = new();
         PlaceUnits();
 
         if (cutReturnUs < 0)
@@ -316,7 +317,7 @@ public sealed partial class Episode : IDisposable
     {
         AdvanceLinks(startQueued: true);
         if (NowUs == Scenario.DurationUs) Finish();
-        else EndOnGoal();
+        else if (Scenario.Contest == null) EndOnGoal();
     }
 
     private bool EndOnGoal()
@@ -413,7 +414,7 @@ public sealed partial class Episode : IDisposable
         var before = known.Latest(state.Vehicle).Sample;
         if (!known.ReceiveFiltered(state, NowUs)) return;
         controls.Observe(actor, state);
-        var change = Scenario.Contest?.Kind == BattleKind.Elimination ? null :
+        var change = Scenario.Contest?.Kind is BattleKind.Elimination or BattleKind.Flag ? null :
             GoalEvidence.Change(objectives[actor], before, state, NowUs);
         var result = state.LastResult;
         if (result != null && before?.LastResult?.CommandId == Message.Number(result.CommandId)) result = null;

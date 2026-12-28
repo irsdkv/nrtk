@@ -180,7 +180,11 @@ public sealed partial class Episode
             ResolveSupport();
             // Manual interventions also settle here. Capture must reflect a
             // changed supply or control path before the next save or decision.
-            if (Scenario.Contest != null) UpdateContest();
+            if (Scenario.Contest != null && (NowUs < Scenario.DurationUs || !Cycle.Opened))
+            {
+                UpdateContest();
+                EndOnGoal();
+            }
         }
         else
         {

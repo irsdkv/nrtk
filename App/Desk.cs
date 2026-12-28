@@ -477,7 +477,7 @@ public partial class Battle
             FunctionProfile.Kinds.Any(kind => ControlsFunction(view, Selected.Vehicle, kind));
         if (episode.Finished) Line("Нажмите «К итогам», чтобы разобрать бой.", Teal, true);
         else if (view == null)
-            Line("Вы видите весь бой. Выберите участника, чтобы узнать, что он видит, и изменить его вводные.", Muted);
+            Line("В «Деталях» можно сравнить состояние машины и снимок. Для указаний выберите участника.", Muted);
         else if (view.Brief.DirectiveRevision > 0)
         {
             var brief = view.Brief;
@@ -585,8 +585,67 @@ public partial class Battle
 
     private static string At(long time) => $"{time / 1e6:0.###} с";
 
+    private static string PayloadLine(bool installed, bool available, int charges, double? durability = null)
+    {
+        if (!installed) return "Нагрузка не установлена";
+        var state = PayloadState(true, available, charges, durability);
+        return $"Нагрузка   {state.Title}   ·   Заряды {charges}";
+    }
+
+    private void CompareSnapshot(VehicleRow row)
+    {
+        // Use the same recipient as Messages, even when another actor also sees this machine.
+        if (row.Operator is not { } actor)
+        {
+            Line("Нет связанного участника для сравнения.", Muted);
+            return;
+        }
+        var recipient = episode.View(actor);
+        Line($"{Organization.RoleName(recipient.Brief.Role)} «{actor}» · последний снимок", Teal, true);
+        var source = recipient.Feeds.FirstOrDefault(f => f.Source == row.Vehicle);
+        if (source == null)
+        {
+            Line("Машина не входит в источники участника.", Muted);
+            return;
+        }
+        if (!source.Telemetry) Line("Нет доступа к новым снимкам", Red);
+        var peer = recipient.Peers.FirstOrDefault(p => p.State.Vehicle == row.Vehicle);
+        bool own = recipient.Assignment!.Vehicle == row.Vehicle;
+        var sample = own ? recipient.Self : peer?.State;
+        var receipt = own ? recipient.SelfReceivedUs : peer?.ReceivedUs;
+        if (sample == null || receipt is not { } received)
+        {
+            Line("Полученных снимков нет", Muted);
+            return;
+        }
+        long age = episode.NowUs - sample.SampleUs;
+        bool old = age >= recipient.Assignment.MaxAgeUs;
+        Line($"Замер {At(sample.SampleUs)} · получен {At(received)}" + (old ? " · устарел" : ""), old ? Red : Ink);
+        Line($"Задержка доставки {At(received - sample.SampleUs)} · возраст замера {At(age)}", Muted);
+        if (PositionTime(sample) is { } time)
+        {
+            if (!sample.NavigationAvailable || time != sample.SampleUs)
+                Line($"Позиция не обновлена · координаты на {At(time)}", Red);
+            Line($"{PositionText(sample.Pose.Position)}{HeightText(sample.AltitudeM)} ±{PositionError(sample.ErrorM)} м");
+        }
+        else Line("Позиция неизвестна", Muted);
+        string energy = sample.HasBattery ? $"{sample.EnergyUj / 3.6e9:0.00} Вт·ч" : "Без батареи";
+        Line($"{energy} · {PayloadLine(sample.HasPayload, sample.Payload, sample.Charges)}");
+        Line(sample.Guidance is { } point ? $"Маршрут · {PositionText(point)}" : "Маршрут в снимке не указан");
+    }
+
     private void Card(VehicleRow row)
     {
+        if (row.World is { } actual)
+        {
+            if (view != null || episode.PlayerSide != null) return;
+            Line($"В бою · {row.Vehicle} · сейчас {At(episode.NowUs)}", Teal, true);
+            Line(PositionText(actual.Pose.Position) + HeightText(actual.Z), Ink, true);
+            Line($"{row.Energy} · {PayloadLine(actual.HasPayload, actual.Payload, actual.Charges, actual.Durability)}");
+            Line(actual.Guidance is { } route ? $"Принятый маршрут · {PositionText(route)}" : "Активного маршрута нет");
+            CompareSnapshot(row);
+            Line($"Связь и оборудование · {row.Vehicle}", Teal, true);
+        }
         var link = Channel(row);
         bool old = row.Sample != null && Stale(row.Sample.SampleUs);
         Line(link.Text, link.Interrupted || old || !row.Access ? Red : !row.Known ? Muted : Teal, true);
@@ -598,7 +657,6 @@ public partial class Battle
         Line(row.Task);
         if (row.World is { } world)
         {
-            Line(PositionText(world.Pose.Position) + HeightText(world.Z), Ink, true);
             if (world.Flight == null)
                 Line(episode.Scenario.GridPowerAvailable ? "Электросеть доступна" : "Электросеть недоступна", Muted);
         }
@@ -616,23 +674,18 @@ public partial class Battle
             Line("Приём команды не подтверждает движение. Сравнивайте расстояния до одной и той же точки.", Muted);
             if (row.Sample is { ErrorM: > 0 }) Line("Даже у стоящей машины координаты могут меняться в пределах погрешности.", Muted);
         }
-        if (row.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
+        if (row.Sample?.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
         if ((row.World?.Flight ?? row.Sample?.Flight) is { } flight) Line(FlightLine(flight), Muted);
         if (row.Known)
         {
-            int charges = row.World?.Charges ?? row.Sample!.Charges;
-            bool installed = row.HasPayload == true;
-            var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
-            string payload = installed ? $"Нагрузка   {state.Title}   ·   Заряды {charges}" : "Нагрузка не установлена";
             if (row.Sample is { } snapshot)
             {
                 Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5} Вт·ч"
                     : "По снимку   ·   без батареи", Ink, true);
-                Line(payload, Ink, true);
+                Line(PayloadLine(snapshot.HasPayload, snapshot.Payload, snapshot.Charges), Ink, true);
             }
-            else Line($"{row.Energy}    ·    {payload}", Ink, true);
             Line(Functions(row));
-            if (row.World is { HasPayload: true } actual) Line($"Прочность нагрузки   {actual.Durability:0.0}", Muted);
+            if (row.World is { HasPayload: true } armed) Line($"Прочность нагрузки   {armed.Durability:0.0}", Muted);
             if (row.Sample?.LastResult is { } result)
                 Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
             if (row.Sample != null)

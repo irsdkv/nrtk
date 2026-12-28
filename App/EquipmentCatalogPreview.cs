@@ -16,24 +16,40 @@ internal partial class EquipmentCatalog
         return b.Design.Owner(FunctionKind.Radio) != null ? "Связь" : "Стационарная сборка";
     }
 
-    private void Preview(EquipmentFamily family, Build build, bool comparing, long? price)
+    private void Preview(EquipmentFamily family, Build build, bool comparing, long? price, int offset = 0)
     {
         Clear(details);
         bool field = family.Source == Field, draft = family.Source == Draft;
         var basis = build.Origin;
         string title = field ? basis!.Original : build.Id;
-        Line(details, Library(family.Source).ToUpperInvariant(), 20, 13, 296, 26, 13, Muted, true);
-        var heading = Line(details, title, 20, 39, 296, 40, title.Length > 18 ? 21 : 27, Ink);
+        Line(details, Library(family.Source).ToUpperInvariant(), 20, 13, field ? 128 : 296, 26, 13, Muted, true);
+        int size = title.Length > 18 ? 21 : 27;
+        if (field && Display.GetStringSize(title, fontSize: size).X > 296) size = 17;
+        var heading = Line(details, title, 20, 35, 296, 44, size, Ink);
+        if (field) heading.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         heading.AddThemeFontOverride("font", Display);
         heading.TooltipText = title;
         heading.MouseFilter = MouseFilterEnum.Pass;
+        var stats = field ? new Specs(build) : null;
         bool choose = family.Variants.Length > 1 && !comparing;
-        Place(details, MachinePortrait.Create(build), 20, 80, 296, choose ? 110 : 140);
+        int top = field ? 180 : 226;
+        if (choose) top -= 20;
+        Place(details, MachinePortrait.Create(build), 20, 80, 296, top - 86);
         if (choose)
+        {
             Place(details, ActionButton($"Сравнить варианты  ·  {family.Variants.Length}   ›", () => Compare(family, build), White, Teal),
-                20, 195, 296, 34).Name = "CompareVariants";
+                20, top, 296, 32).Name = "CompareVariants";
+            top += 36;
+        }
+        if (stats != null)
+        {
+            Line(details, $"Штатная цена · {price} кр.", 148, 13, 168, 26, 13, Teal, true)
+                .HorizontalAlignment = HorizontalAlignment.Right;
+            Line(details, $"{build.Id} · в. {build.Version}", 20, top, 296, 22, 15, Ink, true);
+            Line(details, basis!.Variant ?? basis.Role, 20, top + 22, 296, 22, 15, Teal, true);
+            top = Summary(stats, top + 44);
+        }
 
-        int top = choose ? 236 : 226;
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : target?.Rejection(build);
         bool second = target != null || prepare != null || draft;
         int bottom = second ? 470 : 522;
@@ -46,7 +62,7 @@ internal partial class EquipmentCatalog
         }
         var scroll = Place(details, new ScrollContainer
         {
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         }, 20, top, 309, end - top);
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
@@ -59,37 +75,41 @@ internal partial class EquipmentCatalog
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
-        void StandardPrice()
+        if (stats != null)
         {
-            if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
-            else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
-        }
-
-        if (field)
-        {
-            var preset = FieldCatalog.Find(basis!.BuildId, basis.Version)!;
-            Note($"{build.Id} · в. {build.Version}", true);
-            Note($"{basis.Country} · {EquipmentIndex.FrameName(preset.Frame)}");
-            Note(basis.Variant == null ? basis.Role : $"{basis.Variant} · {basis.Role}", true, Teal);
-            StandardPrice();
-            Note(basis.Basis);
+            var p = stats.Preset;
+            if (stats.Trailer != null)
+                Note($"Прицеп идёт отдельно и увеличивает сопротивление. Лимит {p.CapacityKg:g} кг относится к платформе. У прицепа нет отдельной грузоподъёмности.", true);
+            else if (p.CapacityKg > 0)
+                Note($"Машина с оборудованием {p.MassKg:g} кг · груз на борту {Math.Max(0, build.Design.MassKg(build.Design.Root.Id) - p.MassKg):0.###} кг.");
+            if (p.Variant != null) Note(p.Role, true);
+            if (stats.Observation is { } range)
+                Note((p.Domain == FieldDomain.Device ? "Каналы · " : $"Обзор до {range} м · ") + string.Join(", ", p.Channels.Select(Channel)));
+            if (p.SingleUse) Note("Одноразовый носитель");
+            else if (p.Kit == KitKind.Drop) Note($"Предметов для сброса · {p.Charges}");
+            else if (p.Charges > 0) Note($"Зарядов · {p.Charges}");
+            if (p.Domain != FieldDomain.Device && stats.Suppression is { } suppression) Note($"Подавление до {suppression} м");
             RuleLine();
-            Note("Игровые характеристики", true);
-            Note($"Без груза {preset.MassKg:0.##} кг · запас {preset.Minutes} мин");
-            Note($"Груз до {preset.CapacityKg:g} кг" +
-                (preset.SpeedMps > 0 ? $" · до {preset.SpeedMps:g} м/с" : " · без хода"));
-            if (preset.Channels.Length > 0)
-                Note($"Обзор до {preset.RangeM} м · " + string.Join(", ", preset.Channels.Select(Channel)));
-            if (preset.Charges > 0) Note($"Зарядов · {preset.Charges}");
-            if (build.Design.Parts.FirstOrDefault(p => p.Profile.Suppression != null) is { } suppressor)
-                Note($"Подавление до {suppressor.Profile.Suppression!.RadiusM:g} м");
-            Note("Значения заданы для игры. Нагрузка и работа оборудования меняют расход энергии.", false, Muted);
+            Note("Основа игрового варианта", true);
+            Note(p.Basis);
+            if (stats.Speed != null)
+            {
+                string mode = build.Flight?.Wing != null ? " на крыле" : "";
+                string load = p.CapacityKg > 0 ? "штатной и полной загрузки" : "штатной сборки";
+                Note($"Предел скорости{mode} указан для {load}. На движение влияют условия и доступная мощность.", false, Muted);
+            }
+            string duty = build.Flight != null ? "в экономичном режиме" :
+                stats.Speed == null ? "на месте" : "на ровном участке";
+            Note($"Штатный ресурс · {p.Minutes} мин {duty}. Нагрузка и работа оборудования меняют расход энергии.", false, Muted);
+            if (p.CapacityKg > 0)
+                Note("Оборудование и груз уже учтены. Для модуля нужно подходящее крепление. Для снабжения проверьте маршрут и условия передачи. Аппарат на борту и запасы в пути тоже занимают часть лимита.", false, Muted);
         }
         else
         {
             var design = build.Design;
             Note((draft ? "Черновик" : $"Версия {build.Version}") + $" · {Purpose(build)}", true);
-            StandardPrice();
+            if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
+            else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
             Note($"На борту {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
             RuleLine();
@@ -114,6 +134,7 @@ internal partial class EquipmentCatalog
         if (!draft)
             Note("В цену входят все узлы сборки, в том числе стоящие рядом, и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
+        if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
         Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, draft)),
             20, bottom, 296, 41).Name = "EditBuild";
         if (rejection != null)

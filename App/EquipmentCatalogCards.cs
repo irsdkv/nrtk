@@ -89,43 +89,88 @@ internal partial class EquipmentCatalog
                 + (multiple ? "\nСравнить варианты" : "");
             if (selected != null) Preview(family, build, false, exact);
         }
-        Pager(page, pages.Length, next => { page = next; Cards(pages[next][0].Variants[0]); });
+        int home = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, selection))));
+        void Show(int next) { page = next; Cards(selection); }
+        if (page != home) Away(selection, home, () => Show(home));
+        Pager(page, pages.Length, Show);
     }
 
-    private void Compare(EquipmentFamily family, Build selection)
+    private void Away(Build selected, int number, Action back)
+    {
+        Clear(details);
+        Line(details, "ВЫБРАНО НА ДРУГОЙ СТРАНИЦЕ", 20, 18, 296, 24, 13, Muted, true);
+        Place(details, MachinePortrait.Create(selected), 20, 55, 296, 160);
+        string version = source == Draft ? "Черновик" : $"в. {selected.Version}";
+        string name = source == Field ? $"{selected.Origin!.Original} · {selected.Origin.Variant ?? selected.Origin.Name}\n" : "";
+        var caption = Text($"{name}{selected.Id} · {version}", 17, Ink, true);
+        caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        caption.ClipText = true;
+        caption.TooltipText = caption.Text;
+        caption.MouseFilter = MouseFilterEnum.Pass;
+        Place(details, caption, 20, 221, 296, 124);
+        var hint = Text("Вернитесь к выбору или нажмите на другую карточку.", 16, Muted);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        Place(details, hint, 20, 365, 296, 75);
+        string shortName = source == Field ? selected.Origin!.Variant ?? selected.Origin.Original : selected.Id;
+        string label = $"К «{shortName}» · стр. {number + 1}";
+        if (Bold.GetStringSize(label, fontSize: 15).X > 280) label = $"К выбору на странице {number + 1}";
+        Place(details, ActionButton(label, back), 20, 466, 296, 42).Name = "ReturnToSelection";
+    }
+
+    private void Compare(EquipmentFamily family, Build selection, int? pageNumber = null, int offset = 0)
     {
         Clear(grid);
         var variants = family.Variants;
-        int number = Array.FindIndex(variants, b => ReferenceEquals(b, selection)) / PageSize;
+        int home = Array.FindIndex(variants, b => ReferenceEquals(b, selection)) / PageSize;
+        int number = pageNumber ?? home;
+        int Scroll() => details.GetNodeOrNull<ScrollContainer>("Narrative")?.ScrollVertical ?? offset;
+        void Show(int next) => Compare(family, selection, next, Scroll());
+
         Place(grid, ActionButton("←  К образцам", () => Cards(selection), Paper, Teal), 0, 0, 136, 32)
             .Name = "BackToFamilies";
-        Line(grid, $"Варианты · {selection.Origin!.Original}", 148, 0, 382, 32, 17, Ink, true);
-        Line(grid, "Оснащение и роль", 12, 38, 212, 24, 13, Muted, true);
-        Line(grid, "Без груза", 257, 38, 80, 24, 13, Muted, true);
-        Line(grid, "Скорость", 345, 38, 88, 24, 13, Muted, true);
-        Line(grid, "Ресурс", 447, 38, 83, 24, 13, Muted, true);
+        string original = selection.Origin!.Original;
+        string caption = $"Варианты · {original}";
+        if (Bold.GetStringSize(caption, fontSize: 17).X > 382) caption = original;
+        var title = Line(grid, caption, 148, 0, 382, 32, 17, Ink, true);
+        title.MouseFilter = MouseFilterEnum.Pass;
+        title.TooltipText = title.Text;
+        bool device = family.Domain == FieldDomain.Device;
+        Line(grid, "Вариант и роль", 10, 35, 206, 40, 14, Muted, true);
+        void Column(string text, int x, int width) =>
+            Line(grid, text, x, 33, width, 42, 13, Muted, true).HorizontalAlignment = HorizontalAlignment.Center;
+        Column(device ? "Масса, кг" : "Масса, кг\nс грузом", 220, 76);
+        Column(device ? "Обзор, м" : "Груз, кг\nсвободно из", 297, 107);
+        Column(device ? "Подавление, м" : "Скорость, м/с\nсейчас → 100%", 405, 122);
+
         int row = 0;
-        long? selectedPrice = null;
         foreach (var variant in variants.Skip(number * PageSize).Take(PageSize))
         {
             var origin = variant.Origin!;
-            var preset = FieldCatalog.Find(origin.BuildId, origin.Version)!;
+            var stats = new Specs(variant);
             bool active = ReferenceEquals(variant, selection);
             long price = Prices.Quote(variant).Total;
-            if (active) selectedPrice = price;
             var color = active ? White : Ink;
-            var button = ActionButton("", () => Compare(family, variant), active ? Deep : White, color);
+            var button = ActionButton("", () => Compare(family, variant, number, Scroll()), active ? Deep : White, color);
             button.Name = $"Variant{row}";
             button.TooltipText = $"{origin.Caption}\n{origin.Role} · {variant.Id} · в. {variant.Version}";
-            Place(grid, button, 0, 68 + row++ * 77, 532, 71);
-            Line(button, (active ? "✓  " : "") + (origin.Variant ?? origin.Name), 12, 6, 236, 26, 16, color, true);
-            Line(button, origin.Role, 12, 33, 236, 25, 14, active ? White : Muted);
-            Line(button, $"{preset.MassKg:0.##} кг", 257, 6, 87, 26, 15, color);
-            Line(button, preset.SpeedMps > 0 ? $"{preset.SpeedMps:g} м/с" : "—", 345, 6, 96, 26, 15, color);
-            Line(button, $"{preset.Minutes} мин", 447, 6, 82, 26, 15, color);
-            Line(button, $"Со штатным запасом · {price} кр.", 257, 33, 266, 25, 14, active ? White : Teal, true);
+            Place(grid, button, 0, 78 + row++ * 76, 532, 70);
+            string name = (active ? "✓  " : "") + (origin.Variant ?? origin.Name);
+            bool longer = Bold.GetStringSize(name, fontSize: 16).X > 206;
+            var label = Line(button, name, 10, 2, 206, longer ? 40 : 26, longer ? 14 : 16, color, true);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            var role = Line(button, origin.Role, 10, longer ? 42 : 27, 206, longer ? 26 : 41, 14, active ? White : Muted);
+            role.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            void Value(string text, int x, int width) =>
+                Line(button, text, x, 5, width, 26, 15, color, true).HorizontalAlignment = HorizontalAlignment.Center;
+            Value(stats.Mass, 220, 76);
+            Value(device ? stats.Observation ?? "—" : stats.Preset.CapacityKg == 0 ? "—" : stats.Free, 297, 107);
+            Value((device ? stats.Suppression : stats.Speed) ?? "—", 405, 122);
+            string extra = stats.Trailer is { } kg ? $"Прицеп {kg} кг · " : "";
+            Line(button, $"{extra}{stats.Preset.Minutes} мин · {price} кр.", 222, 35, 298, 26, 15, active ? White : Teal)
+                .HorizontalAlignment = HorizontalAlignment.Right;
+            if (active) Preview(family, selection, true, price, offset);
         }
-        Pager(number, (variants.Length + PageSize - 1) / PageSize, n => Compare(family, variants[n * PageSize]));
-        Preview(family, selection, true, selectedPrice);
+        if (number != home) Away(selection, home, () => Show(home));
+        Pager(number, (variants.Length + PageSize - 1) / PageSize, Show);
     }
 }

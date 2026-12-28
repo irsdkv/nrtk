@@ -121,6 +121,16 @@ public partial class Workshop
         return map;
     }
 
+    private string RosterVersion(Build build)
+    {
+        // Published copies can retain their origin, and bundled examples can move on a name collision.
+        string id = build.Origin is { } origin && build.Id == origin.BuildId &&
+            supplied.Builds.Any(b => ReferenceEquals(b, build)) &&
+            !supplied.Builds.Concat(versions.Builds).Any(b => b.Id.Equals(origin.Name, StringComparison.OrdinalIgnoreCase))
+                ? origin.Name : build.Id;
+        return $"в. {build.Version} · {id}";
+    }
+
     private void Roster(Placement? current, bool focusMachine)
     {
         A.Place(planOverview, new ColorRect { Color = A.Pale }, 804, 152, 334, 524);
@@ -202,16 +212,17 @@ public partial class Workshop
             var (control, hint) = InitialDuties(v);
             var build = PinnedBuild(v);
             string price = build == null ? "" : PreviewCost(() => $"{Prices.Quote(build, v).Total} кр.");
-            string version = $"в. {v.Version} · {v.BuildId}";
-            if (build == null) version = "Не найдена · " + version;
-            else if (build.Design.Owner(FunctionKind.Drive) == null) version += " · Без привода";
-            if (ModelName(build) is { } model) version += $"  /  {model}";
+            string full = $"в. {v.Version} · {v.BuildId}";
+            if (build == null) full = "Не найдена · " + full;
+            string version = build == null ? full : RosterVersion(build);
+            string detail = build != null && build.Design.Owner(FunctionKind.Drive) == null ? " · Без привода" : "";
+            if (ModelName(build) is { } model) detail += $"  /  {model}";
             string title = $"{(current == v ? "✓ " : "")}{v.Vehicle}";
-            string description = $"{Side} · {title}  {price}\n{version}\n{control}" + (hint == null ? "" : "\n" + hint);
+            string description = $"{Side} · {title}  {price}\n{full}{detail}\n{control}" + (hint == null ? "" : "\n" + hint);
             var button = RowButton($"Machine{n++}", description, () => ChooseVehicle(v), current == v);
             if (build != null) A.Place(button, MachinePortrait.Create(build), 6, 6, 49, 53);
             RowLabel(button, title, 58, 1, 82, true);
-            RowLabel(button, version, 58, 22);
+            RowLabel(button, version + detail, 58, 22);
             RowLabel(button, control, 58, 42);
             RowLabel(button, price, -82, 1, heading: true);
         }
@@ -223,14 +234,15 @@ public partial class Workshop
     private void SelectedMachine(Placement current)
     {
         var build = PinnedBuild(current);
-        var title = CaptionAt($"{Side} · {current.Vehicle}", 816, 382, 179, 34, 20);
+        var start = current.Start.Position;
+        string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :
+            $"{(InReserve(current) ? "Резерв" : "Старт")} X {start.X} · Y {start.Y} м";
+        int width = Math.Min(166, (int)A.Body.GetStringSize(at, fontSize: 14).X + 2);
+        var title = CaptionAt($"{Side} · {current.Vehicle}", 816, 382, 306 - width, 34, 20);
         title.AddThemeFontOverride("font", A.Display);
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         title.Name = "SelectedVehicle";
-        var start = current.Start.Position;
-        string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :
-            $"{(InReserve(current) ? "Резерв" : "Старт")} ({start.X}, {start.Y}) м";
-        var location = CaptionAt(at, 995, 382, 131, 34, 14);
+        var location = CaptionAt(at, 1126 - width, 382, width, 34, 14);
         location.HorizontalAlignment = HorizontalAlignment.Right;
         location.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         location.AddThemeColorOverride("font_color", A.Muted);
@@ -240,7 +252,8 @@ public partial class Workshop
         {
             var check = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
             A.Place(planOverview, MachinePortrait.Create(build), 816, 417, 108, 83);
-            var version = CaptionAt($"в. {build.Version} · {build.Id}", 930, 417, 196, 23, 15, true);
+            var version = CaptionAt(RosterVersion(build), 930, 417, 196, 23, 15, true);
+            version.TooltipText = Caption(build);
             version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             if (ModelName(build) is { } model)
             {

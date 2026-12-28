@@ -151,17 +151,22 @@ public partial class Workshop
         string Version(Build b) => ModelName(b) is { } model ? $"{Caption(b)}   /   {model}" : Caption(b);
         string Previous(Placement v) => PinnedBuild(v) is { } b ? Version(b) : $"Не найдена · {v.BuildId} · в. {v.Version}";
 
+        bool staged = request?.Stage != null;
         var dialog = new ConfirmationDialog
         {
-            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить"
+            Title = staged ? "Выбрать сборку для размещения?" : "Назначить сборку?",
+            CancelButtonText = "Отмена", OkButtonText = "Назначить"
         };
         var accept = dialog.GetOkButton();
         var content = new VBoxContainer();
-        content.AddThemeConstantOverride("separation", 12);
-        var preview = A.DialogText(740, 380);
+        content.AddThemeConstantOverride("separation", 8);
+        var comparison = new Control { CustomMinimumSize = new(832, 246) };
+        var preview = A.DialogText(832, request == null ? 144 : 164);
+        preview.Name = "AssignmentDetails";
+        preview.FocusMode = FocusModeEnum.All;
         if (request == null)
         {
-            var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(740, 98), FixedColumnWidth = 696 };
+            var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(832, 82), FixedColumnWidth = 792 };
             list.AddThemeFontOverride("font", A.Body);
             list.AddThemeFontSizeOverride("font_size", 16);
             list.AddThemeConstantOverride("v_separation", 10);
@@ -179,62 +184,126 @@ public partial class Workshop
             };
             content.AddChild(list);
         }
+        content.AddChild(comparison);
         content.AddChild(preview);
+        var effect = new ColorRect { Color = A.Warm, CustomMinimumSize = new(832, 52) };
+        string consequence = staged
+            ? "Сборка появится в форме размещения. Нажмите «Применить», чтобы добавить машину в сценарий."
+            : "Без подтверждения другой черновик не заменим. Сохранённые сценарии и бой не изменятся.\n" +
+                (request == null ? "Сначала открыть черновик — «Отмена» → «Подготовка» → «Вернуть черновик»."
+                    : "Вернуть прежнюю сборку можно кнопкой «Отменить правку».");
+        var note = A.Text(consequence, 15, A.Ink);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        A.Place(effect, note, 12, 0, 808, 52);
+        content.AddChild(effect);
         Preview(initial);
 
         void Preview(PlacementAssessment? check)
         {
             bool same = current != null && ReferenceEquals(check?.Result, plan);
             accept.Disabled = check == null || check.Rejection != null || same;
-            dialog.OkButtonText = check?.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить";
+            string? notice = current != null && !accept.Disabled ? PayloadNotice(current, build) : null;
+            dialog.OkButtonText = staged ? "Выбрать для формы" :
+                notice != null || check?.Warnings.Length > 0 ? "Всё равно назначить" : "Назначить сборку";
+
             preview.Clear();
-            preview.AddText($"Сценарий · {planName.Text}     /     Ваша роль · {plan.PlayerSide ?? "Исследователь"}\n");
-            if (current != null)
+            Empty(comparison);
+            var details = new List<string>();
+            Label Line(Control parent, string text, int x, int y, int w, int h, int size, Color ink, bool bold = false)
             {
-                preview.AddText($"Машина · {current.Side} · {current.Vehicle}     /     На старте · {InitialDuties(current).Summary}\n");
-                preview.AddText($"Сейчас · {Previous(current)}\n");
+                var label = A.Text(text, size, ink, bold);
+                label.ClipText = true;
+                label.MaxLinesVisible = 1;
+                label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                label.MouseFilter = MouseFilterEnum.Pass;
+                label.TooltipText = text;
+                if ((bold ? A.Bold : A.Body).GetStringSize(text, fontSize: size).X > w) details.Add(text);
+                return A.Place(parent, label, x, y, w, h);
             }
-            else if (request != null) preview.AddText($"Новая машина · {request.Caption}\n");
-            preview.PushFont(A.Bold);
-            preview.PushColor(A.Teal);
-            preview.AddText($"Новая сборка · {Version(build)}\n");
-            preview.Pop();
-            preview.Pop();
+
+            string slot = current != null ? $"Машина · {current.Side} · {current.Vehicle}" :
+                staged ? $"Новая машина · {request!.Caption}" : "Выберите машину в списке";
+            Line(comparison, slot, 0, 0, 287, 26, 18, A.Ink, true).Name = "AssignmentSlot";
+            Line(comparison, planName.Text, 300, 0, 294, 26, 16, A.Muted);
+            Line(comparison, $"Ваша роль · {plan.PlayerSide ?? "Исследователь"}", 600, 0, 232, 26, 15, A.Teal, true)
+                .HorizontalAlignment = HorizontalAlignment.Right;
+
+            AssignmentEstimate? prices = null;
+            if (check?.Result is { } next)
+            {
+                string total = PreviewCost(() =>
+                {
+                    prices = AssignmentPrices(current, build, next);
+                    var (team, oldPrice, newPrice, _, _) = prices;
+                    return $"Смета стороны «{team}»     {oldPrice.Total} → {PlanTotal(newPrice)}   ({newPrice.Delta(oldPrice):+0;-0;0} кр.)";
+                });
+                Line(comparison, total, 0, 211, 832, 34, 18, prices?.After.Affordable == true ? A.Deep : A.Rust, true)
+                    .Name = "AssignmentTotal";
+            }
+
+            void Card(bool selected, Build? machine, long? amount, PlacementAssessment? assessment)
+            {
+                var card = A.Place(comparison, new ColorRect { Color = selected ? A.Sage : A.White },
+                    selected ? 422 : 0, 34, 410, 172);
+                card.Name = selected ? "AssignmentAfter" : "AssignmentBefore";
+                string heading = !selected ? "СЕЙЧАС" : staged ? "ДЛЯ ФОРМЫ" : accept.Disabled ? "ВЫБРАНО" : "ПОСЛЕ НАЗНАЧЕНИЯ";
+                Line(card, heading, 14, 5, 190, 26, 14, selected ? A.Teal : A.Muted, true);
+                if (machine == null)
+                {
+                    string empty = current != null ? Previous(current) : staged ? "Новый экземпляр" : "Машина не выбрана";
+                    Line(card, empty, 14, 50, 382, 46, 16, A.Muted);
+                    return;
+                }
+                Line(card, amount == null ? "Цена неизвестна" : $"{amount} кр.", 210, 5, 186, 26, 17, A.Ink, true)
+                    .HorizontalAlignment = HorizontalAlignment.Right;
+                A.Place(card, MachinePortrait.Create(machine), 12, 31, 100, 78);
+                var name = Line(card, RosterVersion(machine), 120, 33, 276, 29, 18, A.Ink, true);
+                name.TooltipText = Version(machine);
+                if (ModelName(machine) is { } origin)
+                {
+                    var model = Line(card, origin, 120, 63, 276, 41, 14, A.Muted);
+                    model.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    model.MaxLinesVisible = 2;
+                }
+                A.Place(card, new ColorRect { Color = A.Rule }, 14, 110, 382, 1);
+                var (speed, range, charges) = EquipmentCatalog.Nominal(machine);
+                string drive = speed == null ? "ход —" : $"до {speed:0.##} м/с";
+                string view = range == null ? "обзор —" : $"обзор до {range:0.##} м";
+                string stock = charges == null ? "заряды —" : $"зарядов {charges}";
+                Line(card, $"По штату · {drive} · {view} · {stock}", 14, 115, 382, 24, 14, A.Muted);
+                Line(card, "Старт · " + (assessment?.Startup ?? "нет оценки функций"), 14, 140, 382, 24, 14, A.Ink, true);
+            }
+            var previous = current == null ? null : PinnedBuild(current);
+            var before = previous == null ? null : same ? check : PlacementAssessment.Inspect(plan, current!, previous, ReadyBuilds);
+            Card(false, previous, prices?.Current, before);
+            Card(true, build, prices?.Selected, check);
+
             if (check == null)
-            {
-                preview.AddText(plan.Vehicles.Length > 0 ? "\nВыберите в списке машину, у которой нужно заменить сборку." :
-                    "\nВ подготовке нет машин. Сначала добавьте машину в разделе «Подготовка».");
-                return;
-            }
-            string text = "";
-            if (check.Rejection != null) text += check.Rejection;
-            else if (same) text += "Эта версия уже назначена.";
+                preview.AddText(plan.Vehicles.Length == 0 ? "В подготовке нет машин. Сначала добавьте машину в разделе «Подготовка»." :
+                    "Выберите в списке машину, у которой нужно заменить сборку.");
+            else if (check.Rejection != null) preview.AddText(check.Rejection);
+            else if (same) preview.AddText("Эта версия уже назначена.");
             else
             {
-                if (current == null)
-                    text += "Состояние до размещения неизвестно. Сборка появится в форме. Чтобы добавить экземпляр, примените изменения.";
-                else text += "Сборка сменится только у этой машины. Назначения, указания и цели сохранятся.";
-                if (current != null || plan.Budget != null) text += "\nСмета стороны " + AssignmentCost(current, build, check.Result!);
-                if (request == null)
-                    text += "\n\nДля замены другого черновика потребуется подтверждение. Чтобы сначала открыть его, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";
-                var notice = current == null ? null : PayloadNotice(current, build);
-                if (notice != null)
+                if (current != null)
                 {
-                    text += "\n" + notice;
-                    dialog.OkButtonText = "Всё равно назначить";
+                    preview.PushFont(A.Bold);
+                    preview.AddText($"Назначения в начале боя · {InitialDuties(current).Summary}\n");
+                    preview.Pop();
+                    if (notice != null) preview.AddText(notice + "\n");
+                    if (before?.GoalHint != null && before.GoalHint != check.GoalHint)
+                        preview.AddText($"Сейчас · {before.GoalHint}\nПосле назначения · ");
+                    if (check.GoalHint != null) preview.AddText(check.GoalHint + "\n");
+                    preview.AddText("Изменится только сборка этой машины. Назначения, указания и цели сохранятся.\n");
+                    preview.AddText(LocalPreview);
                 }
-                if (check.GoalHint != null)
-                {
-                    text += (notice == null ? "\n\n" : "\n") + check.GoalHint;
-                    if (check.Startup != null) text += "\n" + check.Startup;
-                    text += "\n" + LocalPreview;
-                }
-                if (notice != null) text += "\n\n" + PayloadHelp;
-                if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
-                if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
-                text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";
+                else preview.AddText("До размещения состояние машины неизвестно. В смете учтён штатный запас.");
+                if (notice != null) preview.AddText("\n" + PayloadHelp);
+                if (check.Warnings.Length > 0) preview.AddText("\n• " + string.Join("\n• ", check.Warnings));
+                if (HasWorkshopChanges) preview.AddText("\nПравки рабочей копии в конструкторе не входят в эту версию.");
+                preview.AddText("\nРазмещение, связь и снабжение проверяются при открытии боя.");
             }
-            preview.AddText(text);
+            foreach (string detail in details) preview.AddText("\n" + detail);
             preview.ScrollToLine(0);
         }
 

@@ -40,12 +40,6 @@ public partial class Workshop
         return new(team, before, after, previous, selected.Total);
     }
 
-    private string AssignmentCost(Placement? current, Build build, Scenario next) => PreviewCost(() =>
-    {
-        var (team, before, after, _, _) = AssignmentPrices(current, build, next);
-        return $"«{team}» · {before.Total} кр. → {PlanTotal(after)} ({after.Delta(before):+0;-0;0} кр.)";
-    });
-
     private void PlanCostButton(Budget budget)
     {
         bool? affordable = null;

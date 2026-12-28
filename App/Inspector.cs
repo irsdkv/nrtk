@@ -521,18 +521,31 @@ public partial class Battle
     private void Text(float x, float y, string value, int size, Color color, bool strong = false) =>
         DrawString(strong ? bold : AtlasUi.Body, new(x, y), value, fontSize: size, modulate: color);
 
+    private long BattleDurationUs => view?.Map?.DurationUs ?? episode.Scenario.DurationUs;
+    private bool ShowElapsedClock => BattleDurationUs >= 1_000_000_000;
+    private string ElapsedClock =>
+        $"{episode.NowUs / 3_600_000_000:00}:{episode.NowUs / 60_000_000 % 60:00}:{episode.NowUs / 1_000_000 % 60:00}";
+
     public override void _Draw()
     {
         if (!HasSession || relief == null || sheet != null || home?.Visible == true || workshop?.Visible == true || diagnostics != null) return;
         DrawRect(new Rect2(0, 0, 1160, 760), AtlasUi.Paper);
         string status = episode.Finished ? "Бой завершён" : NeedsProgram || episode.Cycle.TechnicalPause ? "Тех. пауза" :
             episode.Paused ? "Бой на паузе" : episode.Cycle.Waiting ? "Ждём решения" : "Идёт бой";
-        DrawString(AtlasUi.Display, new(20, 111), status, fontSize: 24, modulate: Ink);
-        long budget = view?.Map?.DurationUs ?? episode.Scenario.DurationUs;
-        string clock = budget < 1_000_000_000
-            ? $"{episode.NowUs / 1e6:0.0} / {budget / 1e6:0.###} с"
-            : $"{episode.NowUs / 1_000_000 / 3600:00}:{episode.NowUs / 60_000_000 % 60:00}:{episode.NowUs / 1_000_000 % 60:00}";
-        DrawString(AtlasUi.Body, new(176, 109), clock, HorizontalAlignment.Right, 129, 15, Ink);
+        DrawString(AtlasUi.Display, new(20, 111), status, fontSize: episode.Cycle.Waiting ? 22 : 24, modulate: Ink);
+        long budget = BattleDurationUs;
+        if (ShowElapsedClock)
+        {
+            bool precise = episode.Paused || episode.Finished;
+            DrawString(AtlasUi.Body, new(176, precise ? 96 : 109), $"Прошло {ElapsedClock}", HorizontalAlignment.Right, 129, 14, Ink);
+            if (precise)
+                DrawString(AtlasUi.Body, new(176, 116), Seconds(episode.NowUs), HorizontalAlignment.Right, 129, 14, Muted);
+        }
+        else
+        {
+            string clock = $"{episode.NowUs / 1e6:0.0} / {budget / 1e6:0.###} с";
+            DrawString(AtlasUi.Body, new(176, 109), clock, HorizontalAlignment.Right, 129, 15, Ink);
+        }
         DrawRect(new Rect2(20, 123, 285, 3), AtlasUi.Pale);
         DrawRect(new Rect2(20, 123, 285f * episode.NowUs / budget, 3), AtlasUi.Gold);
 

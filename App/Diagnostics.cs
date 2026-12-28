@@ -53,8 +53,9 @@ public partial class Battle
         var pale = new Color("e5ece6");
         Place(new ColorRect { Color = pale }, 0, 76, 1160, 84);
         LabelAt($"На борту   {design.MassKg(design.Root.Id):0.##} кг", 24, 105, 226, 17, Ink, true);
-        LabelAt(design.Owner(FunctionKind.Payload) == null ? "Нет нагрузки"
-            : $"Заряды   {machine.Charges} / {info.Build.Assembly.Charges}", 258, 105, 192, 17, Ink, true);
+        var loads = info.Build.PayloadOptions();
+        LabelAt(loads.Length == 0 ? "Нет нагрузки"
+            : $"Заряды   {machine.Charges} / {loads.Sum(l => l.Charges)}", 258, 105, 192, 17, Ink, true);
         bool connected = generator != null;
         string supply = !connected ? "нет подключения" : !info.ExternalPower ? "отключено" :
             info.Sources.Any(s => s.Running && design.Get(s.Id).Profile.Kind == PartKind.Generator)
@@ -209,15 +210,40 @@ public partial class Battle
                 : $"{source.FuelMl:0.###} мл   ·   {(source.Running ? "работает" : "остановлен")}";
         if (part.Profile.Joint is { } joint)
             return $"{part.Offset:0.###} {(joint.Axis == JointAxis.Yaw ? "рад" : "м")}";
-        if (part.Profile.Functions.Contains(FunctionKind.Payload) && info.Damage.BusyUntilUs > episode.NowUs)
-            return $"Занят до {info.Damage.BusyUntilUs / 1e6:0.###} с";
-        foreach (var function in part.Profile.Functions)
-            if (info.Unavailable[function] is { } reason) return reason;
-        if (part.Profile.Functions.Length > 0) return "Доступно";
+        var states = FunctionRows(info, part).Select(row => row.Problem).Distinct().ToArray();
+        if (states.Length > 1) return states.Contains(null) ? "Частично доступно" : "Есть ограничения";
+        if (states.Length == 1) return states[0] ?? "Доступно";
         return health.Durability < part.Profile.Resistance.Durability ? "Есть повреждения" : "Без повреждений";
     }
 
-    private static string Description(MachineInfo info, Part part)
+    private IEnumerable<(string Name, string? Problem)> FunctionRows(MachineInfo info, Part part)
+    {
+        foreach (var function in part.Profile.Functions)
+        {
+            if (function is not (FunctionKind.Camera or FunctionKind.Payload))
+            {
+                string name = function switch
+                {
+                    FunctionKind.Controller => "Контроллер", FunctionKind.Drive => "Привод", _ => "Связь"
+                };
+                yield return (name, info.Unavailable[function]);
+                continue;
+            }
+            foreach (var device in info.Devices.Where(d => d.Part == part.Id && d.Function == function))
+            {
+                string label = "Наблюдение";
+                if (device.Load != null)
+                {
+                    var load = info.Build.PayloadOptions().Single(p => p.Part == part.Id && p.Effect.Load.Name == device.Load);
+                    label = $"{device.Load}   ·   {device.Charges} / {load.Charges} шт.";
+                }
+                string? busy = device.BusyUntilUs > episode.NowUs ? $"Занят до {device.BusyUntilUs / 1e6:0.###} с" : null;
+                yield return (label, device.Problem ?? busy);
+            }
+        }
+    }
+
+    private string Description(MachineInfo info, Part part)
     {
         var profile = part.Profile;
         var design = info.Design;
@@ -230,15 +256,8 @@ public partial class Battle
         string frame = design.OnBoard(current) || design.Towed(current) ? "На машине" : "В мире";
         string text = $"{current}   ·   в. {profile.Version}   ·   {profile.MassKg:g} кг\n{placement}\n" +
             $"{frame}   X {pose.X:0.##}   Y {pose.Y:0.##}   Z {pose.Z:0.##} м\n";
-        foreach (var function in profile.Functions)
-        {
-            string name = function switch
-            {
-                FunctionKind.Controller => "Контроллер", FunctionKind.Drive => "Привод",
-                FunctionKind.Camera => "Камера", FunctionKind.Radio => "Связь", _ => "Нагрузка"
-            };
-            text += $"{name}   ·   {info.Unavailable[function] ?? "доступно"}\n";
-        }
+        foreach (var (name, problem) in FunctionRows(info, part))
+            text += $"{name}   ·   {problem ?? "доступно"}\n";
         if (power.OutputWatts > 0) text += $"Предел выдачи   {power.OutputWatts} Вт\n";
         if (profile.Joint is { } joint)
         {

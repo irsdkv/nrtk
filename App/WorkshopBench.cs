@@ -8,7 +8,7 @@ public partial class Workshop
     private Label composition = null!, sourceVersion = null!, subtitle = null!, address = null!;
     private Label total = null!, free = null!, load = null!, price = null!, comparison = null!;
     private readonly ColorRect editor = new() { Color = A.Paper, Visible = false };
-    private readonly VBoxContainer overview = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+    private readonly VBoxContainer overview = new() { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
     private readonly ScrollContainer card = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
     private readonly VBoxContainer actions = new() { Alignment = BoxContainer.AlignmentMode.End };
     private Button undoBuild = null!, publish = null!;
@@ -140,11 +140,27 @@ public partial class Workshop
         comparison.HorizontalAlignment = HorizontalAlignment.Right;
 
         Place(new ColorRect { Color = new("ebe7d8") }, 804, 152, 332, 516);
-        Place(card, 820, 166, 304, 370);
-        card.AddChild(overview);
-        overview.AddThemeConstantOverride("separation", 10);
-        actions.AddThemeConstantOverride("separation", 8);
-        Place(actions, 820, 539, 300, 116);
+        Place(card, 820, 166, 304, 350);
+        var bar = card.GetVScrollBar();
+        bar.FocusMode = FocusModeEnum.All;
+        bar.GuiInput += input =>
+        {
+            if (input is not InputEventKey { Pressed: true } key) return;
+            double step = key.Keycode switch
+            {
+                Key.Up => -32, Key.Down => 32, Key.Pageup => -bar.Page, Key.Pagedown => bar.Page, _ => 0
+            };
+            if (step == 0) return;
+            bar.Value += step;
+            bar.AcceptEvent();
+        };
+        var inset = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        inset.AddThemeConstantOverride("margin_right", 8);
+        card.AddChild(inset);
+        inset.AddChild(overview);
+        overview.AddThemeConstantOverride("separation", 8);
+        actions.AddThemeConstantOverride("separation", 6);
+        Place(actions, 820, 528, 300, 127);
         LayoutEditor();
 
         Place(new ColorRect { Color = A.Rule }, 24, 685, 1112, 1);
@@ -179,11 +195,11 @@ public partial class Workshop
         }), 178, 477, 158, 39);
     }
 
-    private void Details(int index = 0)
+    private void Details(int index = 0, int? channel = null)
     {
         if (!Clean()) return;
         editor.Show();
-        Properties(index);
+        Properties(index, channel);
         card.Hide();
         actions.Hide();
         SettingsGuide();

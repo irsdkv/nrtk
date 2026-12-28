@@ -25,7 +25,7 @@ public partial class Workshop
         Service.Power => "Питание", Service.Data => "Данные", Service.Control => "Управление", _ => "Крепление"
     };
 
-    private void Properties(int index)
+    private void Properties(int index, int? channel = null)
     {
         heading.Text = PartName(selected);
         section.Clear();
@@ -43,7 +43,8 @@ public partial class Workshop
         section.AddItem("Связь", 13);
         section.AddItem("Выносные узлы", 17);
         section.AddItem("Игровая нагрузка", 14);
-        ShowPage(index);
+        if (channel is int cursor) ShowPage(section.GetItemIndex(15), cursor);
+        else ShowPage(index);
     }
 
     private void ShowPage(int index, int cursor = 0)

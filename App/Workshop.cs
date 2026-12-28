@@ -157,7 +157,8 @@ public partial class Workshop : Control
         selected = id;
         dirty = false;
         report = WorkshopAssessment.Inspect(value);
-        if (editor.Visible) Properties(page);
+        if (editor.Visible)
+            Properties(page, section.GetItemId(page) == 15 && item < value.Sensors.Length ? item : null);
         DisplayBuild(value, report, fit);
     }
 
@@ -296,21 +297,39 @@ public partial class Workshop : Control
 
         string result = SavedVersion && !HasWorkshopChanges ? "Версия в каталоге." : "Версию можно сохранить.";
         result += " Бой проверим в «Подготовке».";
-        var notes = WorkshopNotes(report.Problem == null ? report : WorkshopAssessment.Inspect(candidate)).ToArray();
-        string more = notes.Length > 1 ? $"  Ещё в подсказке · {notes.Length - 1}" : "";
-        Say(notes.Length == 0 ? result : $"{result}\n{notes[0]}{more}", untilEdit: true);
-        message.TooltipText = string.Join("\n", notes.Prepend(result).Append(
-            "Здесь учтены штатные запасы. Размещение, связь и снабжение проверяются при открытии боя."));
+        var state = report.Problem == null ? report : WorkshopAssessment.Inspect(candidate);
+        var mounted = WorkshopNotes(state, true).ToArray();
+        var other = WorkshopNotes(state, false).ToArray();
+        var notes = mounted.Concat(other).ToArray();
+        Say(notes.Length == 0 ? result : $"{result}\n{notes[0]}", untilEdit: true);
+        const string basis = "Здесь учтены штатные запасы. Размещение, связь и снабжение проверяются при открытии боя.";
+        message.TooltipText = string.Join("\n", notes.Prepend(result).Append(basis));
+        if (notes.Length <= 1) return;
+
+        var body = AtlasUi.DialogText(640, 328);
+        body.FocusMode = FocusModeEnum.All;
+        void Group(string title, string[] items)
+        {
+            if (items.Length == 0) return;
+            body.PushFont(AtlasUi.Bold);
+            body.AddText(title + "\n");
+            body.Pop();
+            foreach (string note in items) body.AddText($"•  {note}\n");
+            body.AddText("\n");
+        }
+        Group("Установлено на машине", mounted);
+        Group("Вне машины или в грузе", other);
+        body.AddText("Выберите узел в составе и проверьте его крепление, питание и соединения.\n" + basis);
+        AtlasUi.ShowDialog(this, new AcceptDialog { Title = "Ограничения сборки", OkButtonText = "Закрыть" }, body, result);
     }
 
-    private IEnumerable<string> WorkshopNotes(WorkshopAssessment state)
+    private IEnumerable<string> WorkshopNotes(WorkshopAssessment state, bool installed)
     {
         var functions = state.Functions.ToLookup(f => f.Part);
-        foreach (var part in Design.Parts.OrderByDescending(p => Design.Installed(p.Id))
-                     .ThenByDescending(p => p.Id == selected))
+        foreach (var part in Design.Parts.Where(p => Design.Installed(p.Id) == installed)
+                     .OrderByDescending(p => p.Id == selected))
         {
             string name = PartName(part.Id);
-            bool installed = Design.Installed(part.Id);
             if (part.Profile.Kind == PartKind.Generator)
             {
                 var source = state.Sources.Single(s => s.Id == part.Id);

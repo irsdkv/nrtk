@@ -56,16 +56,16 @@ public partial class Workshop
             });
     }
 
-    private Label CardText(string text, bool warning = false)
+    private Label CardText(string text, bool warning = false, bool invalid = false)
     {
-        var label = AtlasUi.Text(text, 15, warning ? new("853f1c") : AtlasUi.Ink);
+        var label = AtlasUi.Text(text, 15, invalid ? AtlasUi.Rust : warning ? new("853f1c") : AtlasUi.Ink);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        if (warning)
+        if (warning || invalid)
         {
-            var style = Box(new("f8e7c5"));
+            var style = Box(invalid ? new("fbe5df") : AtlasUi.Warm);
             style.BorderWidthLeft = 3;
-            style.BorderColor = new("bc7922");
-            style.ContentMarginTop = style.ContentMarginBottom = 10;
+            style.BorderColor = invalid ? AtlasUi.Rust : new("bc7922");
+            style.ContentMarginTop = style.ContentMarginBottom = 7;
             label.AddThemeStyleboxOverride("normal", style);
         }
         overview.AddChild(label);
@@ -122,27 +122,24 @@ public partial class Workshop
         var state = trial?.Report ?? report;
         var design = state.Design;
         var part = design.Get(selected);
-        var label = Location(design, part);
-        overview.AddChild(AtlasUi.Text(trial == null ? label : $"ПРИМЕРКА    /    {label}", 13, AtlasUi.Muted, true));
-        var name = AtlasUi.Text(WorkshopNames.Part(design, selected), 27, Ink);
-        name.AddThemeFontOverride("font", AtlasUi.Display);
+        bool canSavePart = trial == null && part != design.Root;
+        card.Size = new(304, canSavePart ? 350 : 390);
+        string label = trial == null ? Location(design, part) : $"ПРИМЕРКА  /  {Location(design, part)}";
+        overview.AddChild(AtlasUi.Text($"{label}  ·  {Kg(part.Profile.MassKg)}", 13, AtlasUi.Muted, true));
+        var name = AtlasUi.Heading(WorkshopNames.Part(design, selected), 27);
         name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         overview.AddChild(name);
 
-        if (part == design.Root) CardText("Несёт оборудование. Груз и съёмные модули расходуют запас по массе.");
-        else if (part.Parent == null) CardText("Стоит отдельно. Входит в цену сборки, но не в массу машины.");
+        if (part == design.Root) CardText("Съёмные модули и груз занимают часть запаса по массе.");
+        else if (part.Parent == null) CardText("Входит в цену сборки, но не в массу машины.");
         else
         {
             string place = $"{WorkshopNames.Part(design, part.Parent)} / {WorkshopNames.Mount(design, part)}";
-            CardText($"{place}. " + (design.Towed(selected) ? "Машина тянет узел за собой." :
-                design.InCargo(selected) ? "Перевозится как груз и не даёт машине функций." :
-                design.OnBoard(selected) ? "Перемещается вместе с машиной." : "Закреплён на выносном узле."));
+            CardText(design.Towed(selected) ? $"{place}. Машина тянет узел за собой." :
+                design.InCargo(selected) ? $"{place}. Перевозится как груз и не даёт машине функций." :
+                design.OnBoard(selected) ? place : $"{place}. Закреплён на выносном узле.");
         }
 
-        if (trial == null) MetricRow("Масса узла", Kg(part.Profile.MassKg));
-        else MetricRow("Параметр", "Будет", "Сейчас");
-        MetricRow("Масса машины", Kg(state.MassKg), trial == null ? null : Kg(report.MassKg));
-        MetricRow("Запас по массе", Kg(state.FreeKg), trial == null ? null : Kg(report.FreeKg));
         if (trial != null && part.Profile.Kind == PartKind.Generator)
         {
             string Wire(AssemblyDesign d) => Outputs(d).Any() ? "Есть" : "Нет";
@@ -153,7 +150,8 @@ public partial class Workshop
             string Supply(WorkshopAssessment s) => s.Problem != null ? "—" : s.Supplied.Contains(selected) ? "Есть" : "Нет";
             MetricRow("Питание", Supply(state), Supply(report));
         }
-        if (state.Problem != null) CardText(WorkshopNames.Reason(design, state.Problem), true);
+        if (state.Problem != null)
+            CardText("Версию пока нельзя сохранить. " + WorkshopNames.Reason(design, state.Problem), invalid: true);
 
         if (trial != null)
         {
@@ -161,6 +159,9 @@ public partial class Workshop
             foreach (var link in design.Connections.Except(Design.Connections))
                 CardText($"{NameOf(link.Service)} · {LinkText(design, link)}");
         }
+        else if (view.Layer is { } layer && layer != Service.Mount) LinkActions(layer);
+        else MountActions();
+
         DescribeFunctions(state, part);
         if (trial != null)
         {
@@ -170,20 +171,24 @@ public partial class Workshop
             return;
         }
 
-        if (view.Layer is { } layer && layer != Service.Mount) LinkActions(layer);
-        else MountActions();
         var row = new HBoxContainer();
         var edit = BenchButton("Настроить узел", () => Details());
         edit.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         row.AddChild(edit);
-        if (Current != Design.Root)
+        if (canSavePart)
         {
-            overview.AddChild(BenchButton("Сохранить как комплектующее", SavePart));
             var remove = BenchButton("Удалить", RemovePart);
+            AtlasUi.Paint(remove, AtlasAction.Danger);
             remove.CustomMinimumSize = new(96, 34);
             row.AddChild(remove);
         }
         actions.AddChild(row);
+        if (canSavePart)
+        {
+            var save = BenchButton("Сохранить как комплектующее", SavePart);
+            AtlasUi.Paint(save, AtlasAction.Link);
+            actions.AddChild(save);
+        }
     }
 
     private static string NameOf(FunctionKind function) => function switch
@@ -199,11 +204,9 @@ public partial class Workshop
     private static int ChargeLimit(Part battery, Build build) =>
         (battery.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, build.Assembly)).ChargeWatts;
 
-    private void DescribeGenerator(WorkshopAssessment state, Part part)
+    private void DescribeGenerator(WorkshopAssessment state, PowerProfile power, Build build)
     {
         var source = state.Sources.Single(s => s.Id == selected);
-        var build = trial?.Build ?? draft;
-        var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
         var wires = Outputs(state.Design).ToArray();
         var blocked = wires.Select(c => state.Design.Get(c.To)).FirstOrDefault(p =>
             p.Profile.Kind == PartKind.Battery && ChargeLimit(p, build) == 0);
@@ -219,7 +222,7 @@ public partial class Workshop
             status = wires.Length == 0 ? "Нет провода и топлива. Задайте запас и подключите выход."
                 : "Нет топлива. «Настроить узел» → «Питание».";
         else if (wires.Length == 0)
-            status = !state.Design.Installed(part.Id) ? "Провод не подключён." : "Нет провода. Крепление не передаёт ток. Подключите выход.";
+            status = !state.Design.Installed(selected) ? "Провод не подключён." : "Нет провода. Крепление не передаёт ток. Подключите выход.";
         else if (!source.Running) status = "Генератор не готов.";
         else status = wires.All(c => state.Design.Get(c.To).Profile.Kind == PartKind.Battery)
             ? "Готов. Отдача зависит от нагрузки и заряда батареи."
@@ -236,10 +239,24 @@ public partial class Workshop
 
     private void DescribeFunctions(WorkshopAssessment state, Part part)
     {
+        if (part.Profile is { Functions.Length: 0, Suppression: null, Kind: not PartKind.Platform } &&
+            Enum.GetValues<FunctionKind>().Any(f => AssemblyDesign.Supports(part.Profile.Kind, f)))
+            CardText("Функции не выбраны. «Настроить узел» → «Функции и управление».");
         if (state.Problem != null) return;
-        if (part.Profile.Kind == PartKind.Generator) DescribeGenerator(state, part);
+        var build = trial?.Build ?? draft;
+        var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, build.Assembly);
+        if (part.Profile.Kind == PartKind.Generator) DescribeGenerator(state, power, build);
+        if (part.Profile.Kind == PartKind.Battery)
+        {
+            var source = state.Sources.Single(s => s.Id == selected);
+            MetricRow("Штатный запас", $"{source.EnergyUj / 1_000_000m:G29} Дж");
+            MetricRow("Выход", $"до {power.OutputWatts} Вт");
+            if (power.ChargeWatts == 0) CardText("Батарея не принимает заряд (0 Вт).", true);
+            else MetricRow("Зарядка", $"до {power.ChargeWatts} Вт");
+            if (!Outputs(state.Design).Any()) CardText("Без выходного провода не питает другие узлы.");
+        }
         if (part == state.Design.Root || part.Profile.Functions.Length != 0)
-            CardText("Функции при штатных запасах и без повреждений");
+            overview.AddChild(AtlasUi.Text("ШТАТНЫЕ ЗАПАСЫ · БЕЗ ПОВРЕЖДЕНИЙ", 13, AtlasUi.Muted, true));
         foreach (var function in state.Functions)
         {
             var old = report.Functions.FirstOrDefault(f => f.Part == function.Part &&
@@ -252,9 +269,21 @@ public partial class Workshop
                 var owner = WorkshopNames.Part(state.Design, function.Part);
                 if (owner != name) name = $"{owner} · {name}";
             }
-            string was = changed ? (old?.Problem ?? "доступно") + " → " : "";
+            string was = changed && old != null ? (old?.Problem ?? "доступно") + " → " : "";
             CardText($"{name} · {was}{function.Problem ?? "доступно"}", function.Problem != null);
         }
+        if (part.Profile.Functions.Contains(FunctionKind.Camera))
+        {
+            foreach (var sensor in build.Sensors.Where(s => build.SensorPart(s) == selected))
+            {
+                string limit = sensor.RadioFix == RadioFix.None ? " · без координат" :
+                    sensor.BearingOnly || sensor.RadioFix == RadioFix.Bearing ? " · только направление" : "";
+                MetricRow(NameOf(sensor.Channel) + limit, $"до {Amount(sensor.RangeM ?? build.Camera.RangeMeters)} м");
+            }
+            MetricRow("На снимок", $"{build.Assembly.SampleUj / 1_000_000m:G29} Дж");
+            CardText("С расстоянием сигнал слабеет. Обнаружение зависит от условий.");
+        }
+        if (power.DemandWatts > 0) MetricRow("Потребление", $"{power.DemandWatts} Вт");
     }
 
     private static List<(string Name, AssemblyDesign Design)> MountChoices(AssemblyDesign design, Part part,
@@ -286,6 +315,21 @@ public partial class Workshop
             Offer(view.Layer == Service.Mount ? "Настроить крепления" : "Показать крепления",
                 () => { if (view.Layer == Service.Mount) Details(2); else view.ShowLayer(Service.Mount); });
             return;
+        }
+
+        bool camera = Current.Profile.Functions.Contains(FunctionKind.Camera);
+        int channel = -1;
+        if (camera)
+        {
+            bool sole = Design.Providers(FunctionKind.Camera).Count() == 1;
+            channel = Array.FindIndex(draft.Sensors, s => s != null && (s.Part == selected || s.Part == null && sole));
+            if (channel < 0)
+            {
+                int freeChannel = Array.FindIndex(draft.Sensors, s => s?.Part == null);
+                CardText("Назначьте каждой камере канал наблюдения. Выберите устройство по имени.");
+                overview.AddChild(BenchButton("Каналы наблюдения", () =>
+                    Details(channel: freeChannel < 0 ? draft.Sensors.Length : freeChannel)));
+            }
         }
 
         bool removable = Current.Parent == null ||
@@ -327,8 +371,12 @@ public partial class Workshop
         else if (controller != null && Current.Profile.Functions.Length > 0 &&
             !Design.Linked(controller.Id, selected, Service.Control))
             Offer("Проверить управление", () => view.ShowLayer(Service.Control));
-        else if (Current.Profile.Functions.Any(f => f is FunctionKind.Camera or FunctionKind.Radio))
-            Offer("Проверить данные", () => view.ShowLayer(Service.Data));
+        else if (camera && channel >= 0 && controller != null && Design.Linked(selected, controller.Id, Service.Data))
+            Offer("Каналы наблюдения", () => Details(channel: channel));
+        else if (camera || Current.Profile.Functions.Contains(FunctionKind.Radio))
+            Offer("Показать данные", () => view.ShowLayer(Service.Data));
+        else if (Current.Profile.Kind is PartKind.Battery or PartKind.Generator)
+            Offer("Показать питание", () => view.ShowLayer(Service.Power));
         else Offer("Показать крепления", () => view.ShowLayer(Service.Mount));
     }
 

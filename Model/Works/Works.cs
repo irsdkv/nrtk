@@ -23,12 +23,14 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
     }
 
     // Only the next operation enters the queue, in declaration order for this particular shipment.
-    private WorkOrder? NextStep(StockOrder order, WorkOrder? previous)
+    private WorkOrder? NextStep(StockRequest request, WorkOrder? previous)
     {
+        var order = request.Order;
         var item = stock.Item(order.Item);
+        var selected = request.Service?.WorkId ?? order.WorkId;
         if (item.Kind != StockKind.Equipment)
             return previous == null ? scenario.Alternatives(item, order.Recipient)
-                .SingleOrDefault(w => order.WorkId == null || order.WorkId == w.Id) : null;
+                .SingleOrDefault(w => selected == null || selected == w.Id) : null;
         var steps = scenario.WorkOrders.Where(w => w.Item == order.Item);
         if (previous != null) steps = steps.SkipWhile(w => w != previous).Skip(1);
         return steps.FirstOrDefault();
@@ -38,7 +40,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
 
     private bool Enqueue(StockRef key, WorkOrder? previous)
     {
-        var order = NextStep(stock.Find(key)!.Order, previous);
+        var order = NextStep(stock.Find(key)!, previous);
         if (order == null) return false;
         jobs.Add(new(order, key, WorkStage.Waiting, now()));
         return true;
@@ -53,13 +55,14 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
 
     private void Update(int index, WorkJob job, string kind, string detail)
     {
-        jobs[index] = job with { Reason = detail };
+        jobs[index] = job with { Reason = detail,
+            RequestedWorker = job.Stage == WorkStage.Waiting ? job.RequestedWorker : null };
         var w = job.Order;
         string part = unit(w.Vehicle).Design.Get(w.Part).Profile.Name;
         string message = $"{w.Id} · {WorkOrder.Label(w.Kind)} · {part} · {detail}";
         journal.Add(now(), kind, w.Vehicle, message);
         if (job.Request is { } key && job.Stage is WorkStage.Working or WorkStage.Waiting)
-            stock.Wait(key, message);
+            stock.ReportWork(key, job, message);
     }
 
     private string? Blocked(WorkOrder w, BattleUnit u, bool finishing = false)
@@ -116,8 +119,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                     else NextUs = Math.Min(NextUs, j.HandoverUntilUs ?? j.EndUs!.Value);
                     continue;
                 }
-                staff.EndWork(worker, ServiceJob + w.Id);
-                if (w.Kind == WorkKind.Charge) Charger(u, w.Part, false);
+                Release(j);
                 if (!cancelled && !interrupted)
                 {
                     Finish(i, j, Apply(j));
@@ -152,25 +154,33 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             if (reason == null && jobs.Count(a => a.Stage == WorkStage.Working && a.Order.Site == w.Site) >= site.Slots)
                 reason = "Нет свободного рабочего места";
             string? worker = reason == null ? staff.FindWorker(site.Side, site.Vehicle, j.RemainingUs,
-                site.HandoverUs, j.PreviousWorker) : null;
+                site.HandoverUs, j.PreviousWorker, j.RequestedWorker) : null;
             if (worker == null)
             {
-                reason ??= "Нет свободного техника на время работы";
+                reason ??= j.RequestedWorker == null ? "Нет свободного техника на время работы" :
+                    $"Назначенный техник «{j.RequestedWorker}» недоступен";
                 if (j.Reason != reason) Update(i, j, "work-wait", reason);
                 continue;
             }
 
-            long handover = j.PreviousWorker != null && j.PreviousWorker != worker ? site.HandoverUs : 0;
-            long start = t + handover;
-            long end = checked(start + staff.BeginWork(worker, ServiceJob + w.Id, j.RemainingUs));
-            var assigned = j with { Stage = WorkStage.Working, Worker = worker, StartedUs = t, EndUs = end };
-            if (handover == 0) StartWork(i, assigned, t);
-            else
-            {
-                Update(i, assigned with { HandoverUntilUs = start }, "work-handover",
-                    Invariant($"Передача · {j.PreviousWorker} → {worker} · до {start / 1e6:0.######} с"));
-                NextUs = Math.Min(NextUs, start);
-            }
+            Assign(i, j, worker, t);
+        }
+    }
+
+    private void Assign(int i, WorkJob j, string worker, long t)
+    {
+        var w = j.Order;
+        var site = sites[w.Site];
+        long handover = j.PreviousWorker != null && j.PreviousWorker != worker ? site.HandoverUs : 0;
+        long start = t + handover;
+        long end = checked(start + staff.BeginWork(worker, ServiceJob + w.Id, j.RemainingUs));
+        var assigned = j with { Stage = WorkStage.Working, Worker = worker, StartedUs = t, EndUs = end };
+        if (handover == 0) StartWork(i, assigned, t);
+        else
+        {
+            Update(i, assigned with { HandoverUntilUs = start }, "work-handover",
+                Invariant($"Передача · {j.PreviousWorker} → {worker} · до {start / 1e6:0.######} с"));
+            NextUs = Math.Min(NextUs, start);
         }
     }
 
@@ -195,7 +205,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 var prior = last.GetValueOrDefault(key);
                 if (w.Item == null || stock.Find(key) is not { } delivery || delivery.Order.Item != w.Item ||
                     delivery.Stage is StockStage.Reserved or StockStage.Preparing or StockStage.Transit or StockStage.Cancelled ||
-                    NextStep(delivery.Order, prior?.Order) != w ||
+                    NextStep(delivery, prior?.Order) != w ||
                     prior != null && (prior.Stage != WorkStage.Completed || prior.EndUs != j.QueuedUs)) throw Invalid();
                 last[key] = j;
             }
@@ -203,6 +213,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                 (j.RemainingUs == 0) != (j.Stage == WorkStage.Completed) ||
                 j.PreviousWorker != null && !scenario.People.Any(p => p.Id == j.PreviousWorker &&
                     p.Side == sites[w.Site].Side && p.Technician) ||
+                j.RequestedWorker != null && (j.Stage != WorkStage.Waiting ||
+                    !scenario.People.Any(p => p.Id == j.RequestedWorker && p.Technician && p.Side == sites[w.Site].Side)) ||
                 j.HandoverUntilUs != null && j.Stage != WorkStage.Working) throw Invalid();
             if (j.Stage is WorkStage.Working or WorkStage.Waiting && j.Request is { } request &&
                 stock.Find(request)?.Stage != StockStage.Arrived) throw Invalid();
@@ -232,14 +244,18 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
         foreach (var r in stock.Requests)
         {
             var j = last.GetValueOrDefault(r.Order.Key);
-            var firstStep = NextStep(r.Order, null);
+            var firstStep = NextStep(r, null);
             if (firstStep == null) continue;
+            if (r.Stage == StockStage.Arrived && r.Service is { } assignment && (j == null ||
+                assignment.WorkId != j.Order.Id || assignment.Worker != (j.Worker ?? j.RequestedWorker) ||
+                assignment.Working != (j.Stage == WorkStage.Working) || assignment.Handover != (j.HandoverUntilUs != null)))
+                throw Invalid();
             if (r.Stage == StockStage.Arrived && j?.Stage is not (WorkStage.Waiting or WorkStage.Working) ||
-                j?.Stage == WorkStage.Completed && NextStep(r.Order, j.Order) != null) throw Invalid();
+                j?.Stage == WorkStage.Completed && NextStep(r, j.Order) != null) throw Invalid();
             // A previous single charge can have ended as cancelled when a full battery was fitted.
             if (r.Stage == StockStage.Ready && stock.Item(r.Order.Item).Kind == StockKind.Equipment &&
                 j?.Stage != WorkStage.Completed && !(j is { Order.Kind: WorkKind.Charge, PreviousWorker: not null } &&
-                    firstStep == j.Order && NextStep(r.Order, j.Order) == null)) throw Invalid();
+                    firstStep == j.Order && NextStep(r, j.Order) == null)) throw Invalid();
         }
         if (workers.Count > 0 || initial.Count != scenario.WorkOrders.Count(w => w.Item == null) ||
             sites.Values.Any(s => jobs.Count(j => j.Stage == WorkStage.Working && j.Order.Site == s.Id) > s.Slots))

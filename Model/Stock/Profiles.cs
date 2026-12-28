@@ -57,10 +57,16 @@ public sealed record StockItem(string Id, string Warehouse, string Scope, StockK
 [method: JsonConstructor]
 public readonly record struct StockRef(string Warehouse, string Id);
 
+public sealed record WorkChange(long Revision, string WorkId, string? Worker = null);
+public sealed record WorkAssignment(long Revision, string WorkId, string? Worker, bool Working, bool Handover, long HandoverUs);
+public sealed record WorkCandidate(string Item, string WorkId, string Worker);
+
 public sealed record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkChange? Change { get; init; }
     [JsonIgnore] public StockRef Key => new(Warehouse, Id);
 }
 
@@ -69,6 +75,9 @@ public enum StockStage { Reserved, Preparing, Transit, Arrived, Ready, Returning
 public sealed record StockRequest(StockOrder Order, string Author, StockStage Stage, int Remaining, long ChangedUs,
     string? Reason = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WorkAssignment? Service { get; init; }
+
     public static string Label(StockStage stage, StockKind? kind = null) => stage switch
     {
         StockStage.Arrived when kind is StockKind.Light or StockKind.Fuel => "Ожидает загрузки",
@@ -105,11 +114,12 @@ public sealed record StockReceipt(string Warehouse, string Id, long SentUs, stri
 public sealed record StockView(ImmutableArray<StockBalance> Balances, ImmutableArray<StockRequest> Requests)
 {
     public ImmutableArray<StockDestination> Destinations { get; init; } = [];
+    public ImmutableArray<WorkCandidate> Technicians { get; init; } = [];
     public StockReceipt? Last { get; init; }
     internal static readonly StockView Empty = new([], []);
 
     public bool Equals(StockView? other) => other != null && Last == other.Last &&
         Balances.SequenceEqual(other.Balances) && Requests.SequenceEqual(other.Requests) &&
-        Destinations.SequenceEqual(other.Destinations);
+        Destinations.SequenceEqual(other.Destinations) && Technicians.SequenceEqual(other.Technicians);
     public override int GetHashCode() => HashCode.Combine(Balances.Length, Requests.Length);
 }

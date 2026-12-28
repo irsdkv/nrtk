@@ -7,6 +7,19 @@ internal sealed partial class Stock
     private IEnumerable<StockDestination> Destinations(StockItem item) =>
         (recipients?.Invoke(item) ?? []).SelectMany(to => scenario.WorkDestinations(item, to, Catalog));
 
+    // Personnel choices travel only with a report for a shipment awaiting service.
+    private IEnumerable<WorkCandidate> Candidates(StockItem item)
+    {
+        foreach (var w in scenario.WorkOrders.Where(w => w.Item == item.Id))
+        {
+            if (!requests.Values.Any(r => r.Order.Item == item.Id && r.Stage == StockStage.Arrived && r.Service != null &&
+                (item.Kind == StockKind.Equipment ? r.Service.WorkId == w.Id : r.Order.Recipient == w.Vehicle))) continue;
+            var site = scenario.WorkSites.Single(s => s.Id == w.Site);
+            foreach (string worker in staff.Workers(site.Side, site.Vehicle, w.DurationUs, site.HandoverUs, null))
+                yield return new(item.Id, w.Id, worker);
+        }
+    }
+
     public StockView View(string actor) => knowledge.GetValueOrDefault(actor, StockView.Empty);
 
     // The complete history stays in the ledger. A decision needs the outstanding
@@ -18,7 +31,7 @@ internal sealed partial class Stock
         var last = rows.Where(Closed).MaxBy(r => r.ChangedUs);
         return new([Balance(item)], [.. rows.Where(r => !Closed(r) || r == last)])
         {
-            Destinations = [.. Destinations(item)]
+            Destinations = [.. Destinations(item)], Technicians = [.. Candidates(item)]
         };
     }
 
@@ -28,12 +41,15 @@ internal sealed partial class Stock
         var fresh = report.Balances.Single();
         string id = fresh.Item.Id;
         var previous = current.Balances.FirstOrDefault(b => b.Item.Id == id);
-        if (previous?.ObservedUs > fresh.ObservedUs) return;
+        if (previous?.ObservedUs > fresh.ObservedUs || previous?.ObservedUs == fresh.ObservedUs &&
+            report.Requests.Any(r => current.Requests.Any(c => c.Order.Key == r.Order.Key &&
+                c.Service?.Revision > (r.Service?.Revision ?? 0)))) return;
         knowledge[actor] = new(previous == null ? current.Balances.Add(fresh) : current.Balances.Replace(previous, fresh),
             [.. current.Requests.Where(r => r.Order.Item != id), .. report.Requests])
         {
             Last = current.Last,
-            Destinations = [.. current.Destinations.Where(d => d.Item != id), .. report.Destinations]
+            Destinations = [.. current.Destinations.Where(d => d.Item != id), .. report.Destinations],
+            Technicians = [.. current.Technicians.Where(c => c.Item != id), .. report.Technicians]
         };
     }
 
@@ -100,7 +116,10 @@ internal sealed partial class Stock
             var o = r.Order;
             if (!items.TryGetValue(o.Item, out var item) || item.Warehouse != o.Warehouse || !Recipient(o, item) ||
                 !scenario.Permissions.Any(p => p.Key == new PermissionKey(r.Author, PermissionKind.IssueStock,
-                    item.Warehouse, Scope: item.Scope)) || o.Cancel || string.IsNullOrWhiteSpace(o.Id) ||
+                    item.Warehouse, Scope: item.Scope)) || o.Cancel || o.Change != null || string.IsNullOrWhiteSpace(o.Id) ||
+                r.Service is { } service && (service.Revision <= 0 || service.Revision == long.MaxValue ||
+                    !scenario.WorkOrders.Any(w => w.Item == o.Item && w.Id == service.WorkId &&
+                        (item.Kind == StockKind.Equipment || w.Vehicle == o.Recipient))) ||
                 o.Quantity <= 0 || o.Quantity > item.Quantity || r.Remaining < 0 || r.Remaining > o.Quantity ||
                 (r.Remaining == 0) != (r.Stage == StockStage.Used) || !Enum.IsDefined(r.Stage) ||
                 r.ChangedUs < 0 || r.ChangedUs > now() || !requests.TryAdd(o.Key, r))
@@ -143,7 +162,10 @@ internal sealed partial class Stock
             // Reports may lag physical custody, but cannot reference a different order.
             if (view.Requests.Any(r => !known.Contains(r.Order.Item) || Find(r.Order.Key) is not { } actual ||
                     actual.Order != r.Order || actual.Author != r.Author || r.ChangedUs > actual.ChangedUs) ||
-                view.Destinations.Any(d => !known.Contains(d.Item))) throw Damage();
+                view.Destinations.Any(d => !known.Contains(d.Item)) ||
+                view.Technicians.Any(c => !known.Contains(c.Item) ||
+                    !scenario.WorkOrders.Any(w => w.Id == c.WorkId && w.Item == c.Item) ||
+                    !scenario.People.Any(p => p.Id == c.Worker && p.Technician))) throw Damage();
             knowledge.Add(actor, view);
         }
     }

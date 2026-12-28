@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public enum WorkKind { Install, Inspect, Charge, Repair, Replace }
@@ -60,6 +62,8 @@ public sealed record WorkJob(WorkOrder Order, StockRef? Request, WorkStage Stage
     // Base work at the start of the current segment. Handover time earns no progress.
     public long RemainingUs { get; init; } = Stage == WorkStage.Completed ? 0 : Order.DurationUs;
     public string? PreviousWorker { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RequestedWorker { get; init; }
     public long? HandoverUntilUs { get; init; }
 
     internal long RemainingAt(long now)

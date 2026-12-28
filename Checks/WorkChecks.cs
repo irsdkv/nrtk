@@ -111,6 +111,68 @@ static class WorkChecks
             chosen.Inventory.Requests is [{ Stage: StockStage.Used, Remaining: 0 }],
             "The chosen repair survives resume and retry without healing the other part or spending a second kit.");
 
+        var crew = repairs with
+        {
+            WorkSites = [new(site, side, 1, HandoverUs: 2 * second)],
+            People = [.. repairs.People, new("Смена", side, false, true, 0, 0),
+                new("Отдых", side, false, true, 0, 0) { Rest = [new(0, 11 * second, true)] }],
+            Deliveries = [new(0, actor, selected)]
+        };
+        using var relief = Episode.Load(catalog, Scenario.Write(crew));
+        relief.Advance(3);
+        var report = relief.View(actor).Stock;
+        var active = report.Requests.Single().Service!;
+        var transfer = selected with { Change = new(active.Revision, active.WorkId, "Смена") };
+        var untouched = relief.Jobs.Single();
+        relief.RequestStock(actor, selected with { Change = new(active.Revision, active.WorkId, "Отдых") });
+        Check.That(report.Technicians.Any(c => c.Worker == "Смена") && !report.Technicians.Any(c => c.Worker == "Отдых") &&
+            relief.Jobs.Single() == untouched && relief.Inventory.Requests.Single().Service == active,
+            "Refusing a sleeping technician must not release the current worker or spend progress.");
+        relief.RequestStock(actor, transfer);
+        var handed = relief.Jobs.Single();
+        Check.That(handed is { Worker: "Смена", HandoverUntilUs: 5 * second } &&
+            handed.RemainingUs == untouched.RemainingUs && relief.People.Single(p => p.Id == "Мастер").EffortUs == second,
+            "A paid transfer keeps earned work and releases the original technician.");
+        using var changing = Episode.Resume(relief.Snapshot());
+        changing.RequestStock(actor, transfer);
+        Check.That(changing.Jobs.Single() == handed && changing.View(actor).Stock.Last?.Answer?.Contains("изменилась") == true,
+            "A delayed duplicate cannot restart the handover after resume.");
+        changing.RunToEnd();
+        Check.That(changing.Inventory.Requests is [{ Stage: StockStage.Used }] &&
+            changing.Events.Count(e => e.Kind == "work-handover") == 1 && changing.Jobs.Single().EndUs > 5 * second,
+            "The successor pays the transfer and completes exactly once.");
+
+        using var redirect = Episode.Load(catalog, Scenario.Write(crew with { WorkSites = repairs.WorkSites }));
+        redirect.Advance(3);
+        redirect.RequestStock(actor, transfer);
+        Check.That(redirect.Jobs.Single().Worker == "Мастер", "Zero transfer time disallows active handover.");
+        redirect.RequestStock(actor, selected with { Change = new(active.Revision, "Ремонт", "Смена") });
+        Check.That(redirect.Jobs is [{ Order.Id: "Ремонт", StartedUs: 3 * second, Worker: "Смена",
+                HandoverUntilUs: null, RemainingUs: 2 * second }],
+            "Redirecting a kit to another repair starts from zero, without a handover fee.");
+        using var redirected = Episode.Resume(redirect.Snapshot());
+        redirected.RequestStock(actor, selected);
+        redirected.RunToEnd();
+        Check.That(redirected.PartState(v, "camera").Durability > 0 && redirected.PartState(v, "drive").Durability == 0 &&
+            redirected.Inventory.Requests is [{ Stage: StockStage.Used, Remaining: 0 }] &&
+            redirected.People.Single(p => p.Id == "Мастер").EffortUs == second,
+            "The original request remains idempotent and cannot spend the redirected material again.");
+
+        using var bench = Episode.Load(catalog, Scenario.Write(crew with
+        {
+            WorkSites = [new(site, side, 1)],
+            WorkOrders = [new("Осмотр", site, v, "hull", WorkKind.Inspect, 4 * second), .. crew.WorkOrders]
+        }));
+        bench.Advance(3);
+        var waiting = bench.View(actor).Stock.Requests.Single().Service!;
+        bench.RequestStock(actor, selected with { Change = new(waiting.Revision, waiting.WorkId, "Смена") });
+        using var assigned = Episode.Resume(bench.Snapshot());
+        assigned.Advance(2);
+        Check.That(!waiting.Working && assigned.Jobs.Last() is { Worker: "Смена", StartedUs: 4 * second } &&
+            assigned.People.Single(p => p.Id == "Смена").EffortUs == second &&
+            !assigned.Events.Any(e => e.Kind == "work-handover"),
+            "A named technician starts when the bench frees up. Waiting is neither work nor handover.");
+
         // The repair loses its worker before a second workshop can exchange the same cell.
         var full = spare with { Durability = build.Design.Get(battery).Profile.Resistance.Durability };
         using var superseded = Episode.Load(catalog, Scenario.Write(s with

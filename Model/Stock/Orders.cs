@@ -101,7 +101,9 @@ public sealed partial class Episode
 
     private string? SubmitStock(string actor, string warehouse, string id, MessageContent body)
     {
-        string detail = body.Stock is { } o
+        string detail = body.Stock?.Change is { } change
+            ? $"Обслуживание · {warehouse} · {id} · {change.WorkId} · {change.Worker ?? "первый свободный"}"
+            : body.Stock is { } o
             ? $"{(o.Cancel ? "Отмена" : "Заявка")} · {warehouse} · {id} · {o.Item} × {o.Quantity} → {o.Recipient}"
             : $"Запрос учёта · {warehouse} · {id}";
         journal.Add(NowUs, "stock-request", actor, detail, audience: actor);
@@ -148,8 +150,9 @@ public sealed partial class Episode
 
         var order = message.Body.Stock!;
         if (order.Warehouse != recipient) return null;
-        string? reason = stock.Apply(message.Sender, order);
-        string response = reason ?? (order.Cancel ? "Отмена принята" : "Заявка принята");
+        string? reason = stock.Apply(message.Sender, order, works.Reassign);
+        string response = reason ?? (order.Change != null ? "Изменение работы принято" :
+            order.Cancel ? "Отмена принята" : "Заявка принята");
         journal.Add(NowUs, "stock-received", recipient, $"{message.Sender} · {order.Id} · {response}", message.Id);
         Reply(order.Id, response, stock.ReportFor(message.Sender, order));
         return new(new(message.Id, reason == null, response, NowUs));

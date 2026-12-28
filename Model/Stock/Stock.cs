@@ -14,7 +14,8 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     public StockRequest? Find(StockRef key) => requests.GetValueOrDefault(key);
     public StockView Inventory => new([.. items.Values.Select(Balance)], [.. requests.Values])
     {
-        Destinations = [.. items.Values.SelectMany(Destinations)]
+        Destinations = [.. items.Values.SelectMany(Destinations)],
+        Technicians = [.. items.Values.SelectMany(Candidates)]
     };
 
     // A read-only ledger exposes recorded requests, not targets for new orders.
@@ -53,7 +54,8 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     }
 
     // Called only at the warehouse, by a delivered operation or a scheduled request.
-    public string? Apply(string author, StockOrder order)
+    public string? Apply(string author, StockOrder order,
+        Func<StockRequest, WorkChange, string?>? reassign = null)
     {
         if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse || !MayIssue(author, item))
             return "Нет права на выдачу запаса";
@@ -61,10 +63,17 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             return "Проверьте номер заявки, количество и получателя";
         if (Find(order.Key) is { } prior)
         {
-            if (prior.Order != order with { Cancel = false }) return "Этот номер занят другой заявкой";
+            if (prior.Order != order with { Cancel = false, Change = null }) return "Этот номер занят другой заявкой";
+            if (order.Change is { } change)
+            {
+                if (order.Cancel || reassign == null) return "Выберите одно действие с заявкой";
+                if (prior.Stage != StockStage.Arrived || prior.Service?.Revision != change.Revision)
+                    return "Работа уже изменилась. Запросите учёт";
+                return reassign(prior, change);
+            }
             return order.Cancel ? Cancel(prior, item) : null;
         }
-        if (order.Cancel) return "Заявка не найдена";
+        if (order.Cancel || order.Change != null) return "Заявка не найдена";
         if (RouteProblem(order) is { } problem) return problem;
         if (Balance(item).Free < order.Quantity) return "Недостаточно свободного запаса";
         if (item.Kind == StockKind.Person)
@@ -118,6 +127,15 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     {
         var r = requests[key];
         if (r.Reason != reason) Set(r with { Reason = reason });
+    }
+
+    public void ReportWork(StockRef key, WorkJob job, string reason)
+    {
+        var r = At(key, StockStage.Arrived);
+        var service = new WorkAssignment(checked((r.Service?.Revision ?? 0) + 1), job.Order.Id,
+            job.Worker ?? job.RequestedWorker, job.Stage == WorkStage.Working, job.HandoverUntilUs != null,
+            scenario.WorkSites.Single(s => s.Id == job.Order.Site).HandoverUs);
+        Set(r with { Reason = reason, Service = service });
     }
 
     public void Prepare(StockRef key) => Move(At(key, StockStage.Reserved), StockStage.Preparing);

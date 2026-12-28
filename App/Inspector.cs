@@ -85,10 +85,10 @@ public partial class Battle
         filter = MakeButton("Все", 1028, 537, 112, 32, () =>
         {
             detailed = !detailed;
-            Browse(stop);
+            Browse(0);
             RefreshControls();
         });
-        filter.TooltipText = "Показать или скрыть передачу данных, измерения и вводные решений";
+        filter.TooltipText = "Переключиться между сводкой и полным журналом с передачами, замерами и вводными решений";
         Paint(filter, AtlasUi.Pale, Ink);
         older = MakeButton("‹", 848, 537, 34, 32, () => Browse(start));
         newer = MakeButton("›", 888, 537, 34, 32, () => Browse(stop + PageSize));
@@ -108,6 +108,7 @@ public partial class Battle
         StyleTextSelection(feed);
         feed.AddThemeConstantOverride("line_separation", 4);
         AddChild(feed);
+        SetupRecent();
         SetupSession();
         ResetFeed();
     }
@@ -401,6 +402,12 @@ public partial class Battle
     private void UpdateFeed()
     {
         var entries = Entries;
+        if (printed == 0) ClearRecent();
+        if (!detailed)
+        {
+            UpdateRecent(entries);
+            return;
+        }
         int end = stop == 0 ? entries.Count : stop;
         if (printed == 0 || end - start > 2 * PageSize)
         {
@@ -412,10 +419,6 @@ public partial class Battle
         while (printed < end)
         {
             Entry item = entries[printed++];
-            if (!detailed && (item.Kind is "queued" or "sending" or "sent" or "received" or "telemetry"
-                || item.Kind == "live" && item.Live?.Observations.Length == 0
-                || item.Kind == "sample" && item.TimeUs > 0))
-                continue;
             feed.PushColor(Muted);
             feed.AddText($"{At(item.TimeUs)}    ");
             feed.Pop();
@@ -433,16 +436,10 @@ public partial class Battle
                 "refused" => "Отклонено · " + item.Detail,
                 _ => item.Detail
             };
-            if (!detailed && item is { Kind: "decision", Input: { } known, Decision.Reply: not null } &&
-                (known.Brief.DirectiveRevision > 0 || known.Brief.Charter.Revision > 1))
-                detail += $" · вводные на {At(known.NowUs)} · устав №{known.Brief.Charter.Revision}" +
-                    (known.Brief.DirectiveRevision > 0 ? $" · указание №{known.Brief.DirectiveRevision}" +
-                        (known.Brief.Directive == null ? " снято" : "") : "");
             if (detail.EndsWith(" с")) detail = detail[..^2] + "\u00a0с";
             feed.AddText(detail + "\n");
             if (item.Request is { } request)
                 feed.AddText($"Запрос → {request.Vehicle} · {FunctionProfile.Label(request.Function)}\n");
-            if (!detailed) continue;
             if (item.Live is { } slice)
                 foreach (var observation in slice.Observations) feed.AddText(Report(observation, logged: true) + "\n");
             if (item.Task is { } order)
@@ -495,8 +492,9 @@ public partial class Battle
         if (page == Page.Guide)
         {
             Text(742, 559, "События", 18, Ink, true);
-            if (feed.GetTotalCharacterCount() == 0)
-                Text(742, 604, printed == 0 ? "Событий пока нет" : "На странице нет главных событий", 15, Muted);
+            if (!detailed) Text(846, 558, "Новые сверху", 14, Muted);
+            if (detailed ? printed == 0 : recent.Count == 0)
+                Text(742, 604, printed == 0 ? "Событий пока нет" : "Подробности — в полных записях", 15, Muted);
         }
         DrawLine(new(742, 715), new(1140, 715), Rule);
     }
@@ -525,5 +523,5 @@ public partial class Battle
         Math.Abs(meters) < 10_000 ? $"{meters:0.0}" : $"{meters:g4}";
 
     private static string PositionText(Point point) =>
-        $"X {Measure(point.X)}   Y {Measure(point.Y)} м";
+        $"X {Measure(point.X)}   Y {Measure(point.Y)}\u00a0м";
 }

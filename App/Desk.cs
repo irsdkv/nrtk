@@ -168,7 +168,9 @@ public partial class Battle
             Paint(tabs[i], active ? Teal : AtlasUi.Pale, active ? Colors.White : Ink);
         }
         bool summaryPage = page == Page.Guide;
-        feed.Visible = filter.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage;
+        filter.Visible = summaryPage;
+        recentPanel.Visible = summaryPage && !detailed;
+        feed.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage && detailed;
         panel.Size = new(398, summaryPage ? 131 : 311);
         nodes.Position = instructions.Position = new(742, summaryPage ? 485 : 666);
         panel.Visible = page != Page.List;

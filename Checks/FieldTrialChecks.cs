@@ -11,7 +11,10 @@ static class FieldTrialChecks
             { Id = "Личная проба", Version = 7, Appearance = null };
         var remote = ready.Builds.Single(b => b.Id == "Выносные узлы");
         var spare = remote with { Version = 2, RemoteNodes = remote.RemoteNodes! with { Selected = null } };
-        ready = ready.Publish(copy).Publish(spare);
+        var radio = copy.Design.Owner(FunctionKind.Radio)!;
+        var wire = copy.Design.Connections.Single(c => c.To == radio.Id && c.Service == Service.Power);
+        var offline = copy with { Version = 8, Design = copy.Design.Cut(wire) };
+        ready = ready.Publish(copy).Publish(spare).Publish(offline);
         foreach (var build in ready.Builds)
         foreach (var side in pass.Goals.Select(g => g.Side))
         {
@@ -74,6 +77,15 @@ static class FieldTrialChecks
             {
                 case "Выносные узлы" when build.RemoteNodes?.Selected == null:
                     Check.That(!plan.Links.Any(l => l.From == FieldTrial.Vehicle), "Do not connect a wired bus directly to the air.");
+                    break;
+                case "air-pchelka-carrier" when build.Id == offline.Id && build.Version == offline.Version:
+                    episode.Advance(8);
+                    Check.That(trial.Brief.Contains("Нет питания") && !lead.Feeds.Any(f => f.Source == FieldTrial.Vehicle) &&
+                        !plan.Links.Any(l => l.From == FieldTrial.Vehicle || l.To == FieldTrial.Vehicle) &&
+                        episode.View(lead.Actor).Self?.SampleUs > 0 &&
+                        episode.Machines.Single(m => m.Vehicle == lead.Vehicle).Pose.Position !=
+                            pass.Vehicles.Single(v => v.Vehicle == lead.Vehicle).Start.Position,
+                        "An unpowered helper must not interrupt control of the scoring vehicle.");
                     break;
                 case "Ретранслятор" or "Выносные узлы" or "air-pchelka-carrier":
                     episode.Advance(8);

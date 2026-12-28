@@ -19,13 +19,6 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         bool mobile = build.Design.Owner(FunctionKind.Drive) is { } drive && Mounted(drive);
         bool jammer = build.Design.Parts.Any(p => p.Profile.Suppression != null && Mounted(p));
         bool camera = build.Design.Providers(FunctionKind.Camera).Any(p => build.Design.SensorPosition(p.Id));
-        bool radio = build.RemoteNodes == null && build.Design.Owner(FunctionKind.Radio) is { } aerial && Mounted(aerial);
-        // The original edition suggests the trial role, even for a renamed copy without a skin.
-        bool relayTrial = build.Origin is { } origin && FieldCatalog.All.Any(p =>
-            p.SourceId == origin.SourceId && p.Version == origin.Version && p.Variant == origin.Variant &&
-            p.Kit is KitKind.Relay or KitKind.Carrier);
-        bool relay = build.RemoteNodes?.Selected != null || radio && (relayTrial ||
-            !mobile && !jammer && !camera && load == null);
         bool cargo = build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Cargo && p.Parent != null);
         FlightOrder? flight = null;
         if (build.Flight is { } air)
@@ -43,15 +36,27 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         var destination = work || !mobile ? start : runway ? At(143, 72) : At(74, 90);
         var pose = new Pose(start, (north ? 0 : Math.PI) - (work ? Math.PI / 2 : 0));
         var placement = new Placement(Vehicle, build.Id, build.Version, pose) { Side = side };
+        var terrain = new Terrain(pass.Map);
+        BattleUnit Place(string owner, Placement v) => new(owner, v,
+            ready.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version), terrain);
+        var unit = Place(side, placement);
+        var (command, reading, radioProblem) = build.RemoteNodes == null &&
+            build.Design.Owner(FunctionKind.Radio) is { } aerial && Mounted(aerial) ? unit.RadioRates() : default;
+        // The original edition suggests the trial role, even for a renamed copy without a skin.
+        bool relayTrial = build.Origin is { } origin && FieldCatalog.All.Any(p =>
+            p.SourceId == origin.SourceId && p.Version == origin.Version && p.Variant == origin.Variant &&
+            p.Kit is KitKind.Relay or KitKind.Carrier);
+        bool relay = build.RemoteNodes?.Selected != null || command > 0 && reading > 0 && (relayTrial ||
+            !mobile && !jammer && !camera && load == null);
         var site = At(41, 82);
         var helper = new ActorProfile(side, Support, Vehicle, destination, mobile && !work,
             load != null, ally.MaxAgeUs, true)
         {
             Feeds = [new(Vehicle, Live: camera)], CanManageNodes = build.RemoteNodes != null,
             Flight = flight, CruiseAltitudeM = Math.Min(5, build.Flight?.CeilingM ?? 5),
-            FieldTarget = work ? new(site.X, site.Y, new Terrain(pass.Map).HeightAt(site) + 1) : null
+            FieldTarget = work ? new(site.X, site.Y, terrain.HeightAt(site) + 1) : null
         };
-        if (radio) ally = ally with { Feeds = [.. ally.Feeds, new(Vehicle, Live: camera)] };
+        if (reading > 0) ally = ally with { Feeds = [.. ally.Feeds, new(Vehicle, Live: camera)] };
         // InitialInfo is visible in the role's own briefing and survives a save.
         // A task or a directive would also feed the command interpreter.
         string purpose, action, lead;
@@ -102,7 +107,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         }
         else if (camera)
         {
-            purpose = "Наблюдайте за подходом к зоне." + (radio ? $" Снимки получает оператор «{ally.Actor}»." : "");
+            purpose = "Наблюдайте за подходом к зоне." + (reading > 0 ? $" Снимки получает оператор «{ally.Actor}»." : "");
             action = "Проверяйте время отметки. Иногда известно только направление, без точных координат.";
             lead = $"Машина «{Vehicle}» наблюдает за подходом к зоне.";
         }
@@ -118,8 +123,14 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             if (!cargo) action += $" Маршрут к точке ({destination.X}, {destination.Y}).";
             action += $" Чтобы изменить маршрут, введите «К точке {destination.X} {destination.Y + 2}».";
         }
-        if (build.Design.HasLaunchCradle()) action += " В этой пробе носитель без второго аппарата.";
-        if (radio && camera) lead += " Проверяйте время получения наблюдений.";
+        if (build.Design.AirMounts(Vehicle).Any(m => unit.CradleReady(m.Cradle!)))
+            action += " В этой пробе носитель без второго аппарата.";
+        if (radioProblem != null)
+        {
+            action += $" Радиостанция на старте · {radioProblem}.";
+            lead += $" Радиостанция напарника на старте · {radioProblem}. Связь с вашей машиной прямая.";
+        }
+        if (reading > 0 && camera) lead += " Проверяйте время получения наблюдений.";
         ally = ally with { InitialInfo = $"Машина «{Vehicle}» · роль «{Support}».\n{lead}" };
         helper = helper with { InitialInfo = $"{purpose}\n{action}" };
 
@@ -130,14 +141,12 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             Sites = work ? [new("Завал на пути", SiteKind.Rubble, new(site, .75, 2))] : []
         };
 
-        return new(Network(plan, ready, build, relay), helper.InitialInfo);
+        BattleUnit[] roster = [unit, .. pass.Vehicles.Select(v => Place(plan.SideOf(v.Vehicle), v))];
+        return new(Network(plan, roster, build, relay), helper.InitialInfo);
     }
 
-    private static Scenario Network(Scenario plan, Catalog ready, Build build, bool relay)
+    private static Scenario Network(Scenario plan, BattleUnit[] roster, Build build, bool relay)
     {
-        var terrain = new Terrain(plan.Map);
-        var roster = plan.Vehicles.Select(v => new BattleUnit(plan.SideOf(v.Vehicle), v,
-            ready.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version), terrain)).ToArray();
         var nodes = Terminals.Defaults(roster, plan.Actors);
         var ally = plan.Actors[0];
         var rival = plan.Actors[2];

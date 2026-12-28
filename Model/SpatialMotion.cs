@@ -44,6 +44,7 @@ public sealed partial class Episode
         foreach (var u in units)
         {
             u.Motion = default;
+            u.Actuator = null;
             u.Watts = 0;
             u.LiftUs = 0;
             if (u.Launch.Occupied)
@@ -69,6 +70,7 @@ public sealed partial class Episode
                 u.Watts = u.Motion.Watts;
             }
         }
+        Contacts.HoldShortDrives(units, Terrain, elapsed);
         foreach (var carrier in units)
             if (carrier.Riders.Length != 0) Launches.ProposeRiders(carrier, elapsed);
 

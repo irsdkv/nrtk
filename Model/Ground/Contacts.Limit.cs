@@ -125,16 +125,63 @@ internal static partial class Contacts
         return new(p.X + t * (other.X - p.X), p.Y + t * (other.Y - p.Y));
     }
 
+    private static void Hold(BattleUnit u, long us)
+    {
+        u.Path = new(u.Position, u.Position, default, default, us);
+        u.LaunchStep = (u.Launch.Distance, 0);
+        if (u.Flight is { Airborne: true, Mode: AirMode.Hover, Progress: null })
+            u.Watts = Math.Min(u.Watts, u.Build.Flight!.Hover!.Reference.Watts.At(u.Load));
+        else if (u.Build.Flight == null && !u.Launch.Occupied)
+        {
+            u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
+            u.Motion = new(u.Pose, u.Watts, true, false, us);
+        }
+    }
+
+    // A guide accelerating from rest can take several microseconds to cross
+    // even the sweep tolerance. A retained touch within it is still pressure.
+    private static bool Presses(BattleUnit u, Hit hit, BattleUnit[] units, Terrain terrain,
+        IReadOnlyList<Obstacle> obstacles) =>
+        hit.Pressing && u.Contact.Touches?.Contains(hit.Key) == true &&
+        (hit.Time <= 1e-9 || u.Launch.Mount?.Guide != null && WithinGap(hit.Key, u, units, terrain, obstacles, Precision));
+
+    private static bool PressesStationaryBody(BattleUnit u, BattleUnit other, Terrain terrain)
+    {
+        BattleUnit[] pair = [u, other];
+        Find(pair, terrain, []);
+        return u.Hits.Any(h => h.Other == other && Presses(u, h, pair, terrain, []));
+    }
+
+    // An arrival or turn that cannot start must not repeatedly shorten the shared step.
+    // Only compare a short drive with a body at rest for the whole proposal. Moving
+    // pairs still need a common interval before their paths can be compared.
+    internal static void HoldShortDrives(BattleUnit[] units, Terrain terrain, long us)
+    {
+        List<BattleUnit>? held = null;
+        foreach (var u in units)
+        {
+            if (u.Motion.IntervalUs == 0 || u.Motion.IntervalUs >= us || !Moving(u) ||
+                u.Contact.Touches is not { Length: > 0 } touches || u.Riders.Any(r => r.Launch.Mount != null)) continue;
+            foreach (var other in units)
+            {
+                if (other.Launch.Occupied || other.Path.IntervalUs != us || Moving(other) || other.Contact.Falling ||
+                    other.Mechanics.RequiresStop || other.Riders.Any(r => r.Launch.Mount != null) ||
+                    !touches.Any(t => t.Vehicle == other.Vehicle) || !PressesStationaryBody(u, other, terrain)) continue;
+                (held ??= []).Add(u);
+                break;
+            }
+        }
+        // A hold must not turn a moving peer into an independent stop in the same pass.
+        if (held != null)
+            foreach (var u in held) Hold(u, us);
+    }
+
     public static long Limit(BattleUnit[] units, Terrain terrain, long us, IReadOnlyList<Obstacle> obstacles)
     {
         // A proposal into an existing obstruction must not generate a stream
         // of 1 µs steps. Hold only the obstructed request, then check the
         // remaining trajectories again against the now stationary bodies.
-        // A guide accelerating from rest can take several microseconds to cross
-        // even the sweep tolerance. A retained touch within it is still pressure.
-        bool Pressing(BattleUnit unit) => unit.Hits.Any(h =>
-            h.Pressing && unit.Contact.Touches?.Contains(h.Key) == true &&
-            (h.Time <= 1e-9 || unit.Launch.Mount?.Guide != null && WithinGap(h.Key, unit, units, terrain, obstacles, Precision)));
+        bool Pressing(BattleUnit unit) => unit.Hits.Any(h => Presses(unit, h, units, terrain, obstacles));
 
         HashSet<BattleUnit>? heldRails = null;
         while (true)
@@ -147,15 +194,7 @@ internal static partial class Contacts
                 if (Moving(u))
                 {
                     if (!Pressing(u) && !u.Riders.Any(r => r.Launch.Mount != null && Pressing(r))) continue;
-                    u.Path = new(u.Position, u.Position, default, default, us);
-                    u.LaunchStep = (u.Launch.Distance, 0);
-                    if (u.Flight is { Airborne: true, Mode: AirMode.Hover, Progress: null })
-                        u.Watts = Math.Min(u.Watts, u.Build.Flight!.Hover!.Reference.Watts.At(u.Load));
-                    else if (u.Build.Flight == null && !u.Launch.Occupied)
-                    {
-                        u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
-                        u.Motion = new(u.Pose, u.Watts, true, false, us);
-                    }
+                    Hold(u, us);
                 }
                 else
                 {

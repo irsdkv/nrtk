@@ -62,6 +62,15 @@ static class GroundCommandChecks
         var stop = new Request(FunctionKind.Drive, default) { Ground = GroundOrder.Stop };
         var off = stop with { Ground = GroundOrder.Off };
         var go = new Request(FunctionKind.Drive, new(36, 80)) { Ground = GroundOrder.Go };
+
+        // A short route into a stationary neighbour never reaches its predicted endpoint.
+        var close = setup with { Vehicles = [setup.Vehicles[0], setup.Vehicles[1] with { Start = new(new(42, 80), 0) }] };
+        using var held = Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(close));
+        held.Bind(pilot.Actor, new Orders(cycle => cycle == 1 ? go with { Target = new(40.0001, 80) } : null));
+        held.Advance(1.001);
+        Check.That(held.NowUs == 1_000_001 && held.Machines[0] is { Pose.Position.X: 40, Ground: GroundOrder.Go },
+            "After first contact a held drive must not subdivide the clock at a fictitious arrival.");
+
         var steer = new Orders(cycle => cycle == 1 ? go with { Target = new(44, 88) } : null);
         using var wheels = Start(steer, model: build with { Drive = build.Drive with { MinRadiusM = 4 } });
         wheels.Advance(2);

@@ -457,7 +457,7 @@ public sealed partial class Episode : IDisposable
                 u.Result = Flight.Admit(u, command, NowUs);
             else
             {
-                string? refusal = Launches.Request(u, order, command.Target, Terrain);
+                string? refusal = Launches.Request(u, order, command.Target, Terrain, units);
                 string accepted = order.Launch == LaunchAction.Cancel ? "Старт отменён" : "Запрос старта принят";
                 u.Result = new(command.Id, refusal == null, refusal ?? accepted, NowUs);
             }

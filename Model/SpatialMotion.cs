@@ -46,8 +46,12 @@ public sealed partial class Episode
             u.Motion = default;
             u.Watts = 0;
             u.LiftUs = 0;
-            if (u.Launch.Occupied) continue;
-            double mounted = units.Where(v => v.Launch.Mount?.Carrier == u.Vehicle).Sum(v => v.Mass);
+            if (u.Launch.Occupied)
+            {
+                if (u.Launch.Mount == null) Launches.Propose(u, units, Terrain, elapsed);
+                continue;
+            }
+            double mounted = u.MountedKg;
             if (u.Contact.Falling)
                 u.Path = Contacts.Fall(u, elapsed, mounted);
             else if (u.Flight is { Airborne: true } or { Rolling: true })
@@ -68,7 +72,7 @@ public sealed partial class Episode
         List<BattleUnit>? guides = null;
         foreach (var u in units)
         {
-            if (!u.Launch.Occupied) continue;
+            if (u.Launch.Mount == null) continue;
             if (u.Launch.Action != LaunchAction.Guide) Launches.Propose(u, units, Terrain, elapsed);
             else (guides ??= []).Add(u);
         }

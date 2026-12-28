@@ -27,6 +27,19 @@ internal sealed record LaunchState
 internal sealed partial class BattleUnit
 {
     public LaunchState Launch = new();
+
+    // Rebound on placement and resume. Release changes the same mount state
+    // used for motion and contact, without moving mass into the carrier design.
+    public BattleUnit[] Riders = [];
+    public double MountedKg => Riders.Length == 0 ? 0 : Riders.Sum(c => c.Launch.Mount == null ? 0 : c.Mass);
+
+    public bool CradleReady(string id)
+    {
+        var power = Allocate();
+        return Ready && Payload.Operational(Design.Root.Id) && Online(id, power) &&
+            ControlProblem(Design.Get(id), power) == null;
+    }
+
     // Proposal only. Controller events and resource cutoffs can shorten a span.
     public (double Distance, double Speed) LaunchStep;
     public long LiftUs;

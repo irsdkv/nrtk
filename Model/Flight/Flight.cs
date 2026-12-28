@@ -2,7 +2,7 @@ namespace Nrtk;
 
 internal static partial class Flight
 {
-    private static double Lift(BattleUnit u) => u.Mass * 9.81 / u.Build.Flight!.UpEfficiency;
+    private static double Lift(BattleUnit u) => (u.Mass + u.MountedKg) * 9.81 / u.Build.Flight!.UpEfficiency;
 
     public static (double Climb, double Draw) Ascend(BattleUnit u, AirMode mode, double speed, double climb, double watts)
     {

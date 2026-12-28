@@ -81,19 +81,33 @@ public partial class Workshop
             return;
         }
 
-        var carriers = (from v in scenario.Vehicles
-                        where v.Side == Side && v != craft && v.Mount == null && !Stored(v)
-                        let source = Pinned(v)
-                        where source is { Flight: null }
-                        select (v.Vehicle, source.Design)).ToArray();
+        var carriers = new List<(string Vehicle, AssemblyDesign Design, LaunchMount? Seat, string Label)>();
+        foreach (var v in scenario.Vehicles)
+        {
+            if (v.Side != Side || v == craft || v.Mount != null || Stored(v) || Pinned(v) is not { } source) continue;
+            if (source.Flight == null) carriers.Add((v.Vehicle, source.Design, null, v.Vehicle));
+            else foreach (var seat in source.Design.AirMounts(v.Vehicle))
+            {
+                if (scenario.Vehicles.Any(other => other != craft && other.Mount?.Carrier == v.Vehicle &&
+                    other.Mount.Cradle == seat.Cradle)) continue;
+                var part = source.Design.Get(seat.Cradle!);
+                carriers.Add((v.Vehicle, source.Design, seat, $"{v.Vehicle} · {part.Profile.Name} ({part.Id})"));
+            }
+        }
         var kind = SelectField("Крепление", ["Без крепления", "Направляющая", "Отделение от носителя"],
             mount == null ? 0 : mount.Guide != null ? 1 : 2);
         Note("После изменения крепления выберите соответствующий «План полёта» в «Участниках». Управление движением назначается отдельно.");
-        if (carriers.Length == 0)
-            Note("Для крепления нужна наземная машина на карте у той же стороны. Добавьте её в «Состав и размещение».");
+        if (carriers.Count == 0)
+            Note("Нужен наземный носитель или аппарат со свободным узлом отделения на карте у той же стороны.");
         int mountStart = form.GetChildCount();
-        var carrier = SelectField("Носитель", carriers.Select(c => c.Vehicle),
-            mount == null && carriers.Length > 0 ? 0 : Array.FindIndex(carriers, c => c.Vehicle == mount?.Carrier));
+        var carrier = SelectField("Носитель и узел", carriers.Select(c => c.Label),
+            mount == null && carriers.Count > 0 ? 0 :
+                carriers.FindIndex(c => c.Vehicle == mount?.Carrier && c.Seat?.Cradle == mount?.Cradle));
+        int airStart = form.GetChildCount();
+        Note("На воздушном носителе выберите отделение без направляющей. Положение и пределы задаёт крепление узла. " +
+            "Для отложенного старта задайте пилоту аппарата устав «Жди». В нужный момент дайте указание «Действуй». " +
+            "Разведите маршруты или высоты, чтобы избежать столкновения.");
+        int groundStart = form.GetChildCount();
         Note("Смещение от носителя. X вдоль курса, Y поперёк, Z вверх. Поворот от +X к +Y задаёт курс аппарата и направляющей.");
         Func<double> Input(string label, double value)
         {
@@ -119,11 +133,14 @@ public partial class Workshop
         var limit = Input("Предел скорости, м/с", run.Limit);
         void ShowFields()
         {
+            bool air = carrier.Selected >= 0 && carriers[carrier.Selected].Seat != null;
             for (int i = mountStart; i < form.GetChildCount(); i++)
-                form.GetChild<Control>(i).Visible = kind.Selected == 1 || kind.Selected == 2 && i < railStart;
+                form.GetChild<Control>(i).Visible = kind.Selected != 0 && (i < airStart ||
+                    (air ? i < groundStart : i >= groundStart && (kind.Selected == 1 || i < railStart)));
         }
         ShowFields();
         kind.ItemSelected += _ => ShowFields();
+        carrier.ItemSelected += _ => ShowFields();
 
         LaunchMount? ReadMount()
         {
@@ -131,8 +148,13 @@ public partial class Workshop
             bool guide = kind.Selected == 1;
             if (Stored(craft) || (guide ? build?.Launch?.Guide : build?.Launch?.Release) != true)
                 throw new InvalidDataException("Проверьте размещение аппарата на карте и выбранный способ запуска в F2 → «Полёт и запуск».");
-            if (carrier.Selected < 0) throw new InvalidDataException("Выберите наземный носитель на карте.");
+            if (carrier.Selected < 0) throw new InvalidDataException("Выберите носитель на карте.");
             var source = carriers[carrier.Selected];
+            if (source.Seat != null)
+            {
+                if (guide) throw new InvalidDataException("На воздушном носителе выберите отделение без направляющей.");
+                return source.Seat;
+            }
             if (guide && source.Design.Owner(FunctionKind.Drive) == null)
                 throw new InvalidDataException($"Для направляющей нужен движитель на «{source.Vehicle}».");
             double path = guide ? length() : 0;

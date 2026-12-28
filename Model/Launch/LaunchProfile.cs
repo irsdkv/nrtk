@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public enum LaunchAction { None, Vertical, Runway, Guide, Release, Cancel }
@@ -38,7 +40,31 @@ public sealed record LaunchProfile(bool Vertical = false, StartRun? Runway = nul
 // The rail belongs to the carrier and draws from its propulsion circuit.
 // The aircraft keeps its own power system, radio, controller and identity.
 public sealed record LaunchMount(string Carrier, Transform3 Offset, double MaxMassKg, double MaxSizeM,
-    StartRun? Guide = null, double LengthM = 0, int Priority = 0);
+    StartRun? Guide = null, double LengthM = 0, int Priority = 0, string? Cradle = null);
+
+public sealed partial record PartProfile
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LaunchCradle { get; init; }
+}
+
+public sealed partial record AssemblyDesign
+{
+    // Each fixed release module supports one aircraft on its own free socket.
+    public IEnumerable<LaunchMount> AirMounts(string carrier)
+    {
+        foreach (var part in Parts)
+        {
+            if (part.Profile is not { Kind: PartKind.Module, LaunchCradle: true, Power.DemandWatts: > 0 } ||
+                !Installed(part.Id) || Branch(part.Id).Any(p => p.Profile.Joint != null)) continue;
+            var sockets = part.Profile.Ports.Where(p => p.Services.Contains(Service.Mount) &&
+                p.Direction != PortDirection.In && p.Releasable).ToArray();
+            if (sockets.Length != 1 || Parts.Any(p => p.Parent == part.Id && p.Mount == sockets[0].Id)) continue;
+            var socket = sockets[0];
+            yield return new(carrier, MountPose(part.Id, socket.Id), socket.MaxKg, socket.MaxSizeM, Cradle: part.Id);
+        }
+    }
+}
 
 public sealed partial record Build
 {

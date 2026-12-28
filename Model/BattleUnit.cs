@@ -31,7 +31,7 @@ internal sealed partial class BattleUnit
         set { Pose = new(new(value.X, value.Y), value.Yaw); Z = value.Z; }
     }
     public double Mass => Design.ReferenceKg + Design.LoadKg;
-    public double Load => Design.CapacityKg > 0 ? Design.LoadKg / Design.CapacityKg : 0;
+    public double Load => Design.CapacityKg > 0 ? (Design.LoadKg + MountedKg) / Design.CapacityKg : 0;
 
     public Transform3 World(string id) => Design.OnBoard(id)
         ? Position.Then(Design.PoseOf(id)) : Mechanics.World(Pose, id);

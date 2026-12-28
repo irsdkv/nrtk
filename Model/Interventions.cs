@@ -61,9 +61,10 @@ public sealed partial class Episode
 
     private string? AdmitMechanical(BattleUnit unit, MechanicalCommand command)
     {
-        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true ||
-            command.Action is MechanicalAction.Release or MechanicalAction.Place && unit.ReleaseBlocked(command.PartId))
+        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true)
             return "Размещением выносного узла управляет контроллер.";
+        if (command.Action is MechanicalAction.Release or MechanicalAction.Place &&
+            unit.ReleaseProblem(command.PartId) is { } problem) return problem;
         if (command.Action is MechanicalAction.Release or MechanicalAction.Place &&
             unit.Drop?.DropPart != command.PartId && unit.CarriesDrop(command.PartId))
             return "Этим грузом управляет устройство сброса.";

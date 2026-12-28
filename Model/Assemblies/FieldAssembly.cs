@@ -21,6 +21,7 @@ public static partial class FieldCatalog
             string id = cradle ? "cradle" : "suppressor";
             var profile = PartTemplates.Create(PartKind.Module) with
             {
+                LaunchCradle = cradle,
                 Name = cradle ? "Узел отделения" : "Подавитель",
                 Power = new(DemandWatts: cradle ? 1 : 12),
                 Suppression = cradle ? null : new(1, p.Kit == KitKind.Jammer ? p.RangeM : p.RangeM * .5, .6)

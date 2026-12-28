@@ -11,6 +11,22 @@ public sealed partial class Episode
 {
     public Highlight? LastFeedExpiry(string sender) =>
         PlayerSide == null ? journal.Index.LastFeedExpiry(sender) : null;
+
+    // A slot may be repaired or receive another serial. These are historical hits, not a serial history.
+    public IEnumerable<(string Name, string Slot, Highlight Hit)> ResearchPayloadLosses(string vehicle)
+    {
+        if (PlayerSide != null || !Finished) yield break;
+        var unit = Unit(vehicle);
+        if (!unit.Ready || !unit.Design.Providers(FunctionKind.Payload).Any(p => unit.Design.Installed(p.Id))) yield break;
+        foreach (var part in unit.Design.Parts)
+        {
+            if (part.Profile.Kind != PartKind.Platform && !part.Profile.Functions.Contains(FunctionKind.Payload)) continue;
+            if (!unit.Payload.Destroyed(part.Id) || !unit.Design.Installed(part.Id)) continue;
+            if (journal.Index.PayloadLoss(vehicle, part) is not { } loss) continue;
+            yield return (part.Profile.Name, part.Id, loss.First);
+            if (loss.Last.Order != loss.First.Order) yield return (part.Profile.Name, part.Id, loss.Last);
+        }
+    }
 }
 
 internal sealed class JournalIndex
@@ -68,9 +84,18 @@ internal sealed class JournalIndex
         Remember(e, group, e.Source);
     }
 
-    // A single area hit can disable several platforms and drives before reaching the last part.
-    internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/platform", vehicle);
-    internal void RecordDriveLoss(Entry hit, string vehicle) => Remember(hit, "effect.hit/drive", vehicle);
+    // A vehicle has one platform and drive, but several independent payload slots can be hit.
+    private const string Platform = "effect.hit/platform", Drive = "effect.hit/drive", Module = "effect.hit/payload/";
+    internal void RecordPlatformLoss(Entry hit, string vehicle) => Remember(hit, Platform, vehicle);
+    internal void RecordDriveLoss(Entry hit, string vehicle) => Remember(hit, Drive, vehicle);
+    internal void RecordPayloadLoss(Entry hit, string vehicle, string slot) => Remember(hit, Module + slot, vehicle);
+
+    internal Sample? PayloadLoss(string vehicle, Part part)
+    {
+        string group = part.Profile.Kind == PartKind.Platform ? Platform :
+            part.Profile.Functions.Contains(FunctionKind.Drive) ? Drive : Module + part.Id;
+        return Samples.GetValueOrDefault(group)?.GetValueOrDefault(vehicle);
+    }
 
     // A relay is the event source, but the feed belongs to the original sender.
     private const string FeedExpiry = "expired/feed";

@@ -50,13 +50,17 @@ static class ContestPresetChecks
         var drive = platform.Design.Owner(FunctionKind.Drive)!;
         var driveLoss = hits.Single(e => e.Detail.Contains($"· {drive.Id} · прочность") &&
             e.Detail.Contains("узел выведен из строя"));
+        var payload = platform.Design.Owner(FunctionKind.Payload)!;
+        var payloadLoss = hits.Single(e => e.Detail.Contains($"· {payload.Id} · прочность") &&
+            e.Detail.Contains("узел выведен из строя"));
         var loss = hits.Single(e => e.TimeUs == target.NowUs &&
             e.Detail.Contains($"Вега · Основа «{platform.Design.Root.Profile.Name}» · {platform.Design.Root.Id} · прочность"));
         using var restored = Episode.Resume(target.Snapshot());
         var selected = restored.ResearchResults().Highlights.Where(h => h.Kind == "effect.hit" && h.Source == "Атлас");
-        Check.That(selected.Select(h => h.Order).SequenceEqual([hits[0].Order, driveLoss.Order, loss.Order, hits[^1].Order]) &&
+        Check.That(selected.Select(h => h.Order).SequenceEqual([hits[0].Order, driveLoss.Order, payloadLoss.Order, loss.Order, hits[^1].Order]) &&
+            restored.ResearchPayloadLosses("Вега").Single(h => h.Slot == payload.Id).Hit.Order == payloadLoss.Order &&
             restored.Events[driveLoss.Order - 1] == driveLoss && restored.Events[loss.Order - 1] == loss,
-            "Keep the drive and platform losses between the first and last hit, including after reload.");
+            "Keep the drive, payload and platform losses between the first and last hit, including after reload.");
 
         using var survive = Start("Юг", BattleKind.Elimination);
         survive.Advance(10);

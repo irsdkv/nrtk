@@ -50,7 +50,8 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         {
             bool platform = part.Profile.Kind == PartKind.Platform;
             bool drive = part.Profile.Functions.Contains(FunctionKind.Drive);
-            bool survivedBeforeHit = (platform || drive) && !target.Payload.Destroyed(part.Id);
+            bool module = part.Profile.Functions.Contains(FunctionKind.Payload);
+            bool survivedBeforeHit = (platform || drive || module) && !target.Payload.Destroyed(part.Id);
             string detail = target.Payload.Receive(part,
                 energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs, Profile.Impact.Material, Command);
             if (platform)
@@ -63,6 +64,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
                 var entry = journal.Entries[^1];
                 if (platform) journal.Index.RecordPlatformLoss(entry, target.Id);
                 if (drive) journal.Index.RecordDriveLoss(entry, target.Id);
+                if (module && !platform && !drive) journal.Index.RecordPayloadLoss(entry, target.Id, part.Id);
             }
             if (!affected && energy * Profile.Impact.DamagePerEnergy > 0)
                 onImpact?.Invoke(new(point.X, point.Y, endZ), target.Id, part.Id);

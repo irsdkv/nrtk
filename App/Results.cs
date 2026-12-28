@@ -156,6 +156,13 @@ public partial class Battle
                     string position = !c.Present ? "вне карты" : !c.InArea ? "вне зоны" :
                         $"в зоне · {c.Problem ?? "функция доступна"}";
                     Line($"{c.Vehicle}   ·   {position}");
+                    if (goal.Function != FunctionKind.Payload || !c.InArea || c.Achieved) continue;
+                    foreach (var (name, slot, hit) in episode.ResearchPayloadLosses(c.Vehicle).OrderBy(e => e.Hit.Order))
+                    {
+                        string label = name == slot ? name : $"«{name}» ({slot})";
+                        EventLink(hit.Order, $"Открыть №{hit.Order} ›   ·   {Seconds(hit.TimeUs)}   ·   потеря узла {label}");
+                        Line("");
+                    }
                 }
                 string trial = candidates.All(c => !c.Present)
                     ? "Сравните время ввода машины из резерва со сроком цели."

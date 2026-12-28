@@ -72,6 +72,8 @@ static class EffectsChecks
         var outage = new PendingEffect(command with { Id = 7, Target = new(at.X, at.Y) }, origin, 40,
             profile with { Impact = new(0, 11) });
         Scenario.Read<PendingEffect>(Scenario.Write(outage)).Resolve([target], terrain, random, journal);
+        Check.That(journal.Index.Highlights().Where(h => h.Kind == "effect.hit").Select(h => h.CommandId)
+            .SequenceEqual([3L, 4L, 7L]), "Keep the payload loss between an earlier hit and a later battery outage.");
         var resumed = new Payload(profile, design);
         resumed.Restore(Scenario.Read<PayloadState>(Scenario.Write(receiver.Capture())), 41);
         supply.Operational = resumed.Operational;

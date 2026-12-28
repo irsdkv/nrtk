@@ -155,6 +155,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
         Nrtk.Stock.Validate(this, catalog);
         Works.Validate(this, catalog);
         Supply.Validate(this, catalog);
+        Prices.ValidateBudget(this, catalog);
         return Vehicles.Select(placement =>
         {
             if (!Goals.Any(g => g.Side == SideOf(placement.Vehicle)) || !terrain.Contains(placement.Start.Position) ||

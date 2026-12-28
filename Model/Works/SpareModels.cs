@@ -12,7 +12,7 @@ public sealed partial record Catalog
         return this with { Builds = [.. used.Concat(sources).DistinctBy(b => (b.Id, b.Version))] };
     }
 
-    private (Build Build, Part Part)? Source(string model)
+    internal (Build Build, Part Part)? Source(string model)
     {
         foreach (var b in Builds)
         {

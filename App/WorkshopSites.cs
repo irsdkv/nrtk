@@ -40,7 +40,8 @@ public partial class Workshop
             var body = new Obstacle(point() ?? throw new InvalidDataException("Укажите центр участка."),
                 Parse<double>(radius.Text, "Радиус"), Parse<double>(height.Text, "Высота"),
                 string.IsNullOrWhiteSpace(bottom.Text) ? null : Parse<double>(bottom.Text, "Отметка основания"));
-            var impact = Hazard() ? new ImpactProfile(Parse<double>(damage.Text, "Урон"), Micros(outage, "Отказ")) : null;
+            var impact = Hazard() ? new ImpactProfile(Parse<double>(damage.Text, "Урон"), Micros(outage, "Отказ"),
+                Material: current?.Hazard?.Material ?? MaterialClass.Standard) : null;
             if (impact is { DamagePerEnergy: 0, OutageUs: 0 })
                 throw new InvalidDataException("Для опасного участка задайте урон или время отказа больше нуля.");
             var site = new FieldSite(current?.Id ?? name!.Text.Trim(), kinds[kind.Selected], body, impact);

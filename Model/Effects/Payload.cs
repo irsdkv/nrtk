@@ -96,11 +96,12 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
         return Result(true, $"Нагрузка применена, осталось зарядов {equipment.Stock(option)}");
     }
 
-    internal string Receive(Part part, double damage, long outageUs, long nowUs)
+    internal string Receive(Part part, double damage, long outageUs, long nowUs,
+        MaterialClass material = MaterialClass.Standard)
     {
         var resistance = part.Profile.Resistance;
         long duration = (long)decimal.Ceiling(outageUs * (1 - (decimal)resistance.OutageResistance));
-        return Apply(part, damage * (1 - resistance.Armor), duration, nowUs);
+        return Apply(part, damage * (1 - resistance.ArmorFor(material)), duration, nowUs);
     }
 
     public string ReceiveContact(Part part, double damage) => Apply(part, damage, 0, 0);

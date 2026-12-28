@@ -283,7 +283,7 @@ public partial class Workshop
         mode.ItemSelected += ShowMode;
         return () => mode.Selected switch
         {
-            0 => new(damage(), outage(), radius()),
+            0 => new(damage(), outage(), radius(), Material: impact.Material),
             1 => new(0, 0, range(), new(duration(), light(), visibility())),
             _ => new(0, 0, WorkReachM: reach())
         };

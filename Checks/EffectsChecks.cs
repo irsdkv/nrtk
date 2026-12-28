@@ -14,7 +14,7 @@ static class EffectsChecks
             var part = design.Parts[i];
             var protection = part.Profile.Kind switch
             {
-                PartKind.Payload => new ResistanceProfile(5, 0.5, 0),
+                PartKind.Payload => new ResistanceProfile(5, 0.5, 0) { PulseArmor = 0, FragmentArmor = 1 },
                 PartKind.Battery => new ResistanceProfile(8, 1, 0.5),
                 _ => part.Profile.Resistance
             };
@@ -112,6 +112,38 @@ static class EffectsChecks
         current.ReceiveContact(module, contact.Damage(contact.Tolerance + 1 / contact.DamagePerSeverity));
         Check.That(current.Durability == 2 && random.Rolls == rolls + 2,
             "Armor and hit chance do not alter contact damage.");
+
+        PartHealth After(MaterialClass material, string method)
+        {
+            var victim = new Payload(profile, design);
+            var shot = direct with { Profile = direct.Profile with
+            {
+                Delivery = direct.Profile.Delivery with { Method = method },
+                Impact = new(2, 10, Material: material)
+            } };
+            Scenario.Read<PendingEffect>(Scenario.Write(shot)).Resolve(
+                [target with { Payload = victim }], terrain, random, new Journal());
+            return victim.Capture().Parts[module.Id];
+        }
+        Check.That(After(MaterialClass.Pulse, "Первый") == new PartHealth(1, 60)
+            && After(MaterialClass.Pulse, "Второй") == new PartHealth(1, 60)
+            && After(MaterialClass.Fragment, "Первый") == new PartHealth(5, 60)
+            && After(MaterialClass.Standard, "Первый") == new PartHealth(3, 60),
+            "The material class alone selects protection, independent of delivery name and temporary outage.");
+
+        var fallback = module.Profile.Resistance with { PulseArmor = null };
+        Check.That(fallback.ArmorFor(MaterialClass.Pulse) == fallback.Armor
+            && Scenario.Read<ResistanceProfile>(Scenario.Write(fallback)) == fallback,
+            "An omitted class override uses the declared base protection after save and load.");
+        static void Reject(Action validate)
+        {
+            try { validate(); }
+            catch (ArgumentException) { return; }
+            throw new InvalidOperationException("An invalid material class or mitigation was accepted.");
+        }
+        Reject((fallback with { PulseArmor = double.NaN }).Validate);
+        Reject((fallback with { FragmentArmor = 1.1 }).Validate);
+        Reject((profile.Impact with { Material = (MaterialClass)99 }).Validate);
     }
 
     private sealed class CountingRandom() : Random(1)

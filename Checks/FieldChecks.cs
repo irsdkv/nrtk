@@ -45,7 +45,13 @@ static class FieldChecks
 
         var wall = new FieldSite("завал", SiteKind.Rubble, new(new(43, 80), 1, 2));
         Preset(scenario, basis, wall);
-        var hazard = new FieldSite("опасность", SiteKind.Tripwire, new(new(49, 80), .5, 1), new(4, 0));
+        var hull = basis.Design.Root;
+        basis.Design.Parts[Array.IndexOf(basis.Design.Parts, hull)] = hull with
+        {
+            Profile = hull.Profile with { Resistance = hull.Profile.Resistance with { FragmentArmor = .75 } }
+        };
+        var hazard = new FieldSite("опасность", SiteKind.Tripwire, new(new(49, 80), .5, 1),
+            new(4, 0, Material: MaterialClass.Fragment));
         var move = second with { CanDrive = true, Destination = new(44, 80) };
         var tool = new ImpactProfile(0, 0, WorkReachM: 3);
         var work = Start(tool, new(43, 80, 1), 3_000_000, [wall, hazard], move);
@@ -54,6 +60,10 @@ static class FieldChecks
             !work.Terrain.ClearRay(new(40, 80), 1, new(46, 80), 1, work.Fields.Obstacles),
             "The wall blocks the path until the paid work finishes.");
         var resumed = Episode.Resume(work.Snapshot());
+        resumed.Advance(1);
+        Check.That(resumed.Events.Count(e => e.Kind == "hazard") == 1
+            && resumed.PartState(second.Vehicle, hull.Id).Durability == hull.Profile.Resistance.Durability - 1,
+            "Before reaching the wall, the resumed hazard applies the hull’s material protection once.");
         work.RunToEnd();
         resumed.RunToEnd();
         Check.That(work.Snapshot() == resumed.Snapshot() && work.Fields.ActiveSites.Count == 0 &&

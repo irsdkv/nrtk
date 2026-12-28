@@ -4,11 +4,15 @@ namespace Nrtk;
 
 public sealed record DeliveryProfile(string Method, long DelayUs, long BusyUs, double HitChance);
 public sealed record LoadProfile(string Name, double Energy, double TransmissionPerM);
+public enum MaterialClass { Standard, Pulse, Fragment }
+
 public sealed record ImpactProfile(double DamagePerEnergy, long OutageUs, double RadiusM = 0,
-    VisibilityZone? Zone = null, double WorkReachM = 0)
+    VisibilityZone? Zone = null, double WorkReachM = 0, MaterialClass Material = MaterialClass.Standard)
 {
     internal void Validate()
     {
+        if (!Enum.IsDefined(Material))
+            throw new ArgumentException("Укажите класс материального воздействия.");
         if (RadiusM < 0 || !double.IsFinite(RadiusM) || WorkReachM < 0 || !double.IsFinite(WorkReachM)
             || DamagePerEnergy < 0 || !double.IsFinite(DamagePerEnergy) || OutageUs < 0)
             throw new ArgumentException("Проверьте радиус действия, досягаемость, урон и срок отказа.");
@@ -55,6 +59,17 @@ public sealed record ContactProfile(double DamagePerSeverity, double Tolerance)
 
 public sealed record ResistanceProfile(double Durability, double Armor, double OutageResistance)
 {
+    public double? PulseArmor { get; init; }
+    public double? FragmentArmor { get; init; }
+
+    public double ArmorFor(MaterialClass material) => material switch
+    {
+        MaterialClass.Standard => Armor,
+        MaterialClass.Pulse => PulseArmor ?? Armor,
+        MaterialClass.Fragment => FragmentArmor ?? Armor,
+        _ => throw new ArgumentOutOfRangeException(nameof(material))
+    };
+
     // Shared fictional contact profile for existing assemblies. Neither kinetic
     // armor nor protection against temporary outages reduces a collision.
     public ContactProfile Contact { get; init; } = new(0.02, 5);
@@ -65,6 +80,7 @@ public sealed record ResistanceProfile(double Durability, double Armor, double O
             Contact.Tolerance < 0 || !double.IsFinite(Contact.Tolerance))
             throw new ArgumentException("Проверьте коэффициент и порог контактного урона.");
         if (Durability <= 0 || !double.IsFinite(Durability) || Armor is not (>= 0 and <= 1)
+            || PulseArmor is not (null or >= 0 and <= 1) || FragmentArmor is not (null or >= 0 and <= 1)
             || OutageResistance is not (>= 0 and <= 1))
             throw new ArgumentException("Прочность должна быть положительной, защита от урона и отказа — от 0 до 1.");
     }

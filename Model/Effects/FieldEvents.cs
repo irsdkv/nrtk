@@ -35,7 +35,8 @@ public sealed partial class Episode
             foreach (var unit in units)
             {
                 if (Entry(unit, site) == null) continue;
-                var detail = unit.Payload.Receive(unit.Design.Root, hazard.DamagePerEnergy, hazard.OutageUs, NowUs);
+                var detail = unit.Payload.Receive(unit.Design.Root, hazard.DamagePerEnergy,
+                    hazard.OutageUs, NowUs, hazard.Material);
                 journal.Add(NowUs, "hazard", site.Id, $"{unit.Vehicle} · {detail}");
                 Fields.Remove(site);
                 break;

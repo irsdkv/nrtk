@@ -9,6 +9,7 @@ internal partial class FirstBattle : Control
     private Button launch = null!, resume = null!;
     private Label objective = null!, explanation = null!, saved = null!, note = null!;
     private Control header = null!;
+    private AtlasReturn? sessionReturn;
     public string? Side { get; private set; }
 
     public void Build(Action<AtlasPage> go, Action start, Action load)
@@ -16,7 +17,7 @@ internal partial class FirstBattle : Control
         Name = "FirstBattle";
         Size = new(1160, 760);
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
-        header = Place(this, Header(AtlasPage.Home, go, false), 0, 0, 1160, 64);
+        header = Place(this, Header(AtlasPage.Home, go, null), 0, 0, 1160, 64);
         Place(this, Art("hero"), 0, 64, 1160, 534);
         Place(this, Text("△", 20, Deep), 43, 94, 25, 34);
         Place(this, Text("ЛЕСОСТЕПЬ  ·  НАЗЕМНЫЙ БОЙ  ·  60 С", 14, Deep, true), 74, 96, 410, 32);
@@ -97,13 +98,14 @@ internal partial class FirstBattle : Control
         Explain("");
     }
 
-    public void Present(Action<AtlasPage> go, bool hasSession)
+    public void Present(Action<AtlasPage> go, AtlasReturn? session)
     {
-        if (hasSession != header.HasNode(nameof(AtlasPage.Session)))
+        if (sessionReturn != session)
         {
+            sessionReturn = session;
             RemoveChild(header);
             header.QueueFree();
-            header = Place(this, Header(AtlasPage.Home, go, hasSession), 0, 0, 1160, 64);
+            header = Place(this, Header(AtlasPage.Home, go, sessionReturn), 0, 0, 1160, 64);
             MoveChild(header, 1);
         }
         Explain("");

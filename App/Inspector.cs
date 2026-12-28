@@ -43,7 +43,7 @@ public partial class Battle
         saveStatus = AtlasUi.Text("", 14, Mint, true);
         saveStatus.Name = "SaveStatus";
         saveStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, false, saveStatus));
+        AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, null, saveStatus));
         ShowSaveStatus();
         sideOverview = MakeButton("Обзор стороны", 780, 12, 130, 40, ShowSideOverview);
         sideOverview.Name = "SideOverview";

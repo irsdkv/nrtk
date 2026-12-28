@@ -7,12 +7,22 @@ public partial class Battle
     private FirstBattle? home;
     private bool HasSession => episode is { TechnicallyStopped: false };
 
+    private AtlasReturn? SessionReturn => !HasSession ? null :
+        archiveView ? new(AtlasPage.Session, "К просмотру архива") :
+        episode.Finished ? new(AtlasPage.Results, "К итогам") :
+        new(AtlasPage.Session, "Вернуться в бой");
+
     private void Navigate(AtlasPage destination)
     {
         switch (destination)
         {
             case AtlasPage.Home: ShowHome(); break;
             case AtlasPage.Session: ReturnToMap(); break;
+            case AtlasPage.Results:
+                if (SessionReturn?.Destination != AtlasPage.Results) return;
+                ReturnToMap();
+                ShowResults();
+                break;
             default: EnterWorkshop(destination); break;
         }
     }
@@ -26,7 +36,7 @@ public partial class Battle
             home.Build(Navigate, () => ConfirmReplacement(StartFirst), LoadBattle);
         }
         ShowPageOnly(home);
-        home.Present(Navigate, HasSession);
+        home.Present(Navigate, SessionReturn);
         if (MissingSave() is { } reason) ForgetSavePosition(reason);
         else home.ShowSave(null, savedPosition?.Detail);
     }
@@ -164,8 +174,11 @@ public partial class Battle
             }
         }
         bool fromHome = home?.Visible == true;
+        var session = SessionReturn;
+        var origin = fromHome ? AtlasPage.Home : copy != null && session?.Destination == AtlasPage.Results
+            ? AtlasPage.Results : AtlasPage.Session;
         ShowPageOnly(workshop);
-        workshop.Enter(destination, fromHome ? AtlasPage.Home : AtlasPage.Session, HasSession,
+        workshop.Enter(destination, origin, session,
             fromHome ? home!.Side : episode.PlayerSide, fromHome ? Terrain.Id : episode.Terrain.MapId);
         if (copy != null) workshop.LoadPlayedPlan(copy.Scenario);
     }

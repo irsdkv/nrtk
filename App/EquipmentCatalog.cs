@@ -27,7 +27,7 @@ internal partial class EquipmentCatalog : Control
     private Build? explicitChoice;
 
     public void Present(Catalog supplied, Catalog versions, Catalog drafts, Action<AtlasPage> go,
-        bool hasSession, Action<Build, bool> edit, Action back, CatalogTarget? target = null,
+        AtlasReturn? sessionReturn, Action<Build, bool> edit, Action back, CatalogTarget? target = null,
         Build? focus = null, Action<Build>? prepare = null, Action<Build>? components = null)
     {
         Clear(this);
@@ -47,7 +47,7 @@ internal partial class EquipmentCatalog : Control
         domain = source == Field ? focused?.Domain ?? FieldDomain.Ground : null;
 
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
-        Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
+        Place(this, Header(AtlasPage.Catalog, go, sessionReturn), 0, 0, 1160, 64);
         string title = target == null ? "Каталог техники" : $"Выбор сборки для «{target.Caption}»";
         var heading = Place(this, Heading(title, Display.GetStringSize(title, fontSize: 33).X > 650 ? 26 : 33),
             24, 73, 650, 46);

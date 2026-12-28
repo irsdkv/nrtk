@@ -26,7 +26,7 @@ public partial class Workshop
         {
             if (page == AtlasPage.Modes) ShowModes();
             else Go(page);
-        }, hasSession));
+        }, sessionReturn));
         A.Place(modes, A.Heading(title), 24, 71, 905, 44);
         ModeText(modes, detail, 24, 114, 945, 27, 15, tint: A.Muted);
         if (backTo != null)

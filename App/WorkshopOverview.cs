@@ -51,7 +51,7 @@ public partial class Workshop
         var focus = GetViewport().GuiGetFocusOwner();
         string? restore = !focusMachine && focus is Button && focus.GetParent() == planOverview ? focus.Name.ToString() : null;
         Empty(planOverview);
-        planOverview.AddChild(A.Header(AtlasPage.Setup, Go, hasSession));
+        planOverview.AddChild(A.Header(AtlasPage.Setup, Go, sessionReturn));
         A.Paint(Link("←  Назад", Back, 1004, 88, 134, 36), AtlasAction.Secondary);
         var builds = ReadyBuilds;
         var missing = scenario.Vehicles.FirstOrDefault(v => !builds.Any(b => b.Id == v.BuildId && b.Version == v.Version));
@@ -65,6 +65,7 @@ public partial class Workshop
             reason = $"«{disconnected.Actor}» · файл программы не подключён. Откройте «Роли» → участник → «Программа».";
         else if (currentVehicle != null && PinnedBuild(currentVehicle) is { } build)
             reason = PayloadNotice(currentVehicle, build);
+        bool hasSession = sessionReturn != null;
         if (reason != null)
         {
             var warning = CaptionAt(hasSession ? "Новый бой  ·  " + reason : reason, 24, 124, 1112, 22, 14, true);

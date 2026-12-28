@@ -2,7 +2,9 @@ using Godot;
 
 namespace Nrtk;
 
-internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session, Modes }
+internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session, Modes, Results }
+
+internal sealed record AtlasReturn(AtlasPage Destination, string Caption);
 
 internal enum AtlasAction { Primary, Secondary, Link, Choice, Selected, Danger }
 
@@ -223,7 +225,7 @@ internal static partial class AtlasUi
         return button;
     }
 
-    public static Control Header(AtlasPage current, Action<AtlasPage> go, bool hasSession, Label? caption = null)
+    public static Control Header(AtlasPage current, Action<AtlasPage> go, AtlasReturn? sessionReturn, Label? caption = null)
     {
         var header = new ColorRect { Color = Ink, Size = new(1160, 64), Name = "AtlasHeader" };
         Place(header, Brand(() => go(AtlasPage.Home)), 20, 5, 128, 54);
@@ -248,8 +250,9 @@ internal static partial class AtlasUi
         Tab(AtlasPage.Setup, "Подготовка");
         Tab(AtlasPage.Catalog, "Каталог");
         Tab(AtlasPage.Constructor, "Конструктор");
-        if (hasSession)
-            Place(header, ActionButton("К текущему бою  ›", () => go(AtlasPage.Session), Deep, White), 942, 12, 194, 40)
+        if (sessionReturn != null)
+            Place(header, ActionButton(sessionReturn.Caption + "  ›", () => go(sessionReturn.Destination), Deep, White),
+                942, 12, 194, 40)
                 .Name = nameof(AtlasPage.Session);
         else if (caption != null)
             Place(header, caption, 916, 0, 220, 64).HorizontalAlignment = HorizontalAlignment.Right;

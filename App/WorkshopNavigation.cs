@@ -9,25 +9,26 @@ public partial class Workshop
     private readonly EquipmentCatalog catalogPage = new();
     private Control? benchHeader;
     private readonly List<AtlasPage> route = [];
-    private bool hasSession, openedConstructor;
+    private AtlasReturn? sessionReturn;
+    private bool openedConstructor;
     private string? firstSide;
     private string firstMap = Terrain.Id;
     private Build? catalogFocus;
     private bool catalogForPlacement;
 
-    internal void Enter(AtlasPage destination, AtlasPage origin, bool session, string? side, string map)
+    internal void Enter(AtlasPage destination, AtlasPage origin, AtlasReturn? session, string? side, string map)
     {
         firstSide = side;
         firstMap = map;
-        if (benchHeader == null || hasSession != session)
+        if (benchHeader == null || sessionReturn != session)
         {
             if (benchHeader != null)
             {
                 RemoveChild(benchHeader);
                 benchHeader.QueueFree();
             }
-            hasSession = session;
-            benchHeader = AtlasUi.Header(AtlasPage.Constructor, Go, hasSession);
+            sessionReturn = session;
+            benchHeader = AtlasUi.Header(AtlasPage.Constructor, Go, sessionReturn);
             AddChild(benchHeader);
         }
         route.Clear();
@@ -43,7 +44,7 @@ public partial class Workshop
     {
         if (preflight != null || destination == route[^1]) return;
         if (route[^1] == AtlasPage.Setup && selection == null && !FieldsReady()) return;
-        if (destination is AtlasPage.Home or AtlasPage.Session or AtlasPage.Modes)
+        if (destination is AtlasPage.Home or AtlasPage.Session or AtlasPage.Results or AtlasPage.Modes)
         {
             if (selection != null && pendingFields)
             {
@@ -101,7 +102,7 @@ public partial class Workshop
                 if (index < 0 || catalogFocus != null || catalogForPlacement != (selection != null))
                 {
                     catalogForPlacement = selection != null;
-                    catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back,
+                    catalogPage.Present(supplied, versions, drafts, Go, sessionReturn, OpenBuild, Back,
                         SelectionTarget(), catalogFocus, selection == null ? PrepareTrial : null, BrowseParts);
                     catalogFocus = null;
                 }

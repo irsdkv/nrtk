@@ -127,9 +127,25 @@ internal sealed partial class Transport
     private bool Ready(TransportLink link) =>
         status(link.To) == TerminalState.Ready && condition(link).BytesPerSecond > 0;
 
-    private string[] Route(string from, string? to, int bytes)
+    public void CheckCapacity(string from, string? to, int bytes)
     {
-        if (to == null || status(from) != TerminalState.Ready) return [];
+        void Check(TerminalProfile node)
+        {
+            if (node.QueueBytes < bytes)
+                throw new InvalidDataException($"Передача из «{from}» требует {bytes} байт. " +
+                    $"В очереди «{node.Id}» помещается только {node.QueueBytes} байт.");
+        }
+
+        Check(nodes[from]);
+        if (to == null || Route(from, to, bytes, configured: true).Length != 0) return;
+        // No route at all is valid. Only reject if every declared route is too small.
+        foreach (var id in Route(from, to, 1, configured: true))
+            Check(nodes[links[id].From]);
+    }
+
+    private string[] Route(string from, string? to, int bytes, bool configured = false)
+    {
+        if (to == null || !configured && status(from) != TerminalState.Ready) return [];
         var reached = new Dictionary<string, TransportLink>();
         var frontier = new Queue<string>();
         frontier.Enqueue(from);
@@ -139,7 +155,7 @@ internal sealed partial class Transport
             {
                 if (edge.To == from || reached.ContainsKey(edge.To) ||
                     edge.To != to && (!nodes[edge.To].Relay || nodes[edge.To].QueueBytes < bytes) ||
-                    !Ready(edge)) continue;
+                    !configured && !Ready(edge)) continue;
                 reached.Add(edge.To, edge);
                 if (edge.To == to)
                 {

@@ -83,7 +83,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         actors.TryGetValue(sender, out var a) && a.Local &&
         actors.TryGetValue(recipient, out var b) && b.Local && a.Vehicle == b.Vehicle;
 
-    private bool Remote(string sender, string recipient) =>
+    internal bool Remote(string sender, string recipient) =>
         !OnSameVehicle(sender, recipient) && station?.Invoke(sender, recipient) == null;
 
     private bool NeedsAck(Message message, string recipient) =>

@@ -30,6 +30,8 @@ public partial class Workshop
 
     private static string Seconds(long us) => (us / 1_000_000m).ToString();
 
+    private static string ElapsedValue(long us) => us < 3_600_000_000 ? Seconds(us) : ElapsedClock(us);
+
     private static long Micros(LineEdit field, string label)
     {
         try
@@ -49,16 +51,16 @@ public partial class Workshop
     {
         var environment = scenario.Environment;
         form.AddChild(Text("Время боя", 18, Teal, true));
-        var duration = Entry("Длительность, с", Seconds(scenario.DurationUs));
+        var duration = Entry("Длительность · чч:мм:сс или с", ElapsedValue(scenario.DurationUs));
         Note(scenario.Contest?.Kind switch
         {
             BattleKind.Elimination => "Обороне нужно сохранить хотя бы одну защищаемую машину до конца боя. Чем короче бой, тем меньше времени у атаки.",
             BattleKind.Position or BattleKind.Endurance =>
                 $"Захват требует {scenario.Contest.CaptureSeconds} с подряд. Если сократить бой, на подход к позиции останется меньше времени.",
             BattleKind.Flag => "Чем короче бой, тем меньше времени у атаки, чтобы забрать флаг и доставить его на свою базу.",
-            _ => "Задайте время, за которое машины должны успеть добраться до цели. 60 с = 1 мин. 259 200 с = 72 ч."
+            _ => "Задайте время, за которое машины должны успеть добраться до цели. 60 с = 1 мин. 72:00:00 = 72 ч."
         });
-        var start = Entry("Начало · чч:мм:сс", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"));
+        var start = Entry("Начало · 00:00:00–23:59:59", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"));
         form.AddChild(Text("Освещение", 18, Teal, true));
         var day = Entry("Свет днём · 0–1", environment.DayLight.ToString());
         var night = Entry("Свет ночью · 0–1", environment.NightLight.ToString());
@@ -91,7 +93,7 @@ public partial class Workshop
                 throw new InvalidDataException("Укажите начало от 00:00:00 до 23:59:59.");
             var next = scenario with
             {
-                DurationUs = Micros(duration, "Длительность"),
+                DurationUs = ElapsedMicros(duration, "Длительность"),
                 GridPowerAvailable = grid.Selected == 1,
                 Environment = environment with
                 {

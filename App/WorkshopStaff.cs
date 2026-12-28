@@ -114,10 +114,10 @@ public partial class Workshop
             restStart = restored.StartUs;
     }
 
-    private static string RestTime(long us) =>
+    private static string ElapsedClock(long us) =>
         $"{us / 3_600_000_000:00}:{us / 60_000_000 % 60:00}:{us % 60_000_000 / 1_000_000m:00.######}";
 
-    private static long RestMicros(LineEdit field, string label)
+    private static long ElapsedMicros(LineEdit field, string label)
     {
         var text = field.Text.Trim().Replace(',', '.');
         int colon = text.IndexOf(':');
@@ -146,13 +146,13 @@ public partial class Workshop
     private void RestForm(PersonProfile p)
     {
         var current = restStart == null ? p.Rest.FirstOrDefault() : p.Rest.FirstOrDefault(r => r.StartUs == restStart);
-        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {RestTime(r.StartUs)}–{RestTime(r.EndUs)}";
+        string Label(RestPeriod r) => $"{(r.Sleep ? "Сон" : "Перерыв")} · {ElapsedClock(r.StartUs)}–{ElapsedClock(r.EndUs)}";
         Labeled("Интервал", Navigate(RestSelector, [.. p.Rest.Select(Label), "+ Новый интервал"],
             current == null ? p.Rest.Length : Array.IndexOf(p.Rest, current),
             i => restStart = i == p.Rest.Length ? -1 : p.Rest[i].StartUs));
         var kind = SelectField("Отдых", ["Перерыв", "Сон"], current?.Sleep == true ? 1 : 0);
-        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : RestTime(current.StartUs));
-        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : RestTime(current.EndUs));
+        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : ElapsedClock(current.StartUs));
+        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : ElapsedClock(current.EndUs));
         Note("Считайте часы от начала боя. Например, 60:00:00 — это 2 суток и 12 часов. Можно ввести 216000 секунд.");
         Note("Интервалы могут идти подряд. На отдыхе человек не работает, утомление снижается. Сон также уменьшает недосып.");
         var others = p.Rest.Where(r => r != current);
@@ -163,7 +163,7 @@ public partial class Workshop
         }));
         readPlan = () =>
         {
-            var next = new RestPeriod(RestMicros(start, "Начало"), RestMicros(end, "Конец"), kind.Selected == 1);
+            var next = new RestPeriod(ElapsedMicros(start, "Начало"), ElapsedMicros(end, "Конец"), kind.Selected == 1);
             if (next.StartUs < 0 || next.EndUs <= next.StartUs)
                 throw new InvalidDataException("Начало должно быть не меньше нуля, конец — позже начала.");
             if (others.FirstOrDefault(r => next.StartUs < r.EndUs && next.EndUs > r.StartUs) is { } conflict)

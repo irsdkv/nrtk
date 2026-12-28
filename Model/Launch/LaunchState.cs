@@ -33,9 +33,11 @@ internal sealed partial class BattleUnit
     public BattleUnit[] Riders = [];
     public double MountedKg => Riders.Length == 0 ? 0 : Riders.Sum(c => c.Launch.Mount == null ? 0 : c.Mass);
 
-    public bool CradleReady(string id)
+    public BattleUnit? FeedCarrier;
+
+    public bool CradleReady(string id, PowerPlan? power = null)
     {
-        var power = Allocate();
+        power ??= Allocate();
         return Ready && Payload.Operational(Design.Root.Id) && Online(id, power) &&
             ControlProblem(Design.Get(id), power) == null;
     }

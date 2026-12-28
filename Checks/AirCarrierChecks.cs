@@ -60,6 +60,7 @@ static class AirCarrierChecks
         var seat = mother.Design.AirMounts(id).Single();
         using var loaded = Start(mother, seat);
         MountedData(loaded.Scenario, mother, saka);
+        MountedPower(loaded.Scenario, mother, saka);
         using var empty = Start(mother, null);
         Check.That(loaded.RequestMechanical(id, new(seat.Cradle!, MechanicalAction.Release)) != null,
             "An occupied release module cannot be dropped with its aircraft still attached.");
@@ -240,5 +241,121 @@ static class AirCarrierChecks
         try { using var invalid = Start(detached); }
         catch (InvalidDataException e) when (e.Message.Contains(link.Id)) { return; }
         throw new InvalidOperationException("A stale cable requires its actual carrier and craft.");
+    }
+
+    private static void MountedPower(Scenario scenario, Build carrier, Build child)
+    {
+        var first = scenario.Vehicles[0];
+        var parent = scenario.Vehicles[1];
+        var mount = first.Mount!;
+        var route = carrier.Design.ControllerFeeds(child.Design, []).Single();
+        var fed = first with { Mount = mount with { Feed = route } };
+        Episode Start(Placement craft, PartCondition[]? conditions = null)
+        {
+            var setup = scenario with
+            {
+                Vehicles = [craft, parent with { Conditions = conditions ?? [] }, scenario.Vehicles[2]]
+            };
+            return Episode.Load(Scenario.Write(new Catalog(2, [carrier, child])), Scenario.Write(setup));
+        }
+
+        void Reject(Connection invalid)
+        {
+            try { using var episode = Start(first with { Mount = mount with { Feed = invalid } }); }
+            catch (InvalidDataException e) when (e.Message.Contains("выход питания")) { return; }
+            throw new InvalidOperationException("An impossible controller supply was accepted.");
+        }
+        Reject(route with { To = "drive" });
+        Reject(route with { BreakOnDetach = false });
+        Reject(route with { FromPort = "missing" });
+
+        using var local = Start(first);
+        using var switched = Start(fed);
+        local.Advance(3);
+        switched.Advance(3);
+        using var saved = Episode.Resume(switched.Snapshot());
+        long Extra() => local.Machines[1].EnergyUj - switched.Machines[1].EnergyUj;
+        long Saved() => switched.Machines[0].EnergyUj - local.Machines[0].EnergyUj;
+        long localAtThree = local.Machines[0].EnergyUj;
+        Check.That(Extra() == 6_000_000 && Saved() == Extra(),
+            "Only the carrier pays the controller's 2 W while attached.");
+        foreach (var run in new[] { local, switched, saved })
+        {
+            GiveOrder(run);
+            run.Advance(1);
+        }
+        Check.That(switched.Events.Single(e => e.Kind == "release").TimeUs == 4_000_000 &&
+            Extra() == 8_000_000 && Saved() == Extra(), "The final connected second has one payer.");
+        local.RunToEnd();
+        switched.RunToEnd();
+        saved.RunToEnd();
+        Check.That(Extra() == 8_000_000 && Saved() == Extra() && saved.Snapshot() == switched.Snapshot(),
+            "Release restores the local input and replay preserves source debits.");
+
+        // After the initial sample the parent has 1.25 J at a 5 W total draw.
+        using var low = Start(fed, [new(route.From, EnergyUj: 2_250_000)]);
+        low.Advance(1);
+        Check.That(low.Events.Single(e => e.Kind == "depleted").TimeUs == 250_000 &&
+            child.Assembly.Battery.CapacityUj - low.Machines[0].EnergyUj == 3_500_000,
+            "After the cutoff the child pays for 0.75 s of control and two local samples.");
+
+        using var dry = Start(fed with { Conditions = [new("battery", EnergyUj: 0)] });
+        dry.Advance(3);
+        Check.That(dry.Inspect(Small).Unavailable[FunctionKind.Controller] == null &&
+            dry.Machines[0] is { EnergyUj: 0, Drive: false, Camera: false },
+            "The switched input powers the pilot without charging the battery or powering the camera and drive.");
+        GiveOrder(dry);
+        dry.Advance(1);
+        double height = dry.Machines[0].Z;
+        Check.That(dry.Events.Single(e => e.Kind == "release").TimeUs == 4_000_000 &&
+            dry.Machines[0].Flight is { Carrier: null } && dry.Inspect(Small).Unavailable[FunctionKind.Controller] != null,
+            "The child loses the carrier supply at release.");
+        dry.Advance(1);
+        Check.That(!dry.Machines[0].Drive && dry.Machines[0].Z < height, "No powered flight after separation.");
+
+        using var fault = Start(fed, [new(mount.Cradle!, OutageUntilUs: 2_000_000)]);
+        fault.Advance(3);
+        Check.That(fault.Machines[0].EnergyUj - localAtThree == 2_000_000,
+            "The disabled cradle supplies nothing until recovery, then takes over the controller.");
+
+        SharedOutlet(scenario.Map, child);
+    }
+
+    private static void SharedOutlet(string map, Build craft)
+    {
+        var terrain = new Terrain(map);
+        var ground = Scenario.Read<Catalog>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json"))).Builds[0];
+        var route = ground.Design.ControllerFeeds(craft.Design, []).Single();
+        var source = ground.Design.Get(route.From);
+        var start = new Pose(new(20, 80), 0);
+        foreach (bool limitPort in new[] { false, true })
+        {
+            // Reserve the motor's 460 W before the external consumers. Either
+            // the source or one shared outlet limits the remaining grant to 2 W.
+            var ports = source.Profile.Ports.Select(p => p.Id == route.FromPort ?
+                p with { Watts = limitPort ? 462 : 600, Slots = 7 } : p);
+            var battery = source with { Profile = source.Profile with { Ports = [.. ports] } };
+            var design = ground.Design with { Parts = [.. ground.Design.Parts.Select(p => p == source ? battery : p)] };
+            var supply = ground.Assembly.Battery with { OutputWatts = limitPort ? 510 : 462 };
+            var parent = ground with { Design = design, Assembly = ground.Assembly with { Battery = supply } };
+            var carrier = new BattleUnit("Север", new("Носитель", parent.Id, parent.Version, start), parent, terrain);
+            BattleUnit Mounted(string id, int y)
+            {
+                var seat = new LaunchMount(carrier.Vehicle, new(0, y, 2), 1, 1, Feed: route);
+                var child = new BattleUnit("Север", new(id, craft.Id, craft.Version, start) { Mount = seat }, craft, terrain);
+                child.Position = carrier.Position.Then(seat.Offset);
+                return child;
+            }
+            var first = Mounted("А", -2);
+            var second = Mounted("Б", 2);
+            Launches.Validate([second, first, carrier], terrain);
+            foreach (var u in new[] { second, carrier, first }) u.Allocate().Consume(1_000_000, 0);
+            Check.That(carrier.Equipment.EnergyUj == supply.CapacityUj - 2_000_000 &&
+                first.Equipment.EnergyUj == craft.Assembly.Battery.CapacityUj &&
+                second.Equipment.EnergyUj == first.Equipment.EnergyUj - 2_000_000,
+                "One source and outlet serve riders in stable ID order, each refused controller stays local.");
+            Check.That(!design.ControllerFeeds(craft.Design, [route, route]).Any(),
+                "Two external and five internal consumers fill seven physical slots.");
+        }
     }
 }

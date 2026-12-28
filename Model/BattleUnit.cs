@@ -98,8 +98,25 @@ internal sealed partial class BattleUnit
     public bool HasPayload => Equipment.Options.Any(p => Design.Installed(p.Part));
     public bool HasBattery => Design.Parts.Any(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id));
 
-    public PowerPlan Allocate(bool? transmit = null, bool? driving = null) =>
-        Equipment.Plan(transmit ?? Transmitting, driving ?? DriveEnabled, Mechanics.Requests, TerminalWatts);
+    public PowerPlan Allocate(bool? transmit = null, bool? driving = null)
+    {
+        // Mounts cannot nest. A preview uses exactly the same source limits
+        // and sibling order as the carrier's committed power plan.
+        string? fed = Launch.Mount?.Feed is { } feed && FeedCarrier?.Allocate().Feeds(Vehicle) == true ? feed.To : null;
+        var power = Equipment.Plan(transmit ?? Transmitting, driving ?? DriveEnabled, Mechanics.Requests, TerminalWatts, fed);
+        if (!Ready || Riders.Length == 0 || !Payload.Operational(Design.Root.Id)) return power;
+        foreach (var child in Riders)
+        {
+            if (child.Launch.Mount is not { Feed: { } route } mount || !child.Ready ||
+                !Design.Installed(route.From) || !child.Equipment.AcceptsFeed(route.To) ||
+                // A simultaneous transmission or work load needs the full local path.
+                child.TerminalWatts.ContainsKey(route.To) ||
+                mount.Cradle is { } cradle && !CradleReady(cradle, power)) continue;
+            power.Export(child.Vehicle, route.From, Design.PortOf(route.From, route.FromPort),
+                child.Design.Get(route.To).Profile.Power!.DemandWatts);
+        }
+        return power;
+    }
 
     private bool Online(string id, PowerPlan power, bool sensor = false) =>
         (sensor ? Design.SensorPosition(id) : Design.Installed(id)) && Equipment.HasSupply(id, power);
@@ -114,7 +131,7 @@ internal sealed partial class BattleUnit
     private string? ControlProblem(Part part, PowerPlan power, bool sensor = false)
     {
         if (Design.Owner(FunctionKind.Controller) is not { } controller ||
-            !Equipment.Available(FunctionKind.Controller) || !power.Supplied(controller.Id))
+            !Equipment.Available(FunctionKind.Controller, controller.Id, null, power) || !power.Supplied(controller.Id))
             return "Контроллер недоступен";
         return Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power, sensor))
             ? null : "Нет канала управления";
@@ -181,7 +198,7 @@ internal sealed partial class BattleUnit
             return "Для сброса остановитесь на опоре или зависните";
         if (option != null && Equipment.Stock(option) == 0)
             return "Заряды закончились";
-        if (!Equipment.Available(function, part.Id, option) || !power.Supplied(part.Id))
+        if (!Equipment.Available(function, part.Id, option, power) || !power.Supplied(part.Id))
             return "Нет питания";
         if (function == FunctionKind.Controller) return null;
         if (ControlProblem(part, power, sensor) is { } problem) return problem;

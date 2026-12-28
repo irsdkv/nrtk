@@ -13,6 +13,7 @@ internal static partial class Launches
                     state.Action is LaunchAction.Cancel or LaunchAction.None or LaunchAction.Release) ||
                 state.Occupied && (u.Flight?.Airborne == true || u.Flight?.Rolling == true))
                 throw new InvalidDataException("Повреждено состояние старта.");
+            u.FeedCarrier = null;
             if (state.Mount is not { } mount)
             {
                 if (state.Distance != 0 || state.Action == LaunchAction.Guide ||
@@ -62,6 +63,20 @@ internal static partial class Launches
             if (carrier.Build.Flight != null && carrier.Riders.Select(c => c.Launch.Mount!.Cradle)
                     .Distinct().Count() != carrier.Riders.Length)
                 throw new InvalidDataException("Узел отделения уже занят другим аппаратом.");
+            if (carrier.Riders.Any(r => r.Launch.Mount!.Feed != null))
+            {
+                carrier.Riders = [.. carrier.Riders.OrderBy(r => r.Launch.Mount!.Priority)
+                    .ThenBy(r => r.Vehicle, StringComparer.Ordinal)];
+                var occupied = new List<Connection>();
+                foreach (var child in carrier.Riders)
+                {
+                    if (child.Launch.Mount!.Feed is not { } feed) continue;
+                    if (!carrier.Build.Design.ControllerFeeds(child.Build.Design, occupied).Contains(feed))
+                        throw new InvalidDataException($"Проверьте выход питания носителя и вход контроллера «{child.Vehicle}».");
+                    occupied.Add(feed);
+                    child.FeedCarrier = carrier;
+                }
+            }
             if (carrier.MountedKg + carrier.Design.LoadKg > carrier.Design.CapacityKg + 1e-9)
                 throw new InvalidDataException("Превышена грузоподъёмность носителя.");
         }

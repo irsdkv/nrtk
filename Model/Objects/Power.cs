@@ -60,7 +60,11 @@ public sealed class PowerPlan
     public double DriveWatts { get; private set; }
     public bool Radio { get; private set; }
     internal bool Charging(string part) => charging.Any(c => c.Battery == part);
-    public bool HasPower(string partId) => powered.Contains(partId);
+    internal string? FedController { get; init; }
+    private HashSet<string>? recipients;
+    internal bool Feeds(string vehicle) => recipients?.Contains(vehicle) == true;
+
+    public bool HasPower(string partId) => FedController == partId || powered.Contains(partId);
     public bool Supplied(string partId) => profiles[partId].DemandWatts == 0 || HasPower(partId);
 
     internal void Idle(string id, int watts) => fixedWatts[id] = watts;
@@ -83,6 +87,18 @@ public sealed class PowerPlan
         powered.Add(id);
         fixedWatts[path.Source] += (decimal)watts / path.Efficiency;
         return true;
+    }
+
+    // Export only from a running source, after all local reservations. The
+    // recipient's finite input is dedicated to its one fixed controller load.
+    internal void Export(string vehicle, string source, Port port, int watts)
+    {
+        if (!fixedWatts.ContainsKey(source)) return;
+        var path = new PowerPath(source, 1, [new(source, port.Id, port.Watts, 1),
+            new(source, null, profiles[source].OutputWatts, 1)]);
+        if (Reserve(path, watts, watts) == 0) return;
+        fixedWatts[source] += watts;
+        (recipients ??= []).Add(vehicle);
     }
 
     internal void Transmit(PowerPath path, double watts)

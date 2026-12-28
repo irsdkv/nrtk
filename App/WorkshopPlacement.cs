@@ -103,6 +103,31 @@ public partial class Workshop
         var carrier = SelectField("Носитель и узел", carriers.Select(c => c.Label),
             mount == null && carriers.Count > 0 ? 0 :
                 carriers.FindIndex(c => c.Vehicle == mount?.Carrier && c.Seat?.Cradle == mount?.Cradle));
+        var supply = SelectField("Питание контроллера аппарата", [], -1);
+        Note("От носителя питается только контроллер. При нехватке мощности, отказе узла или отделении аппарат " +
+            "переходит на свою сеть. Зарядки нет.");
+        Connection[] feeds = [];
+        void SupplyOptions()
+        {
+            supply.Clear();
+            supply.AddItem("Своя сеть");
+            supply.Select(0);
+            if (carrier.Selected < 0 || build == null) return;
+            var selected = carriers[carrier.Selected];
+            var occupied = scenario.Vehicles.Where(v => v != craft && v.Mount?.Carrier == selected.Vehicle)
+                .Select(v => v.Mount!.Feed).OfType<Connection>();
+            feeds = [.. selected.Design.ControllerFeeds(build.Design, occupied)];
+            foreach (var f in feeds)
+                supply.AddItem($"{selected.Design.Get(f.From).Profile.Name} · {f.From}/{f.FromPort} → {f.To}/{f.ToPort}");
+            if (mount?.Carrier == selected.Vehicle && mount.Feed is { } previous)
+            {
+                int index = Array.IndexOf(feeds, previous);
+                supply.Select(index < 0 ? -1 : index + 1);
+                if (index < 0) supply.Text = "Выберите питание заново";
+            }
+        }
+        SupplyOptions();
+        carrier.ItemSelected += _ => SupplyOptions();
         int airStart = form.GetChildCount();
         Note("На воздушном носителе выберите отделение без направляющей. Положение и пределы задаёт крепление узла. " +
             "Для отложенного старта задайте пилоту аппарата устав «Жди». В нужный момент дайте указание «Действуй». " +
@@ -149,18 +174,20 @@ public partial class Workshop
             if (Stored(craft) || (guide ? build?.Launch?.Guide : build?.Launch?.Release) != true)
                 throw new InvalidDataException("Проверьте размещение аппарата на карте и выбранный способ запуска в F2 → «Полёт и запуск».");
             if (carrier.Selected < 0) throw new InvalidDataException("Выберите носитель на карте.");
+            if (supply.Selected < 0) throw new InvalidDataException("Выберите питание контроллера аппарата.");
+            var feed = supply.Selected == 0 ? null : feeds[supply.Selected - 1];
             var source = carriers[carrier.Selected];
             if (source.Seat != null)
             {
                 if (guide) throw new InvalidDataException("На воздушном носителе выберите отделение без направляющей.");
-                return source.Seat;
+                return source.Seat with { Feed = feed };
             }
             if (guide && source.Design.Owner(FunctionKind.Drive) == null)
                 throw new InvalidDataException($"Для направляющей нужен движитель на «{source.Vehicle}».");
             double path = guide ? length() : 0;
             if (guide && path <= 0) throw new InvalidDataException("Длина направляющей должна быть больше нуля.");
             return new(source.Vehicle, new(x(), y(), z(), yaw()), mass(), size(),
-                guide ? new(watts(), acceleration(), braking(), limit()) : null, path, guide ? priority() : 0);
+                guide ? new(watts(), acceleration(), braking(), limit()) : null, path, guide ? priority() : 0, Feed: feed);
         }
         readPlan = () =>
         {

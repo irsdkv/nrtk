@@ -303,7 +303,7 @@ public sealed class Equipment
         var part = Assembly.Design.Get(id).Profile;
         bool passive = part.Functions.Length == 0 && part.Joint == null &&
             !part.Ports.Any(p => p.Direction != PortDirection.Out && p.Services.Contains(Service.Power));
-        return passive || Path(id) != null;
+        return passive || plan.FedController == id || Path(id) != null;
     }
 
     // Samples and shots are discrete events. No continuous rate is inferred from their cost.
@@ -340,24 +340,33 @@ public sealed class Equipment
     // Local readiness and event debits only. The episode admits work against its current
     // PowerPlan first, including shared standby loads and the drive's idle threshold.
     public bool Available(FunctionKind function) => Check(function, false);
-    internal bool Available(FunctionKind function, string id, PayloadProfile? option) => Check(function, false, id, option);
+    internal bool Available(FunctionKind function, string id, PayloadProfile? option, PowerPlan? plan = null) =>
+        function == FunctionKind.Controller && plan?.FedController == id
+            ? AcceptsFeed(id) : Check(function, false, id, option);
+
+    internal bool AcceptsFeed(string id) => Owner(FunctionKind.Controller)?.Id == id;
     public bool TrySample() => Cameras.Take(2).Count() == 1 && Check(FunctionKind.Camera, true);
     public bool TrySample(string id) => Check(FunctionKind.Camera, true, id);
     internal bool TryFire(PayloadProfile option) => Check(FunctionKind.Payload, true, option.Part, option);
     public bool TryFire() => Check(FunctionKind.Payload, true);
 
     public PowerPlan Plan(bool transmitting, bool driving, IReadOnlyDictionary<string, double>? mechanicalWatts = null,
-        IReadOnlyDictionary<string, double>? terminalWatts = null)
+        IReadOnlyDictionary<string, double>? terminalWatts = null) =>
+        Plan(transmitting, driving, mechanicalWatts, terminalWatts, null);
+
+    internal PowerPlan Plan(bool transmitting, bool driving, IReadOnlyDictionary<string, double>? mechanicalWatts,
+        IReadOnlyDictionary<string, double>? terminalWatts, string? fedController)
     {
-        var plan = new PowerPlan(remaining, profiles);
+        var plan = new PowerPlan(remaining, profiles) { FedController = fedController };
         foreach (string id in remaining.Keys)
             if (Running(id)) plan.Idle(id, profiles[id].IdleWatts);
         var motor = driving ? Owner(FunctionKind.Drive) : null;
         var radio = transmitting ? Owner(FunctionKind.Radio) : null;
-        var controller = mechanicalWatts?.Count > 0 && Available(FunctionKind.Controller)
+        var controller = mechanicalWatts?.Count > 0 && (fedController != null || Available(FunctionKind.Controller))
             ? Owner(FunctionKind.Controller) : null;
         foreach (string id in consumers)
         {
+            if (id == fedController) continue;
             var profile = profiles[id];
             double demand = controller != null && mechanicalWatts!.TryGetValue(id, out double watts)
                 ? watts : profile.DemandWatts;
@@ -380,7 +389,7 @@ public sealed class Equipment
         bool Online(string id) => Assembly.Design.Installed(id) && HasSupply(id, plan);
         if (controller != null && mechanicalWatts!.Keys.Any(id => plan.HasPower(id) &&
             !Assembly.Design.Linked(controller.Id, id, Service.Control, Online)))
-            return Plan(transmitting, driving, terminalWatts: terminalWatts);
+            return Plan(transmitting, driving, null, terminalWatts, fedController);
         return plan;
     }
 

@@ -40,7 +40,8 @@ public sealed record LaunchProfile(bool Vertical = false, StartRun? Runway = nul
 // The rail belongs to the carrier and draws from its propulsion circuit.
 // The aircraft keeps its own power system, radio, controller and identity.
 public sealed record LaunchMount(string Carrier, Transform3 Offset, double MaxMassKg, double MaxSizeM,
-    StartRun? Guide = null, double LengthM = 0, int Priority = 0, string? Cradle = null);
+    StartRun? Guide = null, double LengthM = 0, int Priority = 0, string? Cradle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Connection? Feed = null);
 
 public sealed partial record PartProfile
 {
@@ -50,6 +51,36 @@ public sealed partial record PartProfile
 
 public sealed partial record AssemblyDesign
 {
+    // Switch one existing controller input between the local circuit and a
+    // carrier outlet. No second input slot, charging or drive path is created.
+    public IEnumerable<Connection> ControllerFeeds(AssemblyDesign child, IEnumerable<Connection> occupied)
+    {
+        if (child.Owner(FunctionKind.Controller) is not { Profile.Kind: PartKind.Controller,
+                Profile.Power.DemandWatts: > 0 } controller || !child.Installed(controller.Id) ||
+            child.Connections.FirstOrDefault(c => c.Service == Service.Power && c.To == controller.Id) is not { } local)
+            yield break;
+        var input = child.PortOf(controller.Id, local.ToPort);
+        if (input.Watts < controller.Profile.Power.DemandWatts || input.Services.Contains(Service.Mount)) yield break;
+        foreach (var source in Parts)
+        {
+            if (source.Profile.Kind is not (PartKind.Battery or PartKind.Generator) || !Installed(source.Id)) continue;
+            if (source.Profile.Kind == PartKind.Generator &&
+                !Connections.Any(c => c.Service == Service.Power && c.From == source.Id)) continue;
+            foreach (var output in source.Profile.Ports)
+            {
+                if (output.Direction == PortDirection.In || output.Mode != input.Mode ||
+                    !output.Services.Contains(Service.Power) || output.Services.Contains(Service.Mount) ||
+                    output.Watts < controller.Profile.Power.DemandWatts ||
+                    Connections.Any(c => c.Service == Service.Power && c.To == source.Id && c.ToPort == output.Id)) continue;
+                int used = Connections.Count(c => c.Service == Service.Power &&
+                    c.From == source.Id && c.FromPort == output.Id);
+                used += occupied.Count(c => c.From == source.Id && c.FromPort == output.Id);
+                if (used < output.Slots)
+                    yield return new(source.Id, output.Id, controller.Id, input.Id, Service.Power);
+            }
+        }
+    }
+
     // Each fixed release module supports one aircraft on its own free socket.
     public IEnumerable<LaunchMount> AirMounts(string carrier)
     {

@@ -283,9 +283,59 @@ public partial class Workshop : Control
     private void Check()
     {
         if (!Clean()) return;
-        Candidate().Validate();
-        Say(SavedVersion && !HasWorkshopChanges ? "Сборка прошла проверку. Версия доступна в каталоге." :
-            "Сборка прошла проверку. Сохраните версию для выбора в бою.");
+        Build candidate;
+        try
+        {
+            candidate = Candidate();
+            candidate.Validate();
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidDataException)
+        {
+            Say($"Версию пока нельзя сохранить. {error.Message}", true);
+            return;
+        }
+
+        string result = SavedVersion && !HasWorkshopChanges ? "Версия в каталоге." : "Версию можно сохранить.";
+        result += " Бой проверим в «Подготовке».";
+        var notes = WorkshopNotes(report.Problem == null ? report : WorkshopAssessment.Inspect(candidate)).ToArray();
+        string more = notes.Length > 1 ? $"  Ещё в подсказке · {notes.Length - 1}" : "";
+        Say(notes.Length == 0 ? result : $"{result}\n{notes[0]}{more}");
+        message.TooltipText = string.Join("\n", notes.Prepend(result).Append(
+            "Здесь учтены штатные запасы. Размещение, связь и снабжение проверяются при открытии боя."));
+    }
+
+    private IEnumerable<string> WorkshopNotes(WorkshopAssessment state)
+    {
+        var functions = state.Functions.ToLookup(f => f.Part);
+        foreach (var part in Design.Parts.OrderByDescending(p => Design.Installed(p.Id))
+                     .ThenByDescending(p => p.Id == selected))
+        {
+            string name = PartName(part.Id);
+            bool installed = Design.Installed(part.Id);
+            if (part.Profile.Kind == PartKind.Generator)
+            {
+                var source = state.Sources.Single(s => s.Id == part.Id);
+                if (source.Running) continue;
+                bool wire = Design.Connections.Any(c => c.Service == Service.Power && c.From == part.Id);
+                if (!installed) name += $" · {Location(Design, part).ToLowerInvariant()}";
+                if (source.FuelMl == 0)
+                    yield return $"{name} · {(wire ? "провод есть, нет топлива" : "нет провода и топлива")}. «Настроить узел» → «Питание».";
+                else if (!wire && installed)
+                    yield return $"{name} без провода не подаёт питание. Подключите выход, если нужна зарядка.";
+                else yield return $"{name} · {(wire ? "не готов" : "выход не подключён")}.";
+            }
+            else if (installed && !functions.Contains(part.Id) && !state.Supplied.Contains(part.Id) &&
+                part.Profile.Ports.Any(p => p.Direction != PortDirection.Out && p.Services.Contains(Service.Power)))
+                yield return $"{name} · нет питания. Проверьте вход на слое «Питание».";
+
+            foreach (var function in functions[part.Id])
+            {
+                if (function.Problem == null) continue;
+                string activity = function.Load ?? NameOf(function.Function);
+                string subject = name == activity ? name : $"{name} · {activity}";
+                yield return $"{subject} · {function.Problem}";
+            }
+        }
     }
 
     private void Say(string text, bool error = false)

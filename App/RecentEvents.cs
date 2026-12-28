@@ -234,7 +234,7 @@ public partial class Battle
         var (label, color) = e.Kind switch
         {
             "telemetry" => ("Ответ машины в снимке", Ink),
-            "ack" => ("Доставлено адресату", Muted),
+            "ack" => ("Только доставка", Muted),
             "accepted" => ("Команда принята", Teal),
             "refused" or "action-refused" => ("Отказ", Red),
             "intervention" => ("Изменение", Ink),
@@ -249,7 +249,9 @@ public partial class Battle
             "program-error" or "technical-end" => ("Сбой программы", Red),
             "lost" or "conflict" or "overflow" or "expired" or "interrupted" => ("Сбой передачи", Red),
             "mail" => ("Сообщение", Teal),
-            "task" or "task-received" or "task-request" => ("Задача", Ink),
+            "task-request" => ("Запрос по задаче", Ink),
+            "task-received" => ("Получен запрос", Ink),
+            "task" => ("Решение по задаче", Ink),
             _ => ("Событие", Ink)
         };
         return (label, e.Detail, color);

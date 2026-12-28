@@ -479,6 +479,7 @@ public partial class Battle
         string detail = item.Kind switch
         {
             "decision" => "Решение · " + item.Detail,
+            "ack" or "task-request" => JournalDetail(item.Kind, item.Detail),
             "accepted" => "Принято · " + item.Detail,
             "refused" => "Отклонено · " + item.Detail,
             _ => item.Detail

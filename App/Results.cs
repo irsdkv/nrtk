@@ -336,7 +336,8 @@ public partial class Battle
                         Line($"Снимок №{state.Sequence} · замер в {Seconds(state.SampleUs)} · {position}");
                     }
                     if (input.Contact is { } c) Line($"Отметка · {c.Source} · {PositionText(c.Estimate)} ± {c.ErrorM:0.##} м · {Seconds(c.SampleUs)}");
-                    foreach (var f in input.Feedback) Line($"Ответ · {Seconds(f.TimeUs)} · {f.Source} · {f.Detail}");
+                    foreach (var f in input.Feedback)
+                        Line($"{(f.Kind == "ack" ? "Только доставка" : "Ответ")} · {Seconds(f.TimeUs)} · {f.Source} · {f.Detail}");
                 }
                 Line("");
             }
@@ -370,9 +371,13 @@ public partial class Battle
         SelectTab(0);
     }
 
+    private const string ExecutionHint = "Сверяйте результат с доступными докладами и свежими снимками.";
+
     private static string JournalDetail(string kind, string detail) => kind switch
     {
         "decision" => "Программа · " + detail,
+        "ack" => $"{detail}\nКвитанция подтверждает только доставку. {ExecutionHint}",
+        "task-request" => $"{detail}\nКвитанция о доставке возможна, даже если запрос отклонён.",
         "accepted" => "Принято · " + detail,
         "refused" or "action-refused" => "Отказ · " + detail,
         "effect.hit" => "Попадание · " + detail,

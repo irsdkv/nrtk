@@ -137,7 +137,7 @@ public partial class Battle
             string requests = reply.Actions.Length == 0 ? "Нет новых запросов" : $"Новых запросов — {reply.Actions.Length}";
             text.AddText($"Ответ программы в {Seconds(answer.TimeUs)}   ·   {requests}\n");
             if (!string.IsNullOrWhiteSpace(reply.Reason)) text.AddText($"«{reply.Reason}»\n");
-            text.AddText("Ответ подтверждает получение указания. Исполнение проверьте в журнале.\n");
+            text.AddText($"Программа получила указание. {ExecutionHint}\n");
         }
 
         string suggestion;

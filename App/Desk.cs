@@ -820,11 +820,11 @@ public partial class Battle
         Line($"Сохранить в зоне машину с {requirement}");
     }
 
-    private void Estimate(Contact contact, long received)
+    private void Estimate(Contact contact, long received, ActorView? recipient = null)
     {
         string kind = contact.Environmental ? "Среда" : "Оценка";
         Line($"{kind} · {contact.Source} · {Age(contact.SampleUs)} назад · получено {At(received)}",
-            Stale(contact.SampleUs) ? Red : Muted);
+            Stale(contact.SampleUs, recipient) ? Red : Muted);
         Line($"{PositionText(contact.Estimate)}{HeightText(contact.AltitudeM)} ±{Measure(contact.ErrorM)} м");
     }
 
@@ -837,7 +837,7 @@ public partial class Battle
             var m = recipient.Inbox[i];
             Line($"{m.Sender}   ·   {Age(m.CreatedUs)} назад   ·   получено {At(m.ReceivedUs)}", Ink, true);
             if (!string.IsNullOrEmpty(m.Text)) Line(m.Text);
-            if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs);
+            if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs, recipient);
         }
 
         var own = recipient.Feeds.FirstOrDefault(f => f.Source == recipient.Assignment?.Vehicle);
@@ -846,7 +846,7 @@ public partial class Battle
             string title = $"Телеметрия / {own.Source}";
             if (recipient.Self is { } sample && recipient.SelfReceivedUs is { } received)
             {
-                bool old = Stale(sample.SampleUs);
+                bool old = Stale(sample.SampleUs, recipient);
                 Line($"{title} · Снимок получен {At(received)}" + (old ? " · устарел" : ""), old ? Red : Teal, true);
                 Line($"Замер {At(sample.SampleUs)} · задержка {At(received - sample.SampleUs)}" +
                     $" · возраст {At(recipient.NowUs - sample.SampleUs)}", Muted);
@@ -864,7 +864,7 @@ public partial class Battle
         foreach (var stream in recipient.Streams)
         {
             var portion = stream.Slice;
-            bool old = Stale(portion.SampleUs);
+            bool old = Stale(portion.SampleUs, recipient);
             Line($"Поток / {portion.Source} · №{portion.Sequence} · {Age(portion.SampleUs)} назад" +
                 (old ? " · устарел" : ""), old ? Red : Teal, true);
             if (!recipient.Feeds.Any(f => f.Source == portion.Source && f.Live))
@@ -873,7 +873,7 @@ public partial class Battle
             if (portion.Observations.IsEmpty) Line("Объекты могли остаться незамеченными.", Muted);
             foreach (var observation in portion.Observations) Line(Report(observation, logged: true));
             if (stream.LastContact is { } c && !portion.Observations.Any(o => o.Area == c))
-                Estimate(c, stream.ContactReceivedUs!.Value);
+                Estimate(c, stream.ContactReceivedUs!.Value, recipient);
         }
         foreach (var feed in recipient.Feeds)
             if (feed.Live && !recipient.Streams.Any(s => s.Slice.Source == feed.Source))

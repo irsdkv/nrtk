@@ -32,8 +32,9 @@ public partial class Battle
         durability == 0 ? ("Повреждена", " · нагрузка повреждена") :
         charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · нагрузка недоступна");
 
-    private bool Stale(long sample) => episode.NowUs - sample >= (view?.Assignment?.MaxAgeUs ??
-        episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == Selected.Vehicle)?.MaxAgeUs ?? long.MaxValue);
+    private bool Stale(long sample, ActorView? recipient = null) =>
+        episode.NowUs - sample >= ((recipient ?? view)?.Assignment?.MaxAgeUs ??
+            episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == Selected.Vehicle)?.MaxAgeUs ?? long.MaxValue);
 
     private void SetupWindow()
     {

@@ -469,6 +469,8 @@ public partial class Battle
 
     private static string RequestText(Request request, string? vehicle, ActorView input)
     {
+        if (request.Function == FunctionKind.Drive) return DriveText(request.Target, request.Ground, request.Flight);
+
         // Match the operator's own input, including a selected secondary machine.
         var sample = input.Self?.Vehicle == vehicle ? input.Self :
             input.Peers.FirstOrDefault(p => p.State.Vehicle == vehicle)?.State;
@@ -478,7 +480,6 @@ public partial class Battle
             return MechanicalText(op, sample?.Mechanisms.FirstOrDefault(m => m.Part == op.PartId)?.Joint);
         if (request.Remote is { } node)
             return $"{(node.Deploy ? "развернуть" : "переключиться на")} узел «{node.Part}»";
-        if (request.Function == FunctionKind.Drive) return DriveText(request.Target, request.Ground, request.Flight);
         if (request.Function != FunctionKind.Payload) return Device(request.Function);
         string target = PositionText(request.Target) + (request.TargetZ is double z ? $"   Z {z} м" : "");
 

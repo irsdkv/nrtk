@@ -17,7 +17,8 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         var load = build.PayloadOptions().FirstOrDefault(p => build.Design.Installed(p.Part));
         bool work = load?.Effect.Impact.WorkReachM > 0;
         bool mobile = build.Design.Owner(FunctionKind.Drive) is { } drive && Mounted(drive);
-        bool jammer = build.Design.Parts.Any(p => p.Profile.Suppression != null && Mounted(p));
+        var suppressors = build.Design.Parts.Where(p => p.Profile.Suppression != null && Mounted(p));
+        bool jammer = suppressors.Any();
         bool camera = build.Design.Providers(FunctionKind.Camera).Any(p => build.Design.SensorPosition(p.Id));
         bool cargo = build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Cargo && p.Parent != null);
         FlightOrder? flight = null;
@@ -81,9 +82,19 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         }
         else if (jammer)
         {
-            purpose = "Создавайте помехи у зоны. Подавитель работает автоматически.";
-            action = "Следите за питанием модуля. Помехи могут затронуть и свою сторону.";
-            lead = $"Рядом с зоной работает подавитель. Следите за временем получения данных машины «{ally.Vehicle}».";
+            var power = unit.Allocate();
+            if (suppressors.Any(p => power.HasPower(p.Id)))
+            {
+                purpose = "Создавайте помехи у зоны. Подавитель работает автоматически.";
+                action = "Следите за питанием модуля. Помехи могут затронуть и свою сторону.";
+                lead = $"Рядом с зоной работает подавитель. Следите за временем получения данных машины «{ally.Vehicle}».";
+            }
+            else
+            {
+                purpose = "На старте подавитель без питания и не создаёт помех.";
+                action = "В конструкторе проверьте подключение модуля и доступную мощность источника.";
+                lead = $"У машины «{Vehicle}» подавитель без питания. Не рассчитывайте на помехи на старте.";
+            }
         }
         else if (relay)
         {

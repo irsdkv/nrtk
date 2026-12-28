@@ -16,7 +16,11 @@ static class FieldTrialChecks
         var radio = copy.Design.Owner(FunctionKind.Radio)!;
         var wire = copy.Design.Connections.Single(c => c.To == radio.Id && c.Service == Service.Power);
         var offline = copy with { Version = 8, Design = copy.Design.Cut(wire) };
-        ready = ready.Publish(copy).Publish(spare).Publish(offline).Publish(weak);
+        var jammer = ready.Builds.Single(b => b.Origin?.SourceId == "sensor-pitbull-101");
+        var supply = jammer.Design.Connections.Single(c => c.Service == Service.Power &&
+            jammer.Design.Get(c.To).Profile.Suppression != null);
+        var silent = jammer with { Version = 2, Design = jammer.Design.Cut(supply) };
+        ready = ready.Publish(copy).Publish(spare).Publish(offline).Publish(weak).Publish(silent);
         foreach (var build in ready.Builds)
         foreach (var side in pass.Goals.Select(g => g.Side))
         {
@@ -111,8 +115,11 @@ static class FieldTrialChecks
                     break;
                 case "sensor-pitbull-101":
                     episode.Advance(27);
-                    Check.That(episode.Events.Any(e => e.Kind == "lost") && !plan.Actors[1].CanDrive &&
-                        !plan.Actors[1].CanUsePayload, "A stationary jammer affects real deliveries without artificial commands.");
+                    bool powered = build.Version == jammer.Version;
+                    Check.That(episode.Events.Any(e => e.Kind == "lost") == powered &&
+                        trial.Brief.Contains("без питания") != powered && lead.InitialInfo!.Contains("без питания") != powered &&
+                        !plan.Actors[1].CanDrive && !plan.Actors[1].CanUsePayload,
+                        "Both roles must see whether the stationary suppressor can affect deliveries at startup.");
                     break;
                 case "bobr":
                     episode.Advance(8);

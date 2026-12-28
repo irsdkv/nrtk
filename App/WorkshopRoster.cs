@@ -118,13 +118,14 @@ public partial class Workshop
         }, 820, 523, 302, 145);
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         scroll.AddChild(list);
-        void EntryButton(string id, string title, string detail, Action select, bool selected, string? version = null)
+        void EntryButton(string id, string title, string detail, Action select, bool selected,
+            string? version = null, string? hint = null)
         {
             var button = A.ActionButton("", select, selected ? A.Deep : A.Paper, A.Ink);
             button.Name = id;
             button.CustomMinimumSize = new(0, version == null ? 44 : 64);
             if (version != null) detail = $"{version}\n{detail}";
-            button.AccessibilityName = button.TooltipText = title + "\n" + detail;
+            button.AccessibilityName = button.TooltipText = title + "\n" + detail + (hint == null ? "" : "\n" + hint);
             list.AddChild(button);
             var name = A.Text(title, 15, selected ? A.White : A.Ink, true);
             name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -149,7 +150,21 @@ public partial class Workshop
         {
             var assigned = scenario.Functions.Where(f => f.Vehicle == v.Vehicle && f.Actor != null)
                 .Select(f => f.Actor).Distinct().ToArray();
-            string control = assigned.Length == 0 ? "Без назначения" : $"Управление · {string.Join(", ", assigned)}";
+            string control;
+            string? hint = null;
+            if (assigned.Length > 0) control = $"Управление · {string.Join(", ", assigned)}";
+            else
+            {
+                var primary = scenario.Actors.Where(a => a.Vehicle == v.Vehicle).Select(a => a.Actor).ToArray();
+                control = primary.Length switch
+                {
+                    0 => "Управление не назначено",
+                    1 => $"Участник · {primary[0]}",
+                    _ => $"Участники · {string.Join(", ", primary)}"
+                };
+                if (primary.Length > 0)
+                    hint = "Машина указана как основная. Управление её функциями в начале боя никому не назначено.";
+            }
             var build = PinnedBuild(v);
             if (scenario.Budget != null)
             {
@@ -160,7 +175,8 @@ public partial class Workshop
             if (ModelName(build) is { } model) title += $" · {model}";
             string version = $"в. {v.Version} · {v.BuildId}";
             if (build == null) version = "Не найдена · " + version;
-            EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version);
+            else if (build.Design.Owner(FunctionKind.Drive) == null) version += " · Без привода";
+            EntryButton($"Machine{n++}", title, control, () => ChooseVehicle(v), current == v, version, hint);
         }
     }
 }

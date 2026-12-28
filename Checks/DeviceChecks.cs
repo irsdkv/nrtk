@@ -226,6 +226,29 @@ static class DeviceChecks
 
         // The tool and the independent light both start at 1 s and resolve at 3.5 s.
         var pair = build with { Payloads = [new("payload", light, 1), new("second", tool, 1)] };
+        var reference = actor with { Program = ProgramSpec.Reference };
+        Episode Operate(Build b, ActorProfile op) => Episode.Load(Scenario.Write(new Catalog(2, [b, basis])),
+            Scenario.Write(setup with { Actors = [op, other], Sites = clearing.Scenario.Sites }));
+        using var directed = Operate(pair, reference with { FieldTarget = new(51, 80, 1) });
+        directed.RunToEnd();
+        Check.That(directed.EventsFor(actor.Actor).Single(e => e.Request != null).Request is { Part: "second", Load: "Резец" } &&
+            directed.Fields.ActiveSites.Count == 0 && directed.Machines[0].Charges == 1 &&
+            directed.Events.All(e => e.Kind != "zone.start"),
+            "A configured work point selects the real tool, never the first light or a substitute after depletion.");
+        using var noTool = Operate(build, reference with { Directive = new("Работай 51 80 1") });
+        noTool.RunToEnd();
+        Check.That(noTool.EventsFor(actor.Actor).All(e => e.Request == null) && noTool.Machines[0].Charges == 5,
+            "An engineering instruction does not fire other loads at the work site.");
+        var contact = new Contact(actor.Vehicle, 0, new(51, 80), 1);
+        var sample = directed.View(actor.Actor).Self! with { SampleUs = 0 };
+        var toolsOnly = sample with { Devices = [new("second", FunctionKind.Payload, "Резец", 1, 0, null, 12)] };
+        var observed = new ActorView(actor.Actor, 0, toolsOnly, 0, contact, 0);
+        Check.That(Operators.Decide(reference, observed).Request == null &&
+            Operators.Decide(reference, observed with
+            {
+                Self = toolsOnly with { Devices = [.. toolsOnly.Devices, new("payload", FunctionKind.Payload, "Жетон", 1, 0, null)] }
+            }).Request is { Part: "payload", Load: "Жетон" },
+            "Even a contact at the exact site can only select a non-engineering load.");
         var both = new Orders(Use("payload", "Свет", 47), Use("second", "Резец"));
         void Exchange(string part, long durationUs, bool interrupts)
         {

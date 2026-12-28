@@ -21,16 +21,16 @@ public static class Operators
             throw new ArgumentException("Нужны конечные координаты цели и положительный срок актуальности данных.");
     }
 
-    public static Decision Decide(ActorProfile profile, ActorView view)
+    public static Decision Decide(ActorProfile profile, ActorView view, bool workOnly = false)
     {
-        var decision = Choose(profile, view);
+        var decision = Choose(profile, view, workOnly);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
         return decision;
     }
 
-    private static Decision Choose(ActorProfile profile, ActorView view)
+    private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -53,25 +53,29 @@ public static class Operators
         }
 
         if (!self.NavigationAvailable) return new(null, "Нет текущей оценки положения");
-        if (self.Flight == null && profile.CanDrive && self.Drive && self.Guidance is { } old &&
-            old != profile.Destination)
+        // A work instruction does not send the machine to a default waypoint while its tool is busy.
+        bool hasTool = self.Devices.Any(d => d.WorkReachM > 0);
+        bool work = workOnly || profile.CanUsePayload && profile.FieldTarget != null && hasTool;
+        bool ground = !work && self.Flight == null && profile.CanDrive && self.Drive;
+        if (ground && self.Guidance is { } old && old != profile.Destination)
             return new(new(FunctionKind.Drive, profile.Destination), "Изменение маршрута");
 
         Decision? payload = profile.CanUsePayload ? FieldEffects.Decide(profile, view) : null;
 
         // Near the waypoint, an accepted drive continues while the operator uses the payload.
         double remaining = self.Pose.Position.DistanceTo(profile.Destination);
-        bool drive = self.Flight == null && profile.CanDrive && self.Drive && remaining > 1;
-        if (payload == null && (!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
+        bool drive = ground && remaining > 1;
+        if (payload == null && !work && (!drive || remaining <= 5) && profile.CanUsePayload && self.Payload && self.Charges > 0 &&
             view.Contact is { Environmental: false } contact && contact.Source == profile.Vehicle &&
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
-        if (payload?.Request is { } request && self.Devices.Count(d => d.Function == FunctionKind.Payload) > 1)
+        if (payload?.Request is { } request && (work || hasTool ||
+            self.Devices.Count(d => d.Function == FunctionKind.Payload) > 1))
         {
             var selected = self.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
-                d.Problem == null && d.BusyUntilUs <= view.NowUs);
-            payload = selected == null ? new(null, "Нет свободной нагрузки") :
+                (d.WorkReachM > 0) == work && d.Charges > 0 && d.Problem == null && d.BusyUntilUs <= view.NowUs);
+            payload = selected == null ? new(null, work ? "Нет доступного инструмента" : "Нет свободной нагрузки для воздействия") :
                 payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
         }
 

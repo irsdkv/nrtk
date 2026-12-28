@@ -5,7 +5,7 @@ namespace Nrtk;
 public sealed record PayloadProfile(string Part, EffectProfile Effect, int Charges, long? ShotUj = null);
 public sealed record PayloadStock(string Part, string Load, int Charges);
 public sealed record DeviceStatus(string Part, FunctionKind Function, string? Load, int Charges,
-    long BusyUntilUs, string? Problem);
+    long BusyUntilUs, string? Problem, double WorkReachM = 0);
 
 public sealed partial record Telemetry
 {

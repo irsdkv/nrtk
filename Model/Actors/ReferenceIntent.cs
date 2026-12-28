@@ -7,6 +7,8 @@ internal sealed class ReferenceIntent
 {
     public KnownTask? Task { get; }
     public string? Vehicle { get; private set; }
+    public (string Slot, long Revision)? Order { get; private set; }
+    public Transform3? Work { get; private set; }
     public bool HasRoute { get; private set; } = true;
     public Point Destination { get; private set; }
     public bool Wait { get; private set; }
@@ -28,17 +30,18 @@ internal sealed class ReferenceIntent
                 (Task == null || task.ChangedUs >= Task.ChangedUs))
                 Task = task;
 
-        Read(brief.Charter.Text, assignment.Vehicle);
+        Read(brief.Charter.Text, assignment.Vehicle, "charter", brief.Charter.Revision);
         if (Task != null)
         {
-            Read(Task.Text, assignment.Vehicle);
+            Read(Task.Text, assignment.Vehicle, $"task/{Task.Id}", Task.Revision);
             if (Task.Destination is { } point)
             {
                 Destination = point;
                 HasRoute = true;
             }
         }
-        if (brief.Directive != null) Read(brief.Directive.Text, assignment.Vehicle);
+        if (brief.Directive != null)
+            Read(brief.Directive.Text, assignment.Vehicle, "directive", brief.DirectiveRevision);
 
         if (!followReport || Wait) return;
         // The recipient only knows the original estimate. Delivery never refreshes its age.
@@ -54,7 +57,7 @@ internal sealed class ReferenceIntent
         else Destination = latest.Estimate;
     }
 
-    private void Read(string text, string primary)
+    private void Read(string text, string primary, string slot, long revision)
     {
         if (text.Length == 0) return;
         foreach (string phrase in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -74,7 +77,12 @@ internal sealed class ReferenceIntent
                     if (After("Машина ") is { } selected)
                     {
                         // Never redirect a different vehicle to the previous task's point.
-                        if (selected != (Vehicle ?? primary)) HasRoute = followReport = false;
+                        if (selected != (Vehicle ?? primary))
+                        {
+                            HasRoute = followReport = false;
+                            Work = null;
+                            Order = null;
+                        }
                         Vehicle = selected;
                     }
                     else if (After("К точке ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is [var x, var y] &&
@@ -83,6 +91,14 @@ internal sealed class ReferenceIntent
                         Destination = new(a, b);
                         HasRoute = true;
                         followReport = false;
+                    }
+                    else if (After("Работай ")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) is
+                        [var east, var north, var height] && Number(east, out double px) &&
+                        Number(north, out double py) && Number(height, out double pz))
+                    {
+                        Work = new(px, py, pz);
+                        Order = (slot, revision);
+                        UsePayload = true;
                     }
                     else if (After("Поручи ") is { } recipient)
                     {

@@ -30,7 +30,7 @@ public sealed partial class ReferenceProgram : IActorProgram
     private sealed record Report(string Address, Contact Contact);
     private sealed record Memory(Attempt? Last = null, Delegation? Delegated = null, Handover? Change = null,
         Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null,
-        Dictionary<string, Attempt>? Peers = null);
+        Dictionary<string, Attempt>? Peers = null, Dictionary<string, long>? Issued = null);
 
     public static void Validate(ProgramSpec spec, string? memory)
     {
@@ -39,6 +39,7 @@ public sealed partial class ReferenceProgram : IActorProgram
         var state = Scenario.Read<Memory>(memory);
         static bool Invalid(Attempt a) => a.Assignment <= 0 || a.SampleUs < 0 || a.SampleUs > a.SentUs;
         if (state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
+            state.Issued?.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value <= 0) == true ||
             state.Peers?.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value == null || Invalid(p.Value)) == true)
             throw new InvalidDataException("Повреждена память о сообщениях или последней команде.");
     }
@@ -96,9 +97,9 @@ public sealed partial class ReferenceProgram : IActorProgram
         {
             CanManageNodes = Control(FunctionKind.Controller) != null, Briefing = settings.Briefing,
             Flight = primary ? settings.Flight : null, CruiseAltitudeM = settings.CruiseAltitudeM,
-            FieldTarget = primary ? settings.FieldTarget : null
+            FieldTarget = intent.Work ?? (primary ? settings.FieldTarget : null)
         };
-        var decision = Operators.Decide(profile, view);
+        var decision = Operators.Decide(profile, view, workOnly: intent.UsePayload && intent.Work != null);
         if (decision.Briefing is { } note)
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });
@@ -109,6 +110,17 @@ public sealed partial class ReferenceProgram : IActorProgram
             return decision.Briefing == null ? decision.Reason : "Начальное донесение";
         long stamp = Control(request.Function)!.Number;
         var self = view.Self!;
+        // A discrete instruction belongs to the revision that supplied it. Other edits and
+        // later snapshots do not ask for another paid operation, even if a reply was lost.
+        if (request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
+            self.Devices.Any(d => d.WorkReachM > 0))
+        {
+            var (slot, revision) = intent.Order ?? ("site", 1L);
+            if (memory.Issued?.GetValueOrDefault(slot) == revision) return "Запрос работы уже отправлен";
+            memory = memory with { Issued = new(memory.Issued ?? []) { [slot] = revision } };
+            actions.Add(new() { Vehicle = vehicle, Command = request });
+            return decision.Reason;
+        }
         if (request.Flight is { Launch: LaunchAction.None } plan && self.Flight is { } status &&
             self.Guidance == request.Target && status.Mode == plan.Mode && status.Speed == plan.Speed &&
             status.Climb == plan.Climb)

@@ -232,9 +232,10 @@ public partial class Battle : Control
     {
         if (saveStatus == null) return;
         string? progress = failed ? "Ошибка записи" : saveRequested ? "Запись ожидается" : null;
+        string? file = savedTime == null ? null : $"В файле F9 · {savedTime}";
         saveStatus.Text = archiveView ? "Просмотр архива" :
-            progress != null ? progress + (savedTime == null ? "" : $"\nВ файле · {savedTime}") :
-            savedTime == null ? "F5 · Сохранить    F9 · Загрузить" : $"Сохранено · {savedTime}";
+            progress != null ? progress + (file == null ? "" : $"\n{file}") :
+            file ?? "F5 · Сохранить    F9 · Загрузить";
     }
 
     private void Save()
@@ -266,15 +267,25 @@ public partial class Battle : Control
     private void SavePending()
     {
         ShowSaveStatus();
-        Notify(episode.Cycle.TechnicalPause
-            ? "Запись ждёт восстановления программ. Откройте «Сеанс»."
-            : episode.Paused ? "Чтобы завершить запись, нажмите «Продолжить»."
-            : "Запись после завершения цикла или боя.\nДождитесь сообщения «Бой сохранён».");
+        Notify(PendingSaveHint());
     }
 
-    private static string? MissingSave()
+    private string PendingSaveHint()
+    {
+        if (home?.Visible == true)
+            return episode.Cycle.TechnicalPause
+                ? "Вернитесь в бой и откройте «Сеанс»."
+                : "Вернитесь в бой и нажмите «Продолжить».";
+        return episode.Cycle.TechnicalPause
+            ? "Запись ждёт восстановления программ. Откройте «Сеанс»."
+            : episode.Paused ? "Чтобы завершить запись, нажмите «Продолжить»."
+            : "Запись после завершения цикла или боя.\nДождитесь сообщения «Бой сохранён».";
+    }
+
+    private string? MissingSave()
     {
         if (Godot.FileAccess.FileExists(SaveFile)) return null;
+        if (saveRequested) return PendingSaveHint();
         string[] legacy = ["user://battle-v5.nrtk", "user://battle-v4.nrtk", "user://battle-v3.json",
             "user://battle-v2.json", "user://battle.json"];
         return legacy.Any(path => path != SaveFile && Godot.FileAccess.FileExists(path))

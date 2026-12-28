@@ -113,7 +113,7 @@ internal partial class FirstBattle : Control
     {
         resume.Disabled = missingSave != null;
         resume.Modulate = resume.Disabled ? new Color(1, 1, 1, .72f) : Colors.White;
-        saved.Text = missingSave ?? (savedTime == null ? "Откройте сохранённый бой на паузе." : $"Сохранено · {savedTime}");
+        saved.Text = missingSave ?? (savedTime == null ? "Откройте сохранённый бой на паузе." : $"В файле F9 · {savedTime}");
         resume.TooltipText = saved.Text;
     }
 

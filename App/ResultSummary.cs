@@ -73,9 +73,67 @@ public partial class Battle
                 return $"Во «Вводных» {route}добавьте «Без воздействия» и нажмите «Дать указание». Сравните запас зарядов и готовность нагрузки.";
             }
             if (last.Charges > 0 && drive)
-                return "Во «Вводных» задайте другую точку в зоне и повторите остальные указания. Нажмите «Дать указание». Сравните готовность нагрузки.";
+                return "Задайте другую точку в зоне, повторите остальные указания и нажмите «Дать указание». Сравните готовность нагрузки на двух маршрутах.";
         }
         return Experiment(goal.Function, report.Outcome.Achieved, outside, report.Evidence.Any(e => e.Charges == 0));
+    }
+
+    private void PayloadReadings(ActorReport report, GoalEvidence last)
+    {
+        var changes = report.Changes.Where(c => c.Vehicle == last.Vehicle &&
+            c.SampleUs <= last.SampleUs && c.ReceivedUs <= last.ReceivedUs).ToArray();
+        // Changes omit unchanged readings. No sample dates the actual failure.
+        var first = changes.Reverse().TakeWhile(c => c.Available == false && c.Problem == last.Problem)
+            .LastOrDefault() ?? last;
+        var ready = changes.LastOrDefault(c => c.Available == true && c.SampleUs < first.SampleUs);
+
+        var shade = Put(new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
+        var dialog = new Window
+        {
+            Name = "PayloadReadings", Visible = false, Borderless = true, Transient = true, Exclusive = true,
+            Unresizable = true, MinSize = new(624, 484)
+        };
+        shade.AddChild(dialog);
+        void Close()
+        {
+            dialog.Hide();
+            shade.QueueFree();
+        }
+        dialog.CloseRequested += Close;
+        dialog.WindowInput += e => { if (e.IsActionPressed("ui_cancel")) Close(); };
+        var paper = new ColorRect { Color = AtlasUi.Paper, Size = dialog.MinSize };
+        dialog.AddChild(paper);
+        AtlasUi.Place(paper, AtlasUi.Text("Нагрузка   ·   полученные замеры", 26, Ink), 28, 16, 568, 42)
+            .AddThemeFontOverride("font", AtlasUi.Display);
+        var body = AtlasUi.Place(paper, new RichTextLabel { SelectionEnabled = true }, 28, 68, 568, 340);
+        body.AddThemeFontOverride("normal_font", AtlasUi.Body);
+        body.AddThemeFontSizeOverride("normal_font_size", 16);
+        body.AddThemeColorOverride("default_color", Ink);
+        body.AddThemeConstantOverride("line_separation", 3);
+        void Reading(GoalEvidence row, string status)
+        {
+            body.PushColor(row.Available == true ? Teal : Red);
+            body.AddText($"{Seconds(row.SampleUs!.Value)} → {Seconds(row.ReceivedUs!.Value)}   ·   {status}\n");
+            body.Pop();
+        }
+        body.AddText($"{report.Actor}   /   {last.Vehicle}   ·   замер → получение\n");
+        if (ready != null) Reading(ready, "нагрузка была доступна");
+        Reading(first, "нагрузка уже недоступна");
+        if (last.SampleUs != first.SampleUs) Reading(last, "последний замер · недоступна");
+        body.AddText("\nВремя и причина отказа в замерах не указаны. Такой снимок возможен при временном отказе или повреждении машины либо модуля.\n\n");
+        if (episode.PlayerSide == null)
+            body.AddText("Для разбора этого боя выберите «Чьи сведения» → «Исследователь» → «Цели».");
+        else
+        {
+            body.AddText("Новый бой для разбора · события могут отличаться.\n" +
+                "Если доступна исходная подготовка, нажмите «Изменить подготовку» → «Исследователь» → «Открыть на паузе».\n");
+            if (episode.View(report.Actor).Brief.Directive is { Author: TextAuthor.Player, ChangedUs: 0 })
+                body.AddText($"На паузе выберите «{report.Actor}» и задайте указание заново.\n");
+            body.AddText("После боя выберите «Исследователь» → «К итогам» → «Цели».");
+        }
+        var close = AtlasUi.Place(paper, AtlasUi.ActionButton("К итогам", Close), 444, 423, 152, 40);
+        dialog.PopupCentered();
+        close.GrabFocus();
     }
 
     private void ShowActorResult(ActorReport report, ActorProfile actor, RichTextLabel text)
@@ -108,12 +166,23 @@ public partial class Battle
             text.Pop();
             text.Pop();
         }
-        void Condition(string label, bool? met, string value)
+        void Condition(string label, bool? met, string value, string? readings = null)
         {
             text.PushColor(met switch { true => Ink, false => Red, null => Muted });
-            text.AddText($"{label}   ·   {value}\n");
+            text.AddText($"{label}   ·   {value}");
             text.Pop();
+            if (readings != null)
+            {
+                text.AddText("   ");
+                text.PushColor(Teal);
+                text.PushMeta(readings);
+                text.AddText("Замеры ›");
+                text.Pop();
+                text.Pop();
+            }
+            text.AddText("\n");
         }
+        text.MetaClicked += vehicle => PayloadReadings(report, report.Evidence.First(e => e.Vehicle == vehicle.AsString()));
         void Reading(GoalEvidence e, FunctionKind function)
         {
             string stamp = contest == null ? "последний замер" : "замер";
@@ -129,7 +198,9 @@ public partial class Battle
             Condition("Положение", e.InArea, e.InArea switch
                 { true => "в зоне", false => "вне зоны", null => "неизвестно, в зоне ли машина" });
             Condition(Device(function), e.Available, e.Problem ?? (e.Available switch
-                { true => "функция доступна", false => "функция недоступна", null => "нет данных о готовности" }));
+                { true => "функция доступна", false => "функция недоступна", null => "нет данных о готовности" }),
+                function == FunctionKind.Payload && e is { Available: false, ReceivedUs: not null, Problem: "Устройство выведено из строя" }
+                    ? e.Vehicle : null);
             if (function == FunctionKind.Payload)
                 Condition("Заряды", e.Charges == null ? null : e.Charges > 0,
                     e.Charges is int count ? $"{count}   (минимум 1)" : "нет данных");

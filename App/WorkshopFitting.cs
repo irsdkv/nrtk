@@ -46,7 +46,7 @@ public partial class Workshop
             });
     }
 
-    private void CardText(string text, bool warning = false)
+    private Label CardText(string text, bool warning = false)
     {
         var label = AtlasUi.Text(text, 15, warning ? new("853f1c") : AtlasUi.Ink);
         label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -59,6 +59,7 @@ public partial class Workshop
             label.AddThemeStyleboxOverride("normal", style);
         }
         overview.AddChild(label);
+        return label;
     }
 
     private void MetricRow(string name, string value, string? previous = null)
@@ -132,10 +133,15 @@ public partial class Workshop
         else MetricRow("Параметр", "Будет", "Сейчас");
         MetricRow("Масса машины", Kg(state.MassKg), trial == null ? null : Kg(report.MassKg));
         MetricRow("Запас по массе", Kg(state.FreeKg), trial == null ? null : Kg(report.FreeKg));
-        if (trial != null && part.Profile.Ports.Any(p => p.Services.Contains(Service.Power)))
+        if (trial != null && part.Profile.Kind == PartKind.Generator)
+        {
+            string Wire(AssemblyDesign d) => Outputs(d).Any() ? "Есть" : "Нет";
+            MetricRow("Провод на выходе", Wire(design), Wire(Design));
+        }
+        else if (trial != null && part.Profile.Ports.Any(p => p.Services.Contains(Service.Power)))
         {
             string Supply(WorkshopAssessment s) => s.Problem != null ? "—" : s.Supplied.Contains(selected) ? "Есть" : "Нет";
-            MetricRow(part.Profile.Kind == PartKind.Generator ? "Выдача питания" : "Питание", Supply(state), Supply(report));
+            MetricRow("Питание", Supply(state), Supply(report));
         }
         if (state.Problem != null) CardText(WorkshopNames.Reason(design, state.Problem), true);
 
@@ -177,17 +183,38 @@ public partial class Workshop
         FunctionKind.Mechanics => "Механика", _ => "Нагрузка"
     };
 
+    private IEnumerable<Connection> Outputs(AssemblyDesign design) =>
+        design.Connections.Where(c => c.Service == Service.Power && c.From == selected);
+
+    private void DescribeGenerator(WorkshopAssessment state, Part part)
+    {
+        var source = state.Sources.Single(s => s.Id == selected);
+        var power = part.Profile.Power ?? PowerProfile.Standard(part.Profile.Kind, (trial?.Build ?? draft).Assembly);
+        var wires = Outputs(state.Design).ToArray();
+        string status;
+        if (source.FuelMl == 0)
+            status = wires.Length == 0 ? "Нет провода и топлива. Задайте запас и подключите выход."
+                : "Нет топлива. «Настроить узел» → «Питание».";
+        else if (wires.Length == 0)
+            status = part.Parent == null ? "Провод не подключён." : "Нет провода. Крепление не передаёт ток. Подключите выход.";
+        else if (!source.Running) status = "Генератор не готов.";
+        else status = wires.All(c => state.Design.Get(c.To).Profile.Kind == PartKind.Battery)
+            ? "Готов. Отдача зависит от нагрузки и заряда батареи."
+            : "Готов. Отдача зависит от нагрузки.";
+
+        if (trial == null && wires.Length != 0)
+            status = wires.Length == 1 ? $"Провод → {WorkshopNames.Part(state.Design, wires[0].To)}. {status}"
+                : $"Выходных проводов · {wires.Length}. {status}";
+        var info = CardText($"В сборке · {source.FuelMl:G29} мл топлива · до {power.OutputWatts} Вт\n{status}", !source.Running);
+        info.MouseFilter = MouseFilterEnum.Pass;
+        info.TooltipText = "В сценарии начальный запас топлива может отличаться от запаса в сборке. " +
+            "Указан предел мощности генератора. Фактическая отдача зависит от потребителей и ограничений линии.";
+    }
+
     private void DescribeFunctions(WorkshopAssessment state, Part part)
     {
         if (state.Problem != null) return;
-        if (part.Profile.Kind == PartKind.Generator)
-        {
-            var source = state.Sources.Single(s => s.Id == selected);
-            var feed = state.Design.Connections.FirstOrDefault(c => c.Service == Service.Power && c.From == selected);
-            if (feed == null) CardText("Нет подключения. Крепление не передаёт ток. Соедините выход генератора со входом потребителя.", true);
-            else CardText(source.Running ? $"Подключено · {WorkshopNames.Part(state.Design, feed.To)}. Для работы нужно топливо." :
-                "Провод подключён, но генератор не работает. Проверьте запас топлива.", !source.Running);
-        }
+        if (part.Profile.Kind == PartKind.Generator) DescribeGenerator(state, part);
         if (part == state.Design.Root || part.Profile.Functions.Length != 0)
             CardText("Функции при штатных запасах и без повреждений");
         foreach (var function in state.Functions)

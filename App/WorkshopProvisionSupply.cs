@@ -133,7 +133,7 @@ public partial class Workshop
         else
         {
             var name = Entry("Название заявки", order?.Id ?? "");
-            var target = SelectField("Позиция → получатель и работа", targets.Select(t =>
+            var target = SelectField("Запас и назначение", targets.Select(t =>
                 $"{t.Item.Id} · {t.Item.Quantity} {t.Item.Unit} → {t.Target.Label} · {Mode(t.Target.Recipient)}"),
                 order == null ? 0 : Array.FindIndex(targets, t => t.Item.Id == order.Item &&
                     t.Target.Recipient == order.Recipient && t.Target.WorkId == order.WorkId));

@@ -67,7 +67,7 @@ public partial class Battle
             field.AddThemeColorOverride("caret_color", Teal);
         }
         var send = SheetButton("Отправить заявку", 24, 499, 418);
-        var status = CaptionAt("", 24, 547, 418, 75, Teal, 16);
+        var status = CaptionAt("", 24, 544, 418, 82, Teal, 16);
         status.Name = "StockStatus";
         var last = CaptionAt("", 24, 629, 418, 112, Muted);
         last.Name = "StockLast";
@@ -81,7 +81,8 @@ public partial class Battle
         var worker = Choice("StockWorker", 758, 202, 190);
         var change = SheetButton("Передать", 961, 202, 173);
         var disconnect = SheetButton("Отключить и вернуть", 490, 188, 256);
-        var warning = CaptionAt("", 490, 248, 646, 48, Muted);
+        var warning = CaptionAt("", 490, 246, 646, 56, Muted);
+        warning.MouseFilter = status.MouseFilter = last.MouseFilter = Control.MouseFilterEnum.Pass;
         var info = Put(new RichTextLabel
         {
             Name = "StockInfo", SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
@@ -111,14 +112,28 @@ public partial class Battle
             workerIds = [.. ledger.Technicians.Where(c => c.Item == request.Order.Item && c.WorkId == target)
                 .Select(c => c.Worker)];
             if (!transfer) workerIds = [null, .. workerIds];
-            Fill(worker, workerIds.Select(id => id ?? "Первый свободный"), "Нет свободных",
+            Fill(worker, workerIds.Select(id => id ?? "Автовыбор"), "Нет свободных",
                 redirect ? 0 : Array.IndexOf(workerIds, service.Worker));
-            change.Text = redirect ? "Перенаправить" : transfer ? "Передать работу" : "Назначить";
+            PreviewAssignment();
+        }
+
+        void PreviewAssignment()
+        {
+            var service = SelectedRequest()!.Service!;
+            bool redirect = jobIds[job.Selected] != service.WorkId;
+            bool transfer = !redirect && service.Working;
+            string? selected = worker.Disabled ? null : workerIds[worker.Selected];
+            worker.TooltipText = worker.Text;
+            change.Text = redirect ? "Перенаправить" : transfer ? "Передать работу" :
+                selected == null && service.Worker != null ? "Снять назначение" : "Назначить";
             warning.Text = redirect ? "Материал останется у получателя. Новая работа начнётся с нуля. Потраченное время не вернётся."
                 : transfer && service.HandoverUs == 0 ? "Передача работы в этой мастерской не предусмотрена."
                 : transfer ? $"Текущий техник · {service.Worker}. При смене на передачу уйдёт {service.HandoverUs / 1_000_000m} с."
-                : "Выбранный техник приступит, когда освободится место и будут доступны ресурсы.";
-            change.Disabled = worker.Disabled || transfer && service.HandoverUs == 0;
+                : selected == null ? "Первый свободный техник приступит, когда будут место и ресурсы."
+                : "Выбранный техник приступит, когда будут место и ресурсы.";
+            warning.TooltipText = warning.Text;
+            change.Disabled = worker.Disabled || transfer && service.HandoverUs == 0 ||
+                !redirect && selected == service.Worker;
         }
 
         void ShowWork(StockRequest? request, bool allowed)
@@ -128,7 +143,7 @@ public partial class Battle
             disconnect.Visible = allowed && request?.Disconnect != null;
             warning.Visible = visible || disconnect.Visible;
             if (disconnect.Visible)
-                warning.Text = "Части останутся на месте. Соединения с машиной будут разорваны и не восстановятся при повторной выдаче.";
+                warning.TooltipText = warning.Text = "Части останутся на месте. Соединения с машиной будут разорваны и не восстановятся при повторной выдаче.";
             info.Position = new(490, warning.Visible ? 305 : 184);
             info.Size = new(646, 735 - info.Position.Y);
             if (!visible) return;
@@ -207,7 +222,9 @@ public partial class Battle
             count.Text = "1";
             id.Text = item == null ? "" : $"{item.Id} · {At(episode.NowUs)}";
             requests = [.. ledger.Requests.Where(r => r.Order.Item == item?.Id).Reverse()];
-            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {StockRequest.Label(r.Stage, item?.Kind)}"),
+            string Stage(StockRequest r) => r.Stage == StockStage.Arrived && r.Service != null
+                ? "Прибыло" : StockRequest.Label(r.Stage, item?.Kind);
+            Fill(orders, requests.Select(r => $"{r.Order.Id}   /   {Stage(r)}"),
                 "Заявок нет", Array.FindIndex(requests, r => r.Order.Id == orderId));
             Render();
         }
@@ -274,7 +291,7 @@ public partial class Battle
             Submit(episode.RequestStock(issuer.Text, order), order.Id);
         };
         job.ItemSelected += _ => ChooseWorker();
-        worker.ItemSelected += _ => worker.TooltipText = worker.Text;
+        worker.ItemSelected += _ => PreviewAssignment();
         change.Pressed += () =>
         {
             var request = SelectedRequest()!;

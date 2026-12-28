@@ -72,7 +72,7 @@ public partial class Workshop
                 else
                 {
                     // Keep the live form, including the name, location and radio of a new placement.
-                    form.FindChild(selection.ButtonName, true, false)?.CallDeferred(Control.MethodName.GrabFocus);
+                    setup.FindChild(selection.ButtonName, true, false)?.CallDeferred(Control.MethodName.GrabFocus);
                     selection = null;
                 }
                 break;
@@ -119,6 +119,10 @@ public partial class Workshop
     {
         if (!Visible || input is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) return;
         if (preflight != null) preflight.Cancel();
+        else if (setup.Visible && planEditor.Visible)
+        {
+            if (FieldsReady()) ShowPlanOverview();
+        }
         else if (!bench.Visible || !CancelWorkshopStep()) Back();
         GetViewport().SetInputAsHandled();
     }

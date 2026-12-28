@@ -14,7 +14,10 @@ public partial class Workshop
     private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor)> undo = new();
     private Scenario scenario = null!;
     private LineEdit planName = null!;
-    private Label status = null!;
+    private RichTextLabel status = null!;
+    private readonly Control planEditor = new() { Name = "PlanEditor", Size = new(1160, 760), Visible = false };
+    private readonly ColorRect planOverview = new() { Name = "Overview", Size = new(1160, 760), Color = AtlasUi.Paper };
+    private readonly Control filing = new() { Size = new(638, 36) };
     private VBoxContainer form = null!, menu = null!;
     private ScrollContainer body = null!;
     private Button back = null!;
@@ -33,28 +36,34 @@ public partial class Workshop
             return;
         }
 
+        setup.AddChild(planEditor);
+        setup.AddChild(planOverview);
+        setup.AddChild(filing);
         T Put<T>(T c, int x, int y, int width, int height) where T : Control
         {
-            setup.AddChild(c);
+            planEditor.AddChild(c);
             c.Position = new(x, y);
             c.Size = new(width, height);
             return c;
         }
 
         Put(Text("Новый бой", 22, Colors.White, true), 22, 14, 152, 44);
-        planName = Put(Field(""), 180, 19, 245, 36);
+        planName = AtlasUi.Place(filing, Field(""), 0, 0, 245, 36);
+        planName.Name = "ScenarioName";
         planName.PlaceholderText = "Имя сценария";
-        Put(Act("Сохранить", () => SavePlan(false)), 438, 19, 116, 36);
-        Put(Act("Копия", () => SavePlan(true)), 563, 19, 85, 36);
-        back = Put(Act("Отменить правку", Undo), 657, 19, 161, 36);
-        Put(Button("← Назад", Back), 827, 19, 99, 36);
+        planName.TooltipText = "Имя для сохранения сценария";
+        AtlasUi.Place(filing, Act("Сохранить", () => SavePlan(false)), 258, 0, 116, 36);
+        AtlasUi.Place(filing, Act("Копия", () => SavePlan(true)), 383, 0, 85, 36);
+        back = AtlasUi.Place(filing, Act("Отменить правку", Undo), 477, 0, 161, 36);
+        Put(Act("← Обзор", ShowPlanOverview), 827, 19, 99, 36);
         Put(Act("Открыть на паузе", StartPlan, Mint), 942, 19, 196, 36);
 
         Put(new ColorRect { Color = Paper }, 0, 74, 1160, 686);
         Put(new ColorRect { Color = Pale }, 0, 690, 1160, 70);
-        status = Put(Text("", 15, Teal, true), 22, 694, 798, 60);
-        status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        status.ClipText = true;
+        status = AtlasUi.Place(setup, new RichTextLabel { Name = "PlanStatus", SelectionEnabled = true },
+            22, 702, 798, 52);
+        status.AddThemeFontOverride("normal_font", AtlasUi.Bold);
+        status.AddThemeFontSizeOverride("normal_font_size", 15);
         submit = Put(Act("Применить", () => readPlan!(), Teal, true), 842, 706, 144, 38);
         reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
             996, 706, 142, 38);
@@ -63,11 +72,7 @@ public partial class Workshop
         plans.Name = "PresetChoice";
         plans.MouseEntered += () => plans.TooltipText = plans.Text;
         Put(Act("Открыть выбранный", OpenPlan), 22, 169, 242, 36);
-        Put(Act("Вернуть автосохранение", () =>
-        {
-            var json = LocalFile.Read(DraftFile) ?? throw new InvalidDataException("Автосохранения пока нет.");
-            LoadPlan(Scenario.Read<Plan>(json));
-        }), 22, 214, 242, 36);
+        Put(Act("Вернуть автосохранение", RestorePlan), 22, 214, 242, 36);
         menu = Put(new VBoxContainer(), 22, 267, 242, 408);
         menu.AddThemeConstantOverride("separation", 4);
         body = Put(new ScrollContainer
@@ -78,14 +83,17 @@ public partial class Workshop
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
 
-        ListPlans(0);
-        LoadPlan(Preset(0, firstMap, firstSide), initial: true);
+        string? fileError = null;
         try
         {
-            savedPlans = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
-            ListPlans(0);
+            var library = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
+            if (library.Any(p => p == null)) throw new InvalidDataException("Проверьте список сохранённых сценариев.");
+            savedPlans = library;
         }
-        catch (Exception e) { Alert(LocalFile.Explain(e), true); }
+        catch (Exception e) { fileError = LocalFile.Explain(e); }
+        ListPlans(0);
+        LoadPlan(Preset(0, firstMap, firstSide), initial: true);
+        if (fileError != null) Alert(fileError, true);
     }
 
     private void ListPlans(int index)
@@ -106,7 +114,14 @@ public partial class Workshop
     private void OpenPlan()
     {
         int index = plans.Selected;
+        if (index < 0) throw new InvalidDataException("Выберите сценарий в списке.");
         LoadPlan(index < Presets.Length ? Preset(index, scenario.Map, scenario.PlayerSide) : savedPlans[index - Presets.Length]);
+    }
+
+    private void RestorePlan()
+    {
+        var json = LocalFile.Read(DraftFile) ?? throw new InvalidDataException("Автосохранения пока нет.");
+        LoadPlan(Scenario.Read<Plan>(json));
     }
 
     private void LoadPlan(Plan plan, bool initial = false)
@@ -124,11 +139,15 @@ public partial class Workshop
         tab = worldTab = 0;
         weatherAt = null;
         side = Math.Max(0, Array.FindIndex(data.Goals, g => g.Side == data.PlayerSide));
-        person = null;
+        person = placementId = conditionPart = null;
+        showActors = false;
+        planEditor.Hide();
         planName.Text = plan.Name;
-        currentName = savedPlans.FirstOrDefault(p => p == plan)?.Name;
+        int savedIndex = Array.IndexOf(savedPlans, plan);
+        currentName = savedIndex < 0 ? null : plan.Name;
+        plans.Select(savedIndex < 0 ? Array.FindIndex(Presets, p => p.Name == plan.Name) : Presets.Length + savedIndex);
         RefreshPlan();
-        Alert("Изменения начальных условий не затрагивают текущий бой. Правки автоматически сохраняются в черновике.");
+        Alert("После правки черновик обновится автоматически. При открытии боя проверим совместимость техники и программ.");
     }
 
     private void SavePlan(bool copy)
@@ -149,6 +168,7 @@ public partial class Workshop
         savedPlans = next;
         planName.Text = currentName = name;
         ListPlans(Presets.Length + next.Length - 1);
+        if (planOverview.Visible) DrawOverview();
         Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
     }
 
@@ -199,7 +219,10 @@ public partial class Workshop
         pendingFields = false;
         readPlan = null;
         submit.Visible = reset.Visible = false;
-        ShowSection();
+        planOverview.Visible = !planEditor.Visible;
+        filing.Position = planEditor.Visible ? new(180, 19) : new(341, 88);
+        if (planEditor.Visible) ShowSection();
+        else DrawOverview();
     }
 
     private void VersionList()
@@ -262,8 +285,9 @@ public partial class Workshop
 
     private void Alert(string text, bool error = false)
     {
-        status.AddThemeColorOverride("font_color", error ? Red : Teal);
+        status.AddThemeColorOverride("default_color", error ? AtlasUi.Rust : AtlasUi.Teal);
         status.Text = status.TooltipText = text;
+        status.ScrollToLine(0);
     }
 
     private Button Act(string text, Action action, Color? color = null, bool edit = false) => Button(text, () =>

@@ -1,0 +1,173 @@
+using Godot;
+using A = Nrtk.AtlasUi;
+
+namespace Nrtk;
+
+public partial class Workshop
+{
+    private void ShowPlanOverview()
+    {
+        planEditor.Hide();
+        RefreshPlan();
+    }
+
+    private void ShowPlanDetails(int section, int world = 0, ActorProfile? actor = null)
+    {
+        tab = section;
+        if (tab == 0) worldTab = world;
+        if (actor != null)
+        {
+            side = Array.FindIndex(scenario.Goals, g => g.Side == actor.Side);
+            person = actor.Actor;
+            taskId = null;
+            if (actor.Vehicle != "") placementId = actor.Vehicle;
+        }
+        planEditor.Show();
+        RefreshPlan();
+    }
+
+    private Label CaptionAt(string text, int x, int y, int w, int h, int size = 15, bool strong = false)
+    {
+        var label = A.Text(text, size, A.Ink, strong);
+        label.ClipText = true;
+        label.MouseFilter = MouseFilterEnum.Pass;
+        label.TooltipText = text;
+        return A.Place(planOverview, label, x, y, w, h);
+    }
+
+    private Button Link(string text, Action action, int x, int y, int w, int h, bool active = false)
+    {
+        var b = Act(text, action);
+        b.ClipText = true;
+        b.TooltipText = text;
+        b.AddThemeFontOverride("font", A.Bold);
+        b.AddThemeFontSizeOverride("font_size", 15);
+        A.Paint(b, active ? A.Deep : A.Pale, active ? A.White : A.Ink);
+        return A.Place(planOverview, b, x, y, w, h);
+    }
+
+    private void DrawOverview()
+    {
+        Empty(planOverview);
+        planOverview.AddChild(A.Header(AtlasPage.Setup, Go, hasSession));
+        CaptionAt("Собрать свой бой", 22, 74, 310, 42, 31).AddThemeFontOverride("font", A.Display);
+        CaptionAt(hasSession ? "Настройки относятся к новому бою." : "Выберите сценарий, роль и технику.", 23, 115, 312, 24);
+        Link("←  Назад", Back, 1004, 88, 134, 36);
+        var builds = ReadyBuilds;
+        var missing = scenario.Vehicles.FirstOrDefault(v => !builds.Any(b => b.Id == v.BuildId && b.Version == v.Version));
+        var disconnected = scenario.Actors.FirstOrDefault(a => a.Program.External && !trusted.ContainsKey(a.Actor));
+        if (missing != null || disconnected != null)
+        {
+            var reason = missing != null
+                ? $"«{missing.Vehicle}» · нет сборки «{missing.BuildId}» в. {missing.Version}. Выберите версию в каталоге."
+                : $"«{disconnected!.Actor}» · файл программы не подключён. Откройте «Роли» → участник → «Программа».";
+            var warning = CaptionAt(reason, 341, 126, 797, 22, 14, true);
+            warning.Name = "PlanWarning";
+            warning.AddThemeColorOverride("font_color", A.Rust);
+        }
+        A.Place(planOverview, new ColorRect { Color = A.Rule }, 238, 152, 1, 521);
+        CaptionAt("СЦЕНАРИИ", 23, 152, 202, 26, 14, true);
+        for (int i = 0; i < Presets.Length; i++)
+        {
+            int index = i;
+            var preset = Presets[i];
+            bool current = currentName == null && planName.Text == preset.Name;
+            var b = Link((current ? "✓  " : "") + preset.Name, () => LoadPlan(Preset(index, scenario.Map, scenario.PlayerSide)),
+                20, 186 + i * 43, 202, 40, current);
+            b.Name = $"Preset{index}";
+            b.TooltipText = $"Открыть «{preset.Name}» с выбранной картой и ролью. Правки можно вернуть отменой.";
+            if (!current) A.Paint(b, A.Paper, A.Ink);
+        }
+        CaptionAt("МОИ СЦЕНАРИИ", 23, 466, 202, 26, 14, true);
+        var saved = A.Place(planOverview, Choice(savedPlans.Select(p => p.Name)), 20, 498, 202, 36);
+        saved.Name = "SavedPlans";
+        saved.Disabled = savedPlans.Length == 0;
+        if (saved.Disabled) saved.Text = "Список пуст";
+        else saved.Select(Math.Max(0, Array.FindIndex(savedPlans, p => p.Name == currentName)));
+        saved.MouseEntered += () => saved.TooltipText = saved.Text;
+        Link("Открыть сохранённый", () => LoadPlan(savedPlans[saved.Selected]), 20, 540, 202, 38).Disabled = saved.Disabled;
+        Link("Вернуть черновик", RestorePlan, 20, 584, 202, 38);
+        Link("Все настройки  ›", () => ShowPlanDetails(0), 20, 635, 202, 40, true).Name = "PlanSettings";
+
+        var currentVehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == Side && v.Vehicle == placementId)
+            ?? scenario.Vehicles.FirstOrDefault(v => v.Side == Side);
+        placementId = currentVehicle?.Vehicle;
+        Mission(currentVehicle);
+        Roster(currentVehicle);
+
+        A.Place(planOverview, new ColorRect { Color = A.Pale }, 0, 690, 1160, 70);
+        var launch = Link("Открыть на паузе   →", StartPlan, 833, 702, 305, 45);
+        launch.Name = "LaunchPlan";
+        A.Paint(launch, A.Teal, A.White);
+    }
+
+    private void Mission(Placement? current)
+    {
+        var terrain = new Terrain(scenario.Map);
+        DrawPositions(terrain, current);
+        CaptionAt($"КАРТА   /   {terrain.Width} × {terrain.Height} м", 538, 152, 247, 24, 14, true);
+        var map = A.Place(planOverview, Choice(Maps.Select(id => new Terrain(id).Name)), 538, 181, 246, 36);
+        map.Name = "OverviewMap";
+        map.Select(Array.IndexOf(Maps, scenario.Map));
+        map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
+
+        var clock = TimeSpan.FromSeconds(scenario.Environment.StartSecond).ToString(@"hh\:mm\:ss");
+        string limit = scenario.DurationUs % 3_600_000_000 == 0
+            ? $"{scenario.DurationUs / 3_600_000_000} ч" : $"{Seconds(scenario.DurationUs)} с";
+        CaptionAt($"Старт {clock}   ·   до {limit}", 538, 223, 246, 28, 15, true).Name = "PlanClock";
+        CaptionAt(scenario.Mode == DecisionMode.Comparison ? "Сравнение программ" : "Интерактивная игра",
+            538, 252, 246, 26);
+        Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 287, 246, 36);
+        Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 331, 246, 36);
+        Link("Изменить цель · " + Side, () => ShowPlanDetails(0, 5), 538, 375, 246, 36);
+
+        var goals = A.Place(planOverview, new RichTextLabel { Name = "PlanGoals", SelectionEnabled = true },
+            256, 424, 528, 127);
+        goals.AddThemeFontOverride("normal_font", A.Body);
+        goals.AddThemeFontSizeOverride("normal_font_size", 15);
+        goals.AddThemeColorOverride("default_color", A.Ink);
+        if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{scenario.EndWhen}».\n");
+        goals.AddText("К концу боя в круге нужна хотя бы одна из указанных машин с работающей функцией.\n");
+        foreach (var g in scenario.Goals)
+        {
+            string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
+            string requirement = g.Function switch
+            {
+                FunctionKind.Payload => "нагрузка с питанием, управлением и зарядом",
+                FunctionKind.Camera => "камера с питанием, управлением и данными",
+                FunctionKind.Drive => "движение", FunctionKind.Controller => "контроллер", _ => "связь"
+            };
+            goals.PushFont(A.Bold);
+            goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
+            goals.AddText($"{g.Side}  ·  {string.Join(" или ", ids)}");
+            goals.Pop();
+            goals.Pop();
+            goals.AddText($"  —  {requirement}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.\n");
+        }
+        A.Place(planOverview, new ColorRect { Color = A.Rule }, 256, 556, 528, 1);
+        CaptionAt("Ваша роль", 256, 562, 528, 28, 18, true);
+        for (int i = 0; i < 3; i++)
+        {
+            string? role = i == 2 ? null : scenario.Goals[i].Side;
+            var choose = Link((scenario.PlayerSide == role ? "✓  " : "") + (role ?? "Исследователь"), () =>
+            {
+                if (role == scenario.PlayerSide) return;
+                if (role != null) SelectSide(role);
+                UpdatePlan(scenario with { PlayerSide = role });
+            }, 256 + i * 177, 594, 174, 36, scenario.PlayerSide == role);
+            choose.Name = $"PlanRole{i}";
+        }
+        var help = CaptionAt(scenario.PlayerSide == null
+            ? "Вы видите обе стороны и можете проверить решения участников."
+            : "В бою вы даёте указания участникам своей стороны. Каждый действует по своим сведениям и полномочиям.",
+            256, 633, 528, 50);
+        help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+    }
+
+    private void SelectSide(string team, string? id = null)
+    {
+        side = Array.FindIndex(scenario.Goals, g => g.Side == team);
+        person = taskId = conditionPart = null;
+        placementId = id;
+    }
+}

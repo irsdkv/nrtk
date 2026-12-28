@@ -67,7 +67,7 @@ public partial class Workshop
                 var loads => $"Зарядов — {loads.Sum(p => p.Charges)}"
             };
             ModeText(row, role, 119, 31, 246, 24, 15);
-            ModeText(row, $"{build.Drive.SpeedMps:0.#} м/с   ·   обзор до {build.Camera.RangeMeters} м",
+            ModeText(row, $"до {EquipmentCatalog.SpeedLimits(build).Fitted:0.##} м/с · обзор до {build.Camera.RangeMeters} м",
                 119, 55, 246, 24, 15, tint: A.Muted);
             ModeText(row, $"{price}", 370, 0, 62, 85);
             ModeText(row, $"{count}", 484, 0, 45, 85, 17, true).HorizontalAlignment = HorizontalAlignment.Center;

@@ -10,7 +10,7 @@ public partial class Battle
     private Color Team(int index) => FirstSide(index) ? Teal : Red;
     private readonly Button[] speeds = new Button[4];
     private OptionButton roles = null!, units = null!;
-    private Button play = null!, filter = null!;
+    private Button play = null!, filter = null!, sideOverview = null!;
     private RichTextLabel feed = null!;
     private Workshop? workshop;
     private Label notice = null!;
@@ -37,6 +37,10 @@ public partial class Battle
         bold = AtlasUi.Bold;
         relief = Relief.Render(episode.Terrain, MapSize);
         AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, false));
+        sideOverview = MakeButton("Обзор стороны", 723, 12, 154, 40, ShowSideOverview);
+        sideOverview.Name = "SideOverview";
+        sideOverview.TooltipText = "Общая карта, публикации и складской учёт · Пауза";
+        Paint(sideOverview, AtlasUi.Deep, AtlasUi.White);
         play = MakeButton("Старт", 318, 83, 154, 42, Play);
         play.Name = "Play";
         play.TooltipText = "Запуск и пауза · Пробел";
@@ -322,6 +326,7 @@ public partial class Battle
 
     private void RefreshControls()
     {
+        sideOverview.Visible = episode.PlayerSide == null;
         results.Disabled = !episode.Finished;
         UpdatePlay();
         for (int i = 0; i < speeds.Length; i++)

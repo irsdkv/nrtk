@@ -255,6 +255,108 @@ public partial class Battle
         }
     }
 
+    // A side has a publication service and ledger, not a shared actor or a live fleet.
+    private void ShowSideOverview()
+    {
+        if (episode.PlayerSide != null) return;
+        ShowSheet("Исследование   /   Обзор стороны");
+        sheet!.Color = AtlasUi.Paper;
+        var choice = Put(new OptionButton
+        {
+            Name = "ResearchSide", FitToLongestItem = false, ClipText = true
+        }, 20, 89, 225, 40);
+        Paint(choice, AtlasUi.Deep, AtlasUi.White);
+        var selectedSide = view?.Assignment?.Side ?? (roster.Length > 0 ? Selected.Side : null);
+        foreach (var goal in episode.Scenario.Goals)
+        {
+            choice.AddItem(goal.Side);
+            if (goal.Side == selectedSide) choice.Select(choice.ItemCount - 1);
+        }
+        CaptionAt("Только для чтения. Участники могли ещё не получить опубликованные сведения.",
+            265, 83, 870, 52, Muted, 15);
+
+        Put(new ColorRect { Color = new("f1e5be") }, 742, 142, 398, 129);
+        Put(new ColorRect { Color = AtlasUi.Gold }, 742, 142, 4, 129);
+        var objective = TextBlock("SideGoal", 758, 153, 372, 109);
+        var records = TextBlock("SideRecords", 742, 292, 398, 449);
+        Control? map = null;
+        choice.ItemSelected += _ => Render();
+        Render();
+
+        RichTextLabel TextBlock(string name, int x, int y, int width, int height)
+        {
+            var text = Put(new RichTextLabel
+            {
+                Name = name, SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
+            }, x, y, width, height);
+            text.AddThemeFontOverride("normal_font", AtlasUi.Body);
+            text.AddThemeFontSizeOverride("normal_font_size", 15);
+            text.AddThemeColorOverride("default_color", Ink);
+            text.AddThemeConstantOverride("line_separation", 3);
+            StyleTextSelection(text);
+            return text;
+        }
+
+        void Heading(RichTextLabel text, string title)
+        {
+            text.PushFont(bold);
+            text.PushColor(Teal);
+            text.AddText(title + "\n");
+            text.Pop();
+            text.Pop();
+        }
+
+        void Render()
+        {
+            var side = episode.ResearchSide(episode.Scenario.Goals[choice.Selected].Side);
+            if (map != null)
+            {
+                sheet.RemoveChild(map);
+                map.QueueFree();
+            }
+            map = Put(CreateSideMap(side), 20, 142, 702, 602);
+            map.Name = "SideMap";
+            objective.Clear();
+            records.Clear();
+            var goal = side.Objective;
+            string timing = goal.EndsOnSuccess ? "успех завершит бой" : $"к концу боя ({Hours(side.Map.DurationUs)})";
+            Heading(objective, $"Цель   ·   {side.Side}   ·   {timing}");
+            objective.AddText($"{GoalCondition(goal.Function)}\n" +
+                $"{string.Join(", ", goal.Vehicles)}   ·   {PositionText(goal.Center)}   ·   радиус {Measure(goal.RadiusM)}\u00a0м");
+
+            Heading(records, $"Публикации   ·   {side.Marks.Length}");
+            if (side.Marks.IsEmpty) records.AddText("Опубликованных отметок нет.\n");
+            foreach (var mark in side.Marks.OrderByDescending(m => m.CreatedUs))
+            {
+                records.AddText($"{mark.Scope} / {mark.Id}   ·   в. {mark.Version}   ·   {mark.Author}\n{mark.Text}\n" +
+                    $"{PositionText(mark.Position)} ±{Measure(mark.ErrorM)}\u00a0м\n" +
+                    $"Замер {At(mark.ObservedUs)}   ·   опубликовано {At(mark.CreatedUs)}\n\n");
+            }
+
+            Heading(records, $"\nСкладской учёт   ·   {At(side.NowUs)}");
+            if (side.Stock.Balances.IsEmpty) records.AddText("В общих записях нет данных о запасах.\n");
+            foreach (var balance in side.Stock.Balances)
+            {
+                var item = balance.Item;
+                records.AddText($"{item.Warehouse} / {item.Scope}   ·   {item.Id}\n" +
+                    $"На складе {balance.Stored} {item.Unit}   ·   резерв {balance.Reserved}   ·   свободно {balance.Free}\n\n");
+            }
+
+            Heading(records, $"\nЗаявки   ·   {side.Stock.Requests.Length}");
+            if (side.Stock.Requests.IsEmpty) records.AddText("В общем учёте заявок нет.\n");
+            foreach (var request in side.Stock.Requests.OrderByDescending(r => r.ChangedUs))
+            {
+                var order = request.Order;
+                var item = side.Stock.Balances.First(b => b.Item.Id == order.Item).Item;
+                records.AddText($"{order.Id}   ·   {request.Author} → {order.Recipient}\n" +
+                    $"{order.Item}   ·   {order.Quantity} {item.Unit}   ·   {StockRequest.Label(request.Stage, item.Kind)}\n" +
+                    $"Изменено {At(request.ChangedUs)}" + (request.Reason == null ? "" : $"   ·   {request.Reason}") + "\n\n");
+            }
+            objective.ScrollToLine(0);
+            records.ScrollToLine(0);
+        }
+    }
+
     private void Guide()
     {
         if (roster.Length > 0)

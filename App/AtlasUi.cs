@@ -6,7 +6,7 @@ internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session, Modes }
 
 internal enum AtlasAction { Primary, Secondary, Link, Choice, Selected, Danger }
 
-internal static class AtlasUi
+internal static partial class AtlasUi
 {
     public static readonly Color Ink = new("122f2c"), Deep = new("1b443e"), Teal = new("006b61"),
         Paper = new("f5f1e5"), Pale = new("e8e2cf"), Gold = new("eab651"), Rust = new("a6402b"),

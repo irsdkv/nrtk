@@ -53,8 +53,8 @@ public partial class Workshop
     private void ShowPlanCosts()
     {
         var dialog = new AcceptDialog { Title = "Состав и бюджет · кредиты на один бой", OkButtonText = "Закрыть" };
-        var body = new RichTextLabel { Name = "PlanCostLines", CustomMinimumSize = new(645, 465), SelectionEnabled = true };
-        dialog.AddChild(body);
+        var body = A.DialogText(645, 465);
+        body.Name = "PlanCostLines";
         body.AddText("Учтены машины на карте и в резерве, оборудование и запас. Люди в смету не входят.\n");
         foreach (var goal in scenario.Goals.OrderBy(g => g.Side != scenario.Budget!.Side))
         {
@@ -65,9 +65,6 @@ public partial class Workshop
                     $"{line.Item} · {line.Detail} — {line.Amount} кр."));
             }) + "\n");
         }
-        AddChild(dialog);
-        dialog.Confirmed += dialog.QueueFree;
-        dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered();
+        A.ShowDialog(this, dialog, body);
     }
 }

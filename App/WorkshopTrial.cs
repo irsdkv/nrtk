@@ -16,12 +16,10 @@ public partial class Workshop
             Title = "Пробный бой · Лесостепь", OkButtonText = "К подготовке", CancelButtonText = "Отмена"
         };
         var content = new VBoxContainer();
-        dialog.AddChild(content);
         content.AddThemeConstantOverride("separation", 12);
         content.AddChild(sideChoice);
-        var summary = new RichTextLabel { CustomMinimumSize = new(620, 396) };
+        var summary = AtlasUi.DialogText(620, 396);
         content.AddChild(summary);
-        AddChild(dialog);
         var functions = WorkshopAssessment.Inspect(build).Functions;
         FieldTrial? trial = null;
         void Preview()
@@ -63,16 +61,14 @@ public partial class Workshop
             dialog.GetOkButton().Disabled = trial == null;
         }
         sideChoice.ItemSelected += _ => Preview();
-        dialog.Canceled += dialog.QueueFree;
         dialog.Confirmed += () =>
         {
-            dialog.QueueFree();
             if (trial == null) return;
             Go(AtlasPage.Setup);
             LoadPlan(new($"Проба · {Caption(build)} · {trial.Plan.PlayerSide}", trial.Plan));
             Alert($"В бою выберите «{FieldTrial.Support}» в списке «Чьи сведения» (Page Down).\n{trial.Brief.Split('\n')[0]}");
         };
         Preview();
-        dialog.PopupCentered();
+        AtlasUi.ShowDialog(this, dialog, content);
     }
 }

@@ -74,15 +74,14 @@ public partial class Battle
         var dialog = new ConfirmationDialog
         {
             Title = loadTime == null ? "Заменить текущий бой?" : $"Загрузить бой с отметки {loadTime}?",
-            OkButtonText = "Заменить бой", CancelButtonText = "Отмена",
-            DialogText = saveRequested
-                ? "Сохранение ещё не завершено. При замене запрос будет отменён.\nЧтобы сохранить бой, вернитесь на карту и продолжите его."
-                : "Несохранённый ход боя будет потерян.\nСохранение на диске не изменится."
+            OkButtonText = "Заменить бой", CancelButtonText = "Отмена"
         };
-        AddChild(dialog);
-        dialog.Confirmed += () => { dialog.QueueFree(); proceed(); };
-        dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered();
+        var body = AtlasUi.DialogText(620, 84);
+        body.Text = saveRequested
+            ? "Сохранение ещё не завершено. При замене запрос будет отменён.\nЧтобы сохранить бой, вернитесь на карту и продолжите его."
+            : "Несохранённый ход боя будет потерян.\nСохранение на диске не изменится.";
+        dialog.Confirmed += proceed;
+        AtlasUi.ShowDialog(this, dialog, body, loadTime == null ? "НОВЫЙ БОЙ" : "СОХРАНЁННЫЙ БОЙ");
     }
 
     private void ShowWorkshop(bool prepare = false) =>

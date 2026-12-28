@@ -212,11 +212,7 @@ public partial class Workshop
             }
             catch (Exception error)
             {
-                var dialog = new AcceptDialog { Title = "Не удалось открыть бой", DialogText = LocalFile.Explain(error) };
-                AddChild(dialog);
-                dialog.Confirmed += dialog.QueueFree;
-                dialog.Canceled += dialog.QueueFree;
-                dialog.PopupCentered();
+                A.ShowError(this, "Не удалось открыть бой", LocalFile.Explain(error));
                 return;
             }
             trusted.Clear();

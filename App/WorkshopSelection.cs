@@ -136,36 +136,14 @@ public partial class Workshop
         string Version(Build b) => ModelName(b) is { } model ? $"{Caption(b)}   /   {model}" : Caption(b);
         string Previous(Placement v) => PinnedBuild(v) is { } b ? Version(b) : $"Не найдена · {v.BuildId} · в. {v.Version}";
 
-        var shade = A.Place(this, new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
         var dialog = new ConfirmationDialog
         {
-            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить", Borderless = true
+            Title = "Назначить сборку?", CancelButtonText = "Отмена", OkButtonText = "Назначить"
         };
-        shade.AddChild(dialog);
-        var panel = Box(A.Paper);
-        panel.SetContentMarginAll(24);
-        dialog.AddThemeStyleboxOverride("panel", panel);
-        dialog.AddThemeConstantOverride("buttons_min_width", 200);
-        dialog.AddThemeConstantOverride("buttons_min_height", 42);
-        var cancel = dialog.GetCancelButton();
         var accept = dialog.GetOkButton();
-        foreach (var button in new[] { cancel, accept })
-        {
-            button.AddThemeFontOverride("font", A.Bold);
-            button.AddThemeFontSizeOverride("font_size", 16);
-        }
-        A.Paint(cancel, A.Pale, A.Ink);
-        A.Paint(accept, A.Teal, A.White);
         var content = new VBoxContainer();
         content.AddThemeConstantOverride("separation", 12);
-        dialog.AddChild(content);
-        var heading = A.Text(dialog.Title, 28, A.Ink);
-        heading.AddThemeFontOverride("font", A.Display);
-        content.AddChild(heading);
-        var preview = new RichTextLabel { CustomMinimumSize = new(740, 380), SelectionEnabled = true };
-        preview.AddThemeFontOverride("normal_font", A.Body);
-        preview.AddThemeFontSizeOverride("normal_font_size", 16);
-        preview.AddThemeColorOverride("default_color", A.Ink);
+        var preview = A.DialogText(740, 380);
         if (request == null)
         {
             var list = new ItemList { Name = "Recipients", CustomMinimumSize = new(740, 98), FixedColumnWidth = 696 };
@@ -245,10 +223,8 @@ public partial class Workshop
             preview.ScrollToLine(0);
         }
 
-        dialog.Canceled += shade.QueueFree;
         dialog.Confirmed += () =>
         {
-            shade.QueueFree();
             var final = Check();
             if (final.Rejection != null) { SelectionProblem(final.Rejection); return; }
             if (request == null)
@@ -263,8 +239,7 @@ public partial class Workshop
             else UpdatePlan(final.Result!);
             Go(AtlasPage.Setup);
         };
-        dialog.PopupCentered();
-        cancel.GrabFocus();
+        A.ShowDialog(this, dialog, content);
     }
 
     private void AssignPublished(Build published)
@@ -278,12 +253,5 @@ public partial class Workshop
         Assign(selection, published);
     }
 
-    private void SelectionProblem(string reason)
-    {
-        var dialog = new AcceptDialog { Title = "Назначение не выполнено", DialogText = reason };
-        AddChild(dialog);
-        dialog.Confirmed += dialog.QueueFree;
-        dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered();
-    }
+    private void SelectionProblem(string reason) => A.ShowError(this, "Назначение не выполнено", reason);
 }

@@ -138,15 +138,14 @@ internal sealed partial class Terminals
             : VehicleLink.DataRate(u.Design, n.Part, controller.Id, Online, u.Vehicle, ports);
     }
 
+    internal static bool RequiresWire(PartProfile profile) =>
+        profile.Kind == PartKind.Controller || profile.Functions.Contains(FunctionKind.Controller) &&
+            !profile.Functions.Contains(FunctionKind.Radio);
+
     public void ValidateLinks(TransportLink[] links)
     {
-        bool WiredOnly(TerminalProfile node)
-        {
-            if (node.Station != null) return false;
-            var profile = carriers[node.Vehicle].Design.Get(node.Part).Profile;
-            return profile.Kind == PartKind.Controller || profile.Functions.Contains(FunctionKind.Controller) &&
-                !profile.Functions.Contains(FunctionKind.Radio);
-        }
+        bool WiredOnly(TerminalProfile node) =>
+            node.Station == null && RequiresWire(carriers[node.Vehicle].Design.Get(node.Part).Profile);
         foreach (var link in links)
         {
             if (!profiles.TryGetValue(link.From, out var source) || !profiles.TryGetValue(link.To, out var target))
@@ -163,12 +162,17 @@ internal sealed partial class Terminals
         var a = profiles[link.From];
         var b = profiles[link.To];
         if (a.Station != null || a.Vehicle != b.Vehicle || link.Line == null) return 0;
-        var d = carriers[a.Vehicle].Design;
+        return WiredRate(carriers[a.Vehicle].Design, a, b, link.Line, ports);
+    }
+
+    internal static double WiredRate(AssemblyDesign d, TerminalProfile a, TerminalProfile b, string line,
+        List<DataPort>? ports = null)
+    {
         double rate = 0;
         Connection? selected = null;
         foreach (var c in d.Connections)
         {
-            if (c.Service != Service.Data || c.Line != link.Line || c.From != a.Part || c.To != b.Part) continue;
+            if (c.Service != Service.Data || c.Line != line || c.From != a.Part || c.To != b.Part) continue;
             double limit = Math.Min(d.PortOf(c.From, c.FromPort).BytesPerSecond,
                 d.PortOf(c.To, c.ToPort).BytesPerSecond);
             if (limit <= rate) continue;

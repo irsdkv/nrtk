@@ -34,11 +34,22 @@ static class NetworkSetupChecks
         }
 
         var pass = Scenario.Read<Scenario>(Read("pass"));
-        TerminalsAndStock(pass.ExplicitNetwork(catalog.Builds), catalog);
+        var network = pass.ExplicitNetwork(catalog.Builds);
+        TerminalsAndStock(network, catalog);
+        Channels(network, catalog);
         var kit = catalog.Builds[0].StandaloneRelay(kit: true);
         var remote = pass with { Vehicles = [pass.Vehicles[0] with { BuildId = kit.Id, Version = kit.Version }, pass.Vehicles[1]] };
         var expanded = remote.ExplicitNetwork([kit, .. catalog.Builds]);
         var target = pass.Vehicles[0].Vehicle;
+        var ready = new[] { kit }.Concat(catalog.Builds).ToArray();
+        var wire = expanded.Links.First(l => l.Line != null);
+        var oneWay = expanded.RemoveLink(wire);
+        Reject(() => oneWay.PutLink(null, wire with { Line = null }, ready), "No controller radio bypass.");
+        Reject(() => oneWay.PutLink(null, wire with { Line = "node-2" }, ready), "No imaginary wire.");
+        var repaired = oneWay.PutLink(null, wire, ready);
+        using var restored = Episode.Load(Scenario.Write(new Catalog(2, ready).ForScenario(repaired)), Scenario.Write(repaired));
+        Check.That(restored.Connection(pass.Actors[0].Actor, target) && restored.Connection(target, pass.Actors[0].Actor),
+            "Reinstall the actual controller cable, including its direction.");
         foreach (var part in kit.RemoteNodes!.Parts)
         {
             string node = $"{target}/{part}";
@@ -52,13 +63,6 @@ static class NetworkSetupChecks
 
     private static void TerminalsAndStock(Scenario plan, Catalog catalog)
     {
-        static void Reject(Action action, string reason)
-        {
-            try { action(); }
-            catch (InvalidDataException) { return; }
-            throw new Exception(reason);
-        }
-
         var a = plan.Actors[0];
         var desk = plan.Terminals.Single(t => t.Id == a.Actor);
         var relay = new TerminalProfile("Реле", "", "", 2048, true, Station: new(new(25, 85, 1), a.Side, new()));
@@ -89,5 +93,44 @@ static class NetworkSetupChecks
             moved.Terminals.Contains(service) && moved.Terminals.Contains(relay) &&
             test.Terminals.Single(t => t.Id == a.Vehicle).Addresses!.Contains(a.Vehicle),
             "Move the machine and onboard actor without changing the original, service, operator or relay.");
+    }
+
+    private static void Reject(Action action, string reason)
+    {
+        try { action(); }
+        catch (InvalidDataException) { return; }
+        throw new Exception(reason);
+    }
+
+    private static void Channels(Scenario plan, Catalog catalog)
+    {
+        var a = plan.Actors[0];
+        var ready = catalog.Builds;
+        var json = Scenario.Write(catalog.ForScenario(plan));
+        var direct = plan.Links.Single(l => l.From == a.Actor);
+        var down = plan.RemoveLink(direct);
+        using var asymmetric = Episode.Load(json, Scenario.Write(down));
+        Check.That(!asymmetric.Connection(a.Actor, a.Vehicle) && asymmetric.Connection(a.Vehicle, a.Actor),
+            "Removing a command channel leaves telemetry in place.");
+        var relay = new TerminalProfile("Реле", "", "", 2048, true, Station: new(new(25, 85, 1), a.Side, new()));
+        var resource = new TransportResource("Общий", 123);
+        var start = down.PutTerminal(null, relay).PutResource(null, resource);
+        var up = direct with { To = relay.Id, Resources = [resource.Id, .. direct.Resources] };
+        var last = direct with { Id = "второй", From = relay.Id, Resources = [resource.Id] };
+        var via = start.PutLink(null, up, ready).PutLink(null, last, ready);
+        Reject(() => via.RemoveResource(resource), "Preserve a resource referenced by two links.");
+        Reject(() => via.PutLink(last, last with { Resources = [] }, ready), "Missing resource.");
+        Reject(() => via.PutLink(last, last with { To = plan.Actors[1].Actor }, ready), "Cross-side link.");
+        Reject(() => via.PutLink(last, last with { Success = 1.1 }, ready), "Invalid probability.");
+        Reject(() => (via with { Networks = [new(last.Id, 0, 10)] }).RemoveLink(last), "Protect network window.");
+        Reject(() => (via with { Outages = [new(last.Id, 1, 10)] }).RemoveLink(last), "Protect outage.");
+        using var routed = Episode.Load(json, Scenario.Write(via));
+        var silent = via.PutTerminal(relay, relay with { Relay = false });
+        using var stopped = Episode.Load(json, Scenario.Write(silent));
+        Check.That(routed.Connection(a.Actor, a.Vehicle) && !stopped.Connection(a.Actor, a.Vehicle) &&
+            ReferenceEquals(plan.Permissions, via.Permissions) && ReferenceEquals(plan.Functions, via.Functions),
+            "Only a relay completes the route. Routing grants no permissions.");
+        Check.That(!via.RemoveLink(up).RemoveLink(last).RemoveResource(resource).Resources.Contains(resource),
+            "Free the shared channel after the final user detaches.");
     }
 }

@@ -58,10 +58,13 @@ public partial class Workshop
             }
             Note("Автоматическая сеть пуста. Добавьте первую станцию или терминал, чтобы задать сеть обеих сторон вручную.");
         }
-        Labeled($"Сеть · {Side}", Navigate("NetworkSection", ["Станции", "Терминалы техники"],
-            networkTab, i => networkTab = i));
-        if (networkTab == 0) StationForm();
-        else DeviceForm();
+        (string Name, Action Draw)[] pages =
+        [
+            ("Станции", StationForm), ("Терминалы техники", DeviceForm),
+            ("Ресурсы передачи", TransmissionResources), ("Направления", ChannelForm)
+        ];
+        Labeled($"Сеть · {Side}", Navigate("NetworkSection", pages.Select(p => p.Name), networkTab, i => networkTab = i));
+        pages[networkTab].Draw();
     }
 
     private void StationForm()

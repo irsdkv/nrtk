@@ -51,7 +51,7 @@ public partial class Battle
         public bool? HasPayload => World?.HasPayload ?? Sample?.HasPayload;
         public string Energy => (World?.HasBattery ?? Sample?.HasBattery) switch
         {
-            true => $"{(World?.EnergyUj ?? Sample!.EnergyUj) / 3.6e9:0.00} Вт·ч",
+            true => $"{(World?.EnergyUj ?? Sample!.EnergyUj) / 3.6e9:0.00}\u00a0Вт·ч",
             false => "Без батареи", _ => "Заряд неизвестен"
         };
         public string? Control => Station && Operator == null ? null : World == null
@@ -897,7 +897,7 @@ public partial class Battle
             Line($"{PositionText(sample.Pose.Position)}{HeightText(sample.AltitudeM)} ±{PositionError(sample.ErrorM)} м");
         }
         else Line("Позиция неизвестна", Muted);
-        string energy = sample.HasBattery ? $"{sample.EnergyUj / 3.6e9:0.00} Вт·ч" : "Без батареи";
+        string energy = sample.HasBattery ? $"{sample.EnergyUj / 3.6e9:0.00}\u00a0Вт·ч" : "Без батареи";
         Line($"{energy} · {PayloadLine(sample.HasPayload, sample.Payload, sample.Charges)}");
         Line(sample.Guidance is { } point ? $"Маршрут · {PositionText(point)}" : "Маршрут в снимке не указан");
     }
@@ -954,7 +954,7 @@ public partial class Battle
         {
             if (row.Sample is { } snapshot)
             {
-                Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5} Вт·ч"
+                Line(snapshot.HasBattery ? $"Заряд батарей по снимку   ·   {snapshot.EnergyUj / 3.6e9m:g5}\u00a0Вт·ч"
                     : "По снимку   ·   без батареи", Ink, true);
                 Line(PayloadLine(snapshot.HasPayload, snapshot.Payload, snapshot.Charges), Ink, true);
                 if (snapshot.HasPayload && !snapshot.Payload)

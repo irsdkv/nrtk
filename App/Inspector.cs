@@ -51,7 +51,6 @@ public partial class Battle
         Paint(sideOverview, AtlasUi.Deep, AtlasUi.White);
         play = MakeButton("Старт", 318, 83, 154, 42, Play);
         play.Name = "Play";
-        play.TooltipText = "Запуск и пауза · Пробел";
         Paint(play, Teal, AtlasUi.White);
         for (int i = 0; i < speeds.Length; i++)
         {
@@ -60,7 +59,10 @@ public partial class Battle
             speeds[i] = MakeButton(title, 486, 83, 41, 42, () => SelectSpeed(index));
         }
         speeds[^1].TooltipText = "В режиме сравнения ждём все ответы. При высокой нагрузке бой идёт медленнее.";
-        Paint(MakeButton("Сначала", 677, 83, 98, 42, Restart), AtlasUi.Pale, Ink);
+        var restart = MakeButton("Сначала", 677, 83, 98, 42, Restart);
+        restart.TooltipText = "Вернуть исходные условия на паузе. Файл F5 не изменится.\n" +
+            "Если нужны внешние программы, подключите их заново.";
+        Paint(restart, AtlasUi.Pale, Ink);
         var save = MakeButton("Сохранить", 785, 83, 111, 42, Save);
         var load = MakeButton("Загрузить", 906, 83, 106, 42, LoadBattle);
         save.TooltipText = "Записать бой поверх предыдущего сохранения · F5";
@@ -409,7 +411,17 @@ public partial class Battle
         nodes.TooltipText = running
             ? "Открытие диагностики поставит бой на паузу. Вернувшись к карте, нажмите «Продолжить»."
             : "Оборудование выбранной машины";
-        play.Text = episode.Finished ? "Ещё раз" : NeedsProgram ? "Подключить" :
+        if (episode.Finished)
+        {
+            bool reconnect = episode.Scenario.Actors.Any(a => a.Program.External);
+            play.Text = reconnect ? "Повторить бой" : "Повторить сразу";
+            play.TooltipText = (reconnect
+                ? "Пробел · повторить бой. Для запуска заново подключите внешние программы."
+                : "Пробел · сразу запустить бой с исходными условиями.") + "\nФайл F5 не изменится.";
+            return;
+        }
+        play.TooltipText = "Запуск и пауза · Пробел";
+        play.Text = NeedsProgram ? "Подключить" :
             episode.Cycle.TechnicalPause ? "Восстановить" : !episode.Paused ? "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
     }

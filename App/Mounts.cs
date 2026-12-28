@@ -14,10 +14,12 @@ public partial class AssemblyView
     {
         hint.Text = message ?? layer switch
         {
+            Service.Mount when fitting => "Примерка   ·   Заполненные точки заняты, свободные отмечены кольцом.",
             Service.Mount => "Заполненные точки заняты. Перетащите модуль к свободной точке.",
             Service.Power => "Питание  •  от источника к потребителю",
             Service.Data => "Данные  •  от отправителя к получателю",
             Service.Control => "Управление  •  от контроллера к устройству",
+            _ when fitting => "Примерка   ·   ПКМ — сдвиг   ·   Колесо — масштаб",
             _ => "ЛКМ — перенос   ·   ПКМ — сдвиг   ·   Колесо — масштаб"
         };
         hint.TooltipText = hint.Text;
@@ -44,6 +46,7 @@ public partial class AssemblyView
         if (e is not InputEventMouseButton mouse) return;
         if (mouse.ButtonIndex == MouseButton.Left)
         {
+            if (fitting) return;
             if (!mouse.Pressed)
             {
                 if (targets != null) Drop(mouse.Position);
@@ -52,7 +55,7 @@ public partial class AssemblyView
             else if (Pick(mouse.Position) is string id)
             {
                 Selected?.Invoke(id);
-                if (id != selected) return;
+                if (id != selected || fitting) return;
                 Status();
                 var part = design.Get(id);
                 if (part.Profile.Kind != PartKind.Platform) pressed = part;
@@ -151,21 +154,6 @@ public partial class AssemblyView
     private void DrawOverlay()
     {
         if (design == null) return;
-        if (bodies.TryGetValue(selected, out var body))
-        {
-            var pixels = Corners(body).Select(camera.UnprojectPosition);
-            var box = new Rect2(pixels.First(), Vector2.Zero);
-            foreach (var point in pixels) box = box.Expand(point);
-            box = box.Grow(5);
-            foreach (int x in new[] { -1, 1 })
-            foreach (int y in new[] { -1, 1 })
-            {
-                Vector2 corner = box.GetCenter() + box.Size * new Vector2(x, y) / 2;
-                Vector2[] mark = [corner - new Vector2(10 * x, 0), corner, corner - new Vector2(0, 10 * y)];
-                surface.DrawPolyline(mark, Colors.White, 4, true);
-                surface.DrawPolyline(mark, Teal, 2, true);
-            }
-        }
         if (targets != null)
         {
             foreach (var slot in targets)
@@ -192,6 +180,74 @@ public partial class AssemblyView
             foreach (var c in design.Connections)
                 if (c.Service == layer) Link(bodies[c.From], camera.UnprojectPosition(bodies[c.To].Position), color);
         }
+        else DrawCables();
+        if (targets == null) DrawLabels();
+    }
+
+    // Show a physical line once, even when it carries both directions or several services.
+    private void DrawCables()
+    {
+        var shown = new HashSet<(string, string)>();
+        foreach (var c in design.Connections)
+        {
+            if (design.OnBoard(c.From) && design.OnBoard(c.To)) continue;
+            if (!shown.Add(string.CompareOrdinal(c.From, c.To) < 0 ? (c.From, c.To) : (c.To, c.From))) continue;
+            var a = bodies[c.From].Position;
+            var b = bodies[c.To].Position;
+            var mid = (a + b) / 2;
+            mid.Y = 0;
+            Vector2[] path = [camera.UnprojectPosition(a), camera.UnprojectPosition(mid), camera.UnprojectPosition(b)];
+            surface.DrawPolyline(path, AtlasUi.White, 4, true);
+            surface.DrawPolyline(path, Ink, 2, true);
+        }
+    }
+
+    private void DrawLabels()
+    {
+        if (!bodies.ContainsKey(selected) || surface.Size.X < 180 || surface.Size.Y < 96) return;
+        var visible = new Rect2(Vector2.Zero, surface.Size);
+        Vector2 Target(string id) => camera.UnprojectPosition(bodies[id].Position);
+        void Tag(string id, bool primary, bool left)
+        {
+            var point = Target(id);
+            if (!visible.HasPoint(point)) return;
+            var text = WorkshopNames.Part(design, id);
+            if (primary) text += $" · {design.Get(id).Profile.MassKg:0.##} кг";
+            const int fontSize = 13;
+            var font = primary ? AtlasUi.Bold : AtlasUi.Body;
+            var length = font.GetStringSize(text, fontSize: fontSize).X + 20;
+            float width = Math.Min(length, surface.Size.X * (primary ? .69f : .43f));
+            float x = left ? 12 : surface.Size.X - width - 12;
+            float y = primary ? 9 : surface.Size.Y - 36;
+            var box = new Rect2(x, y, width, 27);
+            var end = new Vector2(Mathf.Clamp(point.X, x + 8, x + width - 8), primary ? box.End.Y : y);
+            var fill = primary ? fitting ? AtlasUi.Gold : AtlasUi.Deep : AtlasUi.White;
+            var stroke = primary && fitting ? new Color("946320") : Teal;
+            var elbow = new Vector2(end.X, Mathf.Lerp(end.Y, point.Y, .34f));
+            Vector2[] line = [point, elbow, end];
+            surface.DrawPolyline(line, AtlasUi.White, 3, true);
+            surface.DrawPolyline(line, stroke, 1.5f, true);
+            Dot(point, stroke, true, primary ? 4 : 3);
+            surface.DrawRect(box, fill);
+            surface.DrawRect(box, stroke, false, 1);
+            surface.DrawString(font, box.Position + new Vector2(7, 18), text, HorizontalAlignment.Center,
+                width - 14, fontSize, primary && !fitting ? AtlasUi.White : Ink);
+        }
+
+        if (layer == null)
+        {
+            var labels = design.Parts
+                .Where(p => p.Id != selected && p.Profile.Kind is PartKind.Camera or PartKind.Battery)
+                .Select(p => p.Id)
+                .Where(id => visible.HasPoint(Target(id)))
+                .OrderBy(id => Target(id).X)
+                .ToArray();
+            if (labels.Length > 0)
+                Tag(labels[0], false, labels.Length > 1 || Target(labels[0]).X < surface.Size.X / 2);
+            if (labels.Length > 1)
+                Tag(labels[^1], false, false);
+        }
+        Tag(selected, true, Target(selected).X < surface.Size.X / 2);
     }
 
     private void Dot(Vector2 at, Color color, bool solid, float radius)

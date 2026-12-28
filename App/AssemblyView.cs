@@ -7,7 +7,10 @@ public partial class AssemblyView : VBoxContainer
     public event Action<string>? Selected;
     public event Action<Build, string>? Moved;
 
-    private static readonly Color Ink = new("182c2d"), Teal = new("006e70"), Red = new("b5482b");
+    public event Action<Service?>? LayerChanged;
+    public Service? Layer => layer;
+
+    private static readonly Color Ink = AtlasUi.Ink, Teal = AtlasUi.Teal, Red = AtlasUi.Rust;
     private static readonly string[] Angles = ["Спереди справа", "Спереди слева", "Сзади слева", "Сзади справа"];
     private static readonly Vector3[] Views = [new(1, 1, 1), new(1, 1, -1), new(-1, 1, -1), new(-1, 1, 1)];
     private readonly SubViewport world = new() { OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa4X };
@@ -18,12 +21,14 @@ public partial class AssemblyView : VBoxContainer
         SizeFlagsVertical = SizeFlags.ExpandFill, ClipContents = true, MouseFilter = MouseFilterEnum.Stop
     };
     private readonly Label angle = Caption(), hint = Caption();
-    private readonly Dictionary<string, Node3D> bodies = [];
+    private readonly Dictionary<string, MeshInstance3D> bodies = [];
+    private readonly List<(Button Button, Service? Layer)> tabs = [];
+    private bool fitting;
     private Build draft = null!;
     private AssemblyDesign design = null!;
     private string selected = "";
     private Service? layer;
-    private int view;
+    private int view = 1;
     private float fittedSize;
 
     public override void _Ready()
@@ -54,7 +59,8 @@ public partial class AssemblyView : VBoxContainer
             { ("Сборка", null), ("Крепления", Service.Mount), ("Питание", Service.Power),
               ("Данные", Service.Data), ("Управление", Service.Control) })
         {
-            var button = Tool(layers, name, () => { layer = service; Status(); surface.QueueRedraw(); });
+            var button = Tool(layers, name, () => ShowLayer(service));
+            tabs.Add((button, service));
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             button.ToggleMode = true;
             button.ButtonGroup = group;
@@ -68,9 +74,21 @@ public partial class AssemblyView : VBoxContainer
         if (draft != null) { Rebuild(); Fit(); Status(); }
     }
 
+    public void ShowLayer(Service? service)
+    {
+        if (layer == service) return;
+        layer = service;
+        foreach (var tab in tabs)
+            if (tab.Layer == layer) tab.Button.ButtonPressed = true;
+        Status();
+        surface.QueueRedraw();
+        LayerChanged?.Invoke(layer);
+    }
+
     private static Label Caption()
     {
         var label = new Label { HorizontalAlignment = HorizontalAlignment.Center, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        label.AddThemeFontOverride("font", AtlasUi.Body);
         label.AddThemeColorOverride("font_color", Ink);
         label.AddThemeFontSizeOverride("font_size", 13);
         return label;
@@ -79,6 +97,7 @@ public partial class AssemblyView : VBoxContainer
     private static Button Tool(HBoxContainer row, string text, Action action)
     {
         var button = new Button { Text = text, CustomMinimumSize = new(32, 31) };
+        button.AddThemeFontOverride("font", AtlasUi.Bold);
         button.AddThemeFontSizeOverride("font_size", text.Length == 1 ? 20 : 13);
         button.AddThemeColorOverride("font_focus_color", Ink);
         foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
@@ -86,7 +105,7 @@ public partial class AssemblyView : VBoxContainer
             bool active = state.Contains("pressed");
             var style = new StyleBoxFlat
             {
-                BgColor = active ? Teal : new Color(state == "hover" ? "d5eee7" : "ebefeb"),
+                BgColor = active ? AtlasUi.Deep : state == "hover" ? new Color("dce8d9") : AtlasUi.Pale,
                 ContentMarginLeft = 6, ContentMarginRight = 6
             };
             style.SetCornerRadiusAll(4);
@@ -104,12 +123,12 @@ public partial class AssemblyView : VBoxContainer
         camera.Environment = new Godot.Environment
         {
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color("e2f0ff"), AmbientLightEnergy = .41f
+            AmbientLightColor = new Color("ecf5ef"), AmbientLightEnergy = .53f
         };
         world.AddChild(new DirectionalLight3D
         {
-            RotationDegrees = new(-55, -28, 0), LightEnergy = .47f, LightColor = new Color("fff6e8"),
-            ShadowEnabled = true, ShadowOpacity = .7f, DirectionalShadowMaxDistance = 50
+            RotationDegrees = new(-55, -28, 0), LightEnergy = .54f, LightColor = new Color("fff6e3"),
+            ShadowEnabled = true, ShadowOpacity = .63f, DirectionalShadowMaxDistance = 50
         });
         world.AddChild(new MeshInstance3D
         {
@@ -126,19 +145,22 @@ public partial class AssemblyView : VBoxContainer
                     return (1.0 - smoothstep(.0, .9, min(cell.x, cell.y))) * (1.0 - smoothstep(.07, .2, step_size.x));
                 }
                 void fragment() {
-                    ALBEDO = vec3(.699, .714, .695) - .046 * grid(pos) - .023 * grid(pos * 4.);
+                    ALBEDO = vec3(.761, .783, .692) - .069 * grid(pos) - .034 * grid(pos * 4.);
                 }
                 """ } }
         });
     }
 
-    public void Present(Build build, string selectedId, bool fit = false)
+    public void Present(Build build, string selectedId, bool fit = false, bool preview = false)
     {
         bool changed = draft != build;
+        if (preview && pressed != null) EndDrag();
         draft = build;
+        fitting = preview;
         selected = selectedId;
         if (!IsNodeReady()) return;
         if (changed) Rebuild();
+        else Highlight();
         if (fit || fittedSize == 0) Fit();
         Status();
         surface.QueueRedraw();
@@ -155,7 +177,7 @@ public partial class AssemblyView : VBoxContainer
         design = draft.Design;
         foreach (var part in design.Parts)
         {
-            var body = PartSkin.Create(draft, part);
+            var body = (MeshInstance3D)PartSkin.Create(draft, part);
             body.Transform = PartSkin.Transform(draft, part);
             bodies.Add(part.Id, body);
             world.AddChild(body);
@@ -163,6 +185,19 @@ public partial class AssemblyView : VBoxContainer
         foreach (var part in design.Parts)
             if (part.Parent is string parent)
                 PartSkin.Attach(draft, part, bodies[parent], bodies[part.Id]);
+        Highlight();
+    }
+
+    private void Highlight()
+    {
+        foreach (var (id, body) in bodies)
+        {
+            var material = (StandardMaterial3D)body.MaterialOverride;
+            material.EmissionEnabled = id == selected;
+            if (id != selected) continue;
+            material.Emission = fitting ? AtlasUi.Gold : Teal;
+            material.EmissionEnergyMultiplier = fitting ? .56f : .18f;
+        }
     }
 
     private void Resize()
@@ -180,9 +215,9 @@ public partial class AssemblyView : VBoxContainer
         Fit();
     }
 
-    private static IEnumerable<Vector3> Corners(Node3D body)
+    private static IEnumerable<Vector3> Corners(MeshInstance3D body)
     {
-        var box = new Aabb(-Vector3.One / 2, Vector3.One);
+        var box = body.GetAabb();
         for (int i = 0; i < 8; i++)
             yield return body.Transform * box.GetEndpoint(i);
     }
@@ -193,7 +228,9 @@ public partial class AssemblyView : VBoxContainer
         var points = bodies.Values.SelectMany(Corners).Select(p => p * camera.Basis);
         var bounds = new Aabb(points.First(), Vector3.Zero);
         foreach (var p in points) bounds = bounds.Expand(p);
-        fittedSize = 1.24f * Mathf.Max(bounds.Size.Y, bounds.Size.X * surface.Size.Y / surface.Size.X);
+        // Leave room above and below for labels without shrinking wide, low assemblies.
+        fittedSize = Mathf.Max(bounds.Size.Y * surface.Size.Y / Math.Max(1, surface.Size.Y - 72),
+            1.09f * bounds.Size.X * surface.Size.Y / surface.Size.X);
         camera.Size = fittedSize;
         camera.Position = camera.Basis * (bounds.GetCenter() + Vector3.Back * (bounds.Size.Z / 2 + 8));
         surface.QueueRedraw();
@@ -215,13 +252,16 @@ public partial class AssemblyView : VBoxContainer
         var end = origin + camera.ProjectRayNormal(pixel) * camera.Far;
         string? best = null;
         float distance = float.MaxValue;
-        var planes = Geometry3D.BuildBoxPlanes(Vector3.One / 2);
         foreach (var (id, body) in bodies)
         {
             var local = body.Transform.AffineInverse();
-            var hit = Geometry3D.SegmentIntersectsConvex(local * origin, local * end, planes);
-            if (hit.Length == 0) continue;
-            float depth = origin.DistanceSquaredTo(body.Transform * hit[0]);
+            // A profile box can include the space between rotor arms or above the bed.
+            var begin = local * origin;
+            var finish = local * end;
+            if (!body.GetAabb().IntersectsSegment(begin, finish)) continue;
+            using var hit = body.Mesh.GenerateTriangleMesh().IntersectSegment(begin, finish);
+            if (hit.Count == 0) continue;
+            float depth = origin.DistanceSquaredTo(body.Transform * hit["position"].AsVector3());
             if (depth < distance) (best, distance) = (id, depth);
         }
         return best;

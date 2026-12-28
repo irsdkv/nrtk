@@ -210,6 +210,17 @@ public partial class Battle
 
     private void UpdateObjective()
     {
+        if (view?.Objective is { Contest: not null } known)
+        {
+            ContestObjective(objective, known, view.Map!.DurationUs);
+            return;
+        }
+        if (view == null && episode.Scenario.Contest != null)
+        {
+            var side = roster.Length == 0 ? episode.Scenario.Goals[0].Side : Selected.Side;
+            ContestObjective(objective, episode.ResearchSide(side).Objective, episode.Scenario.DurationUs);
+            return;
+        }
         objective.Clear();
         void Title(string title)
         {
@@ -323,10 +334,18 @@ public partial class Battle
             objective.Clear();
             records.Clear();
             var goal = side.Objective;
-            string timing = goal.EndsOnSuccess ? "успех завершит бой" : $"к концу боя ({Hours(side.Map.DurationUs)})";
-            Heading(objective, $"Цель   ·   {side.Side}   ·   {timing}");
-            objective.AddText($"{GoalCondition(goal.Function)}\n" +
-                $"{string.Join(", ", goal.Vehicles)}   ·   {PositionText(goal.Center)}   ·   радиус {Measure(goal.RadiusM)}\u00a0м");
+            if (goal.Contest != null)
+            {
+                ContestObjective(objective, goal, side.Map.DurationUs);
+                objective.AddText($"\nУчастники задачи · {string.Join(", ", goal.Vehicles)}");
+            }
+            else
+            {
+                string timing = goal.EndsOnSuccess ? "успех завершит бой" : $"к концу боя ({Hours(side.Map.DurationUs)})";
+                Heading(objective, $"Цель   ·   {side.Side}   ·   {timing}");
+                objective.AddText($"{GoalCondition(goal.Function)}\n" +
+                    $"{string.Join(", ", goal.Vehicles)}   ·   {PositionText(goal.Center)}   ·   радиус {Measure(goal.RadiusM)}\u00a0м");
+            }
 
             Heading(records, $"Публикации   ·   {side.Marks.Length}");
             if (side.Marks.IsEmpty) records.AddText("Опубликованных отметок нет.\n");
@@ -607,6 +626,14 @@ public partial class Battle
             foreach (var outcome in episode.Results)
                 Line($"{outcome.Side}   ·   " + (outcome.Achieved ? "Цель достигнута" : $"Цель не достигнута · {outcome.Reason}"),
                     outcome.Achieved ? Teal : Red, true);
+            return;
+        }
+        if (episode.Scenario.Contest != null)
+        {
+            var known = episode.ResearchSide(side).Objective;
+            Line($"{side}   ·   {ContestRole(known.Contest!)}   ·   {string.Join(", ", known.Vehicles)}", Teal, true);
+            Line(ContestTask(known.Contest!));
+            Line(ContestStatus(known));
             return;
         }
         var goal = episode.Scenario.Goals.Single(g => g.Side == side);

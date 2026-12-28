@@ -396,6 +396,7 @@ public partial class Battle
         UpdateFeed();
         if (episode.Finished || brief?.DirectiveRevision != view?.Brief.DirectiveRevision ||
             view is { Objective: null } && brief?.Tasks != view.Brief.Tasks) RefreshControls();
+        else if (view == null ? episode.Scenario.Contest != null : view.Objective?.Contest != null) UpdateObjective();
         QueueRedraw();
     }
 

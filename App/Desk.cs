@@ -613,12 +613,13 @@ public partial class Battle
         else if (peer && !controls)
         {
             Line("Просмотр. Право управления не подтверждено.", Muted);
-            if (perspectives.Length > 1) Line(NextRoleHint(), Teal);
+            Line(view.Controls.Any(c => c.Vehicle == Selected.Vehicle)
+                ? "Известные назначения · «Детали»." : "Данные машины · «Сообщения».", Teal);
         }
         else if (!peer && view.Brief.InitialInfo.Length > 0 && view.Objective != null)
         {
             Line(perspectives.Length > 1 ? view.Brief.InitialInfo.Split('\n', 2)[0] : view.Brief.InitialInfo, Muted);
-            if (perspectives.Length > 1) Line($"Смена роли · «{RoleSelector}» или Page Down.", Teal);
+            if (perspectives.Length > 1) Line(NextRoleHint(), Teal);
         }
         else if (controls && roster.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference)
             Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
@@ -756,8 +757,7 @@ public partial class Battle
 
     private string RoleSelector => episode.PlayerSide == null ? "Представление" : "Чьи сведения";
 
-    private string NextRoleHint() =>
-        $"«{RoleSelector}» · Page Down → «{perspectives[(role + 1) % perspectives.Length]?.Actor ?? "Исследователь"}».";
+    private string NextRoleHint() => $"Смена роли · «{RoleSelector}» или Page Down.";
 
     private (string Text, bool Interrupted) Channel(VehicleRow row)
     {

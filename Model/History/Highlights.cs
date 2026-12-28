@@ -55,7 +55,8 @@ internal sealed class JournalIndex
             "mechanics" or "work.done" or "work.interrupted" or "drop.release" or "carrier.spent" or
             "effect.interrupted" or "zone.start" or "zone.end" or "position" or "flag" or "end" or
             "service-impact" or "service-report" or "stock" or "stock-request" or "stock-received" or
-            "work-wait" or "work-end" or "work-cancel" or "supply-trip" or "terminal.failed")) return;
+            "work-wait" or "work-start" or "work-handover" or "work-end" or "work-cancel" or
+            "supply-trip" or "terminal.failed")) return;
 
         string group = e.Kind == "decision" && e.Decision?.Reply == null ? "missed" : e.Kind;
         Remember(e, group, e.Source);

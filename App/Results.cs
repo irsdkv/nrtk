@@ -340,8 +340,9 @@ public partial class Battle
             Reset();
             status.Text = $"В журнале {episode.Events.Count} событий";
             next.Disabled = back.Disabled = true;
-            Title("Решения, вмешательства, отказы и последствия");
+            Title("Решения, вмешательства, работы, отказы и последствия");
             Line("Нажмите номер события, чтобы открыть журнал. Здесь собраны первые и последние события по типам и источникам.");
+            Line("Если расчёт времени работы записан, ищите его в начале работы или при передаче другому технику.");
             Line("Сверьте записи с одним ключом. После приёма команды машина может ждать питания, а действие — прерваться.\n");
             foreach (var h in report.Highlights)
             {
@@ -437,6 +438,7 @@ public partial class Battle
         "refused" or "action-refused" => "Отказ · " + detail,
         "effect.hit" => "Попадание · " + detail,
         "effect.miss" => "Без попадания · " + detail,
+        "work-start" => "Начало работы · " + detail,
         "work.interrupted" => "Работа прервана · " + detail,
         "zone.start" => "Зона действует · " + detail,
         _ => detail

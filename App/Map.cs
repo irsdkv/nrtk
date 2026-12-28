@@ -80,7 +80,7 @@ public partial class Battle
     {
         var ground = episode.Terrain;
         DrawRect(new Rect2(0, 76, 684, 684), Parchment);
-        DrawTexture(relief.Texture, Origin);
+        DrawTextureRect(relief.Texture, new Rect2(Origin, Vector2.One * MapSize), false);
         DrawRect(new Rect2(Origin, new Vector2(MapSize, MapSize)), new Color("898571"), false);
         Text(23, 100, ground.Name, 16, Ink, true);
         var time = TimeSpan.FromSeconds(episode.Scenario.Environment.StartSecond + episode.NowUs / 1_000_000);
@@ -114,8 +114,6 @@ public partial class Battle
             DrawCircle(at, height > 9 ? 10 : 8, Parchment);
             Text(at.X - (height > 9 ? 8 : 4), at.Y + 4, $"{height}", 12, Bronze, true);
         }
-        foreach (var landmark in ground.Landmarks)
-            DrawLandmark(landmark.Kind, Pixel(landmark.Body.Center), (float)landmark.Body.Radius * ScaleM);
         foreach (var spot in new Point[] { new(40, 20), new(120, 40), new(40, 140), new(120, 140) })
         {
             if (ground.Obstacles.Any(o => o.Center.DistanceTo(spot) < o.Radius + 6) ||
@@ -173,37 +171,8 @@ public partial class Battle
         }
     }
 
-    private void DrawLandmark(LandmarkKind kind, Vector2 p, float r)
-    {
-        Color dark = kind == LandmarkKind.Tree ? new("335e47") : new("655c4c");
-        DrawCircle(p, r, dark, true, -1, true);
-        switch (kind)
-        {
-            case LandmarkKind.Tree:
-                DrawCircle(p, r - 1.5f, new Color("78a56a"));
-                DrawArc(p, r * .7f, 3.5f, 5.3f, 12, new Color("c2d291"), 2, true);
-                DrawCircle(p, 2, dark);
-                break;
-            case LandmarkKind.Rubble:
-                for (int i = -1; i <= 1; i++)
-                {
-                    var offset = Vector2.One * r * (i * .26f);
-                    var stroke = new Vector2(1, -1) * r * (.54f - Math.Abs(i) * .13f);
-                    DrawLine(p + offset - stroke, p + offset + stroke, Parchment, 2, true);
-                }
-                break;
-            default:
-                var size = new Vector2(1.5f, 1.14f) * r;
-                DrawCircle(p, r - 1.4f, new Color("c9bdad"));
-                DrawRect(new Rect2(p - size / 2, size), dark);
-                if (kind == LandmarkKind.Factory)
-                    for (int i = -1; i <= 1; i++)
-                        DrawLine(p + new Vector2(i * r * .4f, -r * .38f), p + new Vector2(i * r * .4f, r * .38f), Parchment, 2);
-                else
-                    DrawLine(p + Vector2.Left * r * .6f, p + Vector2.Right * r * .6f, Parchment, 1.5f);
-                break;
-        }
-    }
+    private void DrawLandmark(LandmarkKind kind, Vector2 p, float r) =>
+        DrawTextureRect(Relief.Sign(kind), new Rect2(p - Vector2.One * r, Vector2.One * (2 * r)), false);
 
     private void DrawLegend()
     {
@@ -218,8 +187,8 @@ public partial class Battle
         DrawLandmark(LandmarkKind.Rubble, new(114, 325), 12);
         string[] landmarks = ["Дерево", "Застройка", "Производство", "Завал"];
         for (int i = 0; i < landmarks.Length; i++) Text(139, 222 + i * 36, landmarks[i], 15, Ink);
-        (string Color, string Name)[] surfaces = [("74bbcf", "Вода"), ("fffdfa", "Дорога"),
-            ("dac398", "Тяжёлый грунт"), ("635953", $"Провал на {Terrain.GapDepth} м")];
+        (string Color, string Name)[] surfaces = [("82bcb9", "Вода"), ("fff8da", "Дорога"),
+            ("dac398", "Тяжёлый грунт"), ("63554a", $"Провал на {Terrain.GapDepth} м")];
         for (int i = 0; i < surfaces.Length; i++)
         {
             var rect = new Rect2(344, 208 + i * 36, 31, 17);

@@ -15,9 +15,8 @@ public partial class Workshop
     private Scenario scenario = null!;
     private LineEdit planName = null!;
     private RichTextLabel status = null!;
-    private readonly Control planEditor = new() { Name = "PlanEditor", Size = new(1160, 760), Visible = false };
-    private readonly ColorRect planOverview = new() { Name = "Overview", Size = new(1160, 760), Color = AtlasUi.Paper };
-    private readonly Control filing = new() { Size = new(638, 36) };
+    private Control planEditor = null!, filing = null!;
+    private ColorRect planOverview = null!;
     private VBoxContainer form = null!, menu = null!;
     private ScrollContainer body = null!;
     private Button back = null!;
@@ -36,6 +35,9 @@ public partial class Workshop
             return;
         }
 
+        planEditor = new() { Name = "PlanEditor", Size = new(1160, 760), Visible = false };
+        planOverview = new() { Name = "Overview", Size = new(1160, 760), Color = AtlasUi.Paper };
+        filing = new() { Size = new(638, 36) };
         setup.AddChild(planEditor);
         setup.AddChild(planOverview);
         setup.AddChild(filing);

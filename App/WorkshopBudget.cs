@@ -14,10 +14,6 @@ public partial class Workshop
     internal bool IsQuickDefense(Episode played) => played.Finished && ReferenceEquals(quickDefense, played.Scenario)
         && played.Scenario.Budget is { } budget && played.PlayerSide == budget.Side;
 
-    internal bool CanChangeDefense(Episode played) => IsQuickDefense(played) && defenseRoster != null
-        && played.Scenario.Vehicles.Where(v => v.Side == played.PlayerSide).Select(v => (v.BuildId, v.Version))
-            .SequenceEqual(defenseRoster.Select(b => (b.Id, b.Version)));
-
     internal void ChangeDefense(Scenario original, Action results, Action<Episode> launched)
     {
         string name = PlanKinds.Single(p => p.Kind == BattleKind.Endurance).Name;
@@ -37,7 +33,9 @@ public partial class Workshop
         var quote = plan == null ? new PriceQuote([], budget.Limit) : Prices.Quote(plan, supplied, budget.Side);
         long left = budget.Limit - quote.Total;
 
-        ModePage("Состав и бюджет", $"Оборона · {budget.Side}   /   Готовые сборки из парка. Цены в игровых кредитах на один бой.",
+        string detail = retry == null ? "Готовые сборки из парка. Цены в игровых кредитах на один бой."
+            : "Состав для следующего боя. При возврате к итогам изменения сохранятся.";
+        ModePage("Состав и бюджет", $"Оборона · {budget.Side}   /   {detail}",
             retry?.Back ?? (() => ShowMission(name, preset)), retry == null ? "К задаче" : "К итогам");
         ModeText(modes, "Машина и оснащение", 36, 165, 336, 34, 15, true, A.Muted);
         ModeText(modes, "Цена", 394, 165, 70, 34, 15, true, A.Muted);

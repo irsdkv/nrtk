@@ -10,7 +10,7 @@ public partial class Battle
         Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasUi.Paper, Teal),
             24, 700, 125, 42);
         var note = AtlasUi.Text("В подготовке видны начальные условия обеих сторон.", 15, Muted);
-        if (workshop is { } panel && panel.CanChangeDefense(episode))
+        if (workshop is { } panel && panel.IsQuickDefense(episode))
         {
             note.ClipText = true;
             note.AutowrapMode = TextServer.AutowrapMode.WordSmart;

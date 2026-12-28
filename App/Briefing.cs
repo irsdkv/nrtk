@@ -98,6 +98,12 @@ public partial class Battle
         return "нет подтверждения";
     }
 
+    private static bool ControlsFunction(ActorView actor, string vehicle, FunctionKind kind) =>
+        actor.Brief.Role is ActorRole.Operator or ActorRole.Onboard &&
+        actor.Controls.Any(c => c.Actor == actor.Actor && c.Vehicle == vehicle && c.Function == kind) &&
+        actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
+            PermissionKind.Candidate, vehicle, kind));
+
     private void ShowBriefing()
     {
         if (view is not { } actor || perspectives[role] is not { } profile) return;
@@ -137,25 +143,23 @@ public partial class Battle
         binding.Select(1 + Array.FindIndex(tasks, t => t.Id == brief.Directive?.TaskId));
         Paint(binding, AtlasUi.Deep, AtlasUi.White);
 
-        bool example = writable && program == ProgramSpec.Reference &&
-            brief.Role is ActorRole.Operator or ActorRole.Onboard &&
-            actor.Controls.Any(c => c.Actor == actor.Actor && c.Function == FunctionKind.Payload &&
-                actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
-                    PermissionKind.Candidate, c.Vehicle, FunctionKind.Payload)));
+        bool example = writable && program == ProgramSpec.Reference && roster.Length > 0 &&
+            ControlsFunction(actor, Selected.Vehicle, FunctionKind.Payload);
         if (example)
         {
+            string phrase = roster.Length == 1 && Selected.Vehicle == actor.Assignment?.Vehicle
+                ? "Без воздействия" : $"Машина {Selected.Vehicle}; Без воздействия";
             var insert = SheetButton("Без воздействия", x, 328, 184, () =>
             {
-                directive.Text = string.IsNullOrWhiteSpace(directive.Text)
-                    ? "Без воздействия" : directive.Text + "\nБез воздействия";
+                directive.Text = string.IsNullOrWhiteSpace(directive.Text) ? phrase : directive.Text + "\n" + phrase;
                 directive.SetCaretLine(directive.GetLineCount() - 1);
-                directive.SetCaretColumn("Без воздействия".Length);
+                directive.SetCaretColumn(phrase.Length);
                 directive.GrabFocus();
             });
             insert.Name = "Example";
             Paint(insert, AtlasUi.Pale, Ink);
-            insert.TooltipText = "Добавить пример в текст без передачи программе.";
-            CaptionAt("Добавить пример в текст. Программа воздержится от применения нагрузки.",
+            insert.TooltipText = $"Добавить в текст без передачи программе\n{phrase}";
+            CaptionAt("Вставить просьбу не применять нагрузку. Перед отправкой проверьте выбор машины.",
                 665, 320, 448, 54, Muted, 15);
         }
         else if (writable)
@@ -275,6 +279,21 @@ public partial class Battle
         Heading("Задачи");
         if (brief.Tasks.IsEmpty) info.AddText("Нет известных задач\n");
         foreach (var task in brief.Tasks) info.AddText(TaskDescription(task) + "\n");
+        if (program == ProgramSpec.Reference && !episode.Finished)
+        {
+            if (roster.Length > 0 && brief.Role is ActorRole.Operator or ActorRole.Onboard)
+            {
+                Heading($"Указания для машины «{Selected.Vehicle}»");
+                MachineExamples(info, actor, Selected);
+            }
+            var transfers = Transfers(actor).ToArray();
+            if (transfers.Length > 0)
+            {
+                Heading("Запросить смену управляющего");
+                foreach (string command in transfers) info.AddText(command + "\n");
+                info.AddText("Проверьте уведомление и номер назначения. При отказе этот запрос не меняет управляющего.\n");
+            }
+        }
         Heading("Известные назначения");
         if (actor.Controls.IsEmpty) info.AddText("Нет сведений\n");
         foreach (var item in actor.Controls)
@@ -293,21 +312,93 @@ public partial class Battle
         if (actor.Addresses.IsEmpty) info.AddText("Нет известных адресов\n");
         foreach (var address in actor.Addresses)
             info.AddText($"{address.Address}" + (address.Group ? " · группа" : "") + (address.CanSend ? "" : " · нет отправки") + "\n");
-        Heading($"Программа · {program.Id} / {program.Version}");
+        Heading(program == ProgramSpec.Reference ? "Встроенная программа" : $"Программа · {program.Id} / {program.Version}");
         if (program == ProgramSpec.Reference)
+            info.AddText("Если участник ждёт, начните указание со слова «Действуй». " +
+                "Разделяйте фразы переносом строки или точкой с запятой.\nЖди\nДействуй\nЖди задачи\n" +
+                "Поручи <адресат>\nОтмени поручение\nДоложи <адрес>\nЗапроси <адрес>\n" +
+                "Подставьте доступные имена и адреса.");
+    }
+
+    private void MachineExamples(RichTextLabel info, ActorView actor, VehicleRow row)
+    {
+        string vehicle = row.Vehicle;
+        bool Controls(FunctionKind kind) => ControlsFunction(actor, vehicle, kind);
+        if (!FunctionProfile.Kinds.Any(Controls))
         {
-            info.AddText("Примеры фраз, по одной на строку\nЖди\nДействуй\nЖди задачи\nК точке 45 82\nК отметке\n" +
-                "Без воздействия\nВоздействуй\nПоручи <адресат>\nОтмени поручение\nДоложи <адрес>\nЗапроси <адрес>\n" +
-                "Передай движение <машина> / <кандидат>\nПодставьте доступные имена и адреса.");
-            if (brief.Role is ActorRole.Operator or ActorRole.Onboard)
+            info.AddText("Нет известных назначений с допуском к управлению этой машиной.\n");
+            return;
+        }
+        if (actor.Feeds.Length > 1)
+            info.AddText("Выбор на карте меняет только просмотр. Укажите машину перед действием.\n");
+        if (row.Local && Controls(FunctionKind.Controller))
+            info.AddText("Бортовой оператор может выбрать резервный узел при отказе основного.\n");
+        void Example(string phrase) => info.AddText($"Машина {vehicle}; {phrase}\n");
+        if (Controls(FunctionKind.Drive))
+        {
+            Example("К точке X Y");
+            info.AddText("Подставьте координаты в метрах или укажите «К отметке».\n");
+        }
+        if (Controls(FunctionKind.Payload))
+        {
+            Example("Без воздействия");
+            Example("Воздействуй");
+        }
+        if (row.Sample is not { } sample || row.ReceivedUs == null || Stale(sample.SampleUs))
+        {
+            info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
+            return;
+        }
+        bool work = Controls(FunctionKind.Payload) && sample.Devices.Any(d => d.WorkReachM > 0);
+        if (work)
+        {
+            Example("Работай X Y Z");
+            info.AddText("Укажите точку и высоту в метрах. Сначала подведите инструмент на рабочую дистанцию.\n");
+        }
+        if (Controls(FunctionKind.Camera))
+        {
+            int sensor = 0;
+            foreach (var device in sample.Devices.Where(d => d.Function == FunctionKind.Camera))
             {
-                Heading("Выбор машины");
-                info.AddText("Машина <имя>; К точке 45 82\nУкажите точное имя перед действием. " +
-                    "Смена машины на карте меняет только просмотр. Нужны назначение, права и свежий снимок.\n");
-                Heading("Инженерная работа");
-                info.AddText("Работай 43 80 1\nКоординаты X, Y и высота Z в метрах. Сначала подведите машину с инструментом к месту работы. " +
-                    "Программа запрашивает работу один раз на редакцию. Повторная выдача того же текста создаёт новую редакцию.");
+                info.AddText($"Датчик {++sensor} · {(device.Enabled ? "включён" : "выключен")}\n");
+                Example($"{(device.Enabled ? "Выключи" : "Включи")} датчик {device.Part}");
             }
+        }
+        if (Controls(FunctionKind.Mechanics))
+            foreach (var part in sample.Mechanisms)
+            {
+                info.AddText($"{part.Name}\n");
+                if (part.Joint is { } joint)
+                {
+                    Example($"Перемести {part.Part} <положение>");
+                    info.AddText($"Ход от {joint.Min} до {joint.Max} {(joint.Axis == JointAxis.Yaw ? "рад" : "м")}\n");
+                }
+                if (part.CanPlace) Example($"Установи {part.Part}");
+                if (part.Releasable) Example($"Освободи {part.Part}");
+                if (part.Active != null) Example($"Отмени операцию {part.Part}");
+            }
+        if (work || Controls(FunctionKind.Camera) || Controls(FunctionKind.Mechanics))
+            info.AddText("На работу инструмента, переключение датчика или операцию механизма программа отправляет " +
+                "не более одного запроса на редакцию указания. " +
+                "Приём команды не означает завершения. Проверьте следующий снимок.\n");
+    }
+
+    private static IEnumerable<string> Transfers(ActorView actor)
+    {
+        foreach (var current in actor.Controls)
+        {
+            if (!actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
+                PermissionKind.ManageFunction, current.Vehicle, current.Function))) continue;
+            string function = current.Function switch
+            {
+                FunctionKind.Drive => "движение", FunctionKind.Camera => "датчики",
+                FunctionKind.Controller => "узлы", FunctionKind.Payload => "нагрузку",
+                FunctionKind.Mechanics => "механизмы", _ => throw new ArgumentOutOfRangeException()
+            };
+            foreach (var (key, allowed, _) in actor.Permissions)
+                if (allowed && key.Kind == PermissionKind.Candidate && key.Endpoint == current.Vehicle &&
+                    key.Function == current.Function && key.Actor != current.Actor)
+                    yield return $"Передай {function} {current.Vehicle} / {key.Actor}";
         }
     }
 }

@@ -224,7 +224,9 @@ public partial class Battle
             {
                 Title($"{Organization.RoleName(view.Brief.Role)}   ·   {view.Actor}");
                 var task = view.Brief.Tasks.FirstOrDefault(t => t.State == TaskState.Active);
-                objective.AddText(task == null ? "Общая цель и действующие поручения неизвестны." : TaskDescription(task));
+                string purpose = view.Brief.InitialInfo.Split('\n', 2)[0].Trim();
+                objective.AddText(task != null ? TaskDescription(task) : purpose.Length > 0
+                    ? purpose : "Общая цель и действующие поручения неизвестны.");
             }
             return;
         }
@@ -381,7 +383,7 @@ public partial class Battle
                 var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
                 Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Без нагрузки") + $"    {row.Energy}");
                 if (row.Sample?.LastResult is { } result)
-                    Line($"Команда №{Message.Number(result.CommandId)} · {At(result.AtUs)} · {result.Reason}", result.Accepted ? Teal : Red);
+                    Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
                 else if (row.Guidance is { } point) Line($"Принятый маршрут · {PositionText(point)}");
                 else Line(Functions(row));
             }
@@ -394,6 +396,10 @@ public partial class Battle
             Line($"Указание №{view.Brief.DirectiveRevision} · {Receipt(view.Brief)}\n{view.Brief.Directive?.Text ?? "Снято"}", Teal, true);
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
+        else if (view.Brief.InitialInfo.Length > 0)
+            Line(view.Objective != null ? view.Brief.InitialInfo : perspectives[role]!.Program.AcceptsText
+                ? "Откройте «Дать указание», чтобы прочитать вводные целиком."
+                : "Откройте «Вводные», чтобы прочитать сведения целиком.", Muted);
         else if (view.Feeds.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference &&
             view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
             Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
@@ -473,7 +479,8 @@ public partial class Battle
             Line($"Замер {At(row.Sample.SampleUs)}   ·   Получено {At(receipt)}", Muted);
         if (view != null && !row.Local && (old || row.Sample == null))
             Line("Текущее состояние канала неизвестно", Muted);
-        Line($"{row.Control}   ·   {row.Task}");
+        Line(row.Control);
+        Line(row.Task);
         if (row.World is { } world)
         {
             Line(PositionText(world.Pose.Position) + HeightText(world.Z), Ink, true);
@@ -498,13 +505,11 @@ public partial class Battle
             Line(Functions(row));
             if (row.World is { HasPayload: true } actual) Line($"Прочность нагрузки   {actual.Durability:0.0}", Muted);
             if (row.Sample?.LastResult is { } result)
-                Line($"Команда {(result.Accepted ? "принята" : "отклонена")}   ·   {At(result.AtUs)}   ·   {result.Reason}");
+                Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
             IEnumerable<RemoteStatus> remotes = row.World != null ? episode.Nodes(row.Vehicle) : row.Sample!.Nodes;
-            foreach (var node in remotes) Line(NodeStatus(node));
-            if (row.Sample is { } reading)
-                foreach (var device in reading.Devices)
-                    Line($"{device.Part} · " + (device.Load == null ? "Датчик" : $"{device.Load} · зарядов {device.Charges}") +
-                        $" · {device.Problem ?? "доступно"}", device.Problem == null ? Teal : Red);
+            int number = 0;
+            foreach (var node in remotes) Line(NodeStatus(node, ++number));
+            if (row.Sample is { } reading) ReceivedEquipment(reading);
         }
         else Line("Состояние оборудования неизвестно", Muted);
         if (view == null)
@@ -531,6 +536,44 @@ public partial class Battle
         }
     }
 
+    private static string CommandAnswer(Telemetry sample, ActionResult result)
+    {
+        // Shorten equipment references only in the card. The journal keeps the original answer.
+        string reason = result.Reason;
+        if (result is { Accepted: true, Part: { } part, Load: null })
+            reason = reason.Replace($" «{part}»", "").Replace($" · {part}", "");
+        for (int i = 0; i < sample.Nodes.Length; i++)
+            reason = reason.Replace($" {sample.Nodes[i].Part}.", $" · узел {i + 1}.");
+        return $"№{Message.Number(result.CommandId)} · {(result.Accepted ? "Принято" : "Отклонено")} в {At(result.AtUs)} · {reason}";
+    }
+
+    private void ReceivedEquipment(Telemetry sample)
+    {
+        int sensor = 0;
+        foreach (var device in sample.Devices)
+        {
+            bool camera = device.Function == FunctionKind.Camera;
+            string name = camera ? $"Датчик {++sensor}" : $"{device.Load} · зарядов {device.Charges}";
+            string state = device.Problem ?? (camera ? "включён" : "доступно");
+            if (camera && !device.Enabled && state == "Датчик выключен") state = "выключен";
+            if (device.WorkReachM > 0) name += $" · вылет {Measure(device.WorkReachM)}\u00a0м";
+            Line($"{name} · {state}", device.Problem == null ? Teal : Red);
+        }
+        foreach (var part in sample.Mechanisms)
+        {
+            string position = part.Joint is { } joint
+                ? $" · положение {part.Offset:0.###}\u00a0{(joint.Axis == JointAxis.Yaw ? "рад" : "м")}" : "";
+            string state = part.Waiting ? " · ожидает питания или управления" : part.Active switch
+            {
+                MechanicalAction.Move => " · перемещение",
+                MechanicalAction.Place => " · установка",
+                MechanicalAction.Release => " · освобождение",
+                _ => ""
+            };
+            Line($"{part.Name}{position}{state}", part.Waiting ? Red : Ink);
+        }
+    }
+
     private static string AssignmentText(FunctionKind kind, long number, string? actor) =>
         $"{FunctionProfile.Label(kind)} · №{number} · {actor ?? "не назначен"}";
 
@@ -541,7 +584,7 @@ public partial class Battle
             (task.Destination is { } target ? $" · {PositionText(target)}" : "");
     }
 
-    private static string NodeStatus(RemoteStatus node)
+    private static string NodeStatus(RemoteStatus node, int number)
     {
         string position = node.Stowed ? "в комплекте" : node.Selected ? "выбран" : "размещён";
         string status = node.State switch
@@ -552,7 +595,7 @@ public partial class Battle
         };
         string action = node.RemainingUs == 0 ? "" :
             $" · {(node.Stowed ? "развёртывание" : "переключение")} ещё {At(node.RemainingUs)}";
-        return $"{node.Part} · {position} · {(node.Connected ? "подключён" : "отключён")} · {status}{action}";
+        return $"Узел {number} · {position} · {(node.Connected ? "подключён" : "отключён")} · {status}{action}";
     }
 
     private void Goal(string side)

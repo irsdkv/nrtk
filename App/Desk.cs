@@ -535,7 +535,11 @@ public partial class Battle
             Line("Программа не принимает текст. Откройте вводные, чтобы изучить задачи и права.", Muted);
         else if (episode.NowUs == 0 && episode.PlayerSide != null && view.Brief.Role == ActorRole.Operator &&
             ShownTask(view.Brief) == null && perspectives.FirstOrDefault(p => p?.Role == ActorRole.Supply) is { } supplier)
-            Line($"Снабжение · «{RoleSelector}» → «{supplier.Actor}» → «Резерв» (R).", Teal);
+        {
+            string choice = perspectives.Count(p => p?.Role == ActorRole.Supply) == 1
+                ? $"«{supplier.Actor}»" : "выберите снабженца";
+            Line($"Снабжение · «{RoleSelector}» → {choice} → «Резерв» (R).", Teal);
+        }
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
 

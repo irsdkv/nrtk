@@ -32,7 +32,8 @@ public partial class Battle
         public string DriveStatus => Station ? "Станция без привода" :
             (World?.Ground ?? Sample?.Ground) == GroundOrder.Off ? "Привод выключен" :
             Drive == true ? "Привод доступен" : "Привод недоступен";
-        private string? GroundMode => Sample?.Ground switch
+        public bool CurrentFix => Sample is { NavigationAvailable: true } sample && PositionTime(sample) == sample.SampleUs;
+        public string? GroundMode => Sample?.Ground switch
         {
             GroundOrder.Go => "Режим по снимку · вперёд",
             GroundOrder.Reverse => "Режим по снимку · назад",
@@ -403,6 +404,23 @@ public partial class Battle
         }
     }
 
+    private static string PositionError(double meters) =>
+        meters is > 0 and < .1 ? $"{meters:g3}" : Measure(meters);
+
+    private string? GroundDistance(VehicleRow row)
+    {
+        // A new snapshot may still carry an older position. Never mix it with a new target.
+        if (!row.Access || !row.CurrentFix || row.Sample is not
+            { Ground: GroundOrder.Go or GroundOrder.Reverse, Guidance: { } target } sample ||
+            Stale(sample.SampleUs)) return null;
+        double distance = sample.Pose.Position.DistanceTo(target);
+        if (sample.ErrorM == 0) return $"{Measure(distance)}\u00a0м";
+        // Round outwards so even a small uncertainty contains the measured distance.
+        double near = Math.Floor(Math.Max(0, distance - sample.ErrorM) * 10) / 10;
+        double far = Math.Ceiling((distance + sample.ErrorM) * 10) / 10;
+        return $"{near:0.#}–{far:0.#}\u00a0м";
+    }
+
     private void Guide()
     {
         if (roster.Length > 0)
@@ -426,7 +444,13 @@ public partial class Battle
                 int charges = row.World?.Charges ?? row.Sample!.Charges;
                 var state = PayloadState(installed, row.Payload == true, charges, row.World?.Durability);
                 Line((installed ? $"Нагрузка · {state.Title}    Заряды · {charges}" : "Нагрузка не установлена") + $"    {row.Energy}");
-                if (row.GroundCue is { } cue) Line(cue, Muted);
+                if (row.GroundMode is { } mode)
+                {
+                    if (!row.CurrentFix)
+                        Line($"{mode} · " + (row.Position == null ? "позиция неизвестна" : "позиция не обновлена"), Red);
+                    else if (GroundDistance(row) is { } distance) Line($"{mode} · до точки {distance}", Muted);
+                    else Line(row.GroundCue!, Muted);
+                }
                 if (row.Sample?.LastResult is { } result)
                     Line(CommandAnswer(row.Sample, result), result.Accepted ? Teal : Red);
                 else if (row.Guidance is { } point) Line($"Принятый маршрут · {PositionText(point)}");
@@ -567,13 +591,15 @@ public partial class Battle
         else if (row.Sample is { } sample && PositionTime(sample) is { } time)
         {
             string mark = episode.Terrain.Contains(sample.Pose.Position) ? "" : "Вне карты  ·  ";
-            Line($"{mark}{PositionText(sample.Pose.Position)}{HeightText(sample.AltitudeM)} ±{Measure(sample.ErrorM)} м", Ink, true);
-            if (!sample.NavigationAvailable) Line($"Последняя позиция · {Age(time)} назад", Red);
+            Line($"{mark}{PositionText(sample.Pose.Position)}{HeightText(sample.AltitudeM)} ±{PositionError(sample.ErrorM)} м", Ink, true);
+            if (!row.CurrentFix) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
         else Line("Положение неизвестно", Muted);
         if (row.GroundCue is { } cue)
         {
             Line(cue, Muted);
+            if (GroundDistance(row) is { } distance) Line($"По прямой до точки маршрута · {distance}", Teal);
+            Line("Приём команды не подтверждает движение. Сравнивайте расстояния до одной и той же точки.", Muted);
             if (row.Sample is { ErrorM: > 0 }) Line("Даже у стоящей машины координаты могут меняться в пределах погрешности.", Muted);
         }
         if (row.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);

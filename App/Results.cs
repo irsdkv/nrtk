@@ -59,6 +59,18 @@ public partial class Battle
         var people = episode.People;
         void Goals()
         {
+            if (scenario.Contest is { } contest)
+            {
+                foreach (var outcome in episode.Results)
+                {
+                    string roleName = outcome.Side == scenario.EndWhen ? "Атака" : "Оборона";
+                    Title($"{roleName}   ·   {outcome.Side}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
+                }
+                ContestFacts(contest.Kind, episode.Results[0].Reason, scenario.DurationUs, Title, Line);
+                Title("\nЧто проверить в следующем бою");
+                Line(ContestRetry(contest.Kind));
+                return;
+            }
             Title($"{episode.Terrain.Name}   ·   {Seconds(episode.NowUs)}" +
                 (episode.EndedEarly ? "   ·   досрочное завершение" : "   ·   конец боя"));
             foreach (var goal in scenario.Goals)
@@ -89,8 +101,14 @@ public partial class Battle
             {
                 Outcome(episode.Results.Single(r => r.Side == s.Side));
                 var goal = scenario.Goals.Single(g => g.Side == s.Side);
-                Line($"В зоне {PositionText(goal.Center)}, радиус {goal.RadiusM} м   ·   {Device(goal.Function)}   ·   " +
-                    (goal.Vehicles == null ? "любая машина стороны" : string.Join(", ", goal.Vehicles)));
+                if (scenario.Contest == null)
+                    Line($"В зоне {PositionText(goal.Center)}, радиус {goal.RadiusM} м   ·   {Device(goal.Function)}   ·   " +
+                        (goal.Vehicles == null ? "любая машина стороны" : string.Join(", ", goal.Vehicles)));
+                else
+                {
+                    var known = episode.ResearchSide(goal.Side).Objective;
+                    Line($"{ContestRole(known.Contest!)}   ·   участники задачи   ·   {string.Join(", ", known.Vehicles)}");
+                }
                 Line($"Игровые потери на карте · {s.OnMapLosses} чел.     Машин с разрушенной основой · {s.Destroyed}");
                 Line($"Работа на карте · {Hours(s.OnMapWorkUs)}     Вне карты · {Hours(s.OffMapWorkUs)}");
                 Line($"Зарядов потрачено · {s.ChargesUsed}     Генераторы, включая запасные · израсходовано {s.FuelUsedMl:0.###} мл топлива, осталось {s.RemainingFuelMl:0.###} мл");

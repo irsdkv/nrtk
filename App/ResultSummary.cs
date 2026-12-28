@@ -62,9 +62,13 @@ public partial class Battle
         const int left = 593, width = 541;
         Put(AtlasUi.Text($"{episode.Terrain.Name}   /   {Seconds(episode.NowUs)}", 22, Ink, true), 40, 89, 510, 35);
         Put(AtlasUi.Text("Карта по сведениям выбранного участника", 15, Muted), 40, 123, 510, 24);
-        Put(AtlasUi.Text("РЕЗУЛЬТАТ СТОРОНЫ", 13, Muted, true), left, 89, width, 24);
+        var contest = report.Objective?.Contest;
+        string label = contest == null ? "РЕЗУЛЬТАТ СТОРОНЫ" : $"РЕЗУЛЬТАТ СТОРОНЫ   /   {ContestRole(contest)}";
+        Put(AtlasUi.Text(label, 13, Muted, true), left, 89, width, 24);
         bool achieved = report.Outcome.Achieved;
-        var verdict = Put(AtlasUi.Text(achieved ? "Цель достигнута" : "Цель не достигнута",
+        string result = contest != null ? (achieved ? "Победа" : "Поражение") :
+            achieved ? "Цель достигнута" : "Цель не достигнута";
+        var verdict = Put(AtlasUi.Text(result,
             36, achieved ? Teal : Red), left, 114, width, 54);
         verdict.AddThemeFontOverride("font", AtlasUi.Display);
         text.Position = new(left, 178);
@@ -89,9 +93,25 @@ public partial class Battle
         string suggestion;
         if (report.Objective is { } goal)
         {
-            text.AddText(GoalCondition(goal.Function) + "\n");
-            if (!achieved) text.AddText($"{report.Outcome.Reason}. Снимки могут отличаться от состояния в конце боя.\n");
-            Heading("\nПоследние полученные сведения");
+            if (contest != null)
+            {
+                var known = episode.View(actor.Actor);
+                ContestFacts(contest.Kind, report.Outcome.Reason, known.Map!.DurationUs, Heading, s => text.AddText(s + "\n"));
+                if (report.Evidence.Length == 0)
+                {
+                    Heading("\nПоследний полученный снимок");
+                    text.AddText(LastContestSample(known) + "\n");
+                }
+                suggestion = ContestRetry(contest.Kind);
+            }
+            else
+            {
+                text.AddText(GoalCondition(goal.Function) + "\n");
+                if (!achieved) text.AddText($"{report.Outcome.Reason}. Снимки могут отличаться от состояния в конце боя.\n");
+                suggestion = ActorExperiment(report, actor, goal);
+            }
+            if (report.Evidence.Length > 0)
+                Heading(contest == null ? "\nПоследние полученные сведения" : "\nСостояние на момент последнего замера");
             foreach (var e in report.Evidence) Reading(e);
             if (report.Changes.Length > 0)
             {
@@ -105,11 +125,14 @@ public partial class Battle
                     text.AddText($"{e.Vehicle} · {e.Detail}\n");
                 }
             }
-            suggestion = ActorExperiment(report, actor, goal);
         }
         else
         {
-            text.AddText($"Условия цели участнику «{report.Actor}» неизвестны.\n{report.Outcome.Reason}.\n");
+            text.AddText($"Условия цели участнику «{report.Actor}» неизвестны.\n");
+            if (episode.Scenario.Contest?.Kind == BattleKind.Endurance)
+                ContestFacts(BattleKind.Endurance, report.Outcome.Reason, episode.View(actor.Actor).Map!.DurationUs,
+                    Heading, s => text.AddText(s + "\n"));
+            else text.AddText(report.Outcome.Reason + ".\n");
             suggestion = "В подготовке выберите режим исследователя. Сравните общие итоги со сведениями участника.";
         }
         text.AddText("\n" + (episode.PlayerSide != null

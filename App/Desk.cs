@@ -56,7 +56,8 @@ public partial class Battle
         public string? Control => Station && Operator == null ? null : World == null
             ? Operator == null ? "Управление движением неизвестно" : $"Управление движением · {Operator}"
             : Operator == null ? "Нет связанного актора" : (Local ? "На борту" : "Связь") + $" · {Operator}";
-        public string PlanLabel => Station ? "Позиция по плану" : "Точка по плану";
+        public string PlanLabel => World != null && Operator != null
+            ? $"Исходный план · {Operator}" : "Исходный план";
         public string Task => Destination is { } p ? $"{PlanLabel} · {PositionText(p)}" : "Точка не задана или неизвестна";
     }
 
@@ -891,9 +892,9 @@ public partial class Battle
             Line("Текущее состояние канала неизвестно", Muted);
         if (view != null) KnownAssignments(view, row.Vehicle);
         if (row.Control is { } control) Line(control);
-        Line(row.Task);
         if (row.World is { } world)
         {
+            Line(row.Task);
             if (world.Flight == null)
                 Line(episode.Scenario.GridPowerAvailable ? "Электросеть доступна" : "Электросеть недоступна", Muted);
         }
@@ -904,14 +905,19 @@ public partial class Battle
             if (!row.CurrentFix) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
         else Line("Положение неизвестно", Muted);
-        if (row.GroundCue is { } cue)
+        var cue = row.GroundCue;
+        if (cue != null)
         {
             Line(cue, Muted);
             if (GroundDistance(row) is { } distance) Line($"По прямой до точки маршрута · {distance}", Teal);
+        }
+        if (row.Sample?.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
+        if (row.World == null) Line(row.Task);
+        if (cue != null)
+        {
             Line("Приём команды не подтверждает движение. Сравнивайте расстояния до одной и той же точки.", Muted);
             if (row.Sample is { ErrorM: > 0 }) Line("Даже у стоящей машины координаты могут меняться в пределах погрешности.", Muted);
         }
-        if (row.Sample?.Guidance is { } target) Line($"Принятый маршрут · {PositionText(target)}", old ? Muted : Teal);
         if ((row.World?.Flight ?? row.Sample?.Flight) is { } flight) Line(FlightLine(flight), Muted);
         if (row.Known)
         {

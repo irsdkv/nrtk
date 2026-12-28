@@ -296,9 +296,17 @@ public partial class Battle
                 DrawTarget(point, $"{row.PlanLabel} · {row.Vehicle}");
         }
         if (view != null)
-            foreach (var task in view.Brief.Tasks)
-                if (task is { State: TaskState.Active, Destination: { } target } && ground.Contains(target))
-                    DrawTarget(target, $"Задача · {task.Id}");
+        {
+            var tasks = view.Brief.Tasks.Where(t => t.State == TaskState.Active &&
+                t.Destination is { } point && ground.Contains(point)).ToArray();
+            foreach (var task in tasks)
+            {
+                string name = task.Author ?? task.Id;
+                if (tasks.Any(t => t.Id != task.Id && t.Revision == task.Revision && (t.Author ?? t.Id) == name))
+                    name = task.Id;
+                DrawTarget(task.Destination!.Value, $"Задача · {name} · ред. {task.Revision}");
+            }
+        }
 
         void DrawTarget(Point target, string label)
         {

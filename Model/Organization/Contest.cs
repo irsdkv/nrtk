@@ -126,6 +126,14 @@ public sealed partial class Episode
     private bool Eligible(BattleUnit u, GoalBrief goal) =>
         Grounded(u) && u.Unavailable(goal.Function, u.Allocate()) == null;
 
+    // Assess already checks the declared circle and function. Timed capture also requires ground contact.
+    public CandidateResult[] ResearchPosition()
+    {
+        if (PlayerSide != null || !Finished || Scenario.Contest?.TimedCapture != true) return [];
+        return [.. Scenario.Goals.SelectMany(Candidates).Select(c => c.InArea && !Grounded(Unit(c.Vehicle))
+            ? c with { Problem = "Не выполнено условие опоры на суше" } : c)];
+    }
+
     // Declared candidate order breaks simultaneous ties on one side.
     private string? Touching(GoalBrief goal, Point point)
     {

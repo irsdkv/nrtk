@@ -107,9 +107,13 @@ static class PositionChecks
             early.ResearchResults().Candidates.Length == 0,
             "The exact pre-decision win discards the simultaneous group. Classic candidates are not a contest result.");
         using var blocked = Start(scenario with { Goals = [attack, defense with { RadiusM = 130 }] });
+        Check.That(blocked.ResearchPosition().Length == 0, "Only a finished contest has a final position.");
         blocked.RunToEnd();
         Check.That(!blocked.EndedEarly && blocked.Results is [{ Achieved: false }, { Achieved: true }] &&
             blocked.Contest?.HeldUs == 0, "Both sides in the point deny capture regardless of initial order.");
+        Check.That(blocked.ResearchPosition() is [{ Achieved: true }, { Achieved: true }] &&
+            early.ResearchPosition() is [{ Achieved: true }, { InArea: false }],
+            "The researcher sees both sides in the same circle, independently of the verdict.");
 
         var build = Scenario.Read<Catalog>(catalog).Get("Гранит", 1);
         var wired = build with { Design = build.Design with
@@ -194,6 +198,7 @@ static class PositionChecks
             done.CaptureHistory("Бета") is [{ TimeUs: 415_123, Stage: CaptureStage.Started },
                 { TimeUs: 2_415_123, Stage: CaptureStage.Completed }] &&
             done.CaptureHistory("Альфа").Length == 0 && done.CaptureHistory(null).Length == 0 &&
+            done.ResearchPosition().Length == 0 &&
             !Scenario.Write(done.Results).Contains(north.Vehicle),
             "Progress is independent of split advances, speed and restart. A defender sees no enemy id.");
 

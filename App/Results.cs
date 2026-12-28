@@ -87,6 +87,40 @@ public partial class Battle
         var trips = episode.Trips.ToDictionary(t => t.Key);
         var jobs = episode.Jobs;
         var people = episode.People;
+        void Position(ContestRules contest, CandidateResult[] rows)
+        {
+            var defenders = rows.Where(c => c.Side != scenario.EndWhen).ToArray();
+            var holding = defenders.Where(c => c.Achieved).ToArray();
+            int attackers = rows.Count(c => c.Side == scenario.EndWhen && c.Achieved);
+            var destroyed = report.Equipment.Where(m => m.Destroyed).Select(m => m.Vehicle).ToHashSet();
+            Title($"В круге на финише   ·   {Seconds(episode.NowUs)}");
+            Line($"Засчитаны   ·   атака {attackers} из {rows.Length - defenders.Length}   ·   оборона {holding.Length} из {defenders.Length}");
+            if (holding.Length == 1) Line($"«{holding[0].Vehicle}» блокирует захват.");
+            else if (holding.Length > 1) Line("Машины обороны блокируют захват.");
+            else if (attackers == 0) Line("В круге нет подходящих машин атаки.");
+            if (contest.Kind == BattleKind.Endurance)
+            {
+                var survivors = defenders.Where(c => !destroyed.Contains(c.Vehicle)).Select(c => c.Vehicle).ToArray();
+                Line("Уцелевшие машины обороны   ·   " + (survivors.Length == 0 ? "нет" : string.Join(", ", survivors)));
+            }
+            Line($"Для захвата нужно, чтобы {contest.CaptureSeconds} с подряд в круге засчитывались только машины атаки.");
+            CaptureTimeline(contest.Kind, null, Title, Line);
+
+            var area = scenario.Goals.Single(g => g.Side != scenario.EndWhen);
+            Title($"\nМашины на финише   ·   радиус круга {area.RadiusM} м");
+            Line("Засчитываются только машины с опорой на суше.");
+            foreach (var goal in scenario.Goals.OrderBy(g => g.Side == scenario.EndWhen))
+            {
+                Title($"{(goal.Side == scenario.EndWhen ? "Атака" : "Оборона")}   ·   {goal.Side}");
+                Line(GoalCondition(goal.Function));
+                foreach (var c in rows.Where(c => c.Side == goal.Side))
+                {
+                    string status = destroyed.Contains(c.Vehicle) ? "основа разрушена" : !c.Present ? "вне карты" :
+                        c.Achieved ? "в круге, засчитана" : !c.InArea ? "вне круга" : $"в круге, не засчитана · {c.Problem}";
+                    Line($"{c.Vehicle}   ·   {status}");
+                }
+            }
+        }
         void Goals()
         {
             if (scenario.Contest is { } contest)
@@ -97,7 +131,7 @@ public partial class Battle
                     Title($"{roleName}   ·   {outcome.Side}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
                 }
                 ContestFacts(contest.Kind, episode.Results[0].Reason, scenario.DurationUs, Title, Line);
-                CaptureTimeline(contest.Kind, null, Title, Line);
+                if (episode.ResearchPosition() is { Length: > 0 } rows) Position(contest, rows);
                 Title("\nЧто проверить в следующем бою");
                 Line(ContestRetry(contest.Kind));
                 return;

@@ -42,17 +42,17 @@ public partial class Workshop
         b.TooltipText = text;
         b.AddThemeFontOverride("font", A.Bold);
         b.AddThemeFontSizeOverride("font_size", 15);
-        A.Paint(b, active ? A.Deep : A.Pale, active ? A.White : A.Ink);
+        A.Paint(b, active ? AtlasAction.Selected : AtlasAction.Choice);
         return A.Place(planOverview, b, x, y, w, h);
     }
 
     private void DrawOverview()
     {
+        var focus = GetViewport().GuiGetFocusOwner();
+        string? restore = focus is Button && focus.GetParent() == planOverview ? focus.Name.ToString() : null;
         Empty(planOverview);
         planOverview.AddChild(A.Header(AtlasPage.Setup, Go, hasSession));
-        CaptionAt("Собрать свой бой", 22, 74, 310, 42, 31).AddThemeFontOverride("font", A.Display);
-        CaptionAt(hasSession ? "Настройки относятся к новому бою." : "Выберите сценарий, роль и технику.", 23, 115, 312, 24);
-        Link("←  Назад", Back, 1004, 88, 134, 36);
+        A.Paint(Link("←  Назад", Back, 1004, 88, 134, 36), AtlasAction.Secondary);
         var builds = ReadyBuilds;
         var missing = scenario.Vehicles.FirstOrDefault(v => !builds.Any(b => b.Id == v.BuildId && b.Version == v.Version));
         var disconnected = scenario.Actors.FirstOrDefault(a => a.Program.External && !trusted.ContainsKey(a.Actor));
@@ -67,57 +67,112 @@ public partial class Workshop
             reason = PayloadNotice(currentVehicle, build);
         if (reason != null)
         {
-            var warning = CaptionAt(reason, 341, 126, 797, 22, 14, true);
+            var warning = CaptionAt(hasSession ? "Новый бой  ·  " + reason : reason, 24, 124, 1112, 22, 14, true);
             if (missing == null && disconnected == null) warning.TooltipText += "\n" + PayloadHelp;
             warning.Name = "PlanWarning";
             warning.AddThemeColorOverride("font_color", A.Rust);
         }
+        else CaptionAt(hasSession ? "Подготовка  ·  Изменения относятся к новому бою."
+            : "Подготовка  ·  Выберите сценарий, роль и состав сторон.", 24, 123, 810, 22)
+            .AddThemeColorOverride("font_color", A.Muted);
+
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 238, 152, 1, 521);
-        CaptionAt("СЦЕНАРИИ", 23, 152, 202, 26, 14, true);
+        CaptionAt("ГОТОВЫЕ СЦЕНАРИИ", 24, 149, 208, 26, 14, true).AddThemeColorOverride("font_color", A.Muted);
         for (int i = 0; i < Presets.Length; i++)
         {
             int index = i;
             var preset = Presets[i];
             bool current = currentName == null && planName.Text == preset.Name;
             var b = Link("", () => LoadPlan(Preset(index, scenario.Map, scenario.PlayerSide)),
-                20, 184 + i * 46, 202, 44, current);
+                14, 178 + i * 47, 222, 45, current);
             b.Name = $"Preset{index}";
-            var title = (current ? "✓  " : "") + preset.Name;
-            b.AccessibilityName = $"{title} · {preset.Purpose}";
-            A.Place(b, A.Text(title, 15, current ? A.White : A.Ink, true), 0, 1, 202, 22)
-                .HorizontalAlignment = HorizontalAlignment.Center;
-            A.Place(b, A.Text(preset.Purpose, 13, current ? A.Pale : A.Muted), 0, 23, 202, 20)
-                .HorizontalAlignment = HorizontalAlignment.Center;
+            if (!current) A.Paint(b, AtlasAction.Link);
+            b.AccessibilityName = $"{(current ? "✓ " : "")}{preset.Name} · {preset.Purpose}";
             b.TooltipText = $"Открыть «{preset.Name}» с выбранной картой и ролью. Правки можно вернуть отменой.";
-            if (!current) A.Paint(b, A.Paper, A.Ink);
+            b.Draw += () => DrawPresetIcon(b, preset.Id);
+            A.Place(b, A.Text(preset.Name, 15, A.Ink, true), 36, 2, 186, 21);
+            A.Place(b, A.Text(preset.Purpose, 13, A.Muted), 36, 23, 186, 19);
         }
-        CaptionAt("МОИ СЦЕНАРИИ", 23, 466, 202, 26, 14, true);
-        var saved = A.Place(planOverview, Choice(savedPlans.Select(p => p.Name)), 20, 498, 202, 36);
+        A.Place(planOverview, new ColorRect { Color = A.Rule }, 24, 465, 204, 1);
+        CaptionAt("МОИ СЦЕНАРИИ", 24, 471, 204, 24, 14, true).AddThemeColorOverride("font_color", A.Muted);
+        var saved = A.Place(planOverview, Choice(savedPlans.Select(p => p.Name)), 24, 499, 204, 36);
         saved.Name = "SavedPlans";
         saved.Disabled = savedPlans.Length == 0;
         if (saved.Disabled) saved.Text = "Список пуст";
-        else saved.Select(Math.Max(0, Array.FindIndex(savedPlans, p => p.Name == currentName)));
-        saved.MouseEntered += () => saved.TooltipText = saved.Text;
-        Link("Открыть сохранённый", () => LoadPlan(savedPlans[saved.Selected]), 20, 540, 202, 38).Disabled = saved.Disabled;
-        Link("Вернуть черновик", RestorePlan, 20, 584, 202, 38);
-        Link("Все настройки  ›", () => ShowPlanDetails(0), 20, 635, 202, 40, true).Name = "PlanSettings";
+        else
+        {
+            saved.Select(Math.Max(0, Array.FindIndex(savedPlans, p => p.Name == currentName)));
+            saved.MouseEntered += () => saved.TooltipText = saved.Text;
+            Link("Открыть сохранённый", () => LoadPlan(savedPlans[saved.Selected]), 24, 540, 204, 37).Name = "OpenSaved";
+        }
+        var draft = Link("Вернуть черновик", RestorePlan, 24, saved.Disabled ? 558 : 582, 204, 38);
+        draft.Name = "RestorePlan";
+        A.Paint(draft, AtlasAction.Link);
+        var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 24, 633, 204, 41);
+        settings.Name = "PlanSettings";
+        A.Paint(settings, AtlasAction.Secondary);
 
         placementId = currentVehicle?.Vehicle;
         Mission(currentVehicle);
         Roster(currentVehicle);
 
-        A.Place(planOverview, new ColorRect { Color = A.Pale }, 0, 690, 1160, 70);
-        var launch = Link("Открыть на паузе   →", StartPlan, 833, 702, 305, 45);
+        A.Place(planOverview, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
+        var launch = Link("Открыть на паузе   →", StartPlan, 887, 702, 249, 46);
         launch.Name = "LaunchPlan";
-        A.Paint(launch, A.Teal, A.White);
+        launch.AddThemeFontSizeOverride("font_size", 16);
+        A.Paint(launch, AtlasAction.Primary);
+        if (restore != null && planOverview.GetNodeOrNull<Button>(restore) is { Disabled: false } target)
+            target.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private static void DrawPresetIcon(Button button, string id)
+    {
+        void Stroke(params Vector2[] path) => button.DrawPolyline(path, A.Deep, 1.6f, true);
+        switch (id)
+        {
+            case "pass":
+                Stroke(new(12, 24), new(28, 24), new(31, 27), new(28, 30), new(12, 30), new(9, 27), new(12, 24));
+                Stroke(new(13, 23), new(16, 18), new(25, 18), new(27, 23));
+                Stroke(new(25, 19), new(32, 16));
+                break;
+            case "mixed":
+                Stroke(new(10, 25), new(18, 19), new(19, 12), new(21, 12), new(22, 19), new(30, 25),
+                    new(30, 27), new(22, 24), new(21, 30), new(24, 32), new(16, 32), new(19, 30),
+                    new(18, 24), new(10, 27), new(10, 25));
+                break;
+            case "communications":
+                button.DrawCircle(new(20, 20), 2, A.Deep, antialiased: true);
+                Stroke(new(16, 32), new(20, 21), new(24, 32));
+                foreach (var radius in new[] { 6, 10 })
+                    foreach (var angle in new[] { 0, Mathf.Pi })
+                        button.DrawArc(new(20, 20), radius, angle - .8f, angle + .8f, 12, A.Deep, 1.6f, true);
+                break;
+            case "command":
+                button.DrawRect(new Rect2(16, 13, 8, 6), A.Deep, false, 1.6f);
+                Stroke(new(20, 19), new(20, 23));
+                Stroke(new(13, 27), new(13, 23), new(27, 23), new(27, 27));
+                foreach (int x in new[] { 10, 24 }) button.DrawRect(new Rect2(x, 27, 6, 5), A.Deep, false, 1.6f);
+                break;
+            case "campaign":
+                button.DrawCircle(new(20, 22), 10, A.Deep, false, 1.6f, true);
+                Stroke(new(20, 15), new(20, 22), new(25, 25));
+                break;
+            case "service":
+                Stroke(new(10, 17), new(20, 12), new(30, 17), new(30, 28), new(20, 33), new(10, 28), new(10, 17),
+                    new(20, 22), new(30, 17));
+                Stroke(new(20, 22), new(20, 33));
+                Stroke(new(15, 15), new(25, 20), new(25, 25));
+                break;
+        }
     }
 
     private void Mission(Placement? current)
     {
         var terrain = new Terrain(scenario.Map);
         DrawPositions(terrain, current);
-        CaptionAt($"КАРТА   /   {terrain.Width} × {terrain.Height} м", 538, 152, 247, 24, 14, true);
-        var map = A.Place(planOverview, Choice(Maps.Select(id => new Terrain(id).Name)), 538, 181, 246, 36);
+        CaptionAt($"Карта  ·  {terrain.Width} × {terrain.Height} м", 538, 149, 246, 24, 15, true)
+            .AddThemeColorOverride("font_color", A.Muted);
+        var map = A.Place(planOverview, Choice(Maps.Select(id => new Terrain(id).Name)), 538, 175, 246, 36);
         map.Name = "OverviewMap";
         map.Select(Array.IndexOf(Maps, scenario.Map));
         map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
@@ -125,12 +180,14 @@ public partial class Workshop
         var clock = TimeSpan.FromSeconds(scenario.Environment.StartSecond).ToString(@"hh\:mm\:ss");
         string limit = scenario.DurationUs % 3_600_000_000 == 0
             ? $"{scenario.DurationUs / 3_600_000_000} ч" : $"{Seconds(scenario.DurationUs)} с";
-        CaptionAt($"Старт {clock}   ·   до {limit}", 538, 223, 246, 28, 15, true).Name = "PlanClock";
+        CaptionAt($"Старт {clock}   ·   до {limit}", 538, 214, 246, 23, 15, true).Name = "PlanClock";
         CaptionAt(scenario.Mode == DecisionMode.Comparison ? "Сравнение программ" : "Интерактивная игра",
-            538, 252, 246, 26);
-        Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 287, 246, 36);
-        Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 331, 246, 36);
-        Link("Тип боя и цель · " + Side, () => ShowPlanDetails(0, 5), 538, 375, 246, 36).Name = "PlanRules";
+            538, 237, 246, 22).AddThemeColorOverride("font_color", A.Muted);
+        Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 261, 246, 34);
+        Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 299, 246, 34);
+        Link("Тип боя и цель · " + Side, () => ShowPlanDetails(0, 5), 538, 337, 246, 34).Name = "PlanRules";
+        if (scenario.Budget is { } budget) PlanCostButton(budget);
+        else Link("Люди и смены  ›", () => ShowPlanDetails(0, 7), 538, 375, 246, 38).Name = "PlanStaff";
 
         var goals = A.Place(planOverview, new RichTextLabel { Name = "PlanGoals", SelectionEnabled = true },
             256, 424, 528, 127);
@@ -140,9 +197,10 @@ public partial class Workshop
         if (scenario.Contest is { } contest) DescribeContest(goals, contest);
         else DescribeClassic(goals);
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 256, 556, 528, 1);
-        CaptionAt("Ваша роль", 256, 562, 110, 28, 18, true);
-        if (scenario.Budget is { } budget) PlanCostButton(budget);
-        else FeedButton();
+        CaptionAt("Ваша роль в бою", 256, 562, 168, 28, 18, true);
+        if (!FeedButton())
+            CaptionAt("До старта видны обе стороны", 431, 562, 353, 28, 14, true)
+                .HorizontalAlignment = HorizontalAlignment.Right;
         for (int i = 0; i < 3; i++)
         {
             string? role = i == 2 ? null : scenario.Goals[i].Side;
@@ -158,6 +216,7 @@ public partial class Workshop
             ? "Вы видите обе стороны и можете проверить решения участников."
             : "В бою вы даёте указания участникам своей стороны. Каждый действует по своим сведениям и полномочиям.",
             256, 633, 528, 50);
+        help.AddThemeColorOverride("font_color", A.Muted);
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         if (scenario.PlayerSide is { } player)
         {
@@ -175,7 +234,7 @@ public partial class Workshop
         }
     }
 
-    private void FeedButton()
+    private bool FeedButton()
     {
         var fleet = Fleet;
         var recipients = scenario.Actors.Where(a => a.Side == Side && !a.Local && fleet.Contains(a.Vehicle))
@@ -191,15 +250,16 @@ public partial class Workshop
                 person = actor.Actor;
                 communicationTab = 2;
                 ShowPlanDetails(4);
-            }, 368, 558, 416, 34);
+            }, 431, 558, 353, 34);
             button.Name = "PlanFeeds";
             button.AccessibilityName = button.TooltipText = $"Данные машин · получатель «{actor.Actor}». " +
                 $"Сравните строки «{extra.Source}» и «{other}».\n" +
                 "Телеметрия сообщает состояние машины, поток передаёт наблюдения датчиков. Доставка зависит от связи и прав.";
             if (A.Bold.GetStringSize(button.Text, fontSize: 15).X > button.Size.X - 16)
                 button.Text = "Данные машин · состояние и наблюдения  ›";
-            return;
+            return true;
         }
+        return false;
     }
 
     private bool DriveHandoverHint(Label help, string player)

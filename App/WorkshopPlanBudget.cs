@@ -38,16 +38,18 @@ public partial class Workshop
 
     private void PlanCostButton(Budget budget)
     {
-        bool affordable = false;
+        bool? affordable = null;
         string amount = PreviewCost(() =>
         {
             var quote = PlanQuote(scenario, budget.Side);
             affordable = quote.Affordable;
             return PlanTotal(quote);
         });
-        var button = Link($"Смета · {budget.Side} · {amount}  ›", ShowPlanCosts, 368, 558, 416, 34);
+        var button = Link($"Смета · {budget.Side}  ›\n{(affordable == null ? "Нет расчёта" : amount)}", ShowPlanCosts, 538, 375, 246, 42);
+        if (affordable == null) button.TooltipText = amount;
         button.Name = "PlanCosts";
-        if (!affordable) A.Paint(button, A.Rust, A.White);
+        button.AddThemeFontSizeOverride("font_size", 14);
+        A.Paint(button, affordable == true ? AtlasAction.Secondary : AtlasAction.Danger);
     }
 
     private void ShowPlanCosts()

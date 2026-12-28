@@ -1,4 +1,5 @@
 using Godot;
+using A = Nrtk.AtlasUi;
 
 namespace Nrtk;
 
@@ -61,10 +62,19 @@ public partial class Workshop
         planName = AtlasUi.Place(filing, Field(""), 0, 0, 245, 36);
         planName.Name = "ScenarioName";
         planName.PlaceholderText = "Имя сценария";
-        planName.TooltipText = "Имя для сохранения сценария";
-        AtlasUi.Place(filing, Act("Сохранить", () => SavePlan(false)), 258, 0, 116, 36);
-        AtlasUi.Place(filing, Act("Копия", () => SavePlan(true)), 383, 0, 85, 36);
-        back = AtlasUi.Place(filing, Act("Отменить правку", Undo), 477, 0, 161, 36);
+        planName.AccessibilityName = "Имя сценария";
+        planName.MouseEntered += () => planName.TooltipText = $"Имя для сохранения · {planName.Text}";
+        Button FileAction(string label, Action action, int left, int width, string hint)
+        {
+            var button = A.Place(filing, Act(label, action), left, 0, width, 36);
+            button.AddThemeFontOverride("font", A.Bold);
+            button.AddThemeFontSizeOverride("font_size", 15);
+            button.TooltipText = hint;
+            return button;
+        }
+        FileAction("Сохранить", () => SavePlan(false), 258, 116, "Сохранить сценарий под указанным именем");
+        FileAction("Копия", () => SavePlan(true), 383, 85, "Сохранить отдельный сценарий с новым именем");
+        back = FileAction("Отменить правку", Undo, 477, 161, "Вернуть предыдущие настройки или сценарий");
         Put(Act("← Обзор", ShowPlanOverview), 827, 19, 99, 36);
         Put(Act("Открыть на паузе", StartPlan, Mint), 942, 19, 196, 36);
 
@@ -319,6 +329,10 @@ public partial class Workshop
         submit.Visible = reset.Visible = false;
         planOverview.Visible = !planEditor.Visible;
         filing.Position = planEditor.Visible ? new(180, 19) : new(341, 88);
+        planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);
+        planName.AddThemeFontSizeOverride("font_size", planEditor.Visible ? 15 : 30);
+        planName.Position = planEditor.Visible ? Vector2.Zero : new(-317, -11);
+        planName.Size = planEditor.Visible ? new(245, 36) : new(562, 44);
         if (planEditor.Visible) ShowSection();
         else DrawOverview();
     }

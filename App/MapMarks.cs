@@ -337,7 +337,8 @@ public partial class Battle
             TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
             TextServer.LineBreakFlag.TrimEndEdgeSpaces;
         List<(Rect2 Box, string Text, Color Color, int Size)> placed = [];
-        List<Vector2> labeledArchives = [];
+        List<(Vector2 At, Rect2 Box)> labeledArchives = [];
+        List<Vector2> unlabeledArchives = [];
         foreach (var (at, text, color, priority, inset) in captions.OrderByDescending(c => c.Priority))
         {
             int fontSize = priority > 0 ? 14 : 13;
@@ -348,8 +349,9 @@ public partial class Battle
             // Once a cluster of old estimates has a caption, keep additional labels
             // close to their rings. Isolated pairs still get the full placement search.
             bool nearby = priority == NearbyOnly || priority == ArchivedEstimate &&
-                labeledArchives.Any(p => p.DistanceTo(at) < 90) &&
+                labeledArchives.Any(p => p.At.DistanceTo(at) < 90) &&
                 captions.Count(c => c.Priority == ArchivedEstimate && c.At.DistanceTo(at) < 90) >= 3;
+            int before = placed.Count;
             int attempts = nearby ? 4 : 16;
             for (int i = 0; i < attempts; i++)
             {
@@ -360,13 +362,33 @@ public partial class Battle
                 var edge = new Vector2(box.GetCenter().X, below ? box.Position.Y : box.End.Y);
                 float distance = at.DistanceTo(edge);
                 if (nearby && distance > 64) continue;
-                if (priority == ArchivedEstimate) labeledArchives.Add(at);
+                if (priority == ArchivedEstimate) labeledArchives.Add((at, box));
                 labels.Add(box.Grow(2));
                 if (distance > 34 || priority <= 0)
                     mapCanvas.DrawLine(at.MoveToward(edge, inset ?? (priority is 0 or ArchivedEstimate ? 8 : 17)), edge, color, 1, true);
                 placed.Add((box, text, color, fontSize));
                 break;
             }
+            if (priority == ArchivedEstimate && placed.Count == before) unlabeledArchives.Add(at);
+        }
+        // A single hint goes on the outer edge of a nearby archive caption.
+        // Give all actual labels and symbols first choice of space.
+        foreach (var (at, box) in labeledArchives)
+        {
+            if (!unlabeledArchives.Any(p => p.DistanceTo(at) < 90)) continue;
+            const string hint = "Наведите курсор на отметки";
+            float width = Math.Max(box.Size.X, font.GetStringSize(hint, fontSize: 13).X + 18);
+            float x = Math.Clamp(box.GetCenter().X - width / 2, 34, bounds.Size.X - width - 4);
+            bool below = box.Position.Y > at.Y;
+            var area = new Rect2(x, below ? box.End.Y + 3 : box.Position.Y - 26, width, 23);
+            bool Free() => bounds.Encloses(area) && !labels.Any(r => r.Intersects(area));
+            if (!Free())
+            {
+                area.Position += new Vector2(0, below ? 26 : -26);
+                if (!Free()) continue;
+            }
+            placed.Add((area, hint, AtlasUi.Deep, 13));
+            break;
         }
         // Even a low-priority leader must never run over a caption.
         foreach (var (box, text, color, fontSize) in placed)

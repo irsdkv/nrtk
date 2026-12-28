@@ -155,10 +155,8 @@ public partial class AssemblyView : VBoxContainer
         design = draft.Design;
         foreach (var part in design.Parts)
         {
-            var p = part.Profile;
             var body = PartSkin.Create(draft, part);
-            body.Transform = Pose(design.PoseOf(part.Id));
-            body.Scale = new((float)p.LengthM, (float)p.HeightM, (float)p.WidthM);
+            body.Transform = PartSkin.Transform(draft, part);
             bodies.Add(part.Id, body);
             world.AddChild(body);
         }

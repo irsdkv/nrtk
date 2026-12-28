@@ -9,7 +9,7 @@ internal partial class EquipmentCatalog
     private void Pager(int number, int count, Action<int> change)
     {
         if (count == 1) return;
-        var previous = Place(grid, ActionButton("←  Назад", () => change(number - 1), White, Teal), 0, 544, 127, 38);
+        var previous = Place(grid, ActionButton("Предыдущая", () => change(number - 1), White, Teal), 0, 544, 127, 38);
         previous.Disabled = number == 0;
         previous.Name = "PreviousPage";
         Line(grid, $"Страница {number + 1} из {count}", 132, 544, 268, 38, 15, Muted, true)

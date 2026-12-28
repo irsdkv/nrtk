@@ -140,6 +140,13 @@ internal partial class EquipmentCatalog : Control
         Example => "Игровые сборки", Published => "Мои версии", Draft => "Черновики", _ => "Игровой аналог"
     };
 
+    private void OpenSection(EquipmentSource shelf, FieldDomain? type = null)
+    {
+        source = shelf;
+        domain = type;
+        Filter();
+    }
+
     private void Filter(Build? focus = null)
     {
         bool Matches(EquipmentSource shelf, Build build) => (!preferred || Kind(build) == target!.Preferred) &&
@@ -172,7 +179,7 @@ internal partial class EquipmentCatalog : Control
         {
             var active = shelf == source && type == domain;
             var color = active ? White : Ink;
-            var button = ActionButton("", () => { source = shelf; domain = type; Filter(); }, active ? Deep : Paper, color);
+            var button = ActionButton("", () => OpenSection(shelf, type), active ? Deep : Paper, color);
             button.Name = type?.ToString() ?? shelf.ToString();
             Place(menu, button, 20, y, 207, 42);
             Line(button, shelf == Field ? Category(type) : Library(shelf), 9, 0, 161, 42, 15, color, active);
@@ -196,16 +203,52 @@ internal partial class EquipmentCatalog : Control
         page = Math.Max(0, found);
         if (pages.Length == 0 || focus != null && found < 0)
         {
-            Clear(grid);
-            Clear(details);
-            var message = focus != null ? "Исходная версия недоступна" :
-                search.Text.Length > 0 || preferred || country.Visible && (country.Selected > 0 || frame.Selected > 0)
-                    ? "Совпадений нет" : "Здесь пока нет сборок";
-            Line(grid, message, 6, 76, 520, 44, 24, Ink, true);
-            Line(grid, "Смените раздел или откройте игровые сборки.", 6, 130, 520, 36, 16, Muted);
-            Place(grid, ActionButton("Игровые сборки", () => { source = Example; domain = null; Reset(); }), 6, 188, 204, 42);
+            EmptySection(entries, focus != null);
             return;
         }
         Cards(focus ?? pages[page][0].Variants[0]);
+    }
+
+    private void EmptySection(Dictionary<EquipmentSource, EquipmentFamily[]> entries, bool missingVersion)
+    {
+        Clear(grid);
+        Clear(details);
+        Line(grid, source == Field ? Category(domain) : Library(source), 0, 0, 524, 28, 16, Ink, true);
+        bool noResults = entries.Values.All(shelf => shelf.Length == 0);
+        bool emptyLibrary = source is Draft or Published && !index.Find(source).Any();
+        string message = missingVersion ? "Исходная версия недоступна" :
+            noResults ? "Совпадений нет ни в одном разделе" :
+            !emptyLibrary ? "В этом разделе совпадений нет" :
+            source == Draft ? "Черновиков пока нет" : "Сохранённых версий пока нет";
+        Line(grid, message, 6, 62, 520, 44, 24, Ink, true);
+        if (noResults)
+        {
+            Line(grid, "Измените запрос или сбросьте фильтры.", 6, 114, 520, 34, 16, Muted);
+            Place(grid, ActionButton("Сбросить и показать все образцы", () =>
+            {
+                source = Field;
+                domain = null;
+                Reset();
+            }), 6, 166, 307, 42).Name = "ResetSearch";
+            return;
+        }
+
+        string hint = missingVersion ? "Откройте раздел и выберите доступную версию." :
+            !emptyLibrary ? "Совпадения в других разделах" :
+            source == Draft ? "Откройте сборку в конструкторе и нажмите «В черновики»." :
+            "В конструкторе нажмите «Сохранить версию».";
+        Line(grid, hint, 6, 114, 520, 34, 16, Muted);
+        int y = 166;
+        void Link(EquipmentSource shelf, FieldDomain? type, int count)
+        {
+            string caption = shelf == Field ? Category(type) : Library(shelf);
+            var button = ActionButton($"{caption}  ·  {count}   →", () => OpenSection(shelf, type));
+            Place(grid, button, 6, y, 278, 42).Name = $"Matches{type?.ToString() ?? shelf.ToString()}";
+            y += 52;
+        }
+        foreach (var group in entries[Field].GroupBy(f => f.Domain))
+            Link(Field, group.Key, group.Count());
+        foreach (var shelf in new[] { Example, Published, Draft })
+            if (entries[shelf].Length > 0) Link(shelf, null, entries[shelf].Length);
     }
 }

@@ -90,6 +90,26 @@ static class SupplyChecks
         Check.That(machines.Machines.Single(m => m.Vehicle == vehicle.Item).EnergyUj < charge,
             "Reissue must keep the same machine and the energy it actually spent.");
 
+        var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
+        var model = catalog.Get(backup.BuildId, backup.Version);
+        foreach (double y in new[] { 0d, 2d })
+        {
+            // Only the stored unit has the extra box, inside its own hull or its loose generator.
+            var box = new Part("box", PartTemplates.Create(PartKind.Cargo), null, null, new(0, y, .2));
+            var crowded = model with { Id = "Тесный", Design = model.Design with { Parts = [.. model.Design.Parts, box] } };
+            var blocked = equipment with { Vehicles = [.. baseline.Vehicles, backup with { BuildId = crowded.Id }] };
+            using var gate = Episode.Load(Scenario.Write(new Catalog(2, [model, crowded])), Scenario.Write(blocked));
+            gate.Advance(3);
+            Check.That(!gate.Machines.Any(m => m.Vehicle == backup.Vehicle) &&
+                gate.Inventory.Requests is [{ Stage: StockStage.Transit, Reason: "Место прибытия занято" }],
+                "The reserve cannot enter on top of its own parts.");
+            using var saved = Episode.Resume(gate.Snapshot());
+            gate.Advance(1);
+            saved.Advance(1);
+            Check.That(saved.Snapshot() == gate.Snapshot() && saved.Trips is [{ Stage: TripStage.Returning }],
+                "A blocked arrival still holds the trip across save and cancellation.");
+        }
+
         var supplier = new ActorProfile("Север", "Снабженец", "", default, false, false, 1, false)
             { Role = ActorRole.Supply, Addresses = [new("Альфа")] };
         var request = scenario with

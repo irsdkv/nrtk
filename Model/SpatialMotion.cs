@@ -12,16 +12,22 @@ public sealed partial class Episode
             u.Position = carrier.Position.Then(mount.Offset);
         }
         Launches.Validate(units, Terrain);
-        var obstacles = Obstacles();
         foreach (var u in units)
-        {
-            var others = obstacles.Concat(units.Where(v => v != u).SelectMany(v => v.Bodies())).ToArray();
-            bool clear = u.Launch.Mount == null
-                ? GroundMotion.CanStand(u.Pose, Terrain, u.Design, others)
-                : u.Bodies().All(b => Terrain.CanStand(b, others) && b.Bottom(Terrain) >= Terrain.HeightAt(b.Center));
-            if (!clear || u.Mechanics.LooseBodies.Any(b => !Terrain.CanStand(b, Fields.Obstacles)))
+            if (!CanPlace(u, u.Pose))
                 throw new InvalidDataException($"Проверьте размещение машины «{u.Vehicle}» и её частей на старте.");
+    }
+
+    private bool CanPlace(BattleUnit u, Pose pose)
+    {
+        List<Obstacle> occupied = [.. OtherBodies(u)];
+        foreach (var group in u.Mechanics.LooseGroups())
+        {
+            if (group.Any(body => !Terrain.CanStand(body, occupied))) return false;
+            occupied.AddRange(group);
         }
+        return u.Launch.Mount == null
+            ? GroundMotion.CanStand(pose, Terrain, u.Design, occupied)
+            : u.Bodies().All(b => Terrain.CanStand(b, occupied) && b.Bottom(Terrain) >= Terrain.HeightAt(b.Center));
     }
 
     // Compute all trajectories before settling a single source. A guide can use

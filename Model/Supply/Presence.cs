@@ -14,9 +14,7 @@ public sealed partial class Episode
     {
         var u = Unit(vehicle);
         var pose = Scenario.Vehicles.Single(v => v.Vehicle == vehicle).Start;
-        var other = OtherBodies(u);
-        if (!GroundMotion.CanStand(pose, Terrain, u.Design, other) ||
-            u.Mechanics.LooseBodies.Any(b => !Terrain.CanStand(b, other)))
+        if (!CanPlace(u, pose))
             return "Место прибытия занято";
 
         u.Pose = pose;

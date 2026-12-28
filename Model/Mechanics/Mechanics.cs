@@ -32,11 +32,21 @@ public sealed class Mechanics
     public Transform3 World(Pose carrier, string id) => Design.OnBoard(id) || Design.Towed(id)
         ? GroundMotion.World(carrier, terrain, Design, id) : Design.PoseOf(id);
 
-    // Every detached subtree has a root distinct from the platform.
+    private Obstacle LooseBody(Part part) => Obstacle.From(Design.PoseOf(part.Id), part.Profile);
+
+    // Mounted parts of one loose assembly can share a volume. A cable alone
+    // does not make two separate roots a single assembly.
+    internal IEnumerable<Obstacle[]> LooseGroups()
+    {
+        foreach (var root in Design.Parts)
+            if (root.Parent == null && root != Design.Root)
+                yield return Subtree(root.Id).Select(LooseBody).ToArray();
+    }
+
     public IReadOnlyList<Obstacle> LooseBodies =>
         !Design.Parts.Any(p => p.Parent == null && p.Profile.Kind != PartKind.Platform) ? [] : Design.Parts
         .Where(p => !Design.OnBoard(p.Id) && !Design.Towed(p.Id))
-        .Select(p => Obstacle.From(Design.PoseOf(p.Id), p.Profile)).ToArray();
+        .Select(LooseBody).ToArray();
 
     public IReadOnlyDictionary<string, double> Requests
     {

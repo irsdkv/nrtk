@@ -36,7 +36,7 @@ public sealed partial class Episode
         return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
-            Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
+            Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), actualResults, Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
             ModelVersion, GroupWaitSeconds);
@@ -65,7 +65,7 @@ public sealed partial class Episode
             feedback.Add(actor.Actor, new(offset));
         boundaryUs = NowUs;
         sampleUs = NowUs - NowUs % Second + Second;
-        Results = saved.Results;
+        SetResults(saved.Results);
         foreach (var (u, state) in roster.Zip(saved.Units))
         {
             int maxCursor = u.OnboardPrograms.Length > u.Build.ComputeSlots ? u.OnboardPrograms.Length - 1 : 0;
@@ -144,9 +144,9 @@ public sealed partial class Episode
         works.Restore(saved.Works);
         transport.Restore(saved.Transport);
         ValidateWork();
-        if (EndedEarly && (!Results.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
-            !Results.SequenceEqual(Scenario.Goals.Select(Evaluate))))
-            throw new InvalidDataException("Не подтверждена цель досрочно завершённого боя.");
+        if (EndedEarly && !actualResults.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
+            Finished && !actualResults.SequenceEqual(Scenario.Goals.Select(Evaluate)))
+            throw new InvalidDataException("Итоги не соответствуют состоянию завершённого боя.");
         // The receipt records the paid operation. Its device may have moved, been
         // replaced or lost power since admission, so do not test readiness again.
         var pending = new HashSet<long>();

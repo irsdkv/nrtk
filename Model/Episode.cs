@@ -126,6 +126,7 @@ public sealed partial class Episode : IDisposable
     public IReadOnlyList<Machine> Machines => units.Select(u => u.Inspect()).ToArray();
     public IReadOnlyList<Entry> Events => journal.Entries;
     public IReadOnlyList<Entry> EventsFor(string actor) => journal.For(actor);
+    private Outcome[] actualResults = [];
     public IReadOnlyList<Outcome> Results { get; private set; } = [];
     public long NowUs { get; private set; }
     public bool Finished => Results.Count != 0;
@@ -303,7 +304,7 @@ public sealed partial class Episode : IDisposable
     private bool EndOnGoal()
     {
         if (Scenario.EndWhen == null || NowUs >= Scenario.DurationUs ||
-            !Evaluate(Scenario.Goals.First(g => g.Side == Scenario.EndWhen)).Achieved) return false;
+            !Reached(sideGoals[Scenario.EndWhen])) return false;
         if (Cycle.Opened)
         {
             if (NowUs == boundaryUs)
@@ -324,29 +325,54 @@ public sealed partial class Episode : IDisposable
 
     private void Finish()
     {
-        Results = Scenario.Goals.Select(Evaluate).ToArray();
-        foreach (var result in Results) journal.Add(NowUs, "goal", result.Side, result.Reason);
+        SetResults(Scenario.Goals.Select(Evaluate).ToArray());
+        foreach (var result in actualResults) journal.Add(NowUs, "goal", result.Side, result.Reason);
         if (EndedEarly) journal.Add(NowUs, "end", Scenario.EndWhen!, "Досрочное завершение по цели стороны");
+    }
+
+    // The checkpoint and research journal retain both actual assessments.
+    // A public verdict alone reveals neither the winning vehicle nor the cause.
+    private void SetResults(Outcome[] outcomes)
+    {
+        actualResults = outcomes;
+        if (PlayerSide == null || outcomes.Length == 0)
+        {
+            Results = Array.AsReadOnly(outcomes);
+            return;
+        }
+        var own = outcomes.Single(r => r.Side == PlayerSide);
+        Results = [own with { Reason = own.Achieved ? "Условия цели выполнены" : "Причина не установлена" }];
+    }
+
+    private CandidateResult Assess(GoalBrief goal, string vehicle)
+    {
+        var u = Unit(vehicle);
+        if (!u.Present) return new(goal.Side, vehicle, false, false, "Машина вне карты");
+        if (u.Pose.Position.DistanceTo(goal.Center) > goal.RadiusM)
+            return new(goal.Side, vehicle, true, false, "Машина вне области");
+        return new(goal.Side, vehicle, true, true, u.Unavailable(goal.Function, u.Allocate()));
+    }
+
+    // Stop at the first success during simulation. Only the final report needs
+    // a complete breakdown for all eligible vehicles.
+    private bool Reached(GoalBrief goal)
+    {
+        foreach (string vehicle in goal.Vehicles)
+            if (Assess(goal, vehicle).Achieved) return true;
+        return false;
+    }
+
+    private IEnumerable<CandidateResult> Candidates(Goal goal)
+    {
+        var brief = sideGoals[goal.Side];
+        return brief.Vehicles.Select(vehicle => Assess(brief, vehicle));
     }
 
     private Outcome Evaluate(Goal goal)
     {
-        string reason = "Машина вне области";
-        bool achieved = false;
-        foreach (var u in units)
-        {
-            if (u.Side != goal.Side || goal.Vehicles?.Contains(u.Vehicle) == false ||
-                u.Pose.Position.DistanceTo(goal.Center) > goal.RadiusM) continue;
-            if (u.Unavailable(goal.Function, u.Allocate()) is not { } problem)
-            {
-                achieved = true;
-                reason = "Машина в области, функция доступна";
-                break;
-            }
-            reason = goal.Function == FunctionKind.Payload && u.HasPayload && u.Payload.Durability == 0
-                ? "Нагрузка повреждена" : problem;
-        }
-        return new(goal.Side, achieved, reason);
+        var candidates = Candidates(goal).ToArray();
+        return new(goal.Side, candidates.Any(c => c.Achieved), string.Join(" · ", candidates.Select(c =>
+            $"«{c.Vehicle}» — {c.Problem ?? "в области, функция доступна"}")));
     }
 
     private void Receive(string actor, Reading reading)

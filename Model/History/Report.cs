@@ -24,7 +24,7 @@ public sealed partial class Episode
             JsonSerializer.Serialize(stream, new
             {
                 NowUs, ModelVersion, Cycle.Mode, GroupWaitSeconds, PlayerSide,
-                Results = Results.Where(result => result.Side == PlayerSide)
+                Results
             }, ReportOptions);
             return;
         }
@@ -36,7 +36,7 @@ public sealed partial class Episode
             Scenario, Catalog = Installed(), Scenario.DurationUs, EndedEarly,
             Results, Machines, People, Inventory, Jobs, Trips, Preparations, Fields = Fields.Capture(),
             Effects = effects, Terminals = terminals.Capture(), Serials = works.Capture().Serials,
-            summary.Sides, summary.Equipment, summary.Consumed, summary.Messages, summary.Highlights,
+            summary.Candidates, summary.NodeJobs, summary.Sides, summary.Equipment, summary.Consumed, summary.Messages, summary.Highlights,
             summary.Actions, summary.Missed, EventCount = Events.Count, EventCounts = journal.Index.Counts,
             Inboxes = full ? knowledge.ToDictionary(p => p.Key, p => p.Value.View(NowUs).Inbox) : null,
             Events = full ? Events : null

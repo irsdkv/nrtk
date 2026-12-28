@@ -13,9 +13,16 @@ public sealed record SideResult(string Side, int OnMapLosses, long OnMapWorkUs, 
 public sealed record PendingMessage(string Side, string Stage, long Id, string Sender,
     string[] Recipients, long DeadlineUs, long? DueUs);
 
+public readonly record struct CandidateResult(string Side, string Vehicle, bool Present, bool InArea, string? Problem)
+{
+    public bool Achieved => Present && InArea && Problem == null;
+}
+
+public sealed record NodeJob(string Vehicle, long CommandId, string Part, bool Deploy, long RemainingUs);
+
 public sealed record ResearchResult(SideResult[] Sides, EquipmentResult[] Equipment,
     Dictionary<string, int> Consumed, PendingMessage[] Messages, PendingEffect[] Effects, Highlight[] Highlights,
-    Dictionary<string, int> Actions, Dictionary<string, int> Missed);
+    Dictionary<string, int> Actions, Dictionary<string, int> Missed, CandidateResult[] Candidates, NodeJob[] NodeJobs);
 
 public sealed partial record Catalog
 {
@@ -82,7 +89,12 @@ public sealed partial class Episode
         var equipment = roster.Zip(Scenario.Vehicles, EquipmentAtEnd).ToArray();
         var inventory = Inventory;
         var people = People;
-        var stations = terminals.Capture().StationUj;
+        var network = terminals.Capture();
+        var stations = network.StationUj;
+        List<NodeJob> nodeJobs = [];
+        foreach (var (vehicle, kit) in network.Kits)
+            if (kit.Job is { } job)
+                nodeJobs.Add(new(vehicle, job.CommandId, job.Order.Part, job.Order.Deploy, job.RemainingUs));
         var jobs = Jobs;
         var consumed = inventory.Requests.GroupBy(r => r.Order.Item)
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Order.Quantity - r.Remaining));
@@ -132,6 +144,7 @@ public sealed partial class Episode
                 jobs.Count(j => sites.Contains(j.Order.Site) && j.Stage == WorkStage.Working));
         }
         return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(), [.. effects],
-            journal.Index.Highlights(), new(journal.Index.Actions), new(journal.Index.Missed));
+            journal.Index.Highlights(), new(journal.Index.Actions), new(journal.Index.Missed),
+            Finished ? [.. Scenario.Goals.SelectMany(Candidates)] : [], [.. nodeJobs]);
     }
 }

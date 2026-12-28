@@ -126,10 +126,10 @@ public partial class Battle
         }
         if (report.Changes.Length > 0)
         {
-            body.AddText("\nИзменения в полученных замерах · без повторов\n");
+            body.AddText("\nПоследние изменения по цели в порядке получения\n");
             foreach (var row in report.Changes) Sample(row);
         }
-        body.AddText("\nПоследние сведения по каждой машине\n");
+        body.AddText("\nПоследние замеры по машинам · на финише состояние могло измениться\n");
         foreach (var row in report.Evidence) Sample(row);
         if (report.Objective?.Function == FunctionKind.Payload &&
             report.Evidence.Any(e => e.Problem == "Устройство выведено из строя"))

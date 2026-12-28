@@ -50,7 +50,8 @@ public sealed partial record Reading
 }
 
 internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, string Kind,
-    Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude, string? Part = null)
+    Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude, string? Part = null,
+    bool DetectionOnly = false)
 {
     public static bool Succeeds(double probability, Random random) =>
         probability >= 1 || probability > 0 && random.NextDouble() < probability;
@@ -68,7 +69,7 @@ internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, 
         string? type = Succeeds(profile.Classify * Raw, random) ? Kind : null;
         Contact? area = null;
         int? sector = null;
-        if (Succeeds(profile.Locate, random))
+        if (!DetectionOnly && Succeeds(profile.Locate, random))
         {
             if (BearingOnly)
             {

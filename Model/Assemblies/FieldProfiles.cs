@@ -59,7 +59,7 @@ public static partial class FieldCatalog
     private static SensorProfile Sensor(SensorChannel channel, RadioFix fix) => channel switch
     {
         SensorChannel.Radio => new(channel, Automatic: new(Classify: .7, Locate: fix == RadioFix.None ? 0 : .8),
-            BearingOnly: fix != RadioFix.Area),
+            BearingOnly: fix != RadioFix.Area, RadioFix: fix),
         SensorChannel.Sound or SensorChannel.Vibration => new(channel, Automatic: new(Classify: .5), BearingOnly: true),
         _ => new(channel, Automatic: new(Classify: .8))
     };

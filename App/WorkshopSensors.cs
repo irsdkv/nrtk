@@ -27,8 +27,16 @@ public partial class Workshop
         var band = Number("Номер диапазона > 0", sensor?.Band ?? 1);
         var resistance = Number("Защита сканера   0…1", sensor?.Resistance ?? 0);
         var scanner = fields.GetChild<Godot.Control>(-1);
-        scanner.Visible = sensor?.Channel == SensorChannel.Radio;
-        type.ItemSelected += i => scanner.Visible = i == (int)SensorChannel.Radio + 1;
+        void ShowReceiver(long index)
+        {
+            scanner.Visible = index == (int)SensorChannel.Radio + 1;
+            var limit = scanner.Visible ? sensor?.RadioFix : null;
+            bearing.Disabled = limit is RadioFix.None or RadioFix.Bearing;
+            if (bearing.Disabled) bearing.SetPressedNoSignal(true);
+            bearing.Text = limit == RadioFix.None ? "Приёмник без определения положения" : "Только направление • 8 секторов";
+        }
+        ShowReceiver(type.Selected);
+        type.ItemSelected += ShowReceiver;
         Hint("Радиоприёмник обнаруживает передачи и активные датчики своего диапазона. Защита снижает действие подавителя.");
         Hint("Автоматическая обработка сигнала. Пустые поля означают 1, 0 и 1 соответственно.");
         var detect = Optional("Обнаружение   0…1", sensor?.Automatic?.Detect);
@@ -46,7 +54,8 @@ public partial class Workshop
             Processing? processing = d == null && c == null && l == null ? null : new(d ?? 1, c ?? 0, l ?? 1);
             var channel = channels[type.Selected - 1];
             var next = new SensorProfile(channel, range(), quality(), error(), band(), processing, bearing.ButtonPressed,
-                channel == SensorChannel.Radio ? resistance() : 0);
+                channel == SensorChannel.Radio ? resistance() : 0, sensor?.Part,
+                channel == SensorChannel.Radio ? sensor?.RadioFix : null);
             return draft with { Sensors = item == sensors.Length ? [.. sensors, next]
                 : sensors.Select((s, i) => i == item ? next : s).ToArray() };
         };

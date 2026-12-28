@@ -25,7 +25,7 @@ public sealed record Processing(double Detect = 1, double Classify = 0, double L
 
 public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null, double? Quality = null,
     double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false, double Resistance = 0,
-    string? Part = null)
+    string? Part = null, RadioFix? RadioFix = null)
 {
     internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
 }
@@ -72,6 +72,8 @@ public sealed partial record Build
             if (sensor.Resistance is not (>= 0 and <= 1) ||
                 sensor.Channel != SensorChannel.Radio && sensor.Resistance != 0)
                 throw new ArgumentException("Устойчивость сканера от 0 до 1 задаётся только для радиоприёма.");
+            if (sensor.RadioFix is { } fix && (sensor.Channel != SensorChannel.Radio || !Enum.IsDefined(fix)))
+                throw new ArgumentException("Выберите допустимый способ определения положения для радиоприёмника.");
             sensor.Automatic?.Validate();
         }
 

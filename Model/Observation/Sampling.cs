@@ -256,7 +256,9 @@ public sealed partial class Episode
         }
         if (sensor.Channel is SensorChannel.Visual or SensorChannel.Lidar or SensorChannel.Rangefinder)
             raw *= (1 - sky.Fog) * (1 - sky.CloudLoss(origin.Z, source.Z));
+        // Freeze the receiver's limits in the measurement, independent of either processing profile.
         return raw > 0 ? new(sensor.Channel, NowUs, raw, kind, source, origin,
-            sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly, altitude, observer.Build.SensorPart(sensor)) : null;
+            sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly || sensor.RadioFix == RadioFix.Bearing,
+            altitude, observer.Build.SensorPart(sensor), DetectionOnly: sensor.RadioFix == RadioFix.None) : null;
     }
 }

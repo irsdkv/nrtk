@@ -111,7 +111,57 @@ static class FieldCatalogChecks
                 "A six-hour receiver has one hour of reserve after five hours of independent sampling.");
             Check.That((sensor.Sensors[0].Automatic!.Locate > 0) == (fix != RadioFix.None) &&
                 sensor.Sensors[0].BearingOnly == (fix != RadioFix.Area), "Automatic detection does not invent a fix.");
+            var receiver = sensor.Sensors[0] with { RangeM = 1e6, Quality = 1, BearingOnly = false, Automatic = new() };
+            var reports = Intercept(examples, sensor with { Sensors = [receiver] }, frame);
+            Check.That(reports.Count == 2 && reports.Count(o => o.ByOperator) == 1 && reports.All(o => fix switch
+            {
+                RadioFix.None => o.Area == null && o.Sector == null,
+                RadioFix.Bearing => o.Area == null && o.Sector == 0,
+                RadioFix.Area => o.Area is { ErrorM: > 0 } && o.Sector == null,
+                _ => false
+            }), $"Both processing branches must respect the {fix} receiver after delivery.");
         }
+
+        var legacy = frame with
+        {
+            Sensors = [new(SensorChannel.Radio, 1e6, 1, Automatic: new(Locate: 0), BearingOnly: true)]
+        };
+        var interpreted = Intercept(examples, legacy, frame);
+        Check.That(interpreted.Single(o => !o.ByOperator) is { Sector: null, Area: null } &&
+            interpreted.Single(o => o.ByOperator) is { Sector: 0, Area: null },
+            "A disabled automatic locator alone cannot restrict independent operator interpretation.");
+        foreach (var invalid in new SensorProfile[] { new(SensorChannel.Visual, RadioFix: RadioFix.None),
+            new(SensorChannel.Radio, RadioFix: (RadioFix)99) })
+        {
+            try
+            {
+                (frame with { Sensors = [invalid] }).ValidateSensors();
+                throw new InvalidOperationException("Only defined radio receiver limits are valid.");
+            }
+            catch (ArgumentException) { }
+        }
+    }
+
+    private static IReadOnlyList<Observation> Intercept(Scenario example, Build receiver, Build source)
+    {
+        var radar = source with { Id = "Измеритель", Sensors = [new(SensorChannel.Radar)] };
+        var actor = example.Actors[0];
+        var setup = example with
+        {
+            DurationUs = 2_000_000,
+            Vehicles = [example.Vehicles[0] with { BuildId = receiver.Id, Start = new(new(20, 80), 0) },
+                example.Vehicles[1] with { BuildId = radar.Id, Start = new(new(40, 80), 0) }],
+            Actors = [actor with { CanDrive = false, CanUsePayload = false, Local = false,
+                Interpretation = new(), Feeds = [new(actor.Vehicle, Live: true)] },
+                example.Actors[1] with { CanDrive = false, CanUsePayload = false, Local = true }]
+        };
+        using var battle = Episode.Load(Scenario.Write(new Catalog(2, [receiver, radar])), Scenario.Write(setup));
+        Check.That(battle.View(actor.Actor).Observations.Count == 0, "The measurement has not arrived yet.");
+        using var resumed = Episode.Resume(battle.Snapshot());
+        battle.Advance(1);
+        resumed.Advance(1);
+        Check.That(battle.Snapshot() == resumed.Snapshot(), "Queued receiver limits survive a save.");
+        return resumed.View(actor.Actor).Observations;
     }
 
     private static void Release(Scenario example, Build carrier, Build child)

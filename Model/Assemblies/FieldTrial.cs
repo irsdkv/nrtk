@@ -130,7 +130,7 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
         }
         else if (camera)
         {
-            purpose = "Наблюдайте за подходом к зоне." + (reading > 0 ? $" Снимки получает оператор «{ally.Actor}»." : "");
+            purpose = "Наблюдайте за подходом к зоне." + (reading > 0 ? $" Получатель наблюдений — оператор «{ally.Actor}»." : "");
             action = "Проверяйте время отметки. Иногда известно только направление, без точных координат.";
             lead = $"Машина «{Vehicle}» наблюдает за подходом к зоне.";
         }

@@ -24,6 +24,7 @@ public sealed partial class Episode : IDisposable
     private readonly Dictionary<string, ActorProfile> actors;
     private readonly Dictionary<string, Knowledge> knowledge;
     private readonly MapBrief mapBrief;
+    private readonly Dictionary<string, GoalBrief> sideGoals;
     private readonly Dictionary<string, GoalBrief?> objectives;
 
     private ActorProfile Actor(string actor) => actors[actor];
@@ -62,8 +63,8 @@ public sealed partial class Episode : IDisposable
         actors = scenario.Actors.ToDictionary(a => a.Actor);
         knowledge = scenario.Actors.ToDictionary(a => a.Actor, a => new Knowledge(a));
         mapBrief = new(Terrain.MapId, scenario.Environment.StartSecond, scenario.DurationUs);
-        var goals = scenario.Goals.ToDictionary(g => g.Side, g => GoalBrief.Declare(scenario, g));
-        objectives = scenario.Actors.ToDictionary(a => a.Actor, a => goals[a.Side].For(a));
+        sideGoals = scenario.Goals.ToDictionary(g => g.Side, g => GoalBrief.Declare(scenario, g));
+        objectives = scenario.Actors.ToDictionary(a => a.Actor, a => sideGoals[a.Side].For(a));
         PlaceUnits();
 
         if (cutReturnUs < 0)

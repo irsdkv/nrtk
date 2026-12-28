@@ -17,6 +17,11 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
         Destinations = [.. items.Values.SelectMany(Destinations)]
     };
 
+    // A read-only ledger exposes recorded requests, not targets for new orders.
+    public StockView Ledger(string warehouse) => new(
+        [.. items.Values.Where(i => i.Warehouse == warehouse).Select(Balance)],
+        [.. requests.Values.Where(r => r.Order.Warehouse == warehouse)]);
+
     // Only requests move quantities. A reservation still stands on the shelf,
     // and the unspent remainder counts there again only after physical return.
     private StockBalance Balance(StockItem item)

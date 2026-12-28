@@ -152,6 +152,31 @@ public partial class Workshop
             : "В бою вы даёте указания участникам своей стороны. Каждый действует по своим сведениям и полномочиям.",
             256, 633, 528, 50);
         help.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (scenario.PlayerSide is { } player) SupplyHint(help, player);
+    }
+
+    private void SupplyHint(Label help, string player)
+    {
+        var warehouse = scenario.Boards.FirstOrDefault(b => b.Side == player)?.Address;
+        if (warehouse == null) return;
+        bool CanIssue(string actor, StockItem item) => item.Warehouse == warehouse &&
+            scenario.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor,
+                PermissionKind.IssueStock, warehouse, Scope: item.Scope));
+        var supplier = scenario.Actors.FirstOrDefault(a => a.Side == player && a.Role == ActorRole.Supply &&
+            !InStaffReserve(a.Actor) && scenario.Stock.Any(i => CanIssue(a.Actor, i)));
+        if (supplier == null) return;
+
+        var route = $"В бою выберите «Чьи сведения» → «{supplier.Actor}» → «Резерв».";
+        var work = scenario.WorkOrders.FirstOrDefault(w => w.Kind == WorkKind.Replace &&
+            scenario.Vehicles.Any(v => v.Side == player && v.Vehicle == w.Vehicle) &&
+            scenario.Stock.Any(i => i.Id == w.Item && CanIssue(supplier.Actor, i)));
+        const string general = "В «Резерве» оформляют заявки на снабжение. Цель боя выше.";
+        var detail = work == null ? general : $"План замены · «{work.Item}» → «{work.Vehicle}». Цель боя выше.";
+        help.TooltipText = $"{route}\n{detail}\n{help.Text}";
+        if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
+            route = "В бою «Чьи сведения» → снабженец → «Резерв».";
+        if (A.Body.GetStringSize(detail, fontSize: 15).X > help.Size.X) detail = general;
+        help.Text = $"{route}\n{detail}";
     }
 
     private void DescribeClassic(RichTextLabel goals)

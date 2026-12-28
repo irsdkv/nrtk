@@ -165,8 +165,13 @@ public partial class Workshop
         }
         else if (scenario.Personnel().Length > 0)
         {
-            help.Text = "Занятость и утомление людей — в «Резерве» (R).\nПрокрутите правую колонку до раздела «Люди».";
-            help.TooltipText += "\n" + help.Text;
+            var overview = scenario.WorkOrders.Length > 0 ? "Люди и работы обеих сторон" : "Занятость и утомление людей";
+            var switchRole = scenario.Actors.Any(a => a.Program.AcceptsText)
+                ? "Для указаний выберите участника в меню «Представление»."
+                : "В меню «Представление» выберите, чьи сведения смотреть.";
+            help.Text = $"{overview} — в «Резерве» (R).\n{switchRole}";
+            help.TooltipText += "\n" + help.Text +
+                "\nУказания доступны, если программа принимает текст. Для общего обзора снова выберите «Исследователь».";
         }
     }
 
@@ -258,7 +263,16 @@ public partial class Workshop
         var detail = scheduled > 0 ? $"Заявок в расписании — {scheduled}. Сверьте номер и свободный остаток."
             : work == null ? general : $"Замена по заявке · «{work.Item}» → «{work.Vehicle}». Цель боя выше.";
         help.TooltipText = $"{route}\n{detail}\n{help.Text}";
-        if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
+        if (scheduled > 0 && scenario.WorkOrders.Length > 0 && scenario.Personnel().Length > 0)
+        {
+            var count = $"Заявок в плане — {scheduled}.";
+            route = $"«Чьи сведения» → «{supplier.Actor}» → «Резерв». {count}";
+            if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
+                route = $"«Чьи сведения» → снабженец → «Резерв». {count}";
+            detail = "Люди и работы обеих сторон — начните в роли «Исследователь».";
+            help.TooltipText += "\n" + detail;
+        }
+        else if (A.Body.GetStringSize(route, fontSize: 15).X > help.Size.X)
             route = "В бою «Чьи сведения» → снабженец → «Резерв».";
         if (A.Body.GetStringSize(detail, fontSize: 15).X > help.Size.X) detail = general;
         help.Text = $"{route}\n{detail}";

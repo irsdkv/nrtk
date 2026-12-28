@@ -4,10 +4,13 @@ namespace Nrtk;
 
 internal enum AtlasPage { Home, Setup, Catalog, Constructor, Session, Modes }
 
+internal enum AtlasAction { Primary, Secondary, Link, Choice, Selected, Danger }
+
 internal static class AtlasUi
 {
     public static readonly Color Ink = new("122f2c"), Deep = new("1b443e"), Teal = new("006b61"),
         Paper = new("f5f1e5"), Pale = new("e8e2cf"), Gold = new("eab651"), Rust = new("a6402b"),
+        Sage = new("dfece1"), Warm = new("f3e5c0"), Edge = new("6f8174"),
         Rule = new("bec5b3"), Muted = new("50655b"), White = new("fffdf4");
 
     public static Font Body { get; } = new SystemFont { FontNames = ["Helvetica Neue", "Arial", "DejaVu Sans"] };
@@ -54,38 +57,146 @@ internal static class AtlasUi
         return label;
     }
 
-    public static void Paint(Button button, Color fill, Color ink, int radius = 5)
+    public static Label Heading(string text, int size = 34)
     {
-        StyleBoxFlat Box(Color color)
+        var label = Text(text, size, Ink);
+        label.AddThemeFontOverride("font", Display);
+        return label;
+    }
+
+    private static StyleBoxFlat Frame(Color fill, int inset, Color? edge = null, int radius = 4)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, ContentMarginLeft = inset, ContentMarginRight = inset };
+        box.SetCornerRadiusAll(radius);
+        if (edge is { } color)
         {
-            var box = new StyleBoxFlat { BgColor = color };
-            box.SetCornerRadiusAll(radius);
+            box.BorderColor = color;
+            box.SetBorderWidthAll(1);
+            box.ContentMarginTop = box.ContentMarginBottom = 0;
+        }
+        return box;
+    }
+
+    private static StyleBoxFlat Focus(Color stroke, int radius = 4)
+    {
+        var focus = Frame(Colors.Transparent, 0, radius: radius);
+        focus.BorderColor = stroke;
+        focus.SetBorderWidthAll(3);
+        return focus;
+    }
+
+    public static void Paint(Button button, Color fill, Color ink, int radius = 5, int inset = 0)
+    {
+        StyleBoxFlat Box(Color color) => Frame(color, inset, radius: radius);
+        SetStates(button, Box(fill), Box(fill.Lerp(ink, .10f)), Box(fill.Lerp(ink, .17f)),
+            Box(Pale), Focus(new("d58928"), radius), ink);
+    }
+
+    public static void Paint(Button button, AtlasAction role, int inset = 0)
+    {
+        var ink = role switch
+        {
+            AtlasAction.Primary => White,
+            AtlasAction.Link => Teal,
+            AtlasAction.Selected => Deep,
+            AtlasAction.Danger => Rust,
+            _ => Ink
+        };
+        StyleBoxFlat State(Color fill, Color? border)
+        {
+            var box = Frame(fill, inset, border);
+            if (role == AtlasAction.Selected)
+            {
+                box.BorderColor = Teal;
+                box.BorderWidthLeft = 4;
+            }
             return box;
         }
+        bool primary = role == AtlasAction.Primary;
+        var normal = role switch
+        {
+            AtlasAction.Primary => Teal,
+            AtlasAction.Selected => Sage,
+            AtlasAction.Link => Colors.Transparent,
+            _ => White
+        };
+        var hover = primary ? new Color("00544d") : role == AtlasAction.Danger ? Warm : new Color("d0e4d5");
+        Color? outline = role is AtlasAction.Secondary or AtlasAction.Danger ? Edge : null;
+        SetStates(button, State(normal, outline), State(hover, primary ? null : Teal),
+            State(primary ? Deep : new Color("c9e4d3"), primary ? null : Teal),
+            Frame(Pale, inset, Rule), Focus(primary ? new Color("ffdb7d") : new Color("ad5200")), ink);
+    }
 
-        button.AddThemeStyleboxOverride("normal", Box(fill));
-        button.AddThemeStyleboxOverride("hover", Box(fill.Lerp(ink, .10f)));
-        var pressed = Box(fill.Lerp(ink, .17f));
+    private static void SetStates(Button button, StyleBoxFlat normal, StyleBoxFlat hover, StyleBoxFlat pressed,
+        StyleBoxFlat disabled, StyleBoxFlat focus, Color ink)
+    {
+        button.AddThemeStyleboxOverride("normal", normal);
+        button.AddThemeStyleboxOverride("hover", hover);
         button.AddThemeStyleboxOverride("pressed", pressed);
         button.AddThemeStyleboxOverride("hover_pressed", pressed);
-        button.AddThemeStyleboxOverride("disabled", Box(Pale));
-        var focus = Box(Colors.Transparent);
-        focus.BorderColor = new("d58928");
-        focus.SetBorderWidthAll(3);
+        button.AddThemeStyleboxOverride("disabled", disabled);
         button.AddThemeStyleboxOverride("focus", focus);
         foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
             button.AddThemeColorOverride(state, ink);
         button.AddThemeColorOverride("font_disabled_color", Muted);
     }
 
-    public static Button ActionButton(string text, Action action, Color? fill = null, Color? ink = null)
+    private static Button CreateButton(string text, Action action, int size)
     {
         var button = new Button { Text = text };
         button.AddThemeFontOverride("font", Bold);
-        button.AddThemeFontSizeOverride("font_size", 15);
-        Paint(button, fill ?? Teal, ink ?? White);
+        button.AddThemeFontSizeOverride("font_size", size);
         button.Pressed += action;
         return button;
+    }
+
+    public static Button ActionButton(string text, Action action, Color? fill = null, Color? ink = null)
+    {
+        var button = CreateButton(text, action, 15);
+        Paint(button, fill ?? Teal, ink ?? White);
+        return button;
+    }
+
+    public static Button ActionButton(string text, Action action, AtlasAction role)
+    {
+        var button = CreateButton(text, action, role == AtlasAction.Primary ? 16 : 15);
+        Paint(button, role);
+        return button;
+    }
+
+    public static void StyleField(LineEdit field, int size = 15, int left = 8)
+    {
+        var normal = Frame(White, 8, Edge);
+        normal.ContentMarginLeft = left;
+        field.AddThemeStyleboxOverride("normal", normal);
+        field.AddThemeStyleboxOverride("focus", Focus(new("ad5200")));
+        field.AddThemeStyleboxOverride("read_only", Frame(Pale, 8, Rule));
+        field.AddThemeFontOverride("font", Body);
+        field.AddThemeFontSizeOverride("font_size", size);
+        field.AddThemeColorOverride("font_color", Ink);
+        field.AddThemeColorOverride("font_uneditable_color", Muted);
+        field.AddThemeColorOverride("font_placeholder_color", Muted);
+        field.AddThemeColorOverride("caret_color", Teal);
+        field.AddThemeColorOverride("selection_color", Teal);
+        field.AddThemeColorOverride("font_selected_color", White);
+        field.AddThemeColorOverride("clear_button_color", Muted);
+        field.AddThemeColorOverride("clear_button_color_pressed", Teal);
+    }
+
+    public static void StyleChoice(OptionButton choice, int inset = 8)
+    {
+        Paint(choice, AtlasAction.Secondary, inset);
+        choice.AddThemeFontOverride("font", Body);
+        choice.AddThemeFontSizeOverride("font_size", 15);
+        choice.AddThemeConstantOverride("modulate_arrow", 1);
+        var popup = choice.GetPopup();
+        popup.AddThemeStyleboxOverride("panel", Frame(White, 8, Edge));
+        popup.AddThemeStyleboxOverride("hover", Frame(Sage, 8, Teal));
+        popup.AddThemeColorOverride("font_color", Ink);
+        popup.AddThemeColorOverride("font_hover_color", Ink);
+        popup.AddThemeColorOverride("font_disabled_color", Muted);
+        popup.AddThemeFontOverride("font", Body);
+        popup.AddThemeFontSizeOverride("font_size", 15);
     }
 
     public static Button Brand(Action home)

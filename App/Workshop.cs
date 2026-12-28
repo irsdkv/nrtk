@@ -400,16 +400,10 @@ public partial class Workshop : Control
         var b = new Button { Text = text, CustomMinimumSize = new(0, 34) };
         b.AddThemeFontOverride("font", bold);
         b.AddThemeFontSizeOverride("font_size", 14);
-        var bg = fill ?? Pale;
-        var fg = bg == Ink || bg == Teal || bg == new Color("34494a") ? Colors.White : Ink;
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
-        {
-            b.AddThemeStyleboxOverride(state, Box(state == "normal" ? bg : bg.Lerp(fg, .12f)));
-            b.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color", fg);
-        }
-        b.AddThemeColorOverride("font_focus_color", fg);
-        b.AddThemeStyleboxOverride("disabled", Box(new("e5e8e4")));
-        b.AddThemeColorOverride("font_disabled_color", Muted);
+        if (fill == null || fill == Pale)
+            AtlasUi.Paint(b, AtlasAction.Secondary, 8);
+        else
+            AtlasUi.Paint(b, fill.Value, fill == Ink || fill == Teal || fill == new Color("34494a") ? Colors.White : Ink, inset: 8);
         b.Pressed += () =>
         {
             try { action(); }
@@ -421,15 +415,7 @@ public partial class Workshop : Control
     private static LineEdit Field(string value)
     {
         var field = new LineEdit { Text = value, CustomMinimumSize = new(0, 32), SelectAllOnFocus = true };
-        field.AddThemeStyleboxOverride("normal", Box(Colors.White));
-        field.AddThemeColorOverride("font_color", Ink);
-        field.AddThemeColorOverride("font_placeholder_color", Muted);
-        field.AddThemeColorOverride("font_selected_color", Ink);
-        field.AddThemeColorOverride("caret_color", Teal);
-        field.AddThemeColorOverride("selection_color", Mint);
-        field.AddThemeColorOverride("clear_button_color", Muted);
-        field.AddThemeColorOverride("clear_button_color_pressed", Teal);
-        field.AddThemeFontSizeOverride("font_size", 15);
+        AtlasUi.StyleField(field);
         return field;
     }
 
@@ -440,21 +426,7 @@ public partial class Workshop : Control
             CustomMinimumSize = new(0, 34), FitToLongestItem = false, ClipText = true
         };
         foreach (var name in names) choice.AddItem(name);
-        foreach (string state in new[] { "normal", "hover", "pressed", "hover_pressed" })
-        {
-            choice.AddThemeStyleboxOverride(state, Box(state == "normal" ? Pale : Mint));
-            choice.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color", Ink);
-        }
-        choice.AddThemeColorOverride("font_focus_color", Ink);
-        choice.AddThemeStyleboxOverride("disabled", Box(new("e5e8e4")));
-        choice.AddThemeColorOverride("font_disabled_color", Muted);
-        choice.AddThemeFontSizeOverride("font_size", 15);
-        var popup = choice.GetPopup();
-        popup.AddThemeStyleboxOverride("panel", Box(Ink));
-        popup.AddThemeStyleboxOverride("hover", Box(Teal));
-        popup.AddThemeColorOverride("font_color", Colors.White);
-        popup.AddThemeFontSizeOverride("font_size", 15);
-        choice.AddThemeConstantOverride("modulate_arrow", 1);
+        AtlasUi.StyleChoice(choice);
         return choice;
     }
 }

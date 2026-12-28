@@ -48,7 +48,7 @@ internal partial class EquipmentCatalog : Control
 
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
         Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
-        Place(this, Text("Каталог техники", 33, Ink), 24, 73, 408, 46).AddThemeFontOverride("font", Display);
+        Place(this, Heading("Каталог техники", 33), 24, 73, 408, 46);
         goal = null;
         if (target == null)
             Line(this, $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога.",
@@ -68,19 +68,7 @@ internal partial class EquipmentCatalog : Control
             Name = "CatalogSearch", PlaceholderText = "Название, страна, роль или шасси",
             ClearButtonEnabled = true, MaxLength = 100
         }, 790, target == null ? 86 : 74, 346, target == null ? 46 : 42);
-        var style = new StyleBoxFlat { BgColor = White, BorderColor = Rule, ContentMarginLeft = 12, ContentMarginRight = 8 };
-        style.SetCornerRadiusAll(5);
-        style.SetBorderWidthAll(1);
-        search.AddThemeStyleboxOverride("normal", style);
-        search.AddThemeFontOverride("font", Body);
-        search.AddThemeFontSizeOverride("font_size", 16);
-        search.AddThemeColorOverride("font_color", Ink);
-        search.AddThemeColorOverride("font_placeholder_color", Muted);
-        search.AddThemeColorOverride("caret_color", Teal);
-        search.AddThemeColorOverride("clear_button_color", Muted);
-        search.AddThemeColorOverride("clear_button_color_pressed", Teal);
-        search.AddThemeColorOverride("selection_color", Teal);
-        search.AddThemeColorOverride("font_selected_color", White);
+        StyleField(search, 16, 12);
         search.TextChanged += _ => Filter();
 
         Place(this, new ColorRect { Color = Rule }, 239, 156, 1, 584);
@@ -89,7 +77,7 @@ internal partial class EquipmentCatalog : Control
         country = FilterList("Country", "Все страны", FieldCatalog.All.SelectMany(p => p.Countries)
             .Distinct().OrderBy(s => s, StringComparer.Create(new("ru-RU"), false)), 537);
         frame = FilterList("Frame", "Все типы шасси", Enum.GetValues<FrameKind>().Select(EquipmentIndex.FrameName), 583);
-        Place(this, ActionButton("Сбросить фильтры", Reset, Paper, Teal), 20, 626, 207, 36).Name = "ResetFilters";
+        Place(this, ActionButton("Сбросить фильтры", Reset, AtlasAction.Link), 20, 626, 207, 36).Name = "ResetFilters";
         Place(this, new ColorRect { Color = Rule }, 20, 673, 207, 1);
         var previous = Place(this, ActionButton(target == null ? "←  Назад" : "←  К подготовке", back, Paper, Teal),
             20, 686, 207, 42);
@@ -129,10 +117,7 @@ internal partial class EquipmentCatalog : Control
     private OptionButton FilterList(string id, string title, IEnumerable<string> options, int y)
     {
         var choice = new OptionButton { Name = id, FitToLongestItem = false, ClipText = true };
-        Paint(choice, White, Ink);
-        choice.AddThemeFontOverride("font", Body);
-        choice.AddThemeFontSizeOverride("font_size", 15);
-        choice.AddThemeConstantOverride("modulate_arrow", 1);
+        StyleChoice(choice, 0);
         choice.AddItem(title);
         foreach (var option in options) choice.AddItem(option);
         choice.ItemSelected += _ => Filter();

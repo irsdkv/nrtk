@@ -1,0 +1,211 @@
+using Godot;
+using static Nrtk.AtlasUi;
+using static Nrtk.EquipmentSource;
+
+namespace Nrtk;
+
+internal sealed record CatalogTarget(string Caption, Func<Build, string?> Rejection,
+    Action<Build> Assign, FieldDomain? Preferred = null);
+
+internal partial class EquipmentCatalog : Control
+{
+    private const int PageSize = 6;
+    private EquipmentIndex index = null!;
+    private Action<Build, bool> edit = null!;
+    private Action<Build>? prepare;
+    private CatalogTarget? target;
+    private LineEdit search = null!;
+    private OptionButton country = null!, frame = null!;
+    private Control menu = null!, grid = null!, details = null!;
+    private EquipmentSource source;
+    private FieldDomain? domain;
+    private bool preferred;
+    private EquipmentFamily[][] pages = [];
+    private int page;
+
+    public void Present(Catalog supplied, Catalog versions, Catalog drafts, Action<AtlasPage> go,
+        bool hasSession, Action<Build, bool> edit, Action back, CatalogTarget? target = null,
+        Build? focus = null, Action<Build>? prepare = null)
+    {
+        Clear(this);
+        Name = "EquipmentCatalog";
+        Size = new(1160, 760);
+        this.target = target;
+        this.edit = edit;
+        this.prepare = prepare;
+        index = new(supplied, versions, drafts);
+        // A draft and a published version can share both identifiers. Only the
+        // library's actual object identifies the entry requested by the opener.
+        var focused = focus == null ? null : Enum.GetValues<EquipmentSource>().SelectMany(s => index.Find(s))
+            .FirstOrDefault(f => f.Variants.Any(b => ReferenceEquals(b, focus)));
+        source = focused?.Source ?? (target == null ? Field : Example);
+        domain = source == Field ? focused?.Domain ?? FieldDomain.Ground : null;
+        preferred = target?.Preferred is { } kind && (focused == null || Kind(focus!) == kind);
+
+        Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
+        Place(this, Header(AtlasPage.Catalog, go, hasSession), 0, 0, 1160, 64);
+        Place(this, Text("Каталог техники", 33, Ink), 24, 73, 460, 46).AddThemeFontOverride("font", Display);
+        string intro = target == null
+            ? $"Образцов — {index.Find(Field).Count()}  ·  Игровых вариантов — {FieldCatalog.All.Count}. Выберите образец для сравнения."
+            : $"Выбор для участника «{target.Caption}». Для назначения нужна сохранённая версия.";
+        Line(this, intro, 24, 117, 750, 28, 15, Muted);
+        search = Place(this, new LineEdit
+        {
+            Name = "CatalogSearch", PlaceholderText = "Название, страна, роль или шасси",
+            ClearButtonEnabled = true, MaxLength = 100
+        }, 790, 86, 346, 46);
+        var style = new StyleBoxFlat { BgColor = White, BorderColor = Rule, ContentMarginLeft = 12, ContentMarginRight = 8 };
+        style.SetCornerRadiusAll(5);
+        style.SetBorderWidthAll(1);
+        search.AddThemeStyleboxOverride("normal", style);
+        search.AddThemeFontOverride("font", Body);
+        search.AddThemeFontSizeOverride("font_size", 16);
+        search.AddThemeColorOverride("font_color", Ink);
+        search.AddThemeColorOverride("font_placeholder_color", Muted);
+        search.AddThemeColorOverride("caret_color", Teal);
+        search.AddThemeColorOverride("clear_button_color", Muted);
+        search.AddThemeColorOverride("clear_button_color_pressed", Teal);
+        search.AddThemeColorOverride("selection_color", Teal);
+        search.AddThemeColorOverride("font_selected_color", White);
+        search.TextChanged += _ => Filter();
+
+        Place(this, new ColorRect { Color = Rule }, 239, 156, 1, 584);
+        menu = Place(this, new Control(), 0, 0, 780, 515);
+        menu.MouseFilter = MouseFilterEnum.Ignore;
+        country = FilterList("Country", "Все страны", FieldCatalog.All.SelectMany(p => p.Countries)
+            .Distinct().OrderBy(s => s, StringComparer.Create(new("ru-RU"), false)), 537);
+        frame = FilterList("Frame", "Все типы шасси", Enum.GetValues<FrameKind>().Select(EquipmentIndex.FrameName), 583);
+        Place(this, ActionButton("Сбросить фильтры", Reset, Paper, Teal), 20, 626, 207, 36).Name = "ResetFilters";
+        Place(this, new ColorRect { Color = Rule }, 20, 673, 207, 1);
+        var previous = Place(this, ActionButton(target == null ? "←  Назад" : "←  К подготовке", back, Paper, Teal),
+            20, 686, 207, 42);
+        previous.Name = "CatalogBack";
+        previous.Alignment = HorizontalAlignment.Left;
+        grid = Place(this, new Control(), 256, 156, 532, 584);
+        details = Place(this, new ColorRect { Color = Pale }, 804, 156, 336, 584);
+        Filter(focus);
+    }
+
+    private static void Clear(Control parent)
+    {
+        foreach (var child in parent.GetChildren())
+        {
+            parent.RemoveChild(child);
+            child.QueueFree();
+        }
+    }
+
+    private static Label Line(Control parent, string text, int x, int y, int width, int height,
+        int size, Color color, bool strong = false)
+    {
+        var label = Text(text, size, color, strong);
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        label.ClipText = true;
+        return Place(parent, label, x, y, width, height);
+    }
+
+    private OptionButton FilterList(string id, string title, IEnumerable<string> options, int y)
+    {
+        var choice = new OptionButton { Name = id, FitToLongestItem = false, ClipText = true };
+        Paint(choice, White, Ink);
+        choice.AddThemeFontOverride("font", Body);
+        choice.AddThemeFontSizeOverride("font_size", 15);
+        choice.AddThemeConstantOverride("modulate_arrow", 1);
+        choice.AddItem(title);
+        foreach (var option in options) choice.AddItem(option);
+        choice.ItemSelected += _ => Filter();
+        return Place(this, choice, 20, y, 207, 38);
+    }
+
+    private void Reset()
+    {
+        search.Text = "";
+        country.Select(0);
+        frame.Select(0);
+        preferred = false;
+        Filter();
+    }
+
+    private static FieldDomain Kind(Build b) => b.Flight != null ? FieldDomain.Air :
+        b.Design.Owner(FunctionKind.Drive) != null ? FieldDomain.Ground : FieldDomain.Device;
+
+    private static string Category(FieldDomain? kind) => kind switch
+    {
+        FieldDomain.Ground => "Наземная техника", FieldDomain.Air => "Воздушная техника",
+        FieldDomain.Device => "Наблюдение и связь", _ => "Все образцы"
+    };
+
+    private static string Library(EquipmentSource source) => source switch
+    {
+        Example => "Игровые сборки", Published => "Мои версии", Draft => "Черновики", _ => "Игровой аналог"
+    };
+
+    private void Filter(Build? focus = null)
+    {
+        bool Matches(EquipmentSource shelf, Build build) => (!preferred || Kind(build) == target!.Preferred) &&
+            (shelf != Field || frame.Selected <= 0 || build.Appearance?.Frame == (FrameKind)(frame.Selected - 1));
+        IEnumerable<EquipmentFamily> Results(EquipmentSource shelf)
+        {
+            foreach (var family in index.Find(shelf, query: search.Text, country:
+                shelf == Field && country.Selected > 0 ? country.Text : null))
+            {
+                var variants = family.Variants.Where(b => Matches(shelf, b)).ToArray();
+                if (variants.Length > 0) yield return family with { Variants = variants };
+            }
+        }
+
+        country.Visible = frame.Visible = source == Field;
+        var entries = Enum.GetValues<EquipmentSource>().ToDictionary(s => s, s => Results(s).ToArray());
+        Clear(menu);
+        if (target?.Preferred != null)
+        {
+            void Mode(string caption, bool value, int x)
+            {
+                var button = ActionButton(caption, () => { preferred = value; Filter(); },
+                    preferred == value ? Deep : Pale, preferred == value ? White : Ink);
+                Place(menu, button, x, 79, 139, 36).Name = value ? "Preferred" : "ShowAll";
+            }
+            Mode("Подходящие", true, 493);
+            Mode("Показать все", false, 634);
+        }
+        void Tab(EquipmentSource shelf, FieldDomain? type, int y)
+        {
+            var active = shelf == source && type == domain;
+            var color = active ? White : Ink;
+            var button = ActionButton("", () => { source = shelf; domain = type; Filter(); }, active ? Deep : Paper, color);
+            button.Name = type?.ToString() ?? shelf.ToString();
+            Place(menu, button, 20, y, 207, 42);
+            Line(button, shelf == Field ? Category(type) : Library(shelf), 9, 0, 161, 42, 15, color, active);
+            int count = entries[shelf].Count(f => type == null || f.Domain == type);
+            Line(button, count.ToString(), 168, 0, 30, 42, 14, color, true).HorizontalAlignment = HorizontalAlignment.Right;
+        }
+        Line(menu, "ПО НАЗНАЧЕНИЮ", 25, 156, 200, 28, 13, Muted, true);
+        Tab(Field, null, 187);
+        Tab(Field, FieldDomain.Ground, 230);
+        Tab(Field, FieldDomain.Air, 273);
+        Tab(Field, FieldDomain.Device, 316);
+        Place(menu, new ColorRect { Color = Rule }, 20, 367, 207, 1);
+        Line(menu, "МАСТЕРСКАЯ", 25, 371, 200, 28, 13, Muted, true);
+        Tab(Example, null, 399);
+        Tab(Published, null, 442);
+        Tab(Draft, null, 485);
+
+        pages = entries[source].Where(f => domain == null || f.Domain == domain)
+            .GroupBy(f => f.Domain).SelectMany(group => group.Chunk(PageSize)).ToArray();
+        int found = Array.FindIndex(pages, p => p.Any(f => f.Variants.Any(b => ReferenceEquals(b, focus))));
+        page = Math.Max(0, found);
+        if (pages.Length == 0 || focus != null && found < 0)
+        {
+            Clear(grid);
+            Clear(details);
+            var message = focus != null ? "Исходная версия недоступна" :
+                search.Text.Length > 0 || preferred || country.Visible && (country.Selected > 0 || frame.Selected > 0)
+                    ? "Совпадений нет" : "Здесь пока нет сборок";
+            Line(grid, message, 6, 76, 520, 44, 24, Ink, true);
+            Line(grid, "Смените раздел или откройте игровые сборки.", 6, 130, 520, 36, 16, Muted);
+            Place(grid, ActionButton("Игровые сборки", () => { source = Example; domain = null; Reset(); }), 6, 188, 204, 42);
+            return;
+        }
+        Cards(focus ?? pages[page][0].Variants[0]);
+    }
+}

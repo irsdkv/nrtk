@@ -53,12 +53,12 @@ internal sealed partial class BattleUnit
         Build = build;
         Pose = start.Start;
         Launch.Mount = start.Mount;
-        Z = terrain.HeightAt(Pose.Position);
+        Z = GroundMotion.StandingHeight(Pose, terrain, build.Design);
         Assembly = AssemblyRuntime.Create(Vehicle, build);
         if (build.Flight == null && Design.Owner(FunctionKind.Drive) != null) Ground = GroundOrder.Stop;
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
-        Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
+        Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational, SupportZ = () => Z };
         if (start.Conditions.Length > 0 || start.Charges != null || start.PayloadCharges.Length > 0) Initialize(start);
         InitialCharges = Equipment.Charges;
     }

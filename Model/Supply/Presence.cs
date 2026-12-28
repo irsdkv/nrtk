@@ -18,7 +18,7 @@ public sealed partial class Episode
             return "Место прибытия занято";
 
         u.Pose = pose;
-        u.Z = Terrain.HeightAt(pose.Position);
+        u.Z = GroundMotion.StandingHeight(pose, Terrain, u.Design);
         u.Path = new(u.Position, u.Position, default, default, 0);
         u.Present = true;
         units = roster.Where(v => v.Present).ToArray();

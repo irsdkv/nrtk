@@ -35,8 +35,10 @@ public sealed class Mechanics
     public Func<string, bool> Operational { get; set; } = _ => true;
     public bool RequiresStop => active?.Action is MechanicalAction.Move or MechanicalAction.Place;
 
+    internal Func<double>? SupportZ { get; init; }
+
     public Transform3 World(Pose carrier, string id) => Design.OnBoard(id) || Design.Towed(id)
-        ? GroundMotion.World(carrier, terrain, Design, id) : Design.PoseOf(id);
+        ? GroundMotion.World(carrier, terrain, Design, id, SupportZ?.Invoke()) : Design.PoseOf(id);
 
     private Obstacle LooseBody(Part part) => Obstacle.From(Design.PoseOf(part.Id), part.Profile);
 

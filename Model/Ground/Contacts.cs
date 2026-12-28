@@ -46,8 +46,29 @@ internal static partial class Contacts
             v, v with { Z = -down }, us);
     }
 
-    public static bool OnGround(BattleUnit u, Terrain terrain) =>
-        Math.Abs(u.Z - terrain.ContactHeight(u.Pose.Position, u.Z)) <= Precision;
+    public static bool OnGround(BattleUnit u, Terrain terrain, bool departing = false)
+    {
+        Point root = u.Pose.Position;
+        double deck = terrain.DeckHeightAt(root);
+        if (u.Z < deck - Precision)
+            return Math.Abs(u.Z - terrain.ContactHeight(root, u.Z)) <= Precision;
+        if (u.Z > deck + Precision) return false;
+        if (terrain.HasSupport(root) && (!departing || !terrain.AtRim(root))) return true;
+
+        // At the upper lip the hitch keeps moving until its last support
+        // leaves. A turn moves the trailer even if the platform pivots.
+        foreach (var point in GroundMotion.Supports(u.Position, u.Design))
+        {
+            if (!terrain.HasSupport(point)) continue;
+            if (!departing || !terrain.AtRim(point) ||
+                u.Build.Flight == null && u.Target == null && !u.Contact.Falling) return true;
+            var v = u.Velocity;
+            double x = v.X - v.Yaw * (point.Y - root.Y);
+            double y = v.Y + v.Yaw * (point.X - root.X);
+            if (terrain.HasSupport(new(point.X + x * 1e-6, point.Y + y * 1e-6))) return true;
+        }
+        return false;
+    }
 
     // Ground paths end at the next terrain boundary. When starting exactly
     // on a lip, cut at the first model microsecond over the opening, including
@@ -57,12 +78,13 @@ internal static partial class Contacts
         var path = u.Path;
         long us = path.IntervalUs;
         if (u.Contact.Falling || u.Flight?.Airborne == true || u.Launch.Mount != null || u.LiftUs > 0 ||
-            !terrain.AtRim(u.Pose.Position) || Math.Abs(u.Z - terrain.DeckHeightAt(u.Pose.Position)) > Precision)
+            (terrain.HasSupport(u.Pose.Position) && !terrain.AtRim(u.Pose.Position)) ||
+            Math.Abs(u.Z - terrain.DeckHeightAt(u.Pose.Position)) > Precision)
             return us;
         bool OverGap(long time)
         {
             var at = path.At((double)time / us);
-            return !terrain.HasSupport(new(at.X, at.Y));
+            return !GroundMotion.Supports(at, u.Design).Any(terrain.HasSupport);
         }
         long left = 0, right = us;
         // A fast span can end exactly at the opposite rim.
@@ -82,25 +104,17 @@ internal static partial class Contacts
 
     public static bool Supported(BattleUnit u, BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
     {
-        if (OnGround(u, terrain))
-        {
-            // The exact rim can still hold a stationary object. A departing
-            // velocity crosses into the gap with its original height.
-            var p = u.Pose.Position;
-            var v = u.Velocity;
-            if (!terrain.AtRim(p) || u.Z < terrain.DeckHeightAt(p) - Precision ||
-                u.Build.Flight == null && u.Target == null && !u.Contact.Falling ||
-                terrain.HasSupport(new(p.X + v.X * 1e-6, p.Y + v.Y * 1e-6))) return true;
-        }
+        if (OnGround(u, terrain, departing: true)) return true;
+        bool AttachedPart(BattleUnit unit, string id) => unit.Design.OnBoard(id) || unit.Design.Towed(id);
         // A resting vehicle often remains on the same part for many steps.
         // A contact only suggests a candidate. Test both bodies in their current poses.
         if (u.Contact.Touches is { } touches)
             foreach (var touch in touches)
             {
-                if (touch.Vehicle == null || touch.OtherPart == null || !u.Design.OnBoard(touch.Part)) continue;
+                if (touch.Vehicle == null || touch.OtherPart == null || !AttachedPart(u, touch.Part)) continue;
                 var other = Array.Find(units, v => v.Vehicle == touch.Vehicle);
                 if (other == null || other == u || other.Launch.Mount?.Carrier == u.Vehicle ||
-                    !other.Design.Parts.Any(p => p.Id == touch.OtherPart) || !other.Design.OnBoard(touch.OtherPart)) continue;
+                    !other.Design.Parts.Any(p => p.Id == touch.OtherPart) || !AttachedPart(other, touch.OtherPart)) continue;
                 if (RestsOn(Obstacle.From(u.World(touch.Part), u.Design.Get(touch.Part).Profile),
                     Obstacle.From(other.World(touch.OtherPart), other.Design.Get(touch.OtherPart).Profile))) return true;
             }
@@ -109,16 +123,17 @@ internal static partial class Contacts
             body.Center.DistanceTo(other.Center) < body.Radius + other.Radius - Precision;
         foreach (var part in u.Design.Parts)
         {
-            if (!u.Design.OnBoard(part.Id)) continue;
+            if (!AttachedPart(u, part.Id)) continue;
             var body = Obstacle.From(u.World(part.Id), part.Profile);
-            if (body.Center != u.Pose.Position && Math.Abs(body.Bottom(terrain) - terrain.HeightAt(body.Center)) <= Precision)
+            if (part != GroundMotion.Support(u.Design, part.Id) && body.Center != u.Pose.Position &&
+                Math.Abs(body.Bottom(terrain) - terrain.HeightAt(body.Center)) <= Precision)
                 return true;
             if (terrain.Obstacles.Any(o => RestsOn(body, o)) || obstacles.Any(o => RestsOn(body, o))) return true;
             foreach (var other in units)
             {
                 if (other == u || other.Launch.Mount?.Carrier == u.Vehicle) continue;
                 foreach (var candidate in other.Design.Parts)
-                    if (other.Design.OnBoard(candidate.Id) &&
+                    if (AttachedPart(other, candidate.Id) &&
                         RestsOn(body, Obstacle.From(other.World(candidate.Id), candidate.Profile))) return true;
             }
         }
@@ -155,11 +170,14 @@ internal static partial class Contacts
             // All parts on the trailer rise at its support centre's rate.
             // A step ends at each terrain seam, so use the incoming face.
             var local = u.Design.PoseOf(GroundMotion.Support(u.Design, part).Id);
-            var sample = u.Path.At(.5).Then(local);
+            var carrier = u.Path.At(.5);
+            var sample = carrier.Then(local);
             var slope = terrain.SlopeAt(new(sample.X, sample.Y));
+            var baseSlope = terrain.SlopeAt(new(carrier.X, carrier.Y));
             var support = u.Position.Then(local);
-            z = slope.X * (v.X - v.Yaw * (support.Y - u.Position.Y))
-                + slope.Y * (v.Y + v.Yaw * (support.X - u.Position.X));
+            z += slope.X * (v.X - v.Yaw * (support.Y - u.Position.Y))
+                + slope.Y * (v.Y + v.Yaw * (support.X - u.Position.X))
+                - baseSlope.X * v.X - baseSlope.Y * v.Y;
         }
         return new(v.X - v.Yaw * (point.Y - u.Position.Y), v.Y + v.Yaw * (point.X - u.Position.X), z);
     }

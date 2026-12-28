@@ -28,13 +28,14 @@ static class LedgeChecks
         {
             Profile = p.Profile with
             {
-                Ports = [.. p.Profile.Ports.Select(port => port with { At = port.At with { X = 0, Y = 0 } })],
+                Ports = [.. p.Profile.Ports.Select(port => port.Mode == "tow" ? port
+                    : port with { At = port.At with { X = 0, Y = 0 } })],
                 Resistance = p.Profile.Resistance with { Contact = new(.001, 0) }
             }
         }).ToArray();
         var build = original with { Design = frame with { Parts = parts }, Drive = original.Drive with { MinRadiusM = 2 } };
         var pilot = sample.Actors[0] with { Local = true, Program = new("edge", "1", External: true) };
-        Episode Start(Pose pose, Orders orders, long duration = 1_200_001)
+        Episode Start(Pose pose, Orders orders, long duration = 1_200_001, Build? model = null)
         {
             var setup = sample with
             {
@@ -42,7 +43,7 @@ static class LedgeChecks
                 Actors = [pilot, sample.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false }],
                 Vehicles = [sample.Vehicles[0] with { Start = pose }, sample.Vehicles[1]]
             };
-            var battle = Episode.Load(Scenario.Write(new Catalog(2, [build])), Scenario.Write(setup));
+            var battle = Episode.Load(Scenario.Write(new Catalog(2, [model ?? build])), Scenario.Write(setup));
             battle.Bind(pilot.Actor, orders);
             return battle;
         }
@@ -92,6 +93,49 @@ static class LedgeChecks
             "A checkpoint in free fall must preserve the impact and the later reverse off the wall.");
 
         var terrain = new Terrain();
+        // A two-metre rigid hitch crosses in either order. Only the final
+        // support leaving the deck starts the fall, for both bodies at once.
+        var load = PartTemplates.Create(PartKind.Cargo);
+        var trailer = new Part("trailer", load with { Resistance = load.Resistance with { Contact = new(.001, 0) } },
+            "hull", "tow", default, true);
+        var tow = build with { Design = build.Design with { Parts = [.. parts, trailer] } };
+        using var hanging = Start(new(new(64, 98), 0), new(new(72, 98), GroundOrder.Go, false), model: tow);
+        Check.That(hanging.Machines[0].Z == 0 && hanging.Footprint(pilot.Vehicle)[^1].BaseZ == 0,
+            "A trailer at the lip supports a tractor initially over the opening.");
+        hanging.RunToEnd();
+        Check.That(Math.Abs(hanging.Machines[0].Z + .1962) < 1e-9 &&
+            Math.Abs(hanging.Footprint(pilot.Vehicle)[^1].BaseZ!.Value + .1962) < 1e-9,
+            "From rest on the trailing support the first unsupported microsecond starts the shared fall.");
+
+        foreach (bool reverse in new[] { false, true })
+        {
+            var towOrder = new Orders(new(reverse ? 58 : 72, 98), reverse ? GroundOrder.Reverse : GroundOrder.Go, false);
+            using var run = Start(new(new(reverse ? 70 : 62, 98), 0), towOrder, 3_500_000, tow);
+            Obstacle Cart() => run.Footprint(pilot.Vehicle)[^1];
+            run.Advance(1.5);
+            var hitch = run.Machines[0];
+            Check.That(hitch.Z == 0 && Cart().BaseZ == 0 && Math.Abs(hitch.Pose.Position.X - Cart().Center.X - 2) < 1e-9 &&
+                terrain.HasSupport(hitch.Pose.Position) != terrain.HasSupport(Cart().Center),
+                "One supported member holds both at deck level.");
+            run.Advance(.5);
+            var free = run.Machines[0];
+            long paid = 40_000_000 + 3 * build.Assembly.SampleUj + 40 * 666_667 + (108 + 24) * 2_000_000;
+            Check.That(Math.Abs(free.Z + .5 * 9.81 * .333333 * .333333) < 1e-8 &&
+                Math.Abs(Cart().BaseZ!.Value - free.Z) < 1e-9 &&
+                Math.Abs(build.Assembly.Battery.CapacityUj - free.EnergyUj - paid) <= 1,
+                "Charge one drive and both rolling costs until the last support leaves.");
+            using var midair = Episode.Resume(run.Snapshot());
+            midair.Bind(pilot.Actor, towOrder);
+            run.RunToEnd();
+            midair.RunToEnd();
+            long floor = run.Events.First(e => e.Kind == "contact").TimeUs;
+            Check.That(Math.Abs(floor - 2_305_218) <= 1 &&
+                run.Events.Any(e => e.TimeUs == floor && e.Detail.Contains("trailer")) &&
+                Math.Abs(run.Machines[0].Pose.Position.X - (reverse ? 64 : 68)) < 1e-7 &&
+                Math.Abs(Cart().BaseZ!.Value + 2) < 1e-7 && run.Snapshot() == midair.Snapshot(),
+                "The leading member stops both at the lower lip.");
+        }
+
         // The far wall intercepts a fast fall before the floor. After losing
         // horizontal velocity the assembly must still descend along the wall.
         var side = new BattleUnit(pilot.Side, sample.Vehicles[0], build, terrain)

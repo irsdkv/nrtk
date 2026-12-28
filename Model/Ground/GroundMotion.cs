@@ -30,8 +30,8 @@ public readonly record struct GroundStep(Pose Pose, double Watts, bool Blocked, 
 
 public static class GroundMotion
 {
-    // A rigid hitch fixes horizontal distance and yaw. Trailer height follows
-    // its own support, independently of the pulling platform's height.
+    // A rigid hitch fixes horizontal distance and yaw. Both supports follow
+    // the local grade with one shared vertical displacement across a drop.
     private static Transform3 Frame(Pose pose) => new(pose.Position.X, pose.Position.Y, 0, pose.Heading);
 
     internal static Part Support(AssemblyDesign design, string id)
@@ -42,13 +42,32 @@ public static class GroundMotion
         return part;
     }
 
+    // Only the platform and the direct roots of towed subassemblies carry
+    // weight. Parts on a trailer follow its support, not their own footprint.
+    internal static IEnumerable<Point> Supports(Transform3 frame, AssemblyDesign design)
+    {
+        yield return new(frame.X, frame.Y);
+        string root = design.Root.Id;
+        foreach (var part in design.Parts)
+        {
+            if (part.Parent != root || !design.Towed(part.Id)) continue;
+            var at = frame.Then(design.PoseOf(part.Id));
+            yield return new(at.X, at.Y);
+        }
+    }
+
+    internal static double StandingHeight(Pose pose, Terrain terrain, AssemblyDesign design) =>
+        terrain.DeckHeightAt(pose.Position) -
+        (Supports(Frame(pose), design).Any(terrain.HasSupport) ? 0 : Terrain.GapDepth);
+
     public static Transform3 World(Pose pose, Terrain terrain, AssemblyDesign design, string id, double? supportZ = null)
     {
         var at = Frame(pose).Then(design.PoseOf(id));
         var root = Support(design, id);
-        if (root == design.Root) return at with { Z = at.Z + (supportZ ?? terrain.HeightAt(pose.Position)) };
+        double z = supportZ ?? StandingHeight(pose, terrain, design);
+        if (root == design.Root) return at with { Z = at.Z + z };
         var trailer = Frame(pose).Then(design.PoseOf(root.Id));
-        double ground = terrain.HeightAt(new(trailer.X, trailer.Y));
+        double ground = terrain.DeckHeightAt(new(trailer.X, trailer.Y)) + (z - terrain.DeckHeightAt(pose.Position));
         return at with { Z = ground + root.Profile.HeightM / 2 + at.Z - trailer.Z };
     }
 
@@ -212,6 +231,8 @@ public static class GroundMotion
         if (design == null)
             AddTrack(from, pose.Heading, mass, rolling, [(new(from, drive.RadiusM, 1, supportZ), false)]);
         else
+        {
+            supportZ ??= StandingHeight(pose, terrain, design);
             foreach (var group in Mounted(design).GroupBy(p => Support(design, p.Id)))
             {
                 var bodies = group.Select(p => (Obstacle.From(World(pose, terrain, design, p.Id, supportZ), p.Profile),
@@ -220,11 +241,12 @@ public static class GroundMotion
                     AddTrack(from, pose.Heading, mass, rolling, bodies);
                 else
                 {
-                    var trailer = World(pose, terrain, design, group.Key.Id);
+                    var trailer = World(pose, terrain, design, group.Key.Id, supportZ);
                     AddTrack(new(trailer.X, trailer.Y), trailer.Yaw, design.MassKg(group.Key.Id),
                         group.Key.Profile.TowJoulesPerMeter, bodies);
                 }
             }
+        }
 
         GroundStep Hold() => new(pose, drive.IdleWatts, true, false, deltaUs);
         if (speedFactor == 0 || tracks.Any(track => !track.Passable(limit / 2, drive))) return Hold();

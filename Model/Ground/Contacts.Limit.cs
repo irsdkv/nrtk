@@ -11,7 +11,7 @@ internal static partial class Contacts
         {
             var pose = Unit.Path.At(t);
             if (!Tow) return pose.Then(Local);
-            var world = GroundMotion.World(new(new(pose.X, pose.Y), pose.Yaw), Terrain, Unit.Design, Part.Id);
+            var world = GroundMotion.World(new(new(pose.X, pose.Y), pose.Yaw), Terrain, Unit.Design, Part.Id, pose.Z);
             return world with { Z = world.Z - Height / 2 };
         }
     }
@@ -60,7 +60,7 @@ internal static partial class Contacts
                 // After hitting a wall the whole assembly can descend along
                 // it. Higher parts must not catch on the same lip in turn.
                 bool alongWall = terrain.AtRim(p) && u.Z < terrain.DeckHeightAt(u.Pose.Position) - Precision;
-                if (!a.Tow && !run && Surface(a.At, terrain, a.Radius, a.Error, alongWall, out var face) is double ground)
+                if (!run && Surface(a.At, terrain, a.Radius, a.Error, alongWall, out var face) is double ground)
                 {
                     var point = a.At(ground);
                     u.Hits.Add(new(a.Part, new(a.Part.Id, face, null, null, null), null, new(point.X, point.Y), ground));

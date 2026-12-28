@@ -410,6 +410,9 @@ public partial class Battle
             }
         }
         else Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
+        bool peer = view != null && roster.Length > 0 && Selected.Vehicle != view.Assignment?.Vehicle;
+        bool controls = view != null && (peer || roster.Length > 1) &&
+            FunctionProfile.Kinds.Any(kind => ControlsFunction(view, Selected.Vehicle, kind));
         if (episode.Finished) Line("Нажмите «К итогам», чтобы разобрать бой.", Teal, true);
         else if (view == null)
             Line("Вы видите весь бой. Выберите участника, чтобы узнать, что он видит, и изменить его вводные.", Muted);
@@ -417,18 +420,32 @@ public partial class Battle
             Line($"Указание №{view.Brief.DirectiveRevision} · {Receipt(view.Brief)}\n{view.Brief.Directive?.Text ?? "Снято"}", Teal, true);
         else if (view.Brief.Charter.Revision > 1)
             Line($"Устав №{view.Brief.Charter.Revision} · {Receipt(view.Brief, true)}", Teal, true);
+        else if (peer && !controls)
+        {
+            Line("Просмотр. Право управления не подтверждено.", Muted);
+            if (perspectives.Length > 1) Line(NextRoleHint(), Teal);
+        }
+        else if (!peer && view.Brief.InitialInfo.Length > 0 && view.Objective != null)
+        {
+            Line(perspectives.Length > 1 ? view.Brief.InitialInfo.Split('\n', 2)[0] : view.Brief.InitialInfo, Muted);
+            if (perspectives.Length > 1) Line($"Смена роли · «{RoleSelector}» или Page Down.", Teal);
+        }
+        else if (controls && roster.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference)
+            Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
         else if (view.Brief.InitialInfo.Length > 0)
-            Line(view.Objective != null ? view.Brief.InitialInfo : perspectives[role]!.Program.AcceptsText
+            Line(perspectives[role]!.Program.AcceptsText
                 ? "Откройте «Дать указание», чтобы прочитать вводные целиком."
                 : "Откройте «Вводные», чтобы прочитать сведения целиком.", Muted);
-        else if (view.Feeds.Length > 1 && perspectives[role]!.Program == ProgramSpec.Reference &&
-            view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
-            Line($"Выбор меняет только просмотр. В указании задайте «Машина {Selected.Vehicle}» и действие.", Muted);
         else if (!perspectives[role]!.Program.AcceptsText)
             Line("Программа не принимает текст. Откройте вводные, чтобы изучить задачи и права.", Muted);
         else
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
     }
+
+    private string RoleSelector => episode.PlayerSide == null ? "Представление" : "Чьи сведения";
+
+    private string NextRoleHint() =>
+        $"«{RoleSelector}» · Page Down → «{perspectives[(role + 1) % perspectives.Length]?.Actor ?? "Исследователь"}».";
 
     private (string Text, bool Interrupted) Channel(VehicleRow row)
     {

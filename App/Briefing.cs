@@ -327,6 +327,8 @@ public partial class Battle
         if (!FunctionProfile.Kinds.Any(Controls))
         {
             info.AddText("Нет известных назначений с допуском к управлению этой машиной.\n");
+            if (perspectives.Length > 1 && vehicle != actor.Assignment?.Vehicle)
+                info.AddText($"Esc — к карте. {NextRoleHint()}\n");
             return;
         }
         if (actor.Feeds.Length > 1)

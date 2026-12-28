@@ -20,16 +20,20 @@ static class FieldTrialChecks
             using var episode = Episode.Load(Scenario.Write(catalog), Scenario.Write(plan));
             var selected = episode.Scenario.Vehicles[0];
             var lead = plan.Actors[0];
+            var leadView = episode.View(lead.Actor);
             Check.That(selected.Side == side && selected.BuildId == build.Id && selected.Version == build.Version &&
                 ReferenceEquals(catalog.Builds[0], build) && plan.Vehicles.Skip(1).SequenceEqual(pass.Vehicles) &&
-                episode.View(lead.Actor).Objective?.Vehicles is [var scorer] && scorer == lead.Vehicle &&
+                leadView.Objective?.Vehicles is [var scorer] && scorer == lead.Vehicle &&
                 episode.View(FieldTrial.Support).Self?.Vehicle == FieldTrial.Vehicle,
                 $"Exact helper and scoring player's view · {build.Id} · {side}");
             var support = episode.View(FieldTrial.Support);
             Check.That(support.Objective == null && support.Brief.InitialInfo == trial.Brief &&
                 trial.Brief.Split('\n') is [{ Length: > 0 }, { Length: > 0 }] &&
                 support.Brief.Directive == null && support.Brief.Tasks.IsEmpty &&
-                lead.InitialInfo.Length > 0 && lead.InitialInfo != trial.Brief &&
+                leadView.Brief.InitialInfo == lead.InitialInfo && lead.InitialInfo != trial.Brief &&
+                lead.InitialInfo.Split('\n') is [var role, { Length: > 0 }] &&
+                role.Contains(FieldTrial.Vehicle) && role.Contains(FieldTrial.Support) &&
+                !leadView.Controls.Any(c => c.Actor == lead.Actor && c.Vehicle == FieldTrial.Vehicle) &&
                 plan.Actors[2].InitialInfo == pass.Actors.Single(a => a.Side != side).InitialInfo,
                 "Personal trial notes must not expose the objective, create orders or inform the opponent.");
             if (side != pass.Goals[0].Side) continue;

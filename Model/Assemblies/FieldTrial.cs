@@ -115,8 +115,8 @@ public sealed record FieldTrial(Scenario Plan, string Brief)
             action += $" Чтобы изменить маршрут, введите «К точке {destination.X} {destination.Y + 2}».";
         }
         if (build.Appearance?.Kit == KitKind.Carrier) action += " В этой пробе носитель без второго аппарата.";
-        if (radio && camera) lead += $" В списке машин выберите «{Vehicle}» и проверьте свежесть наблюдений.";
-        ally = ally with { InitialInfo = lead };
+        if (radio && camera) lead += " Проверяйте время получения наблюдений.";
+        ally = ally with { InitialInfo = $"Машина «{Vehicle}» · роль «{Support}».\n{lead}" };
         helper = helper with { InitialInfo = $"{purpose}\n{action}" };
 
         var plan = pass with

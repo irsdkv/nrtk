@@ -175,24 +175,25 @@ public partial class Battle
         void Example(string name, string phrase, int left, int size)
         {
             string vehicle = Selected.Vehicle;
-            bool nameVehicle = roster.Length > 1 || vehicle != actor.Assignment?.Vehicle;
             var insert = SheetButton(phrase, left, 290, size, () =>
             {
                 directive.GrabFocus();
-                string? line = ReferenceHints.Example(directive.Text, phrase, vehicle, nameVehicle);
-                if (line == null)
+                bool barePrimary = roster.Length == 1 && vehicle == actor.Assignment?.Vehicle &&
+                    tasks.Length == 0 && string.IsNullOrWhiteSpace(brief.Charter.Text);
+                string? draft = ReferenceHints.Example(directive.Text, phrase, vehicle, barePrimary);
+                if (draft == null)
                 {
                     status.AddThemeColorOverride("font_color", Red);
                     status.Text = "В тексте уже есть команда. Проверьте её или очистите поле перед вставкой другой фразы.";
                     return;
                 }
-                directive.Text += (directive.Text.Length == 0 ? "" : "\n") + line;
+                directive.Text = draft;
                 directive.SetCaretLine(directive.GetLineCount() - 1);
-                directive.SetCaretColumn(line.Length);
+                directive.SetCaretColumn(directive.GetLine(directive.GetCaretLine()).Length);
             });
             insert.Name = name;
             Paint(insert, AtlasUi.Pale, Ink);
-            insert.Disabled = nameVehicle && (vehicle.Trim() != vehicle || vehicle.IndexOfAny([';', '\n', '\r']) >= 0);
+            insert.Disabled = !ReferenceHints.CanName(vehicle);
             insert.TooltipText = insert.Disabled ? "Имя машины нельзя вставить в команду." :
                 $"Вставить «{phrase}» для «{vehicle}» без передачи программе";
         }
@@ -352,7 +353,7 @@ public partial class Battle
             if (brief.Role is ActorRole.Commander or ActorRole.Leader)
             {
                 var recipients = actor.Addresses.Where(a => a.CanSend && !a.Group &&
-                    a.Address.Trim() == a.Address && a.Address.IndexOfAny([';', '\n', '\r']) < 0 &&
+                    ReferenceHints.CanName(a.Address) &&
                     actor.Permissions.Any(p => p.Allowed &&
                         p.Key == new PermissionKey(actor.Actor, PermissionKind.AssignTask, a.Address))).ToArray();
                 if (recipients.Length > 0)
@@ -411,6 +412,11 @@ public partial class Battle
             info.AddText("Нет известных назначений с допуском к управлению этой машиной.\n");
             if (perspectives.Length > 1 && vehicle != actor.Assignment?.Vehicle)
                 info.AddText($"Esc — к карте. {NextRoleHint()}\n");
+            return;
+        }
+        if (!ReferenceHints.CanName(vehicle))
+        {
+            info.AddText("Имя машины нельзя вставить в команду.\n");
             return;
         }
         if (actor.Feeds.Length > 1)

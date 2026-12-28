@@ -49,24 +49,32 @@ internal static class ReferenceHints
         return $"{count} Выполнение зависит от условий и прав.";
     }
 
-    // Offer an edit only alongside compatible phrases. Never replace a route or switch machines in a draft.
-    internal static string? Example(string text, string phrase, string vehicle, bool nameVehicle)
+    internal static bool CanName(string name) =>
+        name.Trim() == name && name.IndexOfAny([';', '\n', '\r']) < 0;
+
+    // Name the machine even with a single feed. The charter or a later task can select a different one.
+    internal static string? Example(string text, string phrase, string vehicle, bool barePrimary)
     {
         string scope = $"Машина {vehicle}";
+        bool named = false, bare = false;
         foreach (var (command, syntax) in ReferenceProgram.Preview(text))
         {
             if (syntax == ReferenceSyntax.Text) continue;
             if (syntax != ReferenceSyntax.Command) return null;
-            if (command == scope) { nameVehicle = false; continue; }
+            if (command == scope && !bare) { named = true; continue; }
             string lower = command.ToLowerInvariant();
             if (lower == "действуй") continue;
-            if (nameVehicle) return null;
+            if (!named && !barePrimary) return null;
+            if (!named) bare = true;
             bool compatible = phrase == "Остановись" ? lower == "без воздействия" :
                 lower is "остановись" or "выключи привод" or "к отметке" ||
                 lower.StartsWith("к точке ") || lower.StartsWith("задним ходом к точке ");
             if (!compatible) return null;
         }
-        return nameVehicle ? $"{scope}; {phrase}" : phrase;
+        // Selecting a machine after a bare route could erase the route. Qualify both together.
+        string draft = text.Length == 0 ? "" : text + "\n";
+        if (named) return draft + phrase;
+        return bare ? $"{scope}; {draft}{phrase}" : $"{draft}{scope}; {phrase}";
     }
 
     internal static void Bind(TextEdit editor, Label hint, Terrain terrain, bool live = false)

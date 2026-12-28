@@ -35,7 +35,7 @@ public sealed partial record Catalog
         static PartProfile Hardware(Build build, PartProfile p) => p with
         {
             Name = "", Skin = "", Version = 1, Ports = Array.Empty<Port>(), Functions = Array.Empty<FunctionKind>(),
-            Maintenance = "", InstallOnIntake = false, ChargeOnIntake = false, InspectOnIntake = false,
+            Control = "", Maintenance = "", InstallOnIntake = false, ChargeOnIntake = false, InspectOnIntake = false,
             Power = p.Power ?? PowerProfile.Standard(p.Kind, build.Assembly),
             Resistance = p.Resistance with
             {

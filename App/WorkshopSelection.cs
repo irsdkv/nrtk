@@ -91,7 +91,23 @@ public partial class Workshop
             new(null, "Нужна сохранённая версия сборки.", []);
     }
 
-    private const string LocalPreview = "Оцениваем только технику на старте. Назначение оператора, связь с ним и исход боя не проверяем.";
+    private const string LocalPreview = "Оценка техники на старте не гарантирует управление, связь с оператором или победу.";
+    private const string PayloadHelp = "Если нужна нагрузка, выберите машину и функцию «Нагрузка». В поле «Управляет в начале» выберите участника, " +
+        "разрешите ему «Допуск к назначению» и нажмите «Применить».";
+
+    private string? PayloadNotice(Placement vehicle, Build build)
+    {
+        if (InReserve(vehicle) || !scenario.Functions.Any(f => f.Vehicle == vehicle.Vehicle &&
+            f.Function == FunctionKind.Payload && f.Actor == null)) return null;
+        bool loaded = build.PayloadOptions().Any(o => build.Design.Installed(o.Part) &&
+            (vehicle.Charges ?? vehicle.PayloadCharges.FirstOrDefault(s =>
+                s?.Part == o.Part && s.Load == o.Effect.Load.Name)?.Charges ?? o.Charges) > 0);
+        if (!loaded) return null;
+        bool allowed = scenario.Permissions.Any(p => p.Allowed && p.Key.Endpoint == vehicle.Vehicle &&
+            p.Key is { Kind: PermissionKind.Candidate, Function: FunctionKind.Payload });
+        string grant = allowed ? "Допуск есть." : "Допуск не выдан.";
+        return $"«{vehicle.Vehicle}» · Нагрузкой на старте никто не управляет. {grant} Все настройки → Управление";
+    }
 
     private void Assign(Selection? request, Build build)
     {
@@ -158,12 +174,19 @@ public partial class Workshop
                 if (request == null || plan.Budget != null) text += "\n\n" + AssignmentCost(current, build, check.Result!);
                 if (request == null)
                     text += "\n\nНазначение перезапишет черновик подготовки. Если нужен прежний, выберите «Отмена» → «Подготовка» → «Вернуть черновик». Сохранённые сценарии и текущий бой не изменятся.";
+                var notice = current == null ? null : PayloadNotice(current, build);
+                if (notice != null)
+                {
+                    text += "\n" + notice;
+                    dialog.OkButtonText = "Всё равно назначить";
+                }
                 if (check.GoalHint != null)
                 {
-                    text += "\n\n" + check.GoalHint;
+                    text += (notice == null ? "\n\n" : "\n") + check.GoalHint;
                     if (check.Startup != null) text += "\n" + check.Startup;
                     text += "\n" + LocalPreview;
                 }
+                if (notice != null) text += "\n\n" + PayloadHelp;
                 if (check.Warnings.Length > 0) text += "\n\n• " + string.Join("\n• ", check.Warnings);
                 if (HasWorkshopChanges) text += "\n\nПравки рабочей копии в конструкторе не входят в эту версию.";
                 text += "\n\nРазмещение, связь и снабжение проверяются при открытии боя.";

@@ -56,12 +56,19 @@ public partial class Workshop
         var builds = ReadyBuilds;
         var missing = scenario.Vehicles.FirstOrDefault(v => !builds.Any(b => b.Id == v.BuildId && b.Version == v.Version));
         var disconnected = scenario.Actors.FirstOrDefault(a => a.Program.External && !trusted.ContainsKey(a.Actor));
-        if (missing != null || disconnected != null)
+        var currentVehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == Side && v.Vehicle == placementId)
+            ?? scenario.Vehicles.FirstOrDefault(v => v.Side == Side);
+        string? reason = null;
+        if (missing != null)
+            reason = $"«{missing.Vehicle}» · нет сборки «{missing.BuildId}» в. {missing.Version}. Выберите версию в каталоге.";
+        else if (disconnected != null)
+            reason = $"«{disconnected.Actor}» · файл программы не подключён. Откройте «Роли» → участник → «Программа».";
+        else if (currentVehicle != null && PinnedBuild(currentVehicle) is { } build)
+            reason = PayloadNotice(currentVehicle, build);
+        if (reason != null)
         {
-            var reason = missing != null
-                ? $"«{missing.Vehicle}» · нет сборки «{missing.BuildId}» в. {missing.Version}. Выберите версию в каталоге."
-                : $"«{disconnected!.Actor}» · файл программы не подключён. Откройте «Роли» → участник → «Программа».";
             var warning = CaptionAt(reason, 341, 126, 797, 22, 14, true);
+            if (missing == null && disconnected == null) warning.TooltipText += "\n" + PayloadHelp;
             warning.Name = "PlanWarning";
             warning.AddThemeColorOverride("font_color", A.Rust);
         }
@@ -89,8 +96,6 @@ public partial class Workshop
         Link("Вернуть черновик", RestorePlan, 20, 584, 202, 38);
         Link("Все настройки  ›", () => ShowPlanDetails(0), 20, 635, 202, 40, true).Name = "PlanSettings";
 
-        var currentVehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == Side && v.Vehicle == placementId)
-            ?? scenario.Vehicles.FirstOrDefault(v => v.Side == Side);
         placementId = currentVehicle?.Vehicle;
         Mission(currentVehicle);
         Roster(currentVehicle);

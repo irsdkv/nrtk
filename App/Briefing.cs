@@ -330,7 +330,9 @@ public partial class Battle
 
         var brief = actor.Brief;
         info.AddText($"{Organization.RoleName(brief.Role)} · {(brief.Human ? "человек" : "автоматика")}\n");
-        if (!episode.Finished && ReferenceHints.PayloadAdvice(program, brief.Role, controlsPayload) is { } advice)
+        var sample = roster.Length > 0 && Selected.ReceivedUs != null && Selected.Sample is { } reading &&
+            !Stale(reading.SampleUs) ? reading : null;
+        if (!episode.Finished && ReferenceHints.PayloadAdvice(program, brief.Role, controlsPayload, sample) is { } advice)
             info.AddText((controlsPayload ? $"«{Selected.Vehicle}» · " : "") + advice + "\n");
         else if (!episode.Finished && program == ProgramSpec.Reference &&
             roster.FirstOrDefault(r => ControlsFunction(actor, r.Vehicle, FunctionKind.Payload)) is { } other)
@@ -351,7 +353,7 @@ public partial class Battle
             if (roster.Length > 0 && brief.Role is ActorRole.Operator or ActorRole.Onboard)
             {
                 Heading($"Указания для машины «{Selected.Vehicle}»");
-                MachineExamples(info, actor, Selected);
+                MachineExamples(info, actor, Selected, sample);
             }
             if (brief.Role is ActorRole.Commander or ActorRole.Leader)
             {
@@ -425,7 +427,7 @@ public partial class Battle
         (row.Sample != null ? row.Sample.Ground != null :
             row.Vehicle != actor.Assignment?.Vehicle || actor.Settings?.Flight == null);
 
-    private void MachineExamples(RichTextLabel info, ActorView actor, VehicleRow row)
+    private void MachineExamples(RichTextLabel info, ActorView actor, VehicleRow row, Telemetry? sample)
     {
         string vehicle = row.Vehicle;
         bool Controls(FunctionKind kind) => ControlsFunction(actor, vehicle, kind);
@@ -463,7 +465,7 @@ public partial class Battle
                 "Проверьте ответ машины. После снятия указания движение может возобновиться.\n" +
                 "«Жди» не останавливает машину. Чтобы выйти из ожидания, напишите «Действуй» отдельной строкой перед командой.\n");
         }
-        if (row.Sample is not { } sample || row.ReceivedUs == null || Stale(sample.SampleUs))
+        if (sample == null)
         {
             info.AddText("Для команды нужен свежий снимок. Проверьте время замера на карте.\n");
             return;
@@ -495,6 +497,8 @@ public partial class Battle
                     Example($"Примени {name} / 10 20 1");
                     info.AddText($"Замените 10 20 1 на X, Y и высоту Z в метрах. При приёме команды и после подготовки точка должна быть в пределах {use.ReachM} м от устройства. Машина выйдет из строя без возможности ремонта.\n");
                 }
+                if (use.Mode == DeliveryMode.Drop)
+                    info.AddText("Если груз действует по площади, он может задеть и саму машину.\n");
                 info.AddText($"Зарядов {device.Charges} · подготовка {At(use.DelayUs)} · расход {use.ShotUj / 1e6:0.######} Дж\n");
                 if (device.Problem != null) info.AddText(device.Problem + "\n");
                 else if (device.BusyUntilUs > actor.NowUs) info.AddText($"Занято до {At(device.BusyUntilUs)}\n");

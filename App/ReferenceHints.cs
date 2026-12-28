@@ -4,17 +4,29 @@ namespace Nrtk;
 
 internal static class ReferenceHints
 {
-    internal static string? PayloadAdvice(ProgramSpec program, ActorRole role, bool controlsPayload) =>
-        program != ProgramSpec.Reference ? null : role switch
+    internal static string? PayloadAdvice(ProgramSpec program, ActorRole role, bool controlsPayload,
+        Telemetry? sample = null)
+    {
+        if (program != ProgramSpec.Reference) return null;
+        if (role is ActorRole.Commander or ActorRole.Leader)
+            return "В поручении командир передаёт только точку. По свежим отметкам встроенная программа оператора " +
+                "может потратить все заряды обычной нагрузки. Чтобы сберечь их, дайте указание «Без воздействия» самому оператору.";
+        if (role is not (ActorRole.Operator or ActorRole.Onboard) || !controlsPayload) return null;
+
+        const string ordinaryWarning = "По умолчанию программа может израсходовать все заряды обычной нагрузки по свежим отметкам.";
+        static bool Ordinary(DeviceStatus d) => d.Use == null && d.WorkReachM == 0;
+        var loads = sample?.Devices.Where(d => d.Function == FunctionKind.Payload).ToArray();
+        string use = loads switch
         {
-            ActorRole.Operator or ActorRole.Onboard when controlsPayload =>
-                "По умолчанию на воздействие по свежим отметкам могут уйти все заряды. " +
-                "Для запрета напишите отдельной строкой «Без воздействия». Задача и указание могут изменить правило устава.",
-            ActorRole.Commander or ActorRole.Leader =>
-                "В поручении командир передаёт только точку. Оператор со встроенной программой может потратить все заряды по свежим отметкам. " +
-                "Чтобы сберечь их, дайте указание «Без воздействия» самому оператору.",
-            _ => null
+            [{ Use.Mode: DeliveryMode.Drop }] => "По отметкам груз не сбрасывается. Без заданной точки нагрузки " +
+                "каждый сброс требует нового указания. На основной машине с такой точкой сбросы могут повторяться.",
+            { Length: > 0 } when loads.All(Ordinary) => ordinaryWarning,
+            { Length: > 0 } when !loads.Any(Ordinary) =>
+                "Для применения этой нагрузки одной свежей отметки недостаточно.",
+            _ => ordinaryWarning + " Для сброса, одноразового носителя и инструмента одной отметки недостаточно."
         };
+        return use + " Для запрета напишите отдельной строкой «Без воздействия». Задача и указание могут изменить правило устава.";
+    }
 
     internal static string? WaitLabel(ReferenceWait wait) => wait switch
     {

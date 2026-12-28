@@ -22,14 +22,21 @@ public partial class Workshop
     private Plan[] savedPlans = [];
     private string? currentName;
 
+    public string? FirstSide { get; set; }
+
     public void Prepare(string? currentMap = null)
     {
         fromMap = currentMap != null;
         if (!fromMap && !Clean()) return;
-        undo.Clear();
-        pendingFields = false;
-        Empty(setup);
         foreach (var c in GetChildren().OfType<Control>()) c.Visible = c == setup;
+        if (scenario != null)
+        {
+            // Rebuild file pickers after leaving the editor cleared the launch approvals.
+            int offset = body.ScrollVertical;
+            RefreshPlan();
+            body.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
+            return;
+        }
 
         T Put<T>(T c, int x, int y, int width, int height) where T : Control
         {
@@ -76,14 +83,12 @@ public partial class Workshop
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
 
-        int index = fromMap ? 1 : 0;
-        savedPlans = [];
-        ListPlans(index);
-        LoadPlan(Preset(index, currentMap), initial: true);
+        ListPlans(0);
+        LoadPlan(Preset(0, currentMap, FirstSide), initial: true);
         try
         {
             savedPlans = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
-            ListPlans(index);
+            ListPlans(0);
         }
         catch (Exception e) { Alert(LocalFile.Explain(e), true); }
     }
@@ -96,23 +101,17 @@ public partial class Workshop
         plans.Select(index);
     }
 
-    private Plan Preset(int index, string? map)
+    private Plan Preset(int index, string? map, string? player)
     {
         var (id, name) = Presets[index];
         var preset = Battle.ReadPreset(id);
-        if (!fromMap && index == 0 && library.Selected >= 0 && library.Selected < ReadyBuilds.Length)
-        {
-            var build = ReadyBuilds[library.Selected];
-            preset = preset with { Vehicles = preset.Vehicles.Select(v =>
-                v with { BuildId = build.Id, Version = build.Version }).ToArray() };
-        }
-        return new(name, preset with { Map = map ?? preset.Map });
+        return new(name, preset with { Map = map ?? preset.Map, PlayerSide = player });
     }
 
     private void OpenPlan()
     {
         int index = plans.Selected;
-        LoadPlan(index < Presets.Length ? Preset(index, scenario.Map) : savedPlans[index - Presets.Length]);
+        LoadPlan(index < Presets.Length ? Preset(index, scenario.Map, scenario.PlayerSide) : savedPlans[index - Presets.Length]);
     }
 
     private void LoadPlan(Plan plan, bool initial = false)
@@ -129,7 +128,7 @@ public partial class Workshop
         scenario = data;
         tab = worldTab = 0;
         weatherAt = null;
-        side = 0;
+        side = Math.Max(0, Array.FindIndex(data.Goals, g => g.Side == data.PlayerSide));
         person = null;
         planName.Text = plan.Name;
         currentName = savedPlans.FirstOrDefault(p => p == plan)?.Name;

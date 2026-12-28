@@ -54,6 +54,14 @@ public partial class Battle : Control
                 }
 
             catalogJson = ReadResource("res://Scenario/catalog.json");
+            if (args.Length == 0 && DisplayServer.GetName() != "headless")
+            {
+                GetWindow().MinSize = new(928, 608);
+                MouseFilter = MouseFilterEnum.Stop;
+                ShowHome();
+                SetProcessInput(true);
+                return;
+            }
             if (archive == null) await StartPreset(preset ?? "pass", map, player, comparison, selected);
             else
             {
@@ -223,27 +231,38 @@ public partial class Battle : Control
         ? "Сохранение ждёт продолжения боя. Нажмите «Продолжить»."
         : "Бой ещё не сохранён. Ждём завершения текущего цикла.");
 
+    private static string? MissingSave()
+    {
+        if (Godot.FileAccess.FileExists(SaveFile)) return null;
+        string[] legacy = ["user://battle-v5.nrtk", "user://battle-v4.nrtk", "user://battle-v3.json",
+            "user://battle-v2.json", "user://battle.json"];
+        return legacy.Any(path => path != SaveFile && Godot.FileAccess.FileExists(path))
+            ? "Откройте старый бой в той версии НРТК, где он создан."
+            : "Сохраните бой на карте клавишей F5.";
+    }
+
     private void LoadBattle()
     {
-        try
+        if (MissingSave() is { } reason)
         {
-            if (!Godot.FileAccess.FileExists(SaveFile))
+            ExplainNavigation(reason);
+            return;
+        }
+        ConfirmReplacement(() =>
+        {
+            try
             {
-                bool legacy = Godot.FileAccess.FileExists("user://battle-v4.nrtk") ||
-                    Godot.FileAccess.FileExists("user://battle-v3.json") ||
-                    Godot.FileAccess.FileExists("user://battle-v2.json") ||
-                    Godot.FileAccess.FileExists("user://battle.json");
-                Notify(legacy ? "Старый бой сохранён отдельно. Откройте его в той версии НРТК, где он был создан."
-                    : "Сохранённого боя пока нет.", true);
-                return;
+                Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)));
+                Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
             }
-            Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)));
-            Notify($"Бой загружен   ·   {episode.NowUs / 1e6:0.######} с");
-        }
-        catch (Exception error)
-        {
-            Notify($"Не удалось загрузить бой. {LocalFile.Explain(error)}", true);
-        }
+            catch (Exception error)
+            {
+                string detail = error is InvalidDataException or System.Text.Json.JsonException
+                    ? "Сохранение повреждено или несовместимо. Проверьте версию НРТК."
+                    : LocalFile.Explain(error);
+                ExplainNavigation($"Не удалось загрузить бой. {detail}");
+            }
+        });
     }
 
     private Stream ReportFile(string path) =>

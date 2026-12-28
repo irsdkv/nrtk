@@ -77,7 +77,11 @@ public partial class Workshop
         }, null, true));
     }
 
-    private void StartPlan() => CheckPrograms(async token =>
+    public Action<Action> ConfirmStart { get; init; } = null!;
+
+    private void StartPlan() => ConfirmStart(PreparePrograms);
+
+    private void PreparePrograms() => CheckPrograms(async token =>
     {
         Episode next = CreateBattle();
         Dictionary<string, LocalProgram>? prepared = null;

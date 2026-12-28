@@ -36,6 +36,7 @@ public partial class Battle
         GetWindow().MinSize = new(928, 608);
         bold = new FontVariation { BaseFont = ThemeDB.FallbackFont, VariationEmbolden = 0.65f };
         relief = Relief.Render(episode.Terrain, MapSize);
+        AtlasUi.Place(this, AtlasUi.Brand(ShowHome), 0, 10, 123, 54);
         var prepare = MakeButton("Новый бой", 123, 19, 109, 38, () => ShowWorkshop(true));
         prepare.TooltipText = "Готовые составы, карты и сборки · F3";
         Paint(prepare, Teal, Colors.White);
@@ -203,46 +204,6 @@ public partial class Battle
         RefreshControls();
     }
 
-    private void ShowWorkshop(bool prepare = false)
-    {
-        if (workshop == null)
-        {
-            var panel = new Workshop();
-            AddChild(panel);
-            try
-            {
-                panel.Initialize(catalogJson, cutReturnUs);
-            }
-            catch (Exception error)
-            {
-                panel.QueueFree();
-                Notify($"Не удалось открыть каталог. {LocalFile.Explain(error)}", true);
-                return;
-            }
-            panel.Closed += ReturnToMap;
-            panel.Started += (next, prepared) =>
-            {
-                ReturnToMap();
-                Open(next, prepared);
-                if (!next.Finished) return;
-                try { Finish(); }
-                catch (Exception error) { Fail(error); }
-            };
-            workshop = panel;
-        }
-        episode.Paused = true;
-        if (saveRequested) SavePending();
-        foreach (var control in GetChildren().OfType<Control>()) control.Visible = control == workshop;
-        if (prepare) workshop.Prepare(episode.Terrain.MapId);
-    }
-
-    private void ReturnToMap()
-    {
-        foreach (var control in GetChildren().OfType<Control>()) control.Visible = control != workshop && control != notice;
-        RefreshControls();
-        if (saveRequested) SavePending();
-    }
-
     private void Notify(string text, bool error = false)
     {
         hideNotice.Stop();
@@ -254,20 +215,27 @@ public partial class Battle
         if (!saveRequested) hideNotice.Start(error ? 8 : 4);
     }
 
-    private void Restart() => Open(episode.Restart());
+    private void Restart() => ConfirmReplacement(() => Open(episode.Restart(), actor: view?.Actor));
 
-    private void Open(Episode next, Dictionary<string, LocalProgram>? prepared = null)
+    private void Open(Episode next, Dictionary<string, LocalProgram>? prepared = null, string? actor = null)
     {
-        notice.Hide();
-        string? actor = view?.Actor;
-        if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
-        legend = false;
-        Install(next, prepared);
-        stationSigns.Clear();
-        page = Page.Card;
-        PopulateRoles(actor);
-        episode.Paused = true;
-        ResetFeed();
+        next.Paused = true;
+        if (episode == null)
+        {
+            Install(next, prepared);
+            SetupWindow();
+        }
+        else
+        {
+            if (episode.Terrain.MapId != next.Terrain.MapId) relief = Relief.Render(next.Terrain, MapSize);
+            legend = false;
+            Install(next, prepared);
+            stationSigns.Clear();
+            page = Page.Card;
+            PopulateRoles(actor);
+            ResetFeed();
+        }
+        ReturnToMap();
     }
 
     private void ChangeRole(int index)
@@ -289,6 +257,20 @@ public partial class Battle
     public override void _Input(InputEvent input)
     {
         if (workshop?.Visible == true) return;
+        if (home?.Visible == true)
+        {
+            if (input is not InputEventKey { Pressed: true, Echo: false } navigation) return;
+            switch (navigation.Keycode)
+            {
+                case Key.F2: ShowWorkshop(); break;
+                case Key.F3: ShowWorkshop(true); break;
+                case Key.F9: LoadBattle(); break;
+                case Key.Escape when episode != null: ReturnToMap(); break;
+                default: return;
+            }
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (sheet != null || diagnostics != null)
         {
             if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
@@ -327,7 +309,7 @@ public partial class Battle
 
     public override void _GuiInput(InputEvent input)
     {
-        if (sheet != null || workshop?.Visible == true || diagnostics != null || legend ||
+        if (home?.Visible == true || sheet != null || workshop?.Visible == true || diagnostics != null || legend ||
             input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
             !new Rect2(Origin, Vector2.One * MapSize).HasPoint(click.Position)) return;
         float distance = 30;
@@ -464,10 +446,6 @@ public partial class Battle
         if (relief == null || sheet != null) return;
         DrawRect(new Rect2(0, 0, 1160, 760), new Color("fbfaf6"));
         DrawRect(new Rect2(0, 0, 1160, 76), Ink);
-        for (int row = 0; row < 3; row++)
-            DrawPolyline([new(14, 36 + 8 * row), new(30, 23 + 8 * row), new(46, 36 + 8 * row)], Mint, 3, true);
-        Text(55, 46, "НРТК", 21, Colors.White, true);
-
         string status = episode.Finished ? "Итог" : episode.Paused ? "Пауза" :
             episode.Cycle.TechnicalPause ? "Тех. пауза" : episode.Cycle.Waiting ? "Ждём группу" : "Идёт бой";
         Text(377, 30, status, 14, Mint, true);

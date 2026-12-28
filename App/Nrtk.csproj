@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Atlas/*.png" LogicalName="Atlas/%(Filename)%(Extension)" />
     <ProjectReference Include="../Model/Model.csproj" />
   </ItemGroup>
 </Project>

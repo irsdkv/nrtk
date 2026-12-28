@@ -12,7 +12,7 @@ internal partial class EquipmentCatalog : Control
     private const int PageSize = 6;
     private EquipmentIndex index = null!;
     private Action<Build, bool> edit = null!;
-    private Action<Build>? prepare;
+    private Action<Build>? prepare, components;
     private CatalogTarget? target;
     private LineEdit search = null!;
     private OptionButton country = null!, frame = null!;
@@ -25,7 +25,7 @@ internal partial class EquipmentCatalog : Control
 
     public void Present(Catalog supplied, Catalog versions, Catalog drafts, Action<AtlasPage> go,
         bool hasSession, Action<Build, bool> edit, Action back, CatalogTarget? target = null,
-        Build? focus = null, Action<Build>? prepare = null)
+        Build? focus = null, Action<Build>? prepare = null, Action<Build>? components = null)
     {
         Clear(this);
         Name = "EquipmentCatalog";
@@ -33,6 +33,7 @@ internal partial class EquipmentCatalog : Control
         this.target = target;
         this.edit = edit;
         this.prepare = prepare;
+        this.components = components;
         index = new(supplied, versions, drafts);
         // A draft and a published version can share both identifiers. Only the
         // library's actual object identifies the entry requested by the opener.

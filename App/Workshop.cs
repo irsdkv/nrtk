@@ -211,9 +211,8 @@ public partial class Workshop : Control
         return new(0, y + .5 + profile.WidthM / 2, profile.HeightM / 2);
     }
 
-    private void AddPart(PartProfile profile, Func<Build, string, Build>? adapt = null)
+    private Build WithLoosePart(PartProfile profile)
     {
-        if (!Clean()) return;
         int number = 1;
         string id;
         // Incomplete drafts can still refer to a missing slot. Don't adopt its settings.
@@ -221,11 +220,14 @@ public partial class Workshop : Control
         while (rows.ContainsKey(id) || draft.Sensors.Any(s => s?.Part == id) || draft.Payloads.Any(p => p?.Part == id) ||
             draft.RemoteNodes?.Parts.Contains(id) == true || draft.RemoteNodes?.Selected == id);
         var part = new Part(id, profile, null, null, LoosePosition(profile));
-        var next = draft with { Design = Design with { Parts = [.. Design.Parts, part] } };
-        if (adapt != null) next = adapt(next, id);
-        next.Design.Validate(false);
+        return draft with { Design = Design with { Parts = [.. Design.Parts, part] } };
+    }
+
+    private void AddPart(Build next)
+    {
+        if (!Clean()) return;
         editor.Hide();
-        Replace(next, id, true);
+        Replace(next, next.Design.Parts[^1].Id, true);
         view.ShowLayer(null);
         Say("Модуль размещён рядом. Примерьте его на крепление или задайте точное положение в настройках.");
     }

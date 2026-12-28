@@ -170,6 +170,13 @@ public partial class Workshop
         actions.AddChild(row);
     }
 
+    private static string NameOf(FunctionKind function) => function switch
+    {
+        FunctionKind.Camera => "Наблюдение", FunctionKind.Controller => "Контроллер",
+        FunctionKind.Drive => "Движение", FunctionKind.Radio => "Связь",
+        FunctionKind.Mechanics => "Механика", _ => "Нагрузка"
+    };
+
     private void DescribeFunctions(WorkshopAssessment state, Part part)
     {
         if (state.Problem != null) return;
@@ -189,12 +196,7 @@ public partial class Workshop
                 f.Function == function.Function && f.Load == function.Load);
             bool changed = trial != null && old?.Problem != function.Problem;
             if (selected != function.Part && selected != state.Design.Root.Id && !changed) continue;
-            string name = function.Function switch
-            {
-                FunctionKind.Camera => "Наблюдение", FunctionKind.Controller => "Контроллер",
-                FunctionKind.Drive => "Движение", FunctionKind.Radio => "Связь",
-                _ => function.Load ?? "Нагрузка"
-            };
+            string name = function.Load ?? NameOf(function.Function);
             if (selected != function.Part)
             {
                 var owner = WorkshopNames.Part(state.Design, function.Part);
@@ -203,6 +205,28 @@ public partial class Workshop
             string was = changed ? (old?.Problem ?? "доступно") + " → " : "";
             CardText($"{name} · {was}{function.Problem ?? "доступно"}", function.Problem != null);
         }
+    }
+
+    private static List<(string Name, AssemblyDesign Design)> MountChoices(AssemblyDesign design, Part part,
+        out string? blocked)
+    {
+        var choices = new List<(string Name, AssemblyDesign Design)>();
+        blocked = null;
+        foreach (var parent in design.Parts.Where(p => p.Id != part.Id))
+            foreach (var port in parent.Profile.Ports)
+            {
+                if (port.Direction == PortDirection.In || !port.Services.Contains(Service.Mount) ||
+                    parent.Id == part.Parent && port.Id == part.Mount ||
+                    !part.Profile.Ports.Any(p => p.Direction != PortDirection.Out &&
+                        p.Mode == port.Mode && p.Services.Contains(Service.Mount))) continue;
+                try
+                {
+                    var moved = design.Move(part.Id, parent.Id, port.Id, default, part.Cargo);
+                    choices.Add(($"{WorkshopNames.Part(design, parent.Id)} / {WorkshopNames.Mount(parent, port)}", moved));
+                }
+                catch (ArgumentException error) { blocked ??= error.Message; }
+            }
+        return choices;
     }
 
     private void MountActions()
@@ -218,22 +242,7 @@ public partial class Workshop
             !Design.Included.Contains(selected) && Design.PortOf(Current.Parent, Current.Mount!).Releasable;
         if (removable && (Current.Parent == null || view.Layer == Service.Mount))
         {
-            var choices = new List<(string Name, AssemblyDesign Design)>();
-            string? blocked = null;
-            foreach (var parent in Design.Parts.Where(p => p.Id != selected))
-                foreach (var port in parent.Profile.Ports)
-                {
-                    if (port.Direction == PortDirection.In || !port.Services.Contains(Service.Mount) ||
-                        parent.Id == Current.Parent && port.Id == Current.Mount ||
-                        !Current.Profile.Ports.Any(p => p.Direction != PortDirection.Out &&
-                            p.Mode == port.Mode && p.Services.Contains(Service.Mount))) continue;
-                    try
-                    {
-                        var moved = Design.Move(selected, parent.Id, port.Id, default, Current.Cargo);
-                        choices.Add(($"{PartName(parent.Id)} / {WorkshopNames.Mount(parent, port)}", moved));
-                    }
-                    catch (ArgumentException error) { blocked ??= error.Message; }
-                }
+            var choices = MountChoices(Design, Current, out var blocked);
             if (choices.Count != 0)
             {
                 var where = Choice(choices.Select(c => c.Name));

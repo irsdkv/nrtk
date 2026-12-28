@@ -9,7 +9,7 @@ public partial class Workshop
     private readonly EquipmentCatalog catalogPage = new();
     private Control? benchHeader;
     private readonly List<AtlasPage> route = [];
-    private bool hasSession;
+    private bool hasSession, openedConstructor;
     private string? firstSide;
     private string firstMap = Terrain.Id;
     private Build? catalogFocus;
@@ -68,6 +68,7 @@ public partial class Workshop
         switch (destination)
         {
             case AtlasPage.Constructor:
+                openedConstructor = true;
                 RefreshCopy();
                 break;
             case AtlasPage.Setup:
@@ -85,7 +86,7 @@ public partial class Workshop
                 {
                     catalogForPlacement = selection != null;
                     catalogPage.Present(supplied, versions, drafts, Go, hasSession, OpenBuild, Back,
-                        SelectionTarget(), catalogFocus, selection == null ? PrepareTrial : null);
+                        SelectionTarget(), catalogFocus, selection == null ? PrepareTrial : null, BrowseParts);
                     catalogFocus = null;
                 }
                 break;

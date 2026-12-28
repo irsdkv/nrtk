@@ -37,10 +37,17 @@ internal partial class EquipmentCatalog
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : target?.Rejection(build);
         bool second = target != null || prepare != null || draft;
         int bottom = second ? 470 : 522;
+        int end = bottom - 10;
+        if (!draft && components != null)
+        {
+            end -= 40;
+            Place(details, ActionButton("Комплектующие этой сборки", () => components(build), White, Teal),
+                20, end, 296, 34).Name = "BrowseParts";
+        }
         var scroll = Place(details, new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        }, 20, top, 309, bottom - top - 10);
+        }, 20, top, 309, end - top);
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(text);

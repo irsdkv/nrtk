@@ -258,11 +258,14 @@ public partial class Workshop
         var outgoing = switched ? null : new Plan(planName.Text, scenario);
         // Different files can advertise identical program metadata.
         if (approvedActor != null) trusted.Remove(approvedActor);
-        currentName = source;
         if (focus == null) RestoreRestSelection(previous.Data);
         scenario = previous.Data;
-        planName.Text = previous.Name;
-        if (switched) SelectPlanSource(Array.FindIndex(savedPlans, p => p.Name == currentName));
+        if (switched)
+        {
+            currentName = source;
+            planName.Text = previous.Name;
+            SelectPlanSource(Array.FindIndex(savedPlans, p => p.Name == currentName));
+        }
         if (focus is { } previousFocus)
         {
             SelectSide(previousFocus.Side, previousFocus.Vehicle);

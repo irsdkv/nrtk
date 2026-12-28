@@ -15,14 +15,18 @@ public partial class Battle
     private void ShowResults()
     {
         if (!episode.Finished) return;
-        var side = episode.PlayerSide ?? perspectives[role]?.Side;
-        ShowSheet(side == null ? "Итоги   /   Исследователь" : $"Итоги   /   {side}");
+        var actor = perspectives[role];
+        ShowSheet(actor == null ? "Итоги   /   Исследователь" : $"Итоги   /   {actor.Side}   ·   {actor.Actor}");
+        sheet!.Color = AtlasUi.Paper;
+        ResultActions();
+        var map = Put(CreateResultMap(), 24, 155, 535, 503);
         var text = Put(new RichTextLabel
         {
             Name = "OutcomeText", SelectionEnabled = true, FocusMode = FocusModeEnum.All,
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         }, 28, 163, 1100, 572);
-        text.AddThemeFontSizeOverride("normal_font_size", 17);
+        text.AddThemeFontOverride("normal_font", AtlasUi.Body);
+        text.AddThemeFontSizeOverride("normal_font_size", 16);
         text.AddThemeColorOverride("default_color", Ink);
         text.AddThemeColorOverride("font_selected_color", Colors.White);
         text.AddThemeConstantOverride("line_separation", 3);
@@ -41,14 +45,9 @@ public partial class Battle
             Title($"{result.Side}   /   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута"));
             Line(result.Reason);
         }
-        if (side != null)
+        if (actor != null)
         {
-            CaptionAt($"Длительность   ·   {Seconds(episode.NowUs)}", 28, 96, 1050, 42, Ink, 20);
-            Outcome(episode.Results.Single(r => r.Side == side));
-            Line($"\n{episode.RunDescription}");
-            Line(episode.PlayerSide != null
-                ? "\nЖурнал выбранного актора и полученные им сведения остаются на карте."
-                : "\nЧтобы открыть общие итоги, выберите на карте представление «Исследователь».");
+            ShowActorResult(episode.ActorResult(actor.Actor), actor, text);
             return;
         }
 
@@ -58,6 +57,29 @@ public partial class Battle
         var trips = episode.Trips.ToDictionary(t => t.Key);
         var jobs = episode.Jobs;
         var people = episode.People;
+        void Goals()
+        {
+            Title($"{episode.Terrain.Name}   ·   {Seconds(episode.NowUs)}" +
+                (episode.EndedEarly ? "   ·   досрочное завершение" : "   ·   конец боя"));
+            foreach (var goal in scenario.Goals)
+            {
+                var outcome = episode.Results.Single(r => r.Side == goal.Side);
+                Title($"\n{goal.Side}   ·   " + (outcome.Achieved ? "Цель достигнута" : "Цель не достигнута"));
+                Line(GoalCondition(goal.Function));
+                var candidates = report.Candidates.Where(c => c.Side == goal.Side).ToArray();
+                foreach (var c in candidates)
+                {
+                    string position = !c.Present ? "вне карты" : !c.InArea ? "вне зоны" :
+                        $"в зоне · {c.Problem ?? "функция доступна"}";
+                    Line($"{c.Vehicle}   ·   {position}");
+                }
+                string trial = candidates.All(c => !c.Present)
+                    ? "Сравните время ввода машины из резерва со сроком цели."
+                    : Experiment(goal.Function, outcome.Achieved, candidates.All(c => !c.InArea),
+                        candidates.Any(c => c.InArea && c.Problem == "Заряды закончились"));
+                Line("Для сравнения   ·   " + trial);
+            }
+        }
         void Summary()
         {
             string end = episode.EndedEarly ? $"Досрочно по цели стороны «{scenario.EndWhen}»" : "Истекло заданное время";
@@ -137,16 +159,24 @@ public partial class Battle
                 var w = j.Order;
                 string stage = j.Stage switch
                 {
-                    WorkStage.Waiting => "В очереди", WorkStage.Working => "Выполняется",
+                    WorkStage.Waiting => "В очереди",
+                    WorkStage.Working when j.HandoverUntilUs != null => "Передача смены",
+                    WorkStage.Working => "Выполняется",
                     WorkStage.Completed => "Завершено", _ => "Отменено"
                 };
-                Line($"\n{scenario.SideOf(w.Vehicle)}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
+                Line($"\n{scenario.SideOf(w.Vehicle)}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {w.Part}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
                 Line($"В очереди с {Seconds(j.QueuedUs)}" + (j.StartedUs is long start ? $"   ·   начало {Seconds(start)}" : "") +
                     (j.EndUs is long end ? $"   ·   конец {Seconds(end)}" : ""));
+                if (j.HandoverUntilUs is long until)
+                    Line($"{j.PreviousWorker} → {j.Worker} · передача до {Seconds(until)}");
+                else if (j.Worker != null) Line($"Исполнитель · {j.Worker}");
+                if (j.Stage is WorkStage.Waiting or WorkStage.Working)
+                    Line($"Осталось базовой работы · {Seconds(j.RemainingUs)}");
                 if (j.Reason != null) Line(j.Reason);
             }
             foreach (var w in episode.Fields.Capture().Work)
-                Line($"{w.Vehicle} · работы на участке {w.Site} · до {Seconds(w.DueUs)}");
+                Line($"{w.Vehicle} · работы на участке {w.Site} · команда №{Message.Number(w.CommandId)}" +
+                    (w.Part == null ? "" : $" · {w.Part} · {w.Load}") + $" · до {Seconds(w.DueUs)}");
             Title($"\nВоздействия в пути   ·   {report.Effects.Length}     Действующие зоны   ·   {episode.Fields.Zones.Count}");
             foreach (var e in report.Effects)
                 Line($"{e.Command.Vehicle} · {e.Profile.Load.Name} · ключ {e.Command.Id} · результат в {Seconds(e.DueUs)}");
@@ -155,6 +185,10 @@ public partial class Battle
             Title($"\nСмена управления   ·   {episode.Preparations.Count}");
             foreach (var h in episode.Preparations)
                 Line($"{h.Request.Vehicle} · {FunctionProfile.Label(h.Request.Function)} → {h.Request.Candidate} · до {Seconds(h.DueUs)}");
+            Title($"\nВыносные узлы   ·   незавершённых операций {report.NodeJobs.Length}");
+            foreach (var j in report.NodeJobs)
+                Line($"{j.Vehicle} · {(j.Deploy ? "развёртывание узла" : "переключение на узел")} {j.Part} · " +
+                    $"команда №{Message.Number(j.CommandId)} · осталось {Seconds(j.RemainingUs)}");
             Title($"\nСвязь   ·   {report.Messages.Length} передач и ожиданий");
             foreach (var m in report.Messages)
                 Line($"{m.Side}   /   {m.Stage}   ·   {m.Sender} №{Message.Number(m.Id)} → {string.Join(", ", m.Recipients)}   ·   срок {Seconds(m.DeadlineUs)}");
@@ -270,20 +304,21 @@ public partial class Battle
         back.Pressed += () => BrowseJournal(Math.Max(1, first - pageSize));
         next.Pressed += () => BrowseJournal(first + pageSize);
         index.Pressed += Highlights;
-        (string Label, Action Render)[] tabs = [("Обзор", Summary), ("Люди", Staff), ("Техника", Equipment),
+        (string Label, Action Render)[] tabs = [("Цели", Goals), ("Обзор", Summary), ("Люди", Staff), ("Техника", Equipment),
             ("Поставки", Supply), ("Работы и связь", Jobs), ("Условия", Setup), ("Журнал", Highlights)];
         var buttons = new Button[tabs.Length];
         for (int i = 0; i < tabs.Length; i++)
         {
             int tab = i;
-            buttons[i] = SheetButton(tabs[i].Label, 24 + i * 160, 96, 152, () => SelectTab(tab));
+            buttons[i] = SheetButton(tabs[i].Label, 24 + i * 140, 96, 132, () => SelectTab(tab));
         }
         void SelectTab(int i)
         {
             bool journal = i == tabs.Length - 1;
             foreach (var c in new Control[] { browse, go, back, next, index, status }) c.Visible = journal;
-            text.Position = new(28, journal ? 219 : 163);
-            text.Size = new(1100, journal ? 516 : 572);
+            map.Visible = i == 0;
+            text.Position = new(map.Visible ? 588 : 28, journal ? 219 : 155);
+            text.Size = new(map.Visible ? 546 : 1100, journal ? 444 : 508);
             for (int n = 0; n < buttons.Length; n++) Paint(buttons[n], n == i ? Teal : new("e0ebe5"), n == i ? Colors.White : Ink);
             Reset();
             tabs[i].Render();

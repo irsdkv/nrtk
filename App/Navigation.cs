@@ -81,11 +81,11 @@ public partial class Battle
     private void ShowWorkshop(bool prepare = false) =>
         EnterWorkshop(prepare ? AtlasPage.Setup : AtlasPage.Constructor);
 
-    private void EnterWorkshop(AtlasPage destination)
+    private void EnterWorkshop(AtlasPage destination, Episode? copy = null)
     {
         if (workshop == null)
         {
-            var panel = new Workshop { ConfirmStart = ConfirmReplacement };
+            var panel = new Workshop { ConfirmStart = ConfirmReplacement, Visible = false };
             AddChild(panel);
             try
             {
@@ -108,10 +108,24 @@ public partial class Battle
             workshop = panel;
         }
 
+        if (copy != null)
+        {
+            if (copy.CutReturnUs != cutReturnUs)
+            {
+                Notify("В редакторе другой режим обрыва связи. «Повторить бой» сохранит исходный режим.", true);
+                return;
+            }
+            if (!workshop.HasPlayedBuilds(copy))
+            {
+                Notify("Исходные версии сборок отсутствуют или отличаются. Используйте «Повторить бой» в итогах.", true);
+                return;
+            }
+        }
         bool fromHome = home?.Visible == true;
         ShowPageOnly(workshop);
         workshop.Enter(destination, fromHome ? AtlasPage.Home : AtlasPage.Session, HasSession,
             fromHome ? home!.Side : episode.PlayerSide, fromHome ? Terrain.Id : episode.Terrain.MapId);
+        if (copy != null) workshop.LoadPlayedPlan(copy.Scenario);
     }
 
     private void ReturnToMap()

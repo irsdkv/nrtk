@@ -24,6 +24,12 @@ static class OutcomeChecks
         }
 
         using var failed = Run(setup);
+        var library = Scenario.Read<Catalog>(catalog);
+        var originalBuild = library.ForScenario(setup).Builds.First();
+        var substitute = originalBuild with { ComputeSlots = originalBuild.ComputeSlots + 1 };
+        Check.That(failed.MatchesBuilds(library) && !failed.MatchesBuilds(new(2, [])) &&
+            !failed.MatchesBuilds(new(2, [substitute])),
+            "Opening a trial in setup requires the actual build, not merely its name and version.");
         var cases = failed.ResearchResults().Candidates;
         var result = failed.Results[0];
         Check.That(!result.Achieved && cases is [

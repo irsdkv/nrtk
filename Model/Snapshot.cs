@@ -25,6 +25,15 @@ public sealed partial class Episode
 
     public Episode Restart() => new(Installed(), Scenario, CutReturnUs);
 
+    // A different library may reuse a series name and version, including for a spare.
+    public bool MatchesBuilds(Catalog library)
+    {
+        static string Profiles(Catalog catalog) => Scenario.Write(catalog.Builds
+            .OrderBy(b => b.Id, StringComparer.Ordinal).ThenBy(b => b.Version).ToArray());
+        try { return Profiles(Installed()) == Profiles(library.ForScenario(Scenario)); }
+        catch (InvalidDataException) { return false; }
+    }
+
     private SavedBattle Capture()
     {
         if (!CanSave) throw new InvalidOperationException("Дождитесь окончания текущего цикла.");

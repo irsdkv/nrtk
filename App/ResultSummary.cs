@@ -1,0 +1,142 @@
+using Godot;
+
+namespace Nrtk;
+
+public partial class Battle
+{
+    private void ResultActions()
+    {
+        Put(new ColorRect { Color = Rule }, 24, 683, 1112, 1);
+        Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasUi.Paper, Teal),
+            24, 700, 125, 42);
+        Put(AtlasUi.Text("В подготовке видны начальные условия обеих сторон.", 15, Muted),
+            179, 700, 500, 42);
+        Put(AtlasUi.ActionButton("Изменить подготовку", () =>
+        {
+            CloseSheet();
+            EnterWorkshop(AtlasPage.Setup, episode);
+        }, AtlasUi.Pale, Ink), 707, 700, 228, 42);
+        Put(AtlasUi.ActionButton("Повторить бой", () => { CloseSheet(); Restart(); }), 950, 700, 186, 42)
+            .TooltipText = "Начать на паузе с исходными условиями. Внешние программы нужно подключить заново.";
+    }
+
+    private static string GoalCondition(FunctionKind function) => "В зоне нужна машина " + (function switch
+    {
+        FunctionKind.Drive => "с работающим приводом.",
+        FunctionKind.Camera => "с работающим датчиком.",
+        FunctionKind.Payload => "с доступной нагрузкой и хотя бы одним зарядом.",
+        FunctionKind.Controller => "с работающим контроллером.",
+        FunctionKind.Radio => "с доступной связью.",
+        _ => throw new ArgumentOutOfRangeException(nameof(function))
+    });
+
+    private static string Experiment(FunctionKind function, bool achieved, bool outside, bool empty)
+    {
+        if (achieved) return "Измените только стартовую позицию и проверьте, сохранится ли успех.";
+        if (outside) return "Приблизьте старт к зоне цели и сравните положение машины в конце боя.";
+        if (function == FunctionKind.Payload && empty)
+            return "Измените начальный запас зарядов и сравните остаток в зоне цели.";
+        return $"Измените длительность боя. Сравните, доступна ли в зоне функция «{Device(function)}» к новому сроку.";
+    }
+
+    private string ActorExperiment(ActorReport report, ActorProfile actor, GoalBrief goal)
+    {
+        if (report.Evidence.All(e => e.SampleUs == null))
+            return "Проверьте доступ к телеметрии. Удастся ли при повторе получить снимок до конца боя?";
+        bool outside = report.Evidence.All(e => e.InArea == false);
+        if (!report.Outcome.Achieved && !outside && goal.Function == FunctionKind.Payload &&
+            actor.Program == ProgramSpec.Reference && actor.Role is ActorRole.Operator or ActorRole.Onboard)
+        {
+            var known = episode.View(actor.Actor);
+            var key = new PermissionKey(actor.Actor, PermissionKind.Candidate, actor.Vehicle, FunctionKind.Payload);
+            if (known.Controls.Any(c => c.Vehicle == actor.Vehicle && c.Function == key.Function && c.Actor == actor.Actor) &&
+                known.Permissions.Any(p => p.Key == key && p.Allowed) &&
+                report.Changes.Any(e => e.Vehicle == actor.Vehicle && e.Charges > known.Self?.Charges))
+                return "До старта дайте указание «Без воздействия». Сравните остаток зарядов и доступность нагрузки в зоне.";
+        }
+        return Experiment(goal.Function, report.Outcome.Achieved, outside, report.Evidence.Any(e => e.Charges == 0));
+    }
+
+    private void ShowActorResult(ActorReport report, ActorProfile actor, RichTextLabel text)
+    {
+        const int left = 593, width = 541;
+        Put(AtlasUi.Text($"{episode.Terrain.Name}   /   {Seconds(episode.NowUs)}", 22, Ink, true), 40, 89, 510, 35);
+        Put(AtlasUi.Text("Карта по сведениям выбранного участника", 15, Muted), 40, 123, 510, 24);
+        Put(AtlasUi.Text("РЕЗУЛЬТАТ СТОРОНЫ", 13, Muted, true), left, 89, width, 24);
+        bool achieved = report.Outcome.Achieved;
+        var verdict = Put(AtlasUi.Text(achieved ? "Цель достигнута" : "Цель не достигнута",
+            36, achieved ? Teal : Red), left, 114, width, 54);
+        verdict.AddThemeFontOverride("font", AtlasUi.Display);
+        text.Position = new(left, 178);
+        text.Size = new(width, 359);
+
+        void Heading(string caption)
+        {
+            text.PushFont(bold);
+            text.PushColor(Teal);
+            text.AddText(caption + "\n");
+            text.Pop();
+            text.Pop();
+        }
+        void Reading(GoalEvidence e)
+        {
+            string when = e.SampleUs is long sample && e.ReceivedUs is long receipt ?
+                $"   ·   замер {Seconds(sample)}   ·   получено {Seconds(receipt)}" +
+                (episode.NowUs - sample >= actor.MaxAgeUs ? "   ·   устарел" : "") : "";
+            text.AddText($"{e.Vehicle}{when}\n{e.Detail}\n");
+        }
+
+        string suggestion;
+        if (report.Objective is { } goal)
+        {
+            text.AddText(GoalCondition(goal.Function) + "\n");
+            if (!achieved) text.AddText($"{report.Outcome.Reason}. Снимки могут отличаться от состояния в конце боя.\n");
+            Heading("\nПоследние полученные сведения");
+            foreach (var e in report.Evidence) Reading(e);
+            if (report.Changes.Length > 0)
+            {
+                Heading("\nИзменения   ·   замер → получение");
+                foreach (var e in report.Changes)
+                {
+                    text.PushColor(Muted);
+                    text.AddText(e.SampleUs is long sample && e.ReceivedUs is long receipt
+                        ? $"{Seconds(sample)} → {Seconds(receipt)}   " : "Время неизвестно   ");
+                    text.Pop();
+                    text.AddText($"{e.Vehicle} · {e.Detail}\n");
+                }
+            }
+            suggestion = ActorExperiment(report, actor, goal);
+        }
+        else
+        {
+            text.AddText($"Условия цели участнику «{report.Actor}» неизвестны.\n{report.Outcome.Reason}.\n");
+            suggestion = "В подготовке выберите режим исследователя. Сравните общие итоги со сведениями участника.";
+        }
+        text.AddText("\n" + (episode.PlayerSide != null
+            ? "Журнал участника доступен на карте."
+            : "Для общего разбора выберите на карте «Исследователь».") + $"\n{episode.RunDescription}");
+        Put(new ColorRect { Color = new("f6e6c7") }, left, 552, width, 106);
+        Put(new ColorRect { Color = new("bb7b1e") }, left, 552, 3, 106);
+        Put(AtlasUi.Text("Что проверить в следующем бою", 16, new("784511"), true), left + 15, 560, width - 30, 25);
+        var hint = AtlasUi.Text(suggestion, 16, new("784511"));
+        hint.ClipText = true;
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hint.AddThemeConstantOverride("line_spacing", 0);
+        Put(hint, left + 15, 585, width - 30, 64);
+    }
+}
+
+public partial class Workshop
+{
+    internal bool HasPlayedBuilds(Episode played) => played.MatchesBuilds(new(supplied.Format, ReadyBuilds));
+
+    internal void LoadPlayedPlan(Scenario original)
+    {
+        var copy = Scenario.Read<Scenario>(Scenario.Write(original));
+        for (int i = 0; i < copy.Actors.Length; i++)
+            copy.Actors[i] = copy.Actors[i] with { OpponentFileSha256 = null };
+        LoadPlan(new("Повтор боя", copy));
+        if (copy.Actors.Any(a => a.Program.External))
+            Alert("Исходные условия боя. Для запуска заново выберите и подтвердите внешние программы.");
+    }
+}

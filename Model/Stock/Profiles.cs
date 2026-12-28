@@ -67,6 +67,8 @@ public sealed record StockOrder(string Id, string Warehouse, string Item, string
     public string? WorkId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkChange? Change { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? WithdrawReturn { get; init; }
     [JsonIgnore] public StockRef Key => new(Warehouse, Id);
 }
 
@@ -77,6 +79,13 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkAssignment? Service { get; init; }
+
+    // Only a machine still at its destination can withdraw this return.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StockStage? ReturnFrom { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long ReturnRevision { get; init; }
+    [JsonIgnore] internal StockStage ServiceStage => ReturnFrom ?? Stage;
 
     public static string Label(StockStage stage, StockKind? kind = null) => stage switch
     {

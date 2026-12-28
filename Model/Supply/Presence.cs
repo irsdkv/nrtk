@@ -66,7 +66,8 @@ public sealed partial class Episode
                 !stock.Requests.Any(r => r.Order.Item == u.Vehicle && r.Stage is StockStage.Returning or StockStage.Returned)))
                 throw new InvalidDataException($"Проверьте оставленные на местности части «{u.Vehicle}».");
             if (u.Present != present || !present && u.Ready ||
-                present && request?.Stage != StockStage.Returning && u.Ready != (!reserve || request?.Stage == StockStage.Ready) ||
+                present && request?.ServiceStage != StockStage.Returning &&
+                    u.Ready != (!reserve || request?.ServiceStage == StockStage.Ready) ||
                 !present && (u.Contact.Falling || u.Launch.Occupied || u.Flight?.Airborne == true ||
                     staff.View().Any(p => p.Vehicle == u.Vehicle && p.LostUs == null)))
                 throw new InvalidDataException($"Проверьте размещение и готовность машины «{u.Vehicle}».");

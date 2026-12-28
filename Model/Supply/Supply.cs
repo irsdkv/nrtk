@@ -96,7 +96,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                     else stock.Use(o.Key, loaded);
                 }
             }
-            if (item.Kind == StockKind.Equipment && request.Stage == StockStage.Ready && !unit(o.Item).Ready)
+            if (item.Kind == StockKind.Equipment && request.ServiceStage == StockStage.Ready && !unit(o.Item).Ready)
                 setReady(o.Item, true);
             if (request.Stage is StockStage.Ready or StockStage.Arrived) continue;
             var route = Route(o);
@@ -119,8 +119,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                     stock.Wait(o.Key, reason);
                     continue;
                 }
-                if (item.Kind == StockKind.Person) stock.Depart(o.Key);
-                stock.Wait(o.Key, null);
+                stock.Depart(o.Key);
                 Start(o, TripStage.Returning);
             }
             else

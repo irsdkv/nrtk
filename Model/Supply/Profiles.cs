@@ -122,7 +122,7 @@ internal sealed partial class Supply
         foreach (var d in scenario.Deliveries)
         {
             if (d?.Order is not { } order || string.IsNullOrWhiteSpace(order.Id) ||
-                d.AtUs < 0 || order.Quantity <= 0 || order.Change != null ||
+                d.AtUs < 0 || order.Quantity <= 0 || order.Change != null || order.WithdrawReturn != null ||
                 !scenario.Actors.Any(a => a.Actor == d.Author &&
                     scenario.Boards.Any(b => b.Address == order.Warehouse && b.Side == a.Side)))
                 throw new InvalidDataException("Проверьте время, автора, ресурс и маршрут поставки по расписанию.");

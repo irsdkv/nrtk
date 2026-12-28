@@ -43,7 +43,7 @@ internal sealed partial class Stock
         var previous = current.Balances.FirstOrDefault(b => b.Item.Id == id);
         if (previous?.ObservedUs > fresh.ObservedUs || previous?.ObservedUs == fresh.ObservedUs &&
             report.Requests.Any(r => current.Requests.Any(c => c.Order.Key == r.Order.Key &&
-                c.Service?.Revision > (r.Service?.Revision ?? 0)))) return;
+                (c.ReturnRevision > r.ReturnRevision || c.Service?.Revision > (r.Service?.Revision ?? 0))))) return;
         knowledge[actor] = new(previous == null ? current.Balances.Add(fresh) : current.Balances.Replace(previous, fresh),
             [.. current.Requests.Where(r => r.Order.Item != id), .. report.Requests])
         {
@@ -116,7 +116,11 @@ internal sealed partial class Stock
             var o = r.Order;
             if (!items.TryGetValue(o.Item, out var item) || item.Warehouse != o.Warehouse || !Recipient(o, item) ||
                 !scenario.Permissions.Any(p => p.Key == new PermissionKey(r.Author, PermissionKind.IssueStock,
-                    item.Warehouse, Scope: item.Scope)) || o.Cancel || o.Change != null || string.IsNullOrWhiteSpace(o.Id) ||
+                    item.Warehouse, Scope: item.Scope)) || o.Cancel || o.Change != null || o.WithdrawReturn != null ||
+                string.IsNullOrWhiteSpace(o.Id) || r.ReturnRevision < 0 || r.ReturnRevision >= long.MaxValue - 1 ||
+                r.ReturnFrom != null && (r.ReturnFrom is not (StockStage.Ready or StockStage.Arrived) ||
+                    item.Kind != StockKind.Equipment || r.ReturnRevision == 0 || r.Stage != StockStage.Returning ||
+                    trips.Any(t => t?.Key == o.Key)) ||
                 r.Service is { } service && (service.Revision <= 0 || service.Revision == long.MaxValue ||
                     !scenario.WorkOrders.Any(w => w.Item == o.Item && w.Id == service.WorkId &&
                         (item.Kind == StockKind.Equipment || w.Vehicle == o.Recipient))) ||

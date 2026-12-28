@@ -356,6 +356,7 @@ public partial class Battle
         { Handover: { } h } => $"{h.Vehicle} · {FunctionProfile.Label(h.Function)} → {h.Candidate}",
         { PermissionChange: { } p } => $"{p.Key.Actor} · {Permission.Label(p.Key.Kind)} · {(p.Allow ? "разрешить" : "отозвать")}",
         { StockQuery: { } q } => $"учёт · {q.Warehouse} · {q.Scope}",
+        { Stock: { WithdrawReturn: not null } hold } => $"оставить на месте · {hold.Warehouse} · {hold.Id} · {hold.Item}",
         { Stock: { } o } => $"{(o.Cancel ? "отмена" : "заявка")} · {o.Warehouse} · {o.Id} · {o.Item} × {o.Quantity} → {o.Recipient}",
         { Send: { } s } => $"письмо → {s.Address} · {s.Text}",
         { Edit: { } e } => $"изменение записи {e.Id} · {e.Text}",

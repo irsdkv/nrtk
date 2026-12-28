@@ -68,6 +68,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
     private string? Blocked(WorkOrder w, BattleUnit u, bool finishing = false)
     {
         if (!u.Present) return "Машины нет на карте";
+        if (stock.Requests.Any(r => r.ReturnFrom != null && r.Order.Item == w.Vehicle))
+            return "Машина ожидает отправки на склад";
         if (w.Kind == WorkKind.Repair && w.Part == u.Design.Root.Id && u.Payload.CarrierSpent)
             return "Одноразовый носитель израсходован";
         if (sites[w.Site].Vehicle is { } vehicle && !unit(vehicle).Present)
@@ -106,7 +108,7 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             var j = jobs[i];
             if (j.Stage is not (WorkStage.Working or WorkStage.Waiting)) continue;
             var w = j.Order;
-            bool cancelled = j.Request is { } key && stock.Find(key)?.Stage != StockStage.Arrived;
+            bool cancelled = j.Request is { } key && stock.Find(key)?.ServiceStage != StockStage.Arrived;
             if (j.Worker is { } worker)
             {
                 var u = unit(w.Vehicle);
@@ -217,7 +219,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
                     !scenario.People.Any(p => p.Id == j.RequestedWorker && p.Technician && p.Side == sites[w.Site].Side)) ||
                 j.HandoverUntilUs != null && j.Stage != WorkStage.Working) throw Invalid();
             if (j.Stage is WorkStage.Working or WorkStage.Waiting && j.Request is { } request &&
-                stock.Find(request)?.Stage != StockStage.Arrived) throw Invalid();
+                (stock.Find(request) is not { ServiceStage: StockStage.Arrived } arrival ||
+                    arrival.ReturnFrom != null && j.Stage == WorkStage.Working)) throw Invalid();
             if (j.Stage == WorkStage.Working)
             {
                 if (j.Worker == null || !workers.Remove(j.Worker, out var worker) || worker.Job != ServiceJob + w.Id ||
@@ -246,14 +249,14 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             var j = last.GetValueOrDefault(r.Order.Key);
             var firstStep = NextStep(r, null);
             if (firstStep == null) continue;
-            if (r.Stage == StockStage.Arrived && r.Service is { } assignment && (j == null ||
+            if (r.ServiceStage == StockStage.Arrived && r.Service is { } assignment && (j == null ||
                 assignment.WorkId != j.Order.Id || assignment.Worker != (j.Worker ?? j.RequestedWorker) ||
                 assignment.Working != (j.Stage == WorkStage.Working) || assignment.Handover != (j.HandoverUntilUs != null)))
                 throw Invalid();
-            if (r.Stage == StockStage.Arrived && j?.Stage is not (WorkStage.Waiting or WorkStage.Working) ||
+            if (r.ServiceStage == StockStage.Arrived && j?.Stage is not (WorkStage.Waiting or WorkStage.Working) ||
                 j?.Stage == WorkStage.Completed && NextStep(r, j.Order) != null) throw Invalid();
             // A previous single charge can have ended as cancelled when a full battery was fitted.
-            if (r.Stage == StockStage.Ready && stock.Item(r.Order.Item).Kind == StockKind.Equipment &&
+            if (r.ServiceStage == StockStage.Ready && stock.Item(r.Order.Item).Kind == StockKind.Equipment &&
                 j?.Stage != WorkStage.Completed && !(j is { Order.Kind: WorkKind.Charge, PreviousWorker: not null } &&
                     firstStep == j.Order && NextStep(r, j.Order) == null)) throw Invalid();
         }

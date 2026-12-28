@@ -148,9 +148,10 @@ public partial class Battle
             send.Disabled = !canOrder || destination.Disabled || balance is not { Free: > 0 };
             id.Editable = !send.Disabled;
             count.Editable = !send.Disabled && balance?.Item.Quantity > 1;
-            cancel.Text = request?.Stage is StockStage.Reserved or StockStage.Preparing ? "Отменить" : "Вернуть";
-            cancel.Disabled = !canOrder || request == null || request.Stage is StockStage.Returned or
-                StockStage.Returning or StockStage.Used or StockStage.Cancelled;
+            cancel.Text = request?.ReturnFrom != null ? "Оставить на месте" :
+                request?.Stage is StockStage.Reserved or StockStage.Preparing ? "Отменить" : "Вернуть";
+            cancel.Disabled = !canOrder || request == null || request.Stage == StockStage.Returning && request.ReturnFrom == null ||
+                request.Stage is StockStage.Returned or StockStage.Used or StockStage.Cancelled;
             var receipt = actor != null ? ledger.Last : issuer.Disabled ? null : episode.View(issuer.Text).Stock.Last;
             last.Text = receipt == null ? "" :
                 $"Последний запрос в {At(receipt.SentUs)} · " +
@@ -263,8 +264,10 @@ public partial class Battle
         };
         cancel.Pressed += () =>
         {
-            var order = SelectedRequest()!.Order;
-            Submit(episode.RequestStock(issuer.Text, order with { Cancel = true }), order.Id);
+            var request = SelectedRequest()!;
+            var order = request.ReturnFrom != null ? request.Order with { WithdrawReturn = request.ReturnRevision }
+                : request.Order with { Cancel = true };
+            Submit(episode.RequestStock(issuer.Text, order), order.Id);
         };
         section.ItemSelected += _ => ChooseSection();
         resource.ItemSelected += _ => ChooseResource();
@@ -312,6 +315,8 @@ public partial class Battle
                 var o = request.Order;
                 Heading($"\n{StockRequest.Label(request.Stage, item.Kind)}   ·   {At(request.ChangedUs)}");
                 Line($"{o.Id}   ·   {request.Author} → {o.Recipient}");
+                if (request.ReturnFrom != null)
+                    Line("Машина ещё не выехала. Если склад получит отмену до отправки, она останется на месте.");
                 if ((request.Service?.WorkId ?? o.WorkId) is { } workId) Line($"Работа · {workId}");
                 if (request.Stage == StockStage.Arrived && request.Service?.Worker is { } technician)
                     Line($"Техник · {technician}");

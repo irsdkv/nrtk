@@ -117,6 +117,45 @@ static class RestockChecks
             waiting.Snapshot() == beforeFuel.Snapshot() && waiting.Snapshot() == afterFuel.Snapshot(),
             "The same machine finishes charging after a single deposit across either save boundary.");
 
+        // A material delivery occupies the only route until 36 s. The machine is still here.
+        var entry = waiting.Scenario.Deliveries[0].Order;
+        var recall = entry with { Cancel = true };
+        using var held = Start(waiting.Scenario with
+        {
+            People = [.. setup.People.Select(p => p.Id == "Мастер С" ? p with { Fatigue = 1, SleepDebt = 1 } : p)],
+            Deliveries = [.. waiting.Scenario.Deliveries, new(24_000_000, actor,
+                new("Запас", entry.Warehouse, "Комплект С", reserve)), new(27_500_000, actor, recall)]
+        });
+        held.Advance(28);
+        var pendingReturn = held.View(actor).Stock.Requests.Single(r => r.Order == entry);
+        Check.That(pendingReturn is { ReturnFrom: StockStage.Arrived, Reason: not null } &&
+            held.Jobs is [{ Stage: WorkStage.Waiting, RemainingUs: 2_000_000 }] &&
+            held.People.Single(p => p.Id == "Мастер С") is { Job: null, EffortUs: 3_500_000 },
+            "A blocked recall pauses intake and releases the technician without erasing labor.");
+        using var kept = Episode.Resume(held.Snapshot());
+        var keep = entry with { WithdrawReturn = pendingReturn.ReturnRevision };
+        kept.RequestStock(actor, keep);
+        kept.Advance(4);
+        Check.That(kept.Inventory.Requests[0] is { Stage: StockStage.Ready, ReturnFrom: null } &&
+            kept.People.Single(p => p.Id == "Мастер С").EffortUs == 7_000_000 &&
+            kept.Events.Count(e => e.Kind == "work-end") == 1, "Withdrawal resumes only the unfinished charge.");
+        kept.RequestStock(actor, recall);
+        var nextRecall = kept.Inventory.Requests[0];
+        kept.RequestStock(actor, keep);
+        Check.That(nextRecall.ReturnFrom == StockStage.Ready && kept.Inventory.Requests[0] == nextRecall &&
+            kept.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
+            "A delayed withdrawal cannot cancel a later recall.");
+        kept.RequestStock(actor, entry with { WithdrawReturn = nextRecall.ReturnRevision });
+        Check.That(kept.Inventory.Requests[0].Stage == StockStage.Ready && kept.Jobs.Length == 1,
+            "Withdrawing a ready machine’s return does not repeat acceptance.");
+        kept.RequestStock(actor, recall);
+        var late = entry with { WithdrawReturn = kept.Inventory.Requests[0].ReturnRevision };
+        kept.Advance(4);
+        kept.RequestStock(actor, late);
+        Check.That(kept.Trips is [{ Stage: TripStage.Returning }] && kept.Inventory.Requests[0].ReturnFrom == null &&
+            !kept.Machines.Any(m => m.Vehicle == reserve) && kept.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
+            "A departed machine cannot be recalled into place.");
+
         // Each worker needs 1.75 s per second of base work. Rest splits the charge exactly in half.
         var shifts = waiting.Scenario with
         {

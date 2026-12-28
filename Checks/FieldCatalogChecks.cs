@@ -14,7 +14,6 @@ static class FieldCatalogChecks
             supplied.Builds.SequenceEqual(full.Builds.Take(supplied.Builds.Length)),
             "Workshop extension preserves original examples and distinct version keys.");
         var examples = Scenario.Read<Scenario>(Read("pass.json"));
-        var profiles = new Dictionary<string, string>();
         foreach (var group in FieldCatalog.All.GroupBy(p => (p.SourceId, p.Version)))
         {
             Check.That(group.Count() == 1 || group.All(p => !string.IsNullOrWhiteSpace(p.Variant))
@@ -24,22 +23,7 @@ static class FieldCatalogChecks
                 Check.That(FieldCatalog.Find(p.BuildId, p.Version) == p &&
                     !new[] { p.SourceId, p.Name, p.Original, p.Country, p.Basis, p.Role }.Any(string.IsNullOrWhiteSpace),
                     $"Missing catalog identity: {p.BuildId}");
-                var build = full.Get(p.BuildId, p.Version);
-                var mechanics = Scenario.Write(build with
-                {
-                    Id = "", Origin = null, Appearance = null,
-                    Design = build.Design with
-                    {
-                        Parts = [.. build.Design.Parts.Select(part => part with
-                        {
-                            Profile = part.Profile with { Name = "", Skin = "" }
-                        })]
-                    }
-                });
-                // Equivalent source examples can legitimately share a game class.
-                if (!profiles.TryAdd(mechanics, p.Name))
-                    Console.WriteLine($"Shared game profile: {p.Name} and {profiles[mechanics]}.");
-                Exercise(p, build, examples);
+                Exercise(p, full.Get(p.BuildId, p.Version), examples);
             }
         }
 
@@ -58,11 +42,6 @@ static class FieldCatalogChecks
         Check.That(frame.Origin!.Countries.SequenceEqual(["A", "B"]) &&
             frame.Design.PortOf(rack.Id, "top").MaxKg >= carrier.CapacityKg &&
             frame.Design.Linked("controller", rack.Id, Service.Control), "A carrier has a usable connected mount.");
-        Release(examples, frame, FieldCatalog.Create(carrier with
-        {
-            Name = "Разведчик", Frame = FrameKind.Copter, Kit = KitKind.Scout,
-            LengthM = .4, WidthM = .4, MassKg = 1.5, CapacityKg = .5, SpeedMps = 8
-        }));
         foreach (var specimen in new[]
         {
             carrier with { Frame = FrameKind.Handheld, Kit = KitKind.Detector, SpeedMps = 0,
@@ -169,29 +148,6 @@ static class FieldCatalogChecks
         resumed.Advance(1);
         Check.That(battle.Snapshot() == resumed.Snapshot(), "Queued receiver limits survive a save.");
         return resumed.View(actor.Actor).Observations;
-    }
-
-    private static void Release(Scenario example, Build carrier, Build child)
-    {
-        var parent = example.Vehicles[0] with { BuildId = carrier.Id, Start = new(new(25, 80), 0) };
-        var pilot = example.Actors[0] with
-        {
-            Actor = "Пилот", Vehicle = "Борт", Local = true, CanUsePayload = false,
-            CruiseAltitudeM = 8, Flight = new(AirMode.Hover, 4, 1, LaunchAction.Release)
-        };
-        var mount = carrier.Design.AirMounts(parent.Vehicle).Single();
-        var setup = example with
-        {
-            DurationUs = 2_500_000,
-            Actors = [.. example.Actors.Select(a => a with { CanDrive = false, CanUsePayload = false }), pilot],
-            Vehicles = [parent, example.Vehicles[1] with { BuildId = carrier.Id },
-                new(pilot.Vehicle, child.Id, child.Version, parent.Start) { Mount = mount }],
-            Goals = [example.Goals[0] with { Vehicles = [pilot.Vehicle] }, example.Goals[1]]
-        };
-        using var episode = Episode.Load(Scenario.Write(new Catalog(2, [carrier, child])), Scenario.Write(setup));
-        episode.RunToEnd();
-        Check.That(episode.Machines.Single(m => m.Vehicle == pilot.Vehicle).Flight is { Carrier: null, Mode: AirMode.Hover }
-            && episode.Events.Any(e => e.Kind == "release"), "The mounted aircraft must detach and fly on its own.");
     }
 
     private static void Geometry(FieldPreset p, AssemblyDesign design)

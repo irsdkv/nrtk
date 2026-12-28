@@ -249,7 +249,7 @@ static class EpisodeChecks
         var shared = Start();
         shared.Advance(3);
         var pause = shared.Machines[0];
-        shared.Advance(0.25);
+        shared.Advance(0.5); // 128 bytes of telemetry followed by 128 bytes of observations.
         Check.That(!pause.Drive && shared.Machines[0].Drive && shared.Machines[0].Pose == pause.Pose,
             "A 20 W transmission takes priority over movement.");
         shared.Advance(0.1);
@@ -268,7 +268,8 @@ static class EpisodeChecks
         scenario["Actors"]![0]!["Destination"] = scenario["Vehicles"]![0]!["Start"]!["Position"]!.DeepClone();
         battery["OutputWatts"] = 510;
         radio["CommandBytes"] = 512;
-        radio["ReadingBytes"] = 1024;
+        radio["ReadingBytes"] = 896; // The two portions still occupy the transmitter for exactly 2 s.
+        scenario["Live"] = new JsonObject { ["Bytes"] = 128, ["LifetimeUs"] = 3_000_000 };
         build["Camera"]!["Quality"] = 1;
         build["Camera"]!["RangeMeters"] = 1_000_000;
         battery["CapacityUj"] = 4 * 60_000_000 + 4 * 100_000 + 5_000_000;

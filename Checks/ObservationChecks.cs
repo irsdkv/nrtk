@@ -60,9 +60,13 @@ static class ObservationChecks
         Check.That(delayed.View(actor.Actor).Self == null, "A queued reading conveys no knowledge.");
         var resumed = Episode.Resume(delayed.Snapshot());
         delayed.Advance(1);
+        var snapshot = delayed.View(actor.Actor);
+        Check.That(snapshot is { SelfReceivedUs: 750_000, Contact: null, Observations.Count: 0 },
+            "A 128-byte snapshot cannot deliver the queued 128-byte observation and 128-byte raw portion.");
+        delayed.Advance(1);
         var first = delayed.View(actor.Actor);
         Check.That(first.Observations is [{ ByOperator: true, Type: null, SampleUs: 0 }] &&
-            first.Contact is { SampleUs: 0 } && first.ContactReceivedUs == 750_000 &&
+            first.Contact is { SampleUs: 0 } && first.ContactReceivedUs == 1_250_000 &&
             !Scenario.Write(first).Contains(other.Vehicle) && !Scenario.Write(first).Contains("Signals"),
             "After device failure, the operator processes the captured signal, even if visibility changed in transit.");
         string before = delayed.Snapshot();
@@ -79,20 +83,21 @@ static class ObservationChecks
         {
             Sensors = [new(SensorChannel.Visual, RangeM: 1e6, Automatic: new(Detect: 0))]
         }, owner: actor with { Local = false, Human = true, Interpretation = new() },
-            people: [new(actor.Actor, actor.Side, true, false, 0, 0) { Rest = [new(500_000, 1_250_000, true)] }]);
-        shift.Advance(1);
-        Check.That(shift.View(actor.Actor) is { SelfReceivedUs: 750_000, Contact: null, Observations.Count: 0 },
+            people: [new(actor.Actor, actor.Side, true, false, 0, 0) { Rest = [new(500_000, 1_500_000, true)] }]);
+        shift.Advance(2);
+        Check.That(shift.View(actor.Actor) is { SelfReceivedUs: 1_750_000, Streams: [{ ReceivedUs: 1_250_000 }],
+                Contact: null, Observations.Count: 0 },
             "Delivery updates telemetry but a sleeping operator cannot interpret a signal.");
         using var woken = Episode.Resume(shift.Snapshot());
-        shift.Advance(.5);
+        shift.Advance(.1);
         Check.That(shift.View(actor.Actor).Contact == null, "Waking cannot reinterpret an earlier failure.");
-        shift.Advance(.5);
+        shift.Advance(.9);
         woken.Advance(1);
         Check.That(shift.View(actor.Actor).Observations is [{ ByOperator: true, SampleUs: 1_000_000 }] &&
             shift.Snapshot() == woken.Snapshot(), "Only a fresh delivery after waking can be interpreted.");
 
         var knowledge = new Knowledge(actor.Actor, actor.Vehicle);
-        var reading = new Reading(first.Self!, first.Contact, 1);
+        var reading = new Reading(snapshot.Self!, first.Contact, 1);
         var unavailable = reading.Self with
         {
             Sequence = 2, SampleUs = 1_000_000, NavigationAvailable = false,
@@ -102,7 +107,7 @@ static class ObservationChecks
             !new Knowledge(other.Actor, other.Vehicle).Receive(reading, 800_000) &&
             knowledge.Receive(new(unavailable, null, 0), 1_750_000) && !knowledge.Receive(reading, 2_000_000) &&
             knowledge.View(2_000_000).Self is { NavigationAvailable: false, Camera: false, NavigationUs: 0 } old &&
-            old.Pose == first.Self!.Pose,
+            old.Pose == snapshot.Self!.Pose,
             "Loss of navigation retains the previous estimate and timestamp; stale or misrouted packets cannot replace it.");
 
         var radio = station with { Sensors = [new(SensorChannel.Radio, 1e6)] };
@@ -115,7 +120,7 @@ static class ObservationChecks
         // Both transmitters finish before the next sample. Suppress one return
         // channel in the control case: its queued reading must stay silent.
         var far = other with { Local = false };
-        var near = far with { Actor = "Лира", Vehicle = "Борей" };
+        var near = far with { Actor = "Лира", Vehicle = "Борей", Feeds = [] };
         var group = scenario with
         {
             Seed = 1, IntervalUs = 500_000, DurationUs = 2_000_000, Actors = [far, near, actor],

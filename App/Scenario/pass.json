@@ -18,11 +18,13 @@
   "Actors": [
     {
       "Side": "Север", "Actor": "Альфа", "Vehicle": "Атлас",
+      "Feeds": [{"Source": "Атлас", "Telemetry": true, "Live": true}],
       "Destination": { "X": 61, "Y": 78 },
       "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false
     },
     {
       "Side": "Юг", "Actor": "Бета", "Vehicle": "Вега",
+      "Feeds": [{"Source": "Вега", "Telemetry": true, "Live": true}],
       "Destination": { "X": 99, "Y": 82 },
       "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false
     }

@@ -14,7 +14,7 @@ static class RadioChecks
         };
         var beacon = build with { Sensors = [new(SensorChannel.Radar, RangeM: 1)] };
         var observer = scenario.Actors[0] with { CanDrive = false, CanUsePayload = false, Local = true };
-        var source = scenario.Actors[1] with { CanDrive = false, CanUsePayload = false, Local = true };
+        var source = scenario.Actors[1] with { Feeds = [], CanDrive = false, CanUsePayload = false, Local = true };
         var operatorA = source with { Actor = "Пост А", Vehicle = "А" };
         var operatorB = source with { Actor = "Пост Б", Vehicle = "Б" };
         Episode Start(Build sensor, Build a, Build b)

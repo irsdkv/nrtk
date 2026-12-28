@@ -186,9 +186,11 @@ public sealed partial class Episode
             return board.Receive(message, recipient, NowUs);
 
         if (body.Reading is { } reading) Receive(recipient, reading);
-        else if (body.Live is { } slice)
+        else if (body.Live is { } live)
         {
-            if (KnowledgeOf(recipient).ReceiveLive(slice, NowUs))
+            var owner = Actor(recipient);
+            var interpretation = owner.Human && !staff.CanAct(recipient) ? null : owner.Interpretation;
+            if (KnowledgeOf(recipient).ReceiveLive(live, NowUs, body.Signals, interpretation, random) is { } slice)
             {
                 if (!slice.Observations.IsEmpty) staff.Attend(recipient);
                 journal.Add(NowUs, "live", slice.Source,

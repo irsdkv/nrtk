@@ -27,11 +27,11 @@
       "Local": false,
       "Addresses": [{"Address": "Дозор"}, {"Address": "Кадр"}, {"Address": "Эхо"}],
       "Briefing": {"Address": "Дозор", "Text": "Назначена точка сбора", "Scope": "Маршрут"},
-      "Feeds": [{"Source": "Глаз", "Telemetry": true, "Live": true}]
+      "Feeds": [{"Source": "Атлас", "Telemetry": true, "Live": true}, {"Source": "Глаз", "Telemetry": true, "Live": true}]
     },
-    {"Side": "Юг", "Actor": "Бета", "Vehicle": "Вега", "Destination": {"X": 99, "Y": 82}, "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false},
-    {"Side": "Север", "Actor": "Кадр", "Vehicle": "Глаз", "Destination": {"X": 42, "Y": 72}, "CanDrive": false, "CanUsePayload": false, "MaxAgeUs": 3000000, "Local": true},
-    {"Side": "Север", "Actor": "Эхо", "Vehicle": "Шорох", "Destination": {"X": 70, "Y": 86}, "CanDrive": false, "CanUsePayload": false, "MaxAgeUs": 3000000, "Local": true},
+    {"Side": "Юг", "Actor": "Бета", "Vehicle": "Вега", "Feeds": [{"Source": "Вега", "Telemetry": true, "Live": true}], "Destination": {"X": 99, "Y": 82}, "CanDrive": true, "CanUsePayload": true, "MaxAgeUs": 3000000, "Local": false},
+    {"Side": "Север", "Actor": "Кадр", "Vehicle": "Глаз", "Feeds": [{"Source": "Глаз", "Telemetry": true, "Live": true}], "Destination": {"X": 42, "Y": 72}, "CanDrive": false, "CanUsePayload": false, "MaxAgeUs": 3000000, "Local": true},
+    {"Side": "Север", "Actor": "Эхо", "Vehicle": "Шорох", "Feeds": [{"Source": "Шорох", "Telemetry": true, "Live": true}], "Destination": {"X": 70, "Y": 86}, "CanDrive": false, "CanUsePayload": false, "MaxAgeUs": 3000000, "Local": true},
     {
       "Side": "Север",
       "Actor": "Связист",
@@ -48,6 +48,7 @@
       "Side": "Юг",
       "Actor": "Дозорный",
       "Vehicle": "Волна",
+      "Feeds": [{"Source": "Волна", "Telemetry": true, "Live": true}],
       "Destination": {"X": 78, "Y": 72},
       "CanDrive": false,
       "CanUsePayload": false,

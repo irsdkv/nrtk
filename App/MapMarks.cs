@@ -88,8 +88,8 @@ public partial class Battle
     private void DrawEstimates(ActorView recipient)
     {
         // Retained estimates may predate the latest portion of a sensor stream.
-        var observations = recipient.Observations.Concat(recipient.Streams.SelectMany(s => s.Slice.Observations));
-        var areas = observations.Select(o => o.Area).Append(recipient.Contact)
+        var observations = recipient.Streams.SelectMany(s => s.Slice.Observations);
+        var areas = observations.Select(o => o.Area)
             .Concat(recipient.Streams.Select(s => s.LastContact))
             .Concat(recipient.Inbox.Select(m => m.Forwarded)).OfType<Contact>();
         foreach (var contact in areas.Distinct())
@@ -112,7 +112,6 @@ public partial class Battle
             var row = roster[index];
             var reports = recipient.Streams.Where(s => s.Slice.Source == row.Vehicle)
                 .SelectMany(s => s.Slice.Observations);
-            if (row.Vehicle == recipient.Assignment!.Vehicle) reports = reports.Concat(recipient.Observations);
             var bearings = reports.Where(o => o.Sector != null);
             // A bearing has an origin only when its source reported a position for the same instant.
             long? time = row.Sample == null ? null : PositionTime(row.Sample);

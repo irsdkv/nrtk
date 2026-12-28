@@ -374,10 +374,7 @@ public partial class Battle
             if (!string.IsNullOrEmpty(m.Text)) Line(m.Text);
             if (m.Forwarded is { } contact) Estimate(contact, m.ReceivedUs);
         }
-        if (recipient.Assignment is { Vehicle.Length: > 0 } assignment)
-            Line($"Наблюдения   /   {assignment.Vehicle}   ·   {recipient.Observations.Count}", Teal, true);
         if (recipient.SelfReceivedUs is { } received) Line($"Снимок получен {At(received)}", Muted);
-        foreach (var observation in recipient.Observations) Line(Report(observation));
         foreach (var stream in recipient.Streams)
         {
             var portion = stream.Slice;

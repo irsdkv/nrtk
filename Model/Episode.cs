@@ -347,22 +347,17 @@ public sealed partial class Episode : IDisposable
         // A grant may have been withdrawn during transmission. Never refresh a
         // delayed report from the current holder, only filter the saved values.
         var state = Filter(actor, reading.Self);
-        var interpretation = owner.Human && !staff.CanAct(actor) ? null : owner.Interpretation;
-        if (!known.Receive(reading with { Self = state }, NowUs, interpretation, random)) return;
+        if (!known.Receive(reading with { Self = state }, NowUs)) return;
         controls.Observe(actor, state);
         if (state.Vehicle != owner.Vehicle)
         {
             journal.Add(NowUs, "telemetry", state.Vehicle, $"Снимок №{state.Sequence}", audience: actor);
             return;
         }
-        var delivered = known.View(NowUs);
-        if (interpretation != null && delivered.Observations.Any(o => o.ByOperator)) staff.Attend(actor);
-        string contact = delivered.ContactReceivedUs == NowUs && delivered.Contact is { } c
-            ? Invariant($" · отметка ({c.Estimate.X:0.0}, {c.Estimate.Y:0.0}) ±{c.ErrorM:0.0} м") : "";
         string receipt = state.LastResult is { } result ? $" · №{Message.Number(result.CommandId)} {result.Reason}" : "";
         if (!state.Payload)
             receipt += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
-        journal.Add(NowUs, "telemetry", owner.Vehicle, $"Снимок №{state.Sequence}{contact}{receipt}",
+        journal.Add(NowUs, "telemetry", owner.Vehicle, $"Снимок №{state.Sequence}{receipt}",
             state.LastResult?.CommandId, actor);
     }
 

@@ -3,7 +3,10 @@ using System.Collections.Immutable;
 namespace Nrtk;
 
 public sealed record Feed(string Source, bool Telemetry = true, bool Live = false);
-public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000);
+public sealed record LiveProfile(int Bytes = 128, long LifetimeUs = 1_500_000, int RawBytes = 128)
+{
+    internal int PortionBytes(bool raw) => raw ? checked(Bytes + RawBytes) : Bytes;
+}
 public sealed record PeerTelemetry(Telemetry State, long ReceivedUs)
 {
     // This boundary also applies to historical decision inputs loaded from a save.
@@ -56,7 +59,8 @@ public sealed partial class Knowledge
 
     internal static void Validate(Scenario scenario)
     {
-        if (scenario.Live.Bytes <= 0 || scenario.Live.LifetimeUs <= 0 ||
+        if (scenario.Live.Bytes <= 0 || scenario.Live.RawBytes <= 0 ||
+            scenario.Live.Bytes > int.MaxValue - scenario.Live.RawBytes || scenario.Live.LifetimeUs <= 0 ||
             scenario.Live.LifetimeUs > long.MaxValue - scenario.DurationUs)
             throw new InvalidDataException("Проверьте объём и срок доставки порций наблюдения.");
         foreach (var actor in scenario.Actors)
@@ -83,17 +87,31 @@ public sealed partial class Knowledge
         return true;
     }
 
-    internal bool ReceiveLive(ObservationSlice slice, long receivedUs)
+    internal ObservationSlice? ReceiveLive(ObservationSlice slice, long receivedUs, Signal[]? signals = null,
+        Processing? interpretation = null, Random? random = null)
     {
-        if (Access(slice.Source)?.Live != true) return false;
+        if (Access(slice.Source)?.Live != true) return null;
         var previous = streams.FirstOrDefault(s => s.Slice.Source == slice.Source);
-        if (slice.Sequence <= previous?.Slice.Sequence) return false;
+        if (slice.Sequence <= previous?.Slice.Sequence) return null;
+
+        // Keep original measurement indices until both branches have run. Late or
+        // revoked portions must not consume another recognition attempt.
+        var detections = new List<Observation>(slice.Observations);
+        if (slice.Source == vehicle && signals != null && interpretation != null)
+        {
+            ArgumentNullException.ThrowIfNull(random);
+            for (int i = 0; i < signals.Length; ++i)
+                if (signals[i].Process(vehicle, i, true, interpretation, random) is { } report)
+                    detections.Add(report);
+        }
+        NumberVisible(detections);
+        slice = slice with { Observations = [.. detections] };
         var latest = slice.Observations.Select(o => o.Area).OfType<Contact>().MaxBy(c => c.SampleUs);
         var next = latest != null && (previous?.LastContact == null || latest.SampleUs > previous.LastContact.SampleUs)
             ? new ReceivedSlice(slice, receivedUs, latest, receivedUs)
             : new ReceivedSlice(slice, receivedUs, previous?.LastContact, previous?.ContactReceivedUs);
         streams = previous == null ? streams.Add(next) : streams.Replace(previous, next);
-        return true;
+        return slice;
     }
 
     private void RestoreStreams(ActorView view, long nowUs)

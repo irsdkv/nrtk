@@ -3,6 +3,7 @@ namespace Nrtk;
 public sealed partial record MessageContent
 {
     public ObservationSlice? Live { get; init; }
+    [System.Text.Json.Serialization.JsonInclude] internal Signal[]? Signals { get; init; }
 }
 
 public sealed partial class Episode
@@ -43,21 +44,15 @@ public sealed partial class Episode
             string actor = receiver.Actor;
             if (access.Telemetry)
             {
-                // Only the assigned operator's snapshot carries the original signal for interpretation.
-                var snapshot = receiver.Vehicle == source
-                    ? reading with { Self = Filter(actor, state) } : new Reading(state.ForPeer(), null, 0);
-                delivery.Send(source, actor, new(Reading: snapshot), radio.ReadingBytes, radio.LifetimeUs,
+                var visible = receiver.Vehicle == source ? Filter(actor, state) : state.ForPeer();
+                delivery.Send(source, actor, new(Reading: new(visible, null, 0)), radio.ReadingBytes, radio.LifetimeUs,
                     replaceKey: source, local: local);
             }
             if (!access.Live) continue;
-            if (live == null)
-            {
-                var observations = new List<Observation>(reading.Detections);
-                Knowledge.NumberVisible(observations);
-                live = new(source, state.Sequence, state.SampleUs, [.. observations]);
-            }
-            delivery.Send(source, actor, new() { Live = live }, Scenario.Live.Bytes, Scenario.Live.LifetimeUs,
-                local: local);
+            live ??= new(source, state.Sequence, state.SampleUs, [.. reading.Detections]);
+            bool raw = receiver.Vehicle == source && receiver.Interpretation != null;
+            delivery.Send(source, actor, new() { Live = live, Signals = raw ? reading.Signals : null },
+                Scenario.Live.PortionBytes(raw), Scenario.Live.LifetimeUs, local: local);
         }
     }
 }

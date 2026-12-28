@@ -8,7 +8,7 @@ static class RosterChecks
         var setup = Scenario.Read<Scenario>(Read("pass.json"));
         var driver = setup.Actors[0] with { CanUsePayload = false, Local = true };
         var other = driver with { Actor = "Наблюдатель", CanDrive = false };
-        var worker = other with { Actor = "Диспетчер", Vehicle = "", Local = false };
+        var worker = other with { Actor = "Диспетчер", Vehicle = "", Local = false, Feeds = [] };
         var parked = setup.Vehicles[1] with { Side = setup.Actors[1].Side };
         var scenario = setup with
         {

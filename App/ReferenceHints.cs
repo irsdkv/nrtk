@@ -4,10 +4,10 @@ namespace Nrtk;
 
 internal static class ReferenceHints
 {
-    internal static string? PayloadAdvice(ProgramSpec program, ActorRole role) =>
+    internal static string? PayloadAdvice(ProgramSpec program, ActorRole role, bool controlsPayload) =>
         program != ProgramSpec.Reference ? null : role switch
         {
-            ActorRole.Operator or ActorRole.Onboard =>
+            ActorRole.Operator or ActorRole.Onboard when controlsPayload =>
                 "По умолчанию на воздействие по свежим отметкам могут уйти все заряды. " +
                 "Для запрета напишите отдельной строкой «Без воздействия». Задача и указание могут изменить правило устава.",
             ActorRole.Commander or ActorRole.Leader =>

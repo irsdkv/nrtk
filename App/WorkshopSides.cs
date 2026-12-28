@@ -378,7 +378,7 @@ public partial class Workshop
         var id = task == null ? Entry("Номер или имя задачи", "") : null;
         var authors = People;
         var author = SelectField("Источник", ["Сценарий", .. authors], Array.IndexOf(authors, task?.Author) + 1);
-        if (ReferenceHints.PayloadAdvice(a.Program, a.Role) is { } advice) Note(advice);
+        PayloadAdvice(a);
         var text = Instruction(a, "Порученный результат", task?.Text ?? "", 116);
         var target = Coordinates(task?.Destination);
         Note("Точка задаётся отдельно от текста. Если она не нужна, оставьте оба поля пустыми. Номер задачи уникален у этого актора.");
@@ -409,6 +409,14 @@ public partial class Workshop
         };
     }
 
+    private void PayloadAdvice(ActorProfile actor)
+    {
+        bool assigned = scenario.Functions.Any(f => f.Actor == actor.Actor && f.Function == FunctionKind.Payload &&
+            scenario.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
+                PermissionKind.Candidate, f.Vehicle, FunctionKind.Payload)));
+        if (ReferenceHints.PayloadAdvice(actor.Program, actor.Role, assigned) is { } advice) Note(advice);
+    }
+
     private TextEdit Instruction(ActorProfile actor, string label, string text, int height = 82)
     {
         var editor = Paragraph(label, text, height);
@@ -425,13 +433,13 @@ public partial class Workshop
     private void Instructions(ActorProfile a)
     {
         var info = Paragraph("Исходные сведения", a.InitialInfo);
-        if (ReferenceHints.PayloadAdvice(a.Program, a.Role) is { } advice) Note(advice);
+        PayloadAdvice(a);
         var charter = Instruction(a, "Личный устав", a.Charter);
         var directive = Instruction(a, "Указание · пустое поле снимает его", a.Directive?.Text ?? "");
         var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
             Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
         if (a.Program == ProgramSpec.Reference)
-            Note("Разделяйте команды переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82», «Без воздействия».");
+            Note("Разделяйте команды переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82».");
         readPlan = () => UpdatePlan(WithActor(a with
         {
             InitialInfo = info.Text, Charter = charter.Text,

@@ -135,7 +135,8 @@ public partial class Battle
         info.AddThemeColorOverride("default_color", Ink);
         StyleTextSelection(info);
         info.AddThemeConstantOverride("line_separation", 4);
-        WriteInfo(info, actor, program);
+        bool controlsPayload = roster.Length > 0 && ControlsFunction(actor, Selected.Vehicle, FunctionKind.Payload);
+        WriteInfo(info, actor, program, controlsPayload);
 
         const int x = 467, width = 646;
         Put(new ColorRect { Color = AtlasUi.White }, 443, 96, 694, 395);
@@ -156,9 +157,7 @@ public partial class Battle
         Paint(binding, AtlasUi.Deep, AtlasUi.White);
 
         Label? hint = null;
-        bool example = writable && program == ProgramSpec.Reference && roster.Length > 0 &&
-            ControlsFunction(actor, Selected.Vehicle, FunctionKind.Payload);
-        if (example)
+        if (writable && program == ProgramSpec.Reference && controlsPayload)
         {
             string phrase = roster.Length == 1 && Selected.Vehicle == actor.Assignment?.Vehicle
                 ? "Без воздействия" : $"Машина {Selected.Vehicle}; Без воздействия";
@@ -293,7 +292,7 @@ public partial class Battle
         }
     }
 
-    private void WriteInfo(RichTextLabel info, ActorView actor, ProgramSpec program)
+    private void WriteInfo(RichTextLabel info, ActorView actor, ProgramSpec program, bool controlsPayload)
     {
         void Heading(string text)
         {
@@ -306,8 +305,11 @@ public partial class Battle
 
         var brief = actor.Brief;
         info.AddText($"{Organization.RoleName(brief.Role)} · {(brief.Human ? "человек" : "автоматика")}\n");
-        if (!episode.Finished && ReferenceHints.PayloadAdvice(program, brief.Role) is { } advice)
-            info.AddText(advice + "\n");
+        if (!episode.Finished && ReferenceHints.PayloadAdvice(program, brief.Role, controlsPayload) is { } advice)
+            info.AddText((controlsPayload ? $"«{Selected.Vehicle}» · " : "") + advice + "\n");
+        else if (!episode.Finished && program == ProgramSpec.Reference &&
+            roster.FirstOrDefault(r => ControlsFunction(actor, r.Vehicle, FunctionKind.Payload)) is { } other)
+            info.AddText($"Для подсказок по нагрузке выберите на карте машину «{other.Vehicle}».\n");
         if (brief.Division.Length > 0) info.AddText($"Подразделение · {brief.Division}\n");
         if (brief.Superior != null) info.AddText($"Руководитель · {brief.Superior}\n");
         if (brief.InitialInfo.Length > 0) info.AddText(brief.InitialInfo + "\n");

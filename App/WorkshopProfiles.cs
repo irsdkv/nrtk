@@ -268,7 +268,8 @@ public partial class Workshop
                 throw new ArgumentException("Проверьте название нагрузки, число зарядов и расход энергии.");
             var effect = e with
             {
-                Delivery = new(method.Text, delay(), busy(), chance()), Load = new(load.Text, energy(), factor())
+                Delivery = e.Delivery with { Method = method.Text, DelayUs = delay(), BusyUs = busy(), HitChance = chance() },
+                Load = new(load.Text, energy(), factor())
             };
             return Save(new(id, effect, charges, current?.ShotUj == null && cost == draft.Assembly.ShotUj ? null : cost));
         };

@@ -133,6 +133,9 @@ public sealed partial class Episode
             u.Control = state.Control;
             u.Equipment.Restore(state.Equipment);
             u.Payload.Restore(state.Damage, NowUs);
+            if (u.Payload.CarrierSpent && !u.Equipment.Options.Any(o =>
+                o.Effect.Delivery.Mode == DeliveryMode.SingleUse && u.Equipment.Stock(o) == 0))
+                throw new InvalidDataException("Нет израсходованной нагрузки одноразового носителя.");
             u.Mechanics.Restore(state.Mechanics);
         }
         foreach (var (actor, view) in Scenario.Actors.Zip(saved.Knowledge))
@@ -156,8 +159,8 @@ public sealed partial class Episode
         if (EndedEarly && !actualResults.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
             Finished && !actualResults.SequenceEqual(Scenario.Goals.Select(Evaluate)))
             throw new InvalidDataException("Итоги не соответствуют состоянию завершённого боя.");
-        // The receipt records the paid operation. Its device may have moved, been
-        // replaced or lost power since admission, so do not test readiness again.
+        // A receipt proves admission. A timed delivery has already spent its load,
+        // whereas a prepared operation still needs its device and stock.
         var pending = new HashSet<long>();
         foreach (var effect in saved.Effects)
         {
@@ -175,6 +178,12 @@ public sealed partial class Episode
                 effect.Profile != option.Effect || effect.Profile.Impact.WorkReachM > 0 ||
                 effect.DueUs - paid.AtUs != option.Effect.Delivery.DelayUs)
                 throw new InvalidDataException("Ожидающее воздействие не соответствует принятой команде или сроку доставки.");
+            if (effect.Profile.Delivery.Mode == DeliveryMode.SingleUse &&
+                (!unit.Present || unit.Payload.CarrierSpent || unit.Equipment.Stock(option) == 0 ||
+                 unit.Payload.BusyUntil(option.Part) != paid.AtUs + option.Effect.Delivery.BusyUs ||
+                 effects.Any(e => e.Command.Vehicle == unit.Vehicle && e.Command.Part == option.Part &&
+                     e.Profile.Delivery.Mode == DeliveryMode.SingleUse)))
+                throw new InvalidDataException("Неверное состояние подготовки одноразового носителя.");
             effects.Add(effect);
         }
     }

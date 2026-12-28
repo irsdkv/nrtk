@@ -258,8 +258,7 @@ public sealed partial class Episode : IDisposable
         Fields.Expire(NowUs, journal);
         foreach (var u in roster) u.Payload.Recover(NowUs, u.Vehicle, journal);
         foreach (var effect in effects.Where(e => e.DueUs == NowUs))
-            effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
-                u.World, u.Payload)), Terrain, random, journal, Fields);
+            DeliverEffect(effect);
         effects.RemoveAll(e => e.DueUs == NowUs);
         ApplyServices();
         ProcessHazards();

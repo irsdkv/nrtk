@@ -3,6 +3,7 @@ namespace Nrtk;
 public sealed record PartHealth(double Durability, long OutageUntilUs);
 public sealed record PayloadState(Dictionary<string, PartHealth> Parts, Dictionary<string, long> Cooldowns)
 {
+    public bool CarrierSpent { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public long BusyUntilUs => Cooldowns.Values.DefaultIfEmpty().Max();
 }
@@ -14,7 +15,8 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
 
     public static void Validate(Build build)
     {
-        build.Effect.Validate();
+        if (build.Payloads.Length > 0 || build.Design.Owner(FunctionKind.Payload) == null)
+            build.Effect.Validate();
         foreach (var part in build.Design.Parts)
             part.Profile.Resistance.Validate();
     }
@@ -31,7 +33,15 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
     public bool Operational(string id) => parts[id] is { Durability: > 0, OutageUntilUs: 0 };
     internal bool Destroyed(string id) => parts[id].Durability <= 0;
 
-    public PayloadState Capture() => new(new(parts), new(cooldowns));
+    internal bool CarrierSpent { get; private set; }
+
+    internal string SpendCarrier(long nowUs)
+    {
+        CarrierSpent = true;
+        return Apply(design.Root, parts[design.Root.Id].Durability, 0, nowUs);
+    }
+
+    public PayloadState Capture() => new(new(parts), new(cooldowns)) { CarrierSpent = CarrierSpent };
 
     public void Restore(PayloadState state, long nowUs)
     {
@@ -48,6 +58,9 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
                 throw new InvalidDataException($"Неверное состояние узла «{part.Id}».");
             parts[part.Id] = health;
         }
+        if (state.CarrierSpent && !Destroyed(design.Root.Id))
+            throw new InvalidDataException("Израсходованный носитель не может быть исправен.");
+        CarrierSpent = state.CarrierSpent;
         foreach (var pair in state.Cooldowns) cooldowns[pair.Key] = pair.Value;
     }
 
@@ -83,6 +96,16 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
 
         long dueUs = checked(nowUs + profile.Delivery.DelayUs);
         long busyUntilUs = checked(nowUs + profile.Delivery.BusyUs);
+        if (profile.Delivery.Mode == DeliveryMode.SingleUse)
+        {
+            if (!profile.Delivery.InReach(command, origin, originZ ?? terrain.HeightAt(origin) + 1, terrain))
+                return Result(false, "Точка вне досягаемости одноразового носителя");
+            if (!equipment.Available(FunctionKind.Payload, option.Part, option))
+                return Result(false, "Нагрузка недоступна или исчерпаны запасы");
+            cooldowns[option.Part] = busyUntilUs;
+            pending = new(command, origin, dueUs, profile, originZ);
+            return Result(true, "Начата подготовка одноразового носителя");
+        }
         if (!equipment.TryFire(option))
             return Result(false, "Нагрузка недоступна или исчерпаны запасы");
 

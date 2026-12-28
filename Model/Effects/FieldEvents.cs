@@ -44,9 +44,44 @@ public sealed partial class Episode
         }
     }
 
+    private void DeliverEffect(PendingEffect effect)
+    {
+        if (effect.Profile.Delivery.Mode == DeliveryMode.SingleUse)
+        {
+            var command = effect.Command;
+            var unit = Unit(command.Vehicle);
+            var option = unit.Equipment.SelectPayload(command.Part, command.Load)!;
+            var at = unit.World(option.Part);
+            var origin = new Point(at.X, at.Y);
+            string? problem = unit.DeviceProblem(FunctionKind.Payload, unit.Allocate(), option.Part, option);
+            if (problem == null && !effect.Profile.Delivery.InReach(command, origin, at.Z, Terrain))
+                problem = "Точка вне досягаемости одноразового носителя";
+            if (problem != null || !unit.Equipment.TryFire(option))
+            {
+                Interrupted(effect, problem ?? "Нет ресурса для применения");
+                return;
+            }
+            string detail = unit.Payload.SpendCarrier(NowUs);
+            journal.Add(NowUs, "carrier.spent", unit.Vehicle, $"Одноразовый носитель израсходован · {detail}", command.Id);
+            effect = effect with { Origin = origin, OriginZ = at.Z };
+        }
+        effect.Resolve(units.Select(u => new ImpactTarget(u.Vehicle, u.Design,
+            u.World, u.Payload)), Terrain, random, journal, Fields);
+    }
+
+    private void Interrupted(PendingEffect effect, string reason) =>
+        journal.Add(NowUs, "effect.interrupted", effect.Command.Vehicle,
+            $"Подготовка прервана · {reason}", effect.Command.Id);
+
     // Continuous work belongs to the removed tool. Already launched effects travel independently.
     private void InterruptToolWork(string vehicle, string part)
     {
+        foreach (var effect in effects.Where(e => e.Profile.Delivery.Mode == DeliveryMode.SingleUse &&
+            e.Command.Vehicle == vehicle && e.Command.Part == part).ToArray())
+        {
+            effects.Remove(effect);
+            Interrupted(effect, $"Замена устройства «{part}»");
+        }
         var work = Fields.Work.SingleOrDefault(w => w.Vehicle == vehicle && w.Part == part);
         if (work == null) return;
         Fields.Work.Remove(work);
@@ -56,6 +91,17 @@ public sealed partial class Episode
 
     private void CheckWork()
     {
+        for (int i = effects.Count - 1; i >= 0; i--)
+        {
+            var effect = effects[i];
+            if (effect.Profile.Delivery.Mode != DeliveryMode.SingleUse) continue;
+            var command = effect.Command;
+            var unit = Unit(command.Vehicle);
+            var option = unit.Equipment.SelectPayload(command.Part, command.Load)!;
+            if (unit.DeviceProblem(FunctionKind.Payload, unit.Allocate(), option.Part, option) is not { } reason) continue;
+            effects.RemoveAt(i);
+            Interrupted(effect, reason);
+        }
         for (int i = Fields.Work.Count - 1; i >= 0; i--)
         {
             var work = Fields.Work[i];

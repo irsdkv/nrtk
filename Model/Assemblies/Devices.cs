@@ -2,7 +2,18 @@ using System.Collections.Immutable;
 
 namespace Nrtk;
 
-public sealed record PayloadProfile(string Part, EffectProfile Effect, int Charges, long? ShotUj = null);
+public sealed record PayloadProfile(string Part, EffectProfile Effect, int Charges, long? ShotUj = null)
+{
+    internal void Validate()
+    {
+        if (Charges < 0 || ShotUj <= 0)
+            throw new ArgumentException("Проверьте число зарядов и расход энергии нагрузки.");
+        Effect.Validate();
+        if (Effect.Delivery.Mode == DeliveryMode.SingleUse && Charges != 1)
+            throw new ArgumentException("Для нагрузки на одноразовом носителе нужен один заряд.");
+    }
+}
+
 public sealed record PayloadStock(string Part, string Load, int Charges);
 public sealed record DeviceStatus(string Part, FunctionKind Function, string? Load, int Charges,
     long BusyUntilUs, string? Problem, double WorkReachM = 0, bool Enabled = true);
@@ -47,19 +58,19 @@ public sealed partial record Build
     internal void ValidatePayloads()
     {
         var providers = Design.Providers(FunctionKind.Payload).Select(p => p.Id).ToHashSet();
-        if (Payloads.Length == 0 && providers.Count <= 1) return;
+        var options = PayloadOptions();
         var keys = new HashSet<(string Part, string Load)>();
         long capacity = 0;
-        foreach (var entry in Payloads)
+        foreach (var entry in options)
         {
-            if (entry == null || !providers.Contains(entry.Part) || entry.Charges < 0 || entry.ShotUj <= 0)
-                throw new ArgumentException("Проверьте устройство, число зарядов и расход энергии нагрузки.");
-            entry.Effect.Validate();
+            if (entry == null || !providers.Contains(entry.Part))
+                throw new ArgumentException("Проверьте устройство применения нагрузки.");
+            entry.Validate();
             capacity += entry.Charges;
             if (!keys.Add((entry.Part, entry.Effect.Load.Name)) || capacity > int.MaxValue)
                 throw new ArgumentException("Проверьте уникальность нагрузок устройства и суммарный запас.");
         }
-        if (!providers.SetEquals(Payloads.Select(p => p.Part)))
+        if (!providers.SetEquals(options.Select(p => p.Part)))
             throw new ArgumentException("Укажите нагрузки для каждого устройства.");
     }
 }

@@ -2,7 +2,16 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public sealed record DeliveryProfile(string Method, long DelayUs, long BusyUs, double HitChance);
+public enum DeliveryMode { Timed, SingleUse }
+
+public sealed record DeliveryProfile(string Method, long DelayUs, long BusyUs, double HitChance,
+    DeliveryMode Mode = DeliveryMode.Timed, double ReachM = 0)
+{
+    internal bool InReach(Command command, Point origin, double z, Terrain terrain) =>
+        double.Hypot(origin.DistanceTo(command.Target), z - (command.TargetZ ?? terrain.HeightAt(command.Target) + 1))
+            <= ReachM;
+}
+
 public sealed record LoadProfile(string Name, double Energy, double TransmissionPerM);
 public enum MaterialClass { Standard, Pulse, Fragment }
 
@@ -44,6 +53,11 @@ public sealed record EffectProfile(DeliveryProfile Delivery, LoadProfile Load, I
             throw new ArgumentException("Задержка и время занятости нагрузки должны быть положительными.");
         if (Delivery.HitChance is not (>= 0 and <= 1) || Load.TransmissionPerM is not (>= 0 and <= 1))
             throw new ArgumentException("Вероятность и пропускание должны быть от 0 до 1.");
+        if (!Enum.IsDefined(Delivery.Mode) || !double.IsFinite(Delivery.ReachM) ||
+            (Delivery.Mode == DeliveryMode.SingleUse
+                ? Delivery.ReachM <= 0 || Delivery.BusyUs < Delivery.DelayUs || Impact.WorkReachM > 0
+                : Delivery.ReachM != 0))
+            throw new ArgumentException("Одноразовому носителю нужны положительная дальность и занятость на весь срок подготовки. Инженерные работы несовместимы с одноразовым применением.");
         Impact.Validate();
         if (Load.Energy <= 0 || !double.IsFinite(Load.Energy * Impact.DamagePerEnergy))
             throw new ArgumentException("Укажите положительную энергию и конечный урон.");

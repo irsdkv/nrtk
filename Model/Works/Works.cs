@@ -45,6 +45,8 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
     private string? Blocked(WorkOrder w, BattleUnit u, bool finishing = false)
     {
         if (!u.Present) return "Машины нет на карте";
+        if (w.Kind == WorkKind.Repair && w.Part == u.Design.Root.Id && u.Payload.CarrierSpent)
+            return "Одноразовый носитель израсходован";
         if (sites[w.Site].Vehicle is { } vehicle && !unit(vehicle).Present)
             return "Мастерской нет на карте";
         if (w.Kind == WorkKind.Install)

@@ -54,7 +54,7 @@ public partial class Battle
                 source += $" → {recipient}";
             string Heading(string name) => $"{At(e.TimeUs)}   ·   {name}   ·   {title}";
             string heading = Heading(source);
-            string tipSource = e.Live == null ? source : PreviewName(source);
+            string tipSource = e.Live == null ? source : PreviewLine(source);
             string tooltip = $"{(tipSource == source ? heading : Heading(tipSource))}\n{detail}";
             if (e.Live is { Observations.Length: > 0 } slice)
             {
@@ -75,6 +75,7 @@ public partial class Battle
                 if (input.Brief.DirectiveRevision > 0)
                     tooltip += $" · указание №{input.Brief.DirectiveRevision}" + (input.Brief.Directive == null ? " снято" : "");
             }
+            if (e.Kind is "mail" or "decision") tooltip = TextPreview(tooltip);
             // One current observation and one idle response per source leave room for actions.
             string? replace = e.Kind switch
             {
@@ -99,7 +100,23 @@ public partial class Battle
         }
     }
 
-    private static string PreviewName(string source)
+    private string TextPreview(string text)
+    {
+        const int limit = 12;
+        var lines = text.ReplaceLineEndings("\n").Split('\n', limit + 1);
+        var font = GetThemeFont("font", "TooltipLabel");
+        int size = GetThemeFontSize("font_size", "TooltipLabel");
+        bool shortened = lines.Length > limit;
+        for (int i = 0; i < Math.Min(limit, lines.Length); i++)
+        {
+            if (lines[i].Length <= 32 || font.GetStringSize(lines[i], fontSize: size).X <= 800) continue;
+            lines[i] = PreviewLine(lines[i]);
+            shortened = true;
+        }
+        return shortened ? string.Join("\n", lines.Take(limit)) + "\n… Полный текст в разделе «Все записи»" : text;
+    }
+
+    private static string PreviewLine(string source)
     {
         source = source.ReplaceLineEndings(" ");
         if (source.Length <= 32) return source;

@@ -39,8 +39,66 @@ static class CommunicationChecks
         Check.That(battle.Nodes("Резерв").All(n => !n.Connected) && !battle.Connection("Связист", "Сводка") &&
             battle.View("Связист").Marks.Length == 1,
             "An exhausted kit cannot fetch new marks or erase its old copy.");
+        ReturnKit(Scenario.Read<Catalog>(Read("catalog.json")), Scenario.Read<Scenario>(Read("communications.json")));
         Briefings(Read("catalog.json"), Scenario.Read<Scenario>(Read("communications.json")));
         Capacity(Read("catalog.json"), Scenario.Read<Scenario>(Read("pass.json")));
+    }
+
+    private static void ReturnKit(Catalog catalog, Scenario scenario)
+    {
+        const string vehicle = "Резерв", actor = "Снабженец", depot = "Сводка";
+        var kit = catalog.Builds.Single(b => b.Id == "Выносные узлы" && b.Version == 1);
+        var local = new Connection("node-1", "bus", "node-2", "bus", Service.Data, false, "node-1");
+        catalog.Builds[Array.IndexOf(catalog.Builds, kit)] = kit with
+            { Design = kit.Design with { Connections = [.. kit.Design.Connections, local] } };
+        var entry = new StockOrder("Ввод", depot, vehicle, vehicle);
+        var plan = scenario with
+        {
+            Actors = [.. scenario.Actors, new("Север", actor, "", default, false, false, 1, false)
+                { Role = ActorRole.Supply }],
+            Terminals = [.. scenario.Terminals.Select(t => t.Id == depot ? t with { Addresses = [depot, actor] } : t)],
+            Permissions = [new(new(actor, PermissionKind.IssueStock, depot, Scope: "резерв"))],
+            Stock = [new(vehicle, depot, "резерв", StockKind.Equipment)],
+            SupplyRoutes = [new(depot, vehicle, true, 1, 1_000_000, 1_000_000)],
+            Deliveries = [new(0, actor, entry), new(8_000_000, actor, entry with { Id = "Повтор" })]
+        };
+        using var run = Episode.Load(Scenario.Write(catalog), Scenario.Write(plan));
+        run.Advance(2);
+        run.RequestStock(actor, entry with { Cancel = true });
+        var old = run.View(actor).Stock.Requests.Single().Disconnect;
+        Check.That(old != null && run.Nodes(vehicle)[0] is { Selected: true, Connected: true, State: TerminalState.Ready } &&
+            run.View("Связист").Stock.Requests.IsEmpty && run.RequestStock("Связист", entry with { Disconnect = old }) != null,
+            "A recall leaves the relay online. Node control grants no warehouse access.");
+        run.RequestNode("Связист", new("node-3", true));
+        run.Advance(1);
+        run.RequestStock(actor, entry with { Disconnect = old });
+        Check.That(run.Nodes(vehicle)[2].RemainingUs > 0 && run.View(actor).Stock.Requests.Single().Disconnect == null,
+            "A pending deployment prevents departure. A disconnect cannot be scheduled for later.");
+        run.Advance(2);
+        var current = run.View(actor).Stock.Requests.Single().Disconnect;
+        var loose = run.Detached(vehicle);
+        var serial = run.PartState(vehicle, "node-3").Serial;
+        Check.That(current != null && old!.Connections != current.Connections && old.Revision != current.Revision,
+            "A newly deployed node changes both the set of wires and the return revision.");
+        foreach (var stale in new[] { current! with { Revision = old!.Revision }, old with { Revision = current.Revision } })
+        {
+            run.RequestStock(actor, entry with { Disconnect = stale });
+            Check.That(loose.Length == 3 && run.Nodes(vehicle).All(n => n.Connected) && run.Nodes(vehicle)[2].Selected &&
+                run.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
+                "Neither a stale revision nor a different set of wires can authorize disconnection.");
+        }
+        using var saved = Episode.Resume(run.Snapshot());
+        saved.RequestStock(actor, entry with { Disconnect = current });
+        Check.That(saved.Trips is [{ Stage: TripStage.Returning }] && saved.Detached(vehicle).SequenceEqual(loose) &&
+            saved.View(actor).Stock.Last?.Answer?.Contains("Провода отключены") == true,
+            "Departure leaves every deployed node in place.");
+        using var transit = Episode.Resume(saved.Snapshot());
+        saved.Advance(6);
+        transit.Advance(6);
+        Check.That(saved.Snapshot() == transit.Snapshot() && saved.Machines.Any(m => m.Vehicle == vehicle) &&
+            saved.Nodes(vehicle).All(n => !n.Connected) && saved.Inspect(vehicle).Design.Connections.Contains(local) &&
+            saved.Detached(vehicle).SequenceEqual(loose) && saved.PartState(vehicle, "node-3").Serial == serial,
+            "Reissue preserves loose equipment and its independent links, without recreating the controller wires.");
     }
 
     private static void Capacity(string catalog, Scenario setup)

@@ -117,10 +117,12 @@ internal sealed partial class Stock
             if (!items.TryGetValue(o.Item, out var item) || item.Warehouse != o.Warehouse || !Recipient(o, item) ||
                 !scenario.Permissions.Any(p => p.Key == new PermissionKey(r.Author, PermissionKind.IssueStock,
                     item.Warehouse, Scope: item.Scope)) || o.Cancel || o.Change != null || o.WithdrawReturn != null ||
+                o.Disconnect != null || r.Disconnect is { } cut && (cut.Revision != r.ReturnRevision ||
+                    string.IsNullOrWhiteSpace(cut.Connections)) ||
                 string.IsNullOrWhiteSpace(o.Id) || r.ReturnRevision < 0 || r.ReturnRevision >= long.MaxValue - 1 ||
-                r.ReturnFrom != null && (r.ReturnFrom is not (StockStage.Ready or StockStage.Arrived) ||
-                    item.Kind != StockKind.Equipment || r.ReturnRevision == 0 || r.Stage != StockStage.Returning ||
-                    trips.Any(t => t?.Key == o.Key)) ||
+                r.ReturnFrom is not (null or StockStage.Ready or StockStage.Arrived) ||
+                (r.ReturnFrom != null || r.Disconnect != null) && (item.Kind != StockKind.Equipment ||
+                    r.ReturnRevision == 0 || r.Stage != StockStage.Returning || trips.Any(t => t?.Key == o.Key)) ||
                 r.Service is { } service && (service.Revision <= 0 || service.Revision == long.MaxValue ||
                     !scenario.WorkOrders.Any(w => w.Item == o.Item && w.Id == service.WorkId &&
                         (item.Kind == StockKind.Equipment || w.Vehicle == o.Recipient))) ||

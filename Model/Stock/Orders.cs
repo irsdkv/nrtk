@@ -103,6 +103,7 @@ public sealed partial class Episode
     {
         string detail = body.Stock?.Change is { } change
             ? $"Обслуживание · {warehouse} · {id} · {change.WorkId} · {change.Worker ?? "первый свободный"}"
+            : body.Stock?.Disconnect != null ? $"Отключить и вернуть · {warehouse} · {id}"
             : body.Stock?.WithdrawReturn != null ? $"Оставить на месте · {warehouse} · {id}"
             : body.Stock is { } o
             ? $"{(o.Cancel ? "Отмена" : "Заявка")} · {warehouse} · {id} · {o.Item} × {o.Quantity} → {o.Recipient}"
@@ -151,8 +152,9 @@ public sealed partial class Episode
 
         var order = message.Body.Stock!;
         if (order.Warehouse != recipient) return null;
-        string? reason = stock.Apply(message.Sender, order, works.Reassign);
-        string response = reason ?? (order.WithdrawReturn != null ? "Возврат отменён. Машина остаётся на месте" :
+        string? reason = stock.Apply(message.Sender, order, works.Reassign, supply.DisconnectAndReturn);
+        string response = reason ?? (order.Disconnect != null ? "Провода отключены. Машина отправлена на склад" :
+            order.WithdrawReturn != null ? "Возврат отменён. Машина остаётся на месте" :
             order.Change != null ? "Изменение работы принято" :
             order.Cancel ? "Отмена принята" : "Заявка принята");
         journal.Add(NowUs, "stock-received", recipient, $"{message.Sender} · {order.Id} · {response}", message.Id);

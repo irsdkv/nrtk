@@ -3,7 +3,7 @@ namespace Nrtk;
 // Stock owns custody. A trip holds one route slot from preparation to unloading,
 // or for the journey back. An issued load cannot be credited before reaching its source.
 internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string, BattleUnit> unit,
-    Func<string, string?> tryEnter, Action<string, bool> setReady, Func<string, string?> tryLeave,
+    Func<string, string?> tryEnter, Action<string, bool> setReady, Func<string, string?, DepartureBlock?> tryLeave,
     Journal journal, Func<long> now)
 {
     private readonly ScheduledDelivery[] schedule = [.. scenario.Deliveries.OrderBy(d => d.AtUs)];
@@ -106,28 +106,38 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                 stock.Wait(o.Key, at < route.OpenUs ? "Маршрут ещё не открыт" : "Приём заявок на маршруте завершён");
                 continue;
             }
-            if (Full(route))
-            {
-                stock.Wait(o.Key, "Все места на маршруте заняты");
-                continue;
-            }
-            if (returning)
-            {
-                if (!TransferAllowed(request, atWarehouse: false, loading: true)) continue;
-                if (item.Kind == StockKind.Equipment && unit(o.Item).Present && tryLeave(o.Item) is { } reason)
-                {
-                    stock.Wait(o.Key, reason);
-                    continue;
-                }
-                stock.Depart(o.Key);
-                Start(o, TripStage.Returning);
-            }
+            if (returning) TryReturn(request, null);
+            else if (Full(route)) stock.Wait(o.Key, "Все места на маршруте заняты");
             else
             {
                 stock.Prepare(o.Key);
                 Start(o, TripStage.Preparing);
             }
         }
+    }
+
+    // Approval belongs only to this admission attempt. A later retry needs fresh consent.
+    public string? DisconnectAndReturn(StockRequest request) => TryReturn(request, request.Disconnect!.Connections);
+
+    private string? TryReturn(StockRequest request, string? approved)
+    {
+        var o = request.Order;
+        if (Full(Route(o)))
+        {
+            const string busy = "Все места на маршруте заняты";
+            stock.Wait(o.Key, busy);
+            return busy;
+        }
+        if (!TransferAllowed(request, atWarehouse: false, loading: true)) return stock.Find(o.Key)!.Reason;
+        if (stock.Item(o.Item).Kind == StockKind.Equipment && unit(o.Item).Present &&
+            tryLeave(o.Item, approved) is { } block)
+        {
+            stock.Wait(o.Key, block.Reason, block.Connections);
+            return block.Reason;
+        }
+        stock.Depart(o.Key);
+        Start(o, TripStage.Returning);
+        return null;
     }
 
     private void Start(StockOrder order, TripStage stage)

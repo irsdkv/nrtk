@@ -80,6 +80,7 @@ public partial class Battle
         var job = Choice("StockWork", 490, 202, 256);
         var worker = Choice("StockWorker", 758, 202, 190);
         var change = SheetButton("Передать", 961, 202, 173);
+        var disconnect = SheetButton("Отключить и вернуть", 490, 188, 256);
         var warning = CaptionAt("", 490, 248, 646, 48, Muted);
         var info = Put(new RichTextLabel
         {
@@ -123,8 +124,12 @@ public partial class Battle
         void ShowWork(StockRequest? request, bool allowed)
         {
             bool visible = allowed && request is { Stage: StockStage.Arrived, Service.Handover: false };
-            jobLabel.Visible = workerLabel.Visible = job.Visible = worker.Visible = change.Visible = warning.Visible = visible;
-            info.Position = new(490, visible ? 305 : 184);
+            jobLabel.Visible = workerLabel.Visible = job.Visible = worker.Visible = change.Visible = visible;
+            disconnect.Visible = allowed && request?.Disconnect != null;
+            warning.Visible = visible || disconnect.Visible;
+            if (disconnect.Visible)
+                warning.Text = "Части останутся на месте. Соединения с машиной будут разорваны и не восстановятся при повторной выдаче.";
+            info.Position = new(490, warning.Visible ? 305 : 184);
             info.Size = new(646, 735 - info.Position.Y);
             if (!visible) return;
 
@@ -261,6 +266,12 @@ public partial class Battle
                 status.Text = problem ?? answer?.Answer ?? "Запрос отправлен. Продолжите бой для доставки.";
                 status.AddThemeColorOverride("font_color", problem != null || answer?.Answer != null ? Red : Teal);
             }
+        };
+        disconnect.Pressed += () =>
+        {
+            var request = SelectedRequest()!;
+            var order = request.Order with { Disconnect = request.Disconnect };
+            Submit(episode.RequestStock(issuer.Text, order), order.Id);
         };
         cancel.Pressed += () =>
         {

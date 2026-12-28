@@ -151,7 +151,18 @@ static class RestockChecks
         kept.RequestStock(actor, recall);
         var late = entry with { WithdrawReturn = kept.Inventory.Requests[0].ReturnRevision };
         kept.Advance(4);
-        kept.CutLine(reserve, "feed");
+        void Disconnect(Episode e)
+        {
+            var order = e.View(actor).Stock.Requests.Single(r => r.Order == entry);
+            var generator = e.PartState(reserve, "generator");
+            Check.That(order.Disconnect != null && e.Inspect(reserve).Design.Connections.Any(c => c.Line == "feed"),
+                "A waiting recall must not cut the external generator.");
+            e.RequestStock(actor, entry with { Disconnect = order.Disconnect });
+            Check.That(e.Detached(reserve).Single().Id == "generator" &&
+                e.PartState(reserve, "generator") == generator && !e.Machines.Any(m => m.Vehicle == reserve),
+                "Only explicit warehouse handoff leaves the same generator and fuel behind.");
+        }
+        Disconnect(kept);
         kept.RequestStock(actor, late);
         Check.That(kept.Trips is [{ Stage: TripStage.Returning }] && kept.Inventory.Requests[0].ReturnFrom == null &&
             !kept.Machines.Any(m => m.Vehicle == reserve) && kept.View(actor).Stock.Last?.Answer?.Contains("Запросите учёт") == true,
@@ -192,7 +203,7 @@ static class RestockChecks
             Deliveries = [.. shifts.Deliveries, new(28_000_000, actor, shifts.Deliveries[0].Order with { Cancel = true })]
         });
         recalled.Advance(28);
-        recalled.CutLine(reserve, "feed");
+        Disconnect(recalled);
         Check.That(recalled.Jobs is [{ Stage: WorkStage.Cancelled, RemainingUs: 2_000_000 }] &&
             recalled.People.Single(p => p.Id == "Смена") is { Job: null, EffortUs: 500_000 } &&
             recalled.PartState(reserve, "battery").EnergyUj == energy && recalled.Inventory.Requests[1].Remaining == 10,
@@ -259,7 +270,7 @@ static class RestockChecks
             Deliveries = [.. intake.Deliveries, new(51_000_000, actor, intake.Deliveries[0].Order with { Cancel = true })]
         });
         interrupted.Advance(51);
-        interrupted.CutLine(reserve, "feed");
+        Disconnect(interrupted);
         using var withdrawn = Episode.Resume(interrupted.Snapshot());
         withdrawn.Advance(12);
         Check.That(withdrawn.Jobs is [{ Stage: WorkStage.Completed }, { Stage: WorkStage.Cancelled }] &&

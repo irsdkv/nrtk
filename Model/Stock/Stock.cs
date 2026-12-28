@@ -55,7 +55,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
 
     // Called only at the warehouse, by a delivered operation or a scheduled request.
     public string? Apply(string author, StockOrder order,
-        Func<StockRequest, WorkChange, string?>? reassign = null)
+        Func<StockRequest, WorkChange, string?>? reassign = null, Func<StockRequest, string?>? disconnect = null)
     {
         if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse || !MayIssue(author, item))
             return "Нет права на выдачу запаса";
@@ -63,14 +63,22 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             return "Проверьте номер заявки, количество и получателя";
         if (Find(order.Key) is { } prior)
         {
-            if (prior.Order != order with { Cancel = false, Change = null, WithdrawReturn = null })
+            if (prior.Order != order with { Cancel = false, Change = null, WithdrawReturn = null, Disconnect = null })
                 return "Этот номер занят другой заявкой";
+            if (order.Disconnect is { } approval)
+            {
+                if (order.Cancel || order.Change != null || order.WithdrawReturn != null || disconnect == null)
+                    return "Выберите одно действие с заявкой";
+                if (approval != prior.Disconnect)
+                    return "Условия возврата изменились. Провода не отключены. Запросите учёт";
+                return disconnect(prior);
+            }
             if (order.WithdrawReturn is long revision)
             {
                 if (order.Cancel || order.Change != null) return "Выберите одно действие с заявкой";
                 if (prior.ReturnFrom is not { } stage || prior.ReturnRevision != revision)
                     return "Возврат уже изменился или машина выехала. Запросите учёт";
-                Move(prior with { ReturnFrom = null, ReturnRevision = revision + 1 }, stage);
+                Move(prior with { ReturnFrom = null, ReturnRevision = revision + 1, Disconnect = null }, stage);
                 return null;
             }
             if (order.Change is { } change)
@@ -82,7 +90,8 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             }
             return order.Cancel ? Cancel(prior, item) : null;
         }
-        if (order.Cancel || order.Change != null || order.WithdrawReturn != null) return "Заявка не найдена";
+        if (order.Cancel || order.Change != null || order.WithdrawReturn != null || order.Disconnect != null)
+            return "Заявка не найдена";
         if (RouteProblem(order) is { } problem) return problem;
         if (Balance(item).Free < order.Quantity) return "Недостаточно свободного запаса";
         if (item.Kind == StockKind.Person)
@@ -134,10 +143,14 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
         return r.Stage == expected ? r : throw new InvalidOperationException("Неверный этап поставки.");
     }
 
-    public void Wait(StockRef key, string? reason)
+    public void Wait(StockRef key, string? reason, string? connections = null)
     {
         var r = requests[key];
-        if (r.Reason != reason) Set(r with { Reason = reason });
+        bool changed = r.Disconnect?.Connections != connections;
+        if (r.Reason == reason && !changed) return;
+        long revision = changed ? r.ReturnRevision + 1 : r.ReturnRevision;
+        Set(r with { Reason = reason, ReturnRevision = revision,
+            Disconnect = connections == null ? null : new(revision, connections) });
     }
 
     public void ReportWork(StockRef key, WorkJob job, string reason)
@@ -188,8 +201,8 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     {
         var r = At(key, StockStage.Returning);
         if (Item(r.Order.Item).Kind == StockKind.Person) staff.Depart(r.Order.Item);
-        if (r.ReturnFrom != null)
-            Set(r with { ReturnFrom = null, ReturnRevision = r.ReturnRevision + 1, Reason = null });
+        if (r.ReturnFrom != null || r.Disconnect != null)
+            Set(r with { ReturnFrom = null, ReturnRevision = r.ReturnRevision + 1, Reason = null, Disconnect = null });
         else Wait(key, null);
     }
 

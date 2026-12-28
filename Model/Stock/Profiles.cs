@@ -57,6 +57,7 @@ public sealed record StockItem(string Id, string Warehouse, string Scope, StockK
 [method: JsonConstructor]
 public readonly record struct StockRef(string Warehouse, string Id);
 
+public sealed record ReturnDisconnect(long Revision, string Connections);
 public sealed record WorkChange(long Revision, string WorkId, string? Worker = null);
 public sealed record WorkAssignment(long Revision, string WorkId, string? Worker, bool Working, bool Handover, long HandoverUs);
 public sealed record WorkCandidate(string Item, string WorkId, string Worker);
@@ -69,6 +70,8 @@ public sealed record StockOrder(string Id, string Warehouse, string Item, string
     public WorkChange? Change { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? WithdrawReturn { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReturnDisconnect? Disconnect { get; init; }
     [JsonIgnore] public StockRef Key => new(Warehouse, Id);
 }
 
@@ -85,6 +88,8 @@ public sealed record StockRequest(StockOrder Order, string Author, StockStage St
     public StockStage? ReturnFrom { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long ReturnRevision { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReturnDisconnect? Disconnect { get; init; }
     [JsonIgnore] internal StockStage ServiceStage => ReturnFrom ?? Stage;
 
     public static string Label(StockStage stage, StockKind? kind = null) => stage switch

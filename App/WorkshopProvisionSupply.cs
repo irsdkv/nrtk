@@ -105,7 +105,7 @@ public partial class Workshop
         string Mode(string recipient) => CarrierFor(warehouse, recipient) is { } c ? $"перевозчик «{c.Vehicle}»" : "по времени";
         var schedule = scenario.Deliveries.Where(d => d.Order.Warehouse == warehouse).ToArray();
         string Label(ScheduledDelivery d) =>
-            $"{Seconds(d.AtUs)} с · {(d.Order.Cancel ? "отмена · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
+            $"{ElapsedValue(d.AtUs, " с")} · {(d.Order.Cancel ? "отмена · " : "")}{d.Order.Id} · {d.Order.Item} → {d.Order.Recipient}" +
             (d.Order.WorkId == null ? "" : $" · {d.Order.WorkId}") + $" · {Mode(d.Order.Recipient)}";
         provisionRow = Math.Min(provisionRow, schedule.Length + 1);
         Labeled($"Расписание · {warehouse}", Navigate("Schedule",
@@ -168,12 +168,13 @@ public partial class Workshop
         var authors = People.OrderByDescending(a => scenario.Permissions.Any(p => p.Key.Actor == a &&
             p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == warehouse && p.Allowed)).ToArray();
         var author = SelectField("Автор заявки", authors, current == null ? 0 : Array.IndexOf(authors, current.Author));
-        var time = Entry("От начала боя, с", Seconds(current?.AtUs ?? 0));
-        Note("В заданный момент склад проверит право автора на выдачу и наличие запаса. Расписание не гарантирует поставку.");
+        var time = Entry("От начала боя · чч:мм:сс или с", ElapsedValue(current?.AtUs ?? 0));
+        Note(cancel ? "В этот момент склад получит запрос на отмену или возврат."
+            : "Это время подачи заявки. Склад проверит право автора на выдачу и наличие запаса. Расписание не гарантирует поставку.");
         readPlan = () =>
         {
             if (author.Selected < 0) throw new InvalidDataException("Выберите автора заявки.");
-            var next = new ScheduledDelivery(Micros(time, "От начала боя"), author.Text, readOrder());
+            var next = new ScheduledDelivery(ElapsedMicros(time, "От начала боя"), author.Text, readOrder());
             if (next.AtUs < 0) throw new InvalidDataException("Время заявки не может быть отрицательным.");
             if (current == null) provisionRow = schedule.Length;
             UpdatePlan(scenario with { Deliveries = current == null ? [.. scenario.Deliveries, next] :

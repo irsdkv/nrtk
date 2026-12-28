@@ -30,7 +30,8 @@ public partial class Workshop
 
     private static string Seconds(long us) => (us / 1_000_000m).ToString();
 
-    private static string ElapsedValue(long us) => us < 3_600_000_000 ? Seconds(us) : ElapsedClock(us);
+    private static string ElapsedValue(long us, string secondsSuffix = "") =>
+        us < 3_600_000_000 ? Seconds(us) + secondsSuffix : ElapsedClock(us);
 
     private static long Micros(LineEdit field, string label)
     {

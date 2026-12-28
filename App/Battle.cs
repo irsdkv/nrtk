@@ -303,6 +303,26 @@ public partial class Battle : Control
         home?.ShowSave(missing, null);
     }
 
+    private void DrawLoadingNotice()
+    {
+        // A queued label redraw would only run after the synchronous archive read.
+        var item = RenderingServer.CanvasItemCreate();
+        try
+        {
+            RenderingServer.CanvasItemSetParent(item, GetCanvasItem());
+            RenderingServer.CanvasItemSetZIndex(item, 1);
+            var canvas = new Rect2(Vector2.Zero, Size);
+            var panel = new Rect2(canvas.GetCenter() - new Vector2(380, 40), new Vector2(760, 80));
+            RenderingServer.CanvasItemAddRect(item, canvas.Grow(1), new Color(AtlasUi.Ink, .7f));
+            RenderingServer.CanvasItemAddRect(item, panel, AtlasUi.Paper);
+            AtlasUi.Bold.DrawString(item, panel.Position + new Vector2(0, 47),
+                "Загружаем бой и журнал… Это может занять несколько секунд.",
+                HorizontalAlignment.Center, panel.Size.X, 18, AtlasUi.Ink);
+            RenderingServer.ForceDraw(swapBuffers: true);
+        }
+        finally { RenderingServer.FreeRid(item); }
+    }
+
     private void LoadBattle()
     {
         if (MissingSave() is { } reason)
@@ -316,6 +336,7 @@ public partial class Battle : Control
             ForgetSaveTime(null);
             try
             {
+                DrawLoadingNotice();
                 if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
                 ConfirmSaveTime();
                 string next = episode.Finished ? "Бой завершён. Нажмите «К итогам»." :

@@ -109,15 +109,22 @@ public partial class Workshop
     private void Publications(ActorProfile a)
     {
         var board = scenario.Boards.FirstOrDefault(b => b.Side == Side);
-        var stations = Stations(Side);
-        if (board == null && stations.Length == 0)
+        var ports = ServicePorts();
+        if (ports.Length == 0)
         {
-            Note("Для общей картины нужен сервис на терминале стороны. Выберите состав «Связь и обмен».");
+            Note("Для сервиса нужен терминал своей стороны. Сначала настройте сеть.");
+            form.AddChild(Act("Настроить сеть связи", OpenNetwork));
             return;
         }
         var address = board == null ? Entry("Адрес сервиса", "") : null;
-        var station = board == null ? SelectField("Терминал сервиса", stations.Select(s => s.Id), 0) : null;
-        if (board != null) Note($"Сервис «{board.Address}». Укажите права актора на конкретный раздел.");
+        int selected = Array.FindIndex(ports, t => t.Addresses?.Contains(board?.Address ?? a.Actor) == true);
+        var station = SelectField("Терминал сервиса", ports.Select(t => t.Id), Math.Max(0, selected));
+        if (board != null)
+        {
+            Note($"Сервис «{board.Address}». При переносе изменится путь к общей картине и складу для всей стороны.");
+            form.AddChild(Act("Настроить выдачу запасов", OpenStockRights));
+        }
+        Note("Для склада достаточно адреса сервиса. Новый раздел общей картины можно оставить пустым. На общей станции обмен местный, между разными терминалами нужны каналы.");
         var scopes = board?.Grants.Select(g => g.Scope).Distinct().ToArray() ?? [];
         int index = Array.IndexOf(scopes, boardScope);
         if (index < 0) index = boardScope == "" ? scopes.Length : 0;
@@ -137,13 +144,19 @@ public partial class Workshop
             string service = board?.Address ?? address!.Text.Trim();
             if (board == null) CheckAddress(service);
             string scope = title?.Text.Trim() ?? active;
+            var updated = board ?? new BoardProfile(Side, service, [], []);
+            var next = scenario with { Terminals = AssignTerminal(service, ports[station.Selected]) };
+            if (scope == "" && read.Selected == 0 && publish.Selected == 0 && edit.Selected == 0 && seconds.Text.Trim() == "")
+            {
+                UpdatePlan(board == null ? next with { Boards = [.. next.Boards, updated] } : next);
+                return;
+            }
             if (scope == "" || title != null && scopes.Contains(scope))
                 throw new InvalidDataException("Задайте уникальное название раздела.");
             long interval = seconds.Text.Trim() == "" ? 0 :
                 checked((long)decimal.Round(Parse<decimal>(seconds.Text, "Период подписки") * 1_000_000));
             if (interval <= 0 && seconds.Text.Trim() != "")
                 throw new InvalidDataException("Период должен быть положительным.");
-            var updated = board ?? new BoardProfile(Side, service, [], []);
             var subs = updated.Subscriptions.Where(s => s != subscription).ToList();
             if (interval != 0) subs.Add(new(a.Actor, scope, interval));
             updated = updated with
@@ -153,11 +166,7 @@ public partial class Workshop
                 Subscriptions = [.. subs]
             };
             boardScope = scope;
-            UpdatePlan(scenario with
-            {
-                Boards = [.. scenario.Boards.Where(b => b != board), updated],
-                Terminals = board != null ? scenario.Terminals : AssignTerminal(service, stations[station!.Selected])
-            });
+            UpdatePlan(next with { Boards = [.. scenario.Boards.Where(b => b != board), updated] });
         };
     }
 

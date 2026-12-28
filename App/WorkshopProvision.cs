@@ -12,7 +12,7 @@ public partial class Workshop
         void WithWarehouse(Action<string> draw)
         {
             if (warehouse != null) draw(warehouse);
-            else Note("Для склада нужен сервис стороны. Откройте «Связь и данные» → «Общая картина».");
+            else NeedWarehouse();
         }
         (string Name, Action Draw)[] pages =
         [
@@ -54,6 +54,7 @@ public partial class Workshop
         if (scopes.Length == 0)
         {
             Note("Создайте раздел запаса для ответственного актора в «Полномочия» → «Выдача запасов».");
+            form.AddChild(Act("Настроить выдачу запасов", OpenStockRights));
             return;
         }
         var scope = SelectField("Раздел выдачи", scopes, current == null ? 0 : Array.IndexOf(scopes, current.Scope));

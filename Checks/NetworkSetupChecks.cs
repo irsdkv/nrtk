@@ -34,6 +34,7 @@ static class NetworkSetupChecks
         }
 
         var pass = Scenario.Read<Scenario>(Read("pass"));
+        TerminalsAndStock(pass.ExplicitNetwork(catalog.Builds), catalog);
         var kit = catalog.Builds[0].StandaloneRelay(kit: true);
         var remote = pass with { Vehicles = [pass.Vehicles[0] with { BuildId = kit.Id, Version = kit.Version }, pass.Vehicles[1]] };
         var expanded = remote.ExplicitNetwork([kit, .. catalog.Builds]);
@@ -47,5 +48,46 @@ static class NetworkSetupChecks
                 expanded.Links.Any(l => l.From == node && l.To == pass.Actors[0].Actor && l.Line == null),
                 $"Keep cable directions and remote radio · {part}");
         }
+    }
+
+    private static void TerminalsAndStock(Scenario plan, Catalog catalog)
+    {
+        static void Reject(Action action, string reason)
+        {
+            try { action(); }
+            catch (InvalidDataException) { return; }
+            throw new Exception(reason);
+        }
+
+        var a = plan.Actors[0];
+        var desk = plan.Terminals.Single(t => t.Id == a.Actor);
+        var relay = new TerminalProfile("Реле", "", "", 2048, true, Station: new(new(25, 85, 1), a.Side, new()));
+        Reject(() => plan.PutTerminal(null, desk), "Duplicate terminal name.");
+        Reject(() => plan.PutTerminal(null, relay with { QueueBytes = 0 }), "Empty queue.");
+        Reject(() => plan.RemoveTerminal(desk), "Linked station.");
+        var first = (plan with { Terminals = [], Links = [], Resources = [] }).PutTerminal(null, relay);
+        Reject(() => first.RemoveTerminal(relay), "Deleting the last terminal would restore implicit routes.");
+        var board = new BoardProfile(a.Side, "Склад", [], []);
+        var service = desk with { Addresses = [a.Actor, board.Address] };
+        var item = new StockItem("Бак", board.Address, "Топливо", StockKind.Fuel, 42);
+        var stock = plan.PutTerminal(desk, service).PutTerminal(null, relay) with
+        {
+            Boards = [board], Stock = [item],
+            Permissions = [new(new(a.Actor, PermissionKind.IssueStock, board.Address, Scope: item.Scope))]
+        };
+        Reject(() => (stock with { Links = [] }).RemoveTerminal(service), "Do not orphan a service.");
+        using var loaded = Episode.Load(Scenario.Write(catalog.ForScenario(stock)), Scenario.Write(stock));
+        Check.That(loaded.View(a.Actor).Stock.Balances.Single().Free == 42 &&
+            loaded.View(plan.Actors[1].Actor).Stock.Balances.Length == 0, "Only the authorized local actor learns the stock.");
+
+        var local = a with { Actor = "Борт", Local = true };
+        var test = stock with { Actors = [.. stock.Actors, local] };
+        var controller = new TerminalProfile("Контроллер", a.Vehicle, "controller", 2048);
+        var moved = test.PutTerminal(null, controller, true);
+        Check.That(moved.Terminals.Single(t => t.Id == controller.Id).Addresses!.SequenceEqual([a.Vehicle, local.Actor]) &&
+            moved.Terminals.Count(t => t.Addresses?.Contains(a.Vehicle) == true) == 1 &&
+            moved.Terminals.Contains(service) && moved.Terminals.Contains(relay) &&
+            test.Terminals.Single(t => t.Id == a.Vehicle).Addresses!.Contains(a.Vehicle),
+            "Move the machine and onboard actor without changing the original, service, operator or relay.");
     }
 }

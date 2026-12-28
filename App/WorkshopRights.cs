@@ -111,7 +111,7 @@ public partial class Workshop
     private void Stocks(ActorProfile actor)
     {
         var board = scenario.Boards.FirstOrDefault(b => b.Side == Side);
-        if (board == null) { Note("Нужен сервис стороны. Откройте «Связь и данные» → «Общая картина»."); return; }
+        if (board == null) { NeedWarehouse(); return; }
         string[] items = scenario.Permissions.Where(p => p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == board.Address)
             .Select(p => p.Key.Scope!).Distinct().ToArray();
         int index = Array.IndexOf(items, stock);
@@ -124,6 +124,7 @@ public partial class Workshop
             Scope: index == items.Length ? "" : items[index]);
         var allow = GrantField("Выдача запаса", key, edits);
         Note($"Место учёта — «{board.Address}». Разрешение не создаёт запасы.");
+        form.AddChild(Act("Открыть склад и резерв", () => { provisionTab = provisionRow = 0; ShowPlanDetails(0, 8); }));
         readPlan = () =>
         {
             string id = name?.Text.Trim() ?? key.Scope!;

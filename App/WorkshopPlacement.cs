@@ -159,6 +159,10 @@ public partial class Workshop
             scenario.SupplyRoutes.Any(r => r.Recipient == id) || scenario.Deliveries.Any(d => d.Order.Recipient == id))
             throw new InvalidDataException("Сначала уберите экземпляр из запаса, работ и поставок.");
         var nodes = scenario.Terminals.Where(t => t.Vehicle == id).Select(t => t.Id).ToHashSet();
+        if (nodes.Count != 0 && nodes.Count == scenario.Terminals.Length)
+            throw new InvalidDataException("Создайте другую станцию или терминал в «Сеть связи», чтобы не включилась автоматическая сеть.");
+        if (scenario.Terminals.Any(t => nodes.Contains(t.Id) && scenario.Boards.Any(b => t.Addresses?.Contains(b.Address) == true)))
+            throw new InvalidDataException("Сначала перенесите сервис на другой терминал в «Связь и данные → Общая картина».");
         var links = scenario.Links.Where(l => nodes.Contains(l.From) || nodes.Contains(l.To)).Select(l => l.Id).ToHashSet();
         if (scenario.Networks.Any(w => links.Contains(w.Link)))
             throw new InvalidDataException("Сначала снимите расписание внешней связи с каналов этой машины.");

@@ -52,6 +52,9 @@ internal static class ReferenceHints
     internal static bool CanName(string name) =>
         name.Trim() == name && name.IndexOfAny([';', '\n', '\r']) < 0;
 
+    // «Передай» splits on the first slash. The candidate may contain another one.
+    internal static bool CanNameTransferVehicle(string name) => CanName(name) && !name.Contains('/');
+
     // Name the machine even with a single feed. The charter or a later task can select a different one.
     internal static string? Example(string text, string phrase, string vehicle, bool barePrimary)
     {

@@ -212,9 +212,9 @@ public partial class Workshop
             var vehicle = scenario.Vehicles.FirstOrDefault(v => v.Side == player && v.Vehicle == id);
             if (vehicle == null || InReserve(vehicle) || PinnedBuild(vehicle)?.Design.Owner(FunctionKind.Drive) == null) continue;
             var holder = scenario.Functions.FirstOrDefault(f => f.Vehicle == id && f.Function == FunctionKind.Drive)?.Actor;
-            if (holder == null || id.IndexOfAny(['/', ';', '\n', '\r']) >= 0) continue;
+            if (holder == null || !ReferenceHints.CanNameTransferVehicle(id)) continue;
             var candidate = scenario.Actors.FirstOrDefault(a => a.Side == player && a.Actor != holder &&
-                !InStaffReserve(a.Actor) && FreeAtStart(a) && a.Actor.IndexOfAny([';', '\n', '\r']) < 0 &&
+                !InStaffReserve(a.Actor) && FreeAtStart(a) && ReferenceHints.CanName(a.Actor) &&
                 scenario.Permissions.Any(p => p.Allowed &&
                     p.Key == new PermissionKey(a.Actor, PermissionKind.Candidate, id, FunctionKind.Drive)));
             if (candidate == null) continue;

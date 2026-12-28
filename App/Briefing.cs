@@ -531,8 +531,9 @@ public partial class Battle
     {
         foreach (var current in actor.Controls)
         {
-            if (!actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
-                PermissionKind.ManageFunction, current.Vehicle, current.Function))) continue;
+            if (!ReferenceHints.CanNameTransferVehicle(current.Vehicle) ||
+                !actor.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor.Actor,
+                    PermissionKind.ManageFunction, current.Vehicle, current.Function))) continue;
             string function = current.Function switch
             {
                 FunctionKind.Drive => "движение", FunctionKind.Camera => "датчики",
@@ -541,7 +542,7 @@ public partial class Battle
             };
             foreach (var (key, allowed, _) in actor.Permissions)
                 if (allowed && key.Kind == PermissionKind.Candidate && key.Endpoint == current.Vehicle &&
-                    key.Function == current.Function && key.Actor != current.Actor)
+                    key.Function == current.Function && key.Actor != current.Actor && ReferenceHints.CanName(key.Actor))
                     yield return $"Передай {function} {current.Vehicle} / {key.Actor}";
         }
     }

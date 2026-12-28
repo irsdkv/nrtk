@@ -281,6 +281,14 @@ public partial class Battle : Control
     private Stream ReportFile(string path) =>
         archiveView ? File.Open(path, FileMode.CreateNew, System.IO.FileAccess.Write) : File.Create(path);
 
+    // Manual interventions can settle the objective while the simulation is paused.
+    private void FinishAfterIntervention()
+    {
+        if (!episode.Finished) return;
+        try { Finish(); }
+        catch (Exception error) { Fail(error); }
+    }
+
     private void Finish()
     {
         DisposePrograms(notify: true);

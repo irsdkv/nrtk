@@ -243,6 +243,7 @@ public partial class Battle
         {
             if (problem == null)
             {
+                FinishAfterIntervention();
                 ledger = Ledger();
                 // A second click must keep even a user-edited number and recipient.
                 string number = id.Text, amount = count.Text;
@@ -256,6 +257,7 @@ public partial class Battle
                     destination.TooltipText = destination.Text;
                     Dispatch();
                 }
+                if (episode.Finished) return;
             }
             var reply = actor == null && !issuer.Disabled ? episode.View(issuer.Text).Stock.Last : ledger.Last;
             status.Text = problem ?? reply?.Answer ?? "Запрос отправлен. Продолжите бой для доставки.";
@@ -299,7 +301,8 @@ public partial class Battle
             var problem = episode.RequestStock(issuer.Text, request.Order with { Change = edit });
             var latest = Ledger();
             var answer = actor == null ? episode.View(issuer.Text).Stock.Last : latest.Last;
-            if (problem == null && latest.Requests.Any(r => r.Order.Key == request.Order.Key && r.Service != request.Service))
+            if (problem == null && (episode.Finished ||
+                latest.Requests.Any(r => r.Order.Key == request.Order.Key && r.Service != request.Service)))
                 Submit(null, request.Order.Id);
             else
             {

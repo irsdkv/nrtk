@@ -65,8 +65,7 @@ public partial class Battle
             ButtonAt(info.ExternalPower ? "Отключить питание" : "Включить питание", 893, 99, 243, () =>
             {
                 episode.SetExternalPower(vehicle, !info.ExternalPower);
-                Refresh();
-                ShowNodes(current, info.ExternalPower ? "Внешнее питание отключено." : "Внешнее питание разрешено.");
+                AfterNodeIntervention(current, info.ExternalPower ? "Внешнее питание отключено." : "Внешнее питание разрешено.");
             }, Teal);
 
         var tree = PartsTable(info, current);
@@ -98,8 +97,7 @@ public partial class Battle
             {
                 string line = lines[cable.Selected];
                 episode.CutLine(vehicle, line);
-                Refresh();
-                ShowNodes(current, $"Провод «{line}» разорван. Его соединения отключены.");
+                AfterNodeIntervention(current, $"Провод «{line}» разорван. Его соединения отключены.");
             }, Red);
         }
         int width = canCut ? 706 : 1112;
@@ -359,9 +357,12 @@ public partial class Battle
         void Request(MechanicalCommand command)
         {
             string? reason = episode.RequestMechanical(Selected.Vehicle, command);
-            Refresh();
-            if (reason != null) Reject(WorkshopNames.Reason(design, reason));
-            else ShowNodes(current, "Запрос принят. Для продолжения вернитесь к карте.");
+            if (reason == null) AfterNodeIntervention(current, "Запрос принят. Для продолжения вернитесь к карте.");
+            else
+            {
+                Refresh();
+                Reject(WorkshopNames.Reason(design, reason));
+            }
         }
 
         void Reject(string reason)
@@ -369,6 +370,13 @@ public partial class Battle
             hint.AddThemeColorOverride("font_color", Red);
             hint.Text = reason;
         }
+    }
+
+    private void AfterNodeIntervention(string current, string message)
+    {
+        FinishAfterIntervention();
+        Refresh();
+        ShowNodes(current, episode.Finished ? "" : message);
     }
 
     private void EndCycle(string current)

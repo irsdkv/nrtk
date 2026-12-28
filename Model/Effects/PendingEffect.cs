@@ -50,6 +50,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         {
             string detail = target.Payload.Receive(part,
                 energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs, Profile.Impact.Material, Command);
+            if (part.Profile.Name != part.Id) detail = $"{part.Profile.Name} · {detail}";
             journal.Add(DueUs, "effect.hit", Command.Vehicle,
                 $"{Profile.Delivery.Method} · {Profile.Load.Name} · {target.Id} · {detail}", Command.Id);
             if (!affected && energy * Profile.Impact.DamagePerEnergy > 0)

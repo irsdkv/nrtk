@@ -245,7 +245,8 @@ static class PayloadDropChecks
         moving.Bind(plan.Actors[1].Actor, pilot);
         moving.RunToEnd();
         var hit = moving.Events.Single(e => e.Kind == "effect.hit");
-        Check.That(hit.Detail.Contains(plan.Vehicles[1].Vehicle + " · hull") && hit.TimeUs > 3_000_000 &&
+        Check.That(hit.Detail.Contains($"{plan.Vehicles[1].Vehicle} · {receiver.Design.Root.Profile.Name} · hull · прочность") &&
+            hit.TimeUs > 3_000_000 && hit.Audience == null &&
             moving.Events.Count(e => e.Kind == "contact") == 3,
             "First support is the moving receiver's hull. Falling again after it leaves cannot reapply the effect.");
 

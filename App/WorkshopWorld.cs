@@ -32,10 +32,17 @@ public partial class Workshop
 
     private static long Micros(LineEdit field, string label)
     {
-        var value = Parse<decimal>(field.Text, label) * 1_000_000m;
-        if (value != decimal.Truncate(value))
-            throw new InvalidDataException($"В поле «{label}» допустимо до шести знаков после запятой.");
-        return checked((long)value);
+        try
+        {
+            var value = Parse<decimal>(field.Text, label) * 1_000_000m;
+            if (value != decimal.Truncate(value))
+                throw new InvalidDataException($"В поле «{label}» допустимо до шести знаков после запятой.");
+            return checked((long)value);
+        }
+        catch (OverflowException error)
+        {
+            throw new ArgumentException($"Число в поле «{label}» слишком велико по модулю.", error);
+        }
     }
 
     private void ClockForm()

@@ -46,18 +46,14 @@ internal sealed partial class Controls
 
     public string? Rejection(BattleUnit u, Command command)
     {
-        if (!actors.TryGetValue(command.Actor, out var author) || command.Vehicle != u.Vehicle ||
+        if (!actors.ContainsKey(command.Actor) || command.Vehicle != u.Vehicle ||
             !FunctionProfile.Kinds.Contains(command.Function))
             return "Неизвестный автор, машина или функция";
         var grant = u.Control.For(command.Function);
         if (grant.Actor != command.Actor || grant.Number != command.Assignment ||
             !Allowed(new(command.Actor, PermissionKind.Candidate, command.Vehicle, command.Function)))
             return "Назначение управления недействительно";
-        return Operators.Rejection(author with
-        {
-            Vehicle = u.Vehicle, CanDrive = command.Function == FunctionKind.Drive,
-            CanUsePayload = command.Function == FunctionKind.Payload, CanManageNodes = command.Function == FunctionKind.Controller
-        }, command, now());
+        return Operators.CommandError(command, now());
     }
 
     public void EnsureUnmanaged(string actor, string scope, params PermissionKind[] kinds)

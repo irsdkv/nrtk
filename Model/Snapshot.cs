@@ -70,7 +70,7 @@ public sealed partial class Episode
         {
             int maxCursor = u.OnboardPrograms.Length > u.Build.ComputeSlots ? u.OnboardPrograms.Length - 1 : 0;
             if (state.ComputeCursor < 0 || state.ComputeCursor > maxCursor ||
-                state.Control.Drive.Number <= 0 || state.Control.Payload.Number <= 0 || state.Control.Nodes.Number <= 0 ||
+                FunctionProfile.Kinds.Any(kind => state.Control.For(kind).Number <= 0) ||
                 state.Parts.Length != u.Design.Parts.Length || !Terrain.Contains(state.Pose.Position) ||
                 state.Connections.Except(u.Design.Connections).Any())
                 throw new InvalidDataException($"Повреждено состояние машины «{u.Vehicle}».");

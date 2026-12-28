@@ -58,6 +58,7 @@ public sealed record SourceState(string Id, decimal EnergyUj, decimal FuelMl, bo
 public sealed record EquipmentState(bool ExternalPower, Dictionary<string, decimal> RemainingUj,
     FunctionKind[] Disabled, PayloadStock[] Stocks)
 {
+    public string[] SensorsOff { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public int Charges => Stocks.Sum(s => s.Charges);
 }
@@ -65,6 +66,13 @@ public sealed record EquipmentState(bool ExternalPower, Dictionary<string, decim
 public sealed class Equipment
 {
     private readonly HashSet<FunctionKind> disabled = [];
+    private readonly HashSet<string> sensorsOff = [];
+    internal bool SensorEnabled(string id) => !sensorsOff.Contains(id);
+    internal void SetSensor(string id, bool enabled)
+    {
+        if (enabled) sensorsOff.Remove(id);
+        else sensorsOff.Add(id);
+    }
     private readonly Dictionary<string, PowerProfile> profiles;
     private readonly string[] consumers;
     private readonly Build? build;
@@ -230,7 +238,10 @@ public sealed class Equipment
     public void SetExternalPower(bool enabled) => ExternalPower = enabled;
     public bool Disable(FunctionKind function) => disabled.Add(function);
 
-    public EquipmentState Capture() => new(ExternalPower, new(remaining), [.. disabled], [.. stocks]);
+    public EquipmentState Capture() => new(ExternalPower, new(remaining), [.. disabled], [.. stocks])
+    {
+        SensorsOff = [.. sensorsOff.Order(StringComparer.Ordinal)]
+    };
 
     internal void Initialize(EquipmentState state, Placement start)
     {
@@ -254,7 +265,8 @@ public sealed class Equipment
 
     public void Restore(EquipmentState state)
     {
-        if (state.Stocks == null || state.Stocks.Length != stocks.Length ||
+        if (state.SensorsOff.Any(id => !Cameras.Contains(id)) || state.SensorsOff.Distinct().Count() != state.SensorsOff.Length ||
+            state.Stocks == null || state.Stocks.Length != stocks.Length ||
             state.Stocks.Where((s, i) => s == null || s.Part != stocks[i].Part || s.Load != stocks[i].Load ||
                 s.Charges < 0 || s.Charges > (build == null ? Profile.Charges : Options[i].Charges)).Any() ||
             state.RemainingUj.Count != remaining.Count ||
@@ -266,6 +278,8 @@ public sealed class Equipment
         ExternalPower = state.ExternalPower;
         disabled.Clear();
         disabled.UnionWith(state.Disabled);
+        sensorsOff.Clear();
+        sensorsOff.UnionWith(state.SensorsOff);
     }
 
     private Part? Owner(FunctionKind function, string? id = null)
@@ -274,7 +288,7 @@ public sealed class Equipment
         var owner = id == null ? design.Owner(function) : design.Get(id);
         return owner != null && owner.Profile.Functions.Contains(function) && !disabled.Contains(function) &&
             Operational(design.Root.Id) && Operational(owner.Id) &&
-            (function == FunctionKind.Camera ? design.SensorPosition(owner.Id) : design.Installed(owner.Id))
+            (function == FunctionKind.Camera ? SensorEnabled(owner.Id) && design.SensorPosition(owner.Id) : design.Installed(owner.Id))
             ? owner : null;
     }
 
@@ -347,6 +361,9 @@ public sealed class Equipment
             var profile = profiles[id];
             double demand = controller != null && mechanicalWatts!.TryGetValue(id, out double watts)
                 ? watts : profile.DemandWatts;
+            // A shared housing still supplies its other functions while sensing is off.
+            if (!SensorEnabled(id) && Assembly.Design.Get(id).Profile is
+                { Functions: [FunctionKind.Camera], Suppression: null, Joint: null }) demand = 0;
             // A remote transmitter or deployment job draws in addition to standby.
             demand += terminalWatts?.GetValueOrDefault(id) ?? 0;
             bool traction = id == motor?.Id, tx = id == radio?.Id;

@@ -99,7 +99,7 @@ public sealed partial class ReferenceProgram : IActorProgram
             Flight = primary ? settings.Flight : null, CruiseAltitudeM = settings.CruiseAltitudeM,
             FieldTarget = intent.Work ?? (primary ? settings.FieldTarget : null)
         };
-        var decision = Operators.Decide(profile, view, workOnly: intent.UsePayload && intent.Work != null);
+        var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device);
         if (decision.Briefing is { } note)
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });
@@ -108,15 +108,16 @@ public sealed partial class ReferenceProgram : IActorProgram
         }
         if (decision.Request is not { } request)
             return decision.Briefing == null ? decision.Reason : "Начальное донесение";
-        long stamp = Control(request.Function)!.Number;
+        if (Control(request.Function) is not { } control) return "Нет назначения на эту функцию";
+        long stamp = control.Number;
         var self = view.Self!;
         // A discrete instruction belongs to the revision that supplied it. Other edits and
         // later snapshots do not ask for another paid operation, even if a reply was lost.
-        if (request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
+        if (request.Sensor != null || request.Function == FunctionKind.Payload && profile.FieldTarget != null &&
             self.Devices.Any(d => d.WorkReachM > 0))
         {
             var (slot, revision) = intent.Order ?? ("site", 1L);
-            if (memory.Issued?.GetValueOrDefault(slot) == revision) return "Запрос работы уже отправлен";
+            if (memory.Issued?.GetValueOrDefault(slot) == revision) return "Запрос уже отправлен";
             memory = memory with { Issued = new(memory.Issued ?? []) { [slot] = revision } };
             actions.Add(new() { Vehicle = vehicle, Command = request });
             return decision.Reason;

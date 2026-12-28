@@ -21,16 +21,19 @@ public static class Operators
             throw new ArgumentException("Нужны конечные координаты цели и положительный срок актуальности данных.");
     }
 
-    public static Decision Decide(ActorProfile profile, ActorView view, bool workOnly = false)
+    public static Decision Decide(ActorProfile profile, ActorView view, bool workOnly = false) =>
+        Decide(profile, view, workOnly, null);
+
+    internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device)
     {
-        var decision = Choose(profile, view, workOnly);
+        var decision = Choose(profile, view, workOnly, device);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
         return decision;
     }
 
-    private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly)
+    private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -39,6 +42,13 @@ public static class Operators
             return new(null, "Нет телеметрии назначенной машины");
         if (!Fresh(self.SampleUs, view.SelfReceivedUs))
             return new(null, "Нужна свежая телеметрия");
+
+        if (device?.Sensor is { } sensor)
+        {
+            if (!self.Devices.Any(d => d.Function == FunctionKind.Camera && d.Part == sensor.Part))
+                return new(null, "Нет сведений об указанном датчике");
+            return new(device, $"{(sensor.Enabled ? "Включить" : "Выключить")} датчик «{sensor.Part}»");
+        }
 
         // Temporary radio silence alone is not evidence of a broken node.
         if (profile.Local && profile.CanManageNodes &&
@@ -96,13 +106,26 @@ public static class Operators
         return new(null, "Нет свежей отметки");
     }
 
-    // Called with the receiver's assignment at arrival, before checking equipment and spending resources.
+    // Compact profiles expose only the initial operator flags. In an episode the
+    // controller checks the actual assignment, then calls the same command validation.
     public static string? Rejection(ActorProfile profile, Command command, long nowUs)
     {
         if (command.Actor != profile.Actor)
             return "Команда от другого оператора";
         if (command.Vehicle != profile.Vehicle)
             return "Команда для другой машины";
+        if (CommandError(command, nowUs) is { } error) return error;
+        return command.Function switch
+        {
+            FunctionKind.Drive when profile.CanDrive => null,
+            FunctionKind.Payload when profile.CanUsePayload => null,
+            FunctionKind.Controller when profile.CanManageNodes => null,
+            _ => "Нет права управлять функцией"
+        };
+    }
+
+    internal static string? CommandError(Command command, long nowUs)
+    {
         if (nowUs < command.IssuedUs || nowUs >= command.ExpiresUs)
             return "Команда вне срока действия";
         if ((command.Part != null || command.Load != null) && command.Function != FunctionKind.Payload)
@@ -112,14 +135,11 @@ public static class Operators
             return "Недопустимая команда наземного движения";
         if (command.Flight != null && command.Function != FunctionKind.Drive)
             return "Задание полёта требует команды приводу";
-        if (command.Remote != null && command.Function != FunctionKind.Controller)
+        if ((command.Remote != null) != (command.Function == FunctionKind.Controller))
             return "Для выносного узла нужна команда контроллеру";
-        return command.Function switch
-        {
-            FunctionKind.Drive when profile.CanDrive => null,
-            FunctionKind.Payload when profile.CanUsePayload => null,
-            FunctionKind.Controller when profile.CanManageNodes && command.Remote != null => null,
-            _ => "Нет права управлять функцией"
-        };
+        if ((command.Sensor != null) != (command.Function == FunctionKind.Camera) ||
+            command.Sensor is { } sensor && (string.IsNullOrWhiteSpace(sensor.Part) || command.TargetZ != null))
+            return "Укажите датчик и его режим";
+        return null;
     }
 }

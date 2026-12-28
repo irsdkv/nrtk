@@ -8,6 +8,7 @@ internal sealed class ReferenceIntent
     public KnownTask? Task { get; }
     public string? Vehicle { get; private set; }
     public (string Slot, long Revision)? Order { get; private set; }
+    public Request? Device { get; private set; }
     public Transform3? Work { get; private set; }
     public bool HasRoute { get; private set; } = true;
     public Point Destination { get; private set; }
@@ -80,6 +81,7 @@ internal sealed class ReferenceIntent
                         if (selected != (Vehicle ?? primary))
                         {
                             HasRoute = followReport = false;
+                            Device = null;
                             Work = null;
                             Order = null;
                         }
@@ -96,9 +98,17 @@ internal sealed class ReferenceIntent
                         [var east, var north, var height] && Number(east, out double px) &&
                         Number(north, out double py) && Number(height, out double pz))
                     {
+                        Device = null;
                         Work = new(px, py, pz);
                         Order = (slot, revision);
                         UsePayload = true;
+                    }
+                    else if ((After("Включи датчик ") ?? After("Выключи датчик ")) is { } part)
+                    {
+                        Work = null;
+                        bool enable = phrase.StartsWith("Включи", StringComparison.OrdinalIgnoreCase);
+                        Device = new(FunctionKind.Camera, default) { Sensor = new(part, enable) };
+                        Order = (slot, revision);
                     }
                     else if (After("Поручи ") is { } recipient)
                     {
@@ -115,6 +125,7 @@ internal sealed class ReferenceIntent
                             "движение" => FunctionKind.Drive,
                             "нагрузку" => FunctionKind.Payload,
                             "узлы" => FunctionKind.Controller,
+                            "датчики" => FunctionKind.Camera,
                             _ => null
                         };
                         if (function != null) Change = (function.Value, vehicle, candidate);

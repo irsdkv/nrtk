@@ -410,7 +410,13 @@ public sealed partial class Episode : IDisposable
         if (u.Unavailable(FunctionKind.Controller, power) != null)
             reason = "Контроллер недоступен";
         if (reason != null)
-            u.Result = new(command.Id, false, reason, NowUs);
+            u.Result = new(command.Id, false, reason, NowUs, command.Sensor?.Part);
+        else if (command.Sensor is { } sensor)
+        {
+            string? refusal = u.SwitchSensor(sensor);
+            string result = $"Датчик «{sensor.Part}» {(sensor.Enabled ? "включён" : "выключен")}";
+            u.Result = new(command.Id, refusal == null, refusal ?? result, NowUs, sensor.Part);
+        }
         else if (command.Remote != null)
             u.Result = terminals.Request(command, NowUs);
         else if (command.Flight is { } order)
@@ -440,7 +446,7 @@ public sealed partial class Episode : IDisposable
         if (command.Function == FunctionKind.Payload && u.Result.Part == null)
             u.Result = u.Result with { Part = command.Part, Load = command.Load };
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,
-            command.Remote == null && command.Ground is not (GroundOrder.Stop or GroundOrder.Off)
+            command.Remote == null && command.Sensor == null && command.Ground is not (GroundOrder.Stop or GroundOrder.Off)
                 ? Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})")
                 : Invariant($"№{Message.Number(command.Id)} {u.Result.Reason}"), command.Id);
     }

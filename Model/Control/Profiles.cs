@@ -39,13 +39,14 @@ public sealed record ControlNotice(FunctionAssignment? Assignment = null, Permis
 public sealed record FunctionProfile(string Vehicle, FunctionKind Function, string? Actor = null)
 {
     public static readonly ImmutableArray<FunctionKind> Kinds =
-        [FunctionKind.Drive, FunctionKind.Payload, FunctionKind.Controller];
+        [FunctionKind.Drive, FunctionKind.Payload, FunctionKind.Controller, FunctionKind.Camera];
 
     public static string Label(FunctionKind function) => function switch
     {
         FunctionKind.Drive => "Движение и полёт",
         FunctionKind.Payload => "Нагрузка",
         FunctionKind.Controller => "Выносные узлы",
+        FunctionKind.Camera => "Датчики",
         _ => throw new ArgumentException("У функции нет команд оператора.")
     };
 }

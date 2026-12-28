@@ -116,6 +116,18 @@ internal sealed partial class BattleUnit
             ? null : "Нет канала управления";
     }
 
+    public string? SwitchSensor(SensorCommand order)
+    {
+        if (!Equipment.Cameras.Contains(order.Part)) return "Нет такого датчика";
+        // Probe the active supply plan before turning a receiver back on. Only the
+        // control path is needed to switch, the data path is checked when sampling.
+        bool previous = Equipment.SensorEnabled(order.Part);
+        if (order.Enabled) Equipment.SetSensor(order.Part, true);
+        string? problem = ControlProblem(Design.Get(order.Part), Allocate(), sensor: true);
+        Equipment.SetSensor(order.Part, problem == null ? order.Enabled : previous);
+        return problem;
+    }
+
     public string? Unavailable(FunctionKind function, PowerPlan power)
     {
         if (!Ready) return "Машина не введена в работу";
@@ -135,7 +147,8 @@ internal sealed partial class BattleUnit
     {
         if (function is null or FunctionKind.Camera)
             foreach (var id in Equipment.Cameras)
-                yield return new(id, FunctionKind.Camera, null, 0, 0, DeviceProblem(FunctionKind.Camera, power, id));
+                yield return new(id, FunctionKind.Camera, null, 0, 0, DeviceProblem(FunctionKind.Camera, power, id),
+                    Enabled: Equipment.SensorEnabled(id));
         if (function is null or FunctionKind.Payload)
             foreach (var option in Equipment.Options)
                 yield return new(option.Part, FunctionKind.Payload, option.Effect.Load.Name,
@@ -152,6 +165,7 @@ internal sealed partial class BattleUnit
             return "Устройство не установлено";
         if (!Payload.Operational(Design.Root.Id) || !Payload.Operational(part.Id))
             return "Устройство выведено из строя";
+        if (sensor && !Equipment.SensorEnabled(part.Id)) return "Датчик выключен";
         if (option != null && Equipment.Stock(option) == 0)
             return "Заряды закончились";
         if (!Equipment.Available(function, part.Id, option) || !power.Supplied(part.Id))

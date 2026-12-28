@@ -63,6 +63,7 @@ static class DeviceChecks
             Sensors = [.. build.Sensors, new(SensorChannel.Visual, Part: second.Id)]
         };
         dual.Validate();
+        SensorOrders(setup, build, basis, dual);
         bool Fits(Build variant)
         {
             variant = variant with { Version = 2 };
@@ -298,5 +299,112 @@ static class DeviceChecks
         Check.That(unit.Equipment.Refill(StockKind.Light, 2, out _) == 1 &&
             unit.Equipment.Capture().Stocks.Select(s => s.Charges).SequenceEqual([0, 1, 2]),
             "Resupply is limited by matching stock capacity, independent of other empty slots.");
+    }
+
+    private static void SensorOrders(Scenario pair, Build build, Build basis, Build dual)
+    {
+        const FunctionKind sensors = FunctionKind.Camera;
+        var actor = pair.Actors[0] with
+        {
+            Program = ProgramSpec.Reference, CanManageNodes = true, Directive = new("Выключи датчик eye")
+        };
+        string id = actor.Actor, car = actor.Vehicle;
+        var receive = basis with
+        {
+            Sensors = [new(SensorChannel.Radio, Automatic: new(Classify: 1))], Camera = build.Camera
+        };
+        var parts = build.Design.Parts.Select(p => p.Id == "eye"
+            ? p with { Profile = p.Profile with { Power = new(DemandWatts: 4) } } : p).ToArray();
+        var powered = build with { Design = build.Design with { Parts = parts } };
+        string catalog = Scenario.Write(new Catalog(2, [powered, receive]));
+        var initial = pair with { Actors = [actor, pair.Actors[1]], DurationUs = 12_000_000 };
+        var candidate = new PermissionKey(id, PermissionKind.Candidate, car, sensors);
+        var setup = initial with { Functions = [new(car, sensors, id)], Permissions = [new(candidate)] };
+        Episode Start(Scenario s) => Episode.Load(catalog, Scenario.Write(s));
+        Reject(() => Start(setup with { Permissions = [] }));
+        using var unassigned = Start(initial);
+        using var local = Start(setup);
+        Check.That(local.View(actor.Actor).Self!.Devices.All(d => d.Enabled) &&
+            local.View(pair.Actors[1].Actor).Observations is [{ Type: "Измерительное излучение" }],
+            "Both receivers start enabled. A third party can detect the active measurement.");
+        unassigned.Advance(2);
+        local.Advance(2);
+        var state = local.View(id);
+        Check.That(unassigned.AssignmentsFor(car).Camera.Actor == null &&
+            unassigned.View(id).Self!.Control!.Camera.Number == 0 && unassigned.EventsFor(id).All(e => e.Request == null) &&
+            state.Self is { Camera: true, LastResult: { Part: "eye", Accepted: true }, Control.Camera.Actor: not null } &&
+            state.Self.Devices.Single(d => d.Part == "eye") is { Enabled: false, Problem: not null } &&
+            state.Observations is [{ Part: "camera" }] && local.View(pair.Actors[1].Actor).Observations.Count == 0 &&
+            local.Machines[0].EnergyUj - unassigned.Machines[0].EnergyUj == 4_000_000 + build.Assembly.SampleUj,
+            "Node and payload rights grant no camera control. Only the addressed receiver stops emitting, sampling and drawing power.");
+        local.SetDirective(id, new("Выключи датчик camera"));
+        local.Advance(2);
+        var blank = local.View(id);
+        Check.That(!blank.Self!.Camera && blank.Observations.Count == 0 && blank.Contact!.SampleUs < blank.Self.SampleUs,
+            "With both sensors off the controller still sends telemetry. The last estimate continues to age.");
+        var corrupt = JsonNode.Parse(local.Snapshot())!;
+        corrupt["Units"]![0]!["Equipment"]!["SensorsOff"]![0] = "payload";
+        Reject(() => Episode.Resume(corrupt.ToJsonString()));
+        using var resumed = Episode.Resume(local.Snapshot());
+        resumed.Advance(2);
+        Check.That(!resumed.View(id).Self!.Camera && resumed.EventsFor(id).Count(e => e.Request != null) == 2,
+            "Switch state and one-shot memory survive loading.");
+        resumed.SetDirective(id, new("Включи датчик eye"));
+        resumed.Advance(2);
+        var active = resumed.View(id);
+        Check.That(active.Self!.LastResult is { Accepted: true, Part: "eye" } &&
+            active.Observations is [{ Part: "eye" }, { Part: "eye" }] &&
+            active.Self.Devices.Single(d => d.Part == "camera").Enabled == false,
+            "The intact controller switches one powered sensor back on independently.");
+        using var cut = Episode.Resume(local.Snapshot());
+        cut.CutLine(car, "eye-control");
+        cut.SetDirective(id, new("Включи датчик eye"));
+        cut.Advance(2);
+        Check.That(cut.View(id).Self is { LastResult.Accepted: false, Camera: false } &&
+            !cut.View(id).Self!.Devices.Single(d => d.Part == "eye").Enabled,
+            "A disconnected control path cannot leave an unapproved switch-on in the power plan.");
+
+        var dualSetup = setup with { Actors = [actor with { Directive = new("Выключи датчик second") }, pair.Actors[1]] };
+        using var shared = Episode.Load(Scenario.Write(new Catalog(2, [dual, receive])), Scenario.Write(dualSetup));
+        shared.Advance(2);
+        var statuses = shared.View(id).Self!.Devices.Where(d => d.Part == "second").ToArray();
+        Check.That(statuses.Any(d => d.Function == sensors && !d.Enabled) &&
+            statuses.Any(d => d.Function == FunctionKind.Payload && d.Problem == null),
+            "Turning off a sensor leaves the other function of a shared module available.");
+
+        var remote = pair.Actors[0] with { Local = false };
+        var down = new ActorAction { Command = new(sensors, default) { Sensor = new("eye", false) } };
+        var link = setup with { Actors = [remote, pair.Actors[1]] };
+        using var malformed = Start(setup with { Actors = pair.Actors });
+        malformed.Bind(id, new Orders(new ActorAction { Command = new(sensors, default) },
+            new ActorAction { Command = down.Command! with { Function = FunctionKind.Payload } }));
+        malformed.Advance(1);
+        Check.That(malformed.Events.Count(e => e.Kind == "refused") == 2 &&
+            malformed.Inspect(car).Devices.All(d => d.Enabled),
+            "An empty sensor request or a toggle sent under payload authority must not reach another function.");
+        using var delayed = Start(link);
+        delayed.Bind(id, new Orders(down));
+        delayed.Advance(1);
+        using var inFlight = Episode.Resume(delayed.Snapshot());
+        inFlight.Bind(id, new Orders(down));
+        inFlight.Advance(4);
+        Check.That(inFlight.Events.Single(e => e.Kind == "accepted").TimeUs > 1_000_000 &&
+            inFlight.View(id).Self!.LastResult is { Accepted: true, Part: "eye" } &&
+            inFlight.View(id).Observations is [{ Part: "camera" }],
+            "An external program uses the ordinary delayed channel for both command and feedback, including mid-flight resume.");
+        var next = actor with { Actor = "Смена", CanUsePayload = false, CanManageNodes = false,
+            Directive = new($"Передай датчики {car} / Смена") };
+        using var handover = Start(link with
+        {
+            Actors = [.. link.Actors, next],
+            Permissions = [new(candidate), new(candidate with { Actor = next.Actor }),
+                new(new(next.Actor, PermissionKind.ManageFunction, car, sensors))]
+        });
+        handover.Bind(id, new Orders(down));
+        handover.Advance(3);
+        Check.That(handover.AssignmentsFor(car).Camera is { Number: 2, Actor: "Смена" } &&
+            handover.Events.Any(e => e.Kind == "refused" && e.Detail.Contains("Назначение")) &&
+            handover.View(id).Self!.Devices.Single(d => d.Part == "eye").Enabled,
+            "A handover supersedes the frozen sender's stamp before remote command admission.");
     }
 }

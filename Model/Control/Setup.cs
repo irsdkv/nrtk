@@ -61,7 +61,8 @@ internal sealed partial class Controls
                 {
                     FunctionKind.Drive => a.CanDrive,
                     FunctionKind.Payload => a.CanUsePayload,
-                    _ => a.CanManageNodes
+                    FunctionKind.Controller => a.CanManageNodes,
+                    _ => false
                 })).ToArray();
                 if (owners.Length > 1)
                     throw new InvalidDataException($"Укажите одного управляющего для «{vehicle} · {FunctionProfile.Label(kind)}».");

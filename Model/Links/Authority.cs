@@ -4,6 +4,7 @@ public sealed record ControlGrant(long Number = 1, bool Active = true, string? A
 
 public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, ControlGrant Nodes)
 {
+    public ControlGrant Camera { get; init; } = new(1, false);
     public static readonly Assignments Initial = new(new(1, false), new(1, false), new(1, false));
 
     public ControlGrant For(FunctionKind function) => function switch
@@ -11,6 +12,7 @@ public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, Contr
         FunctionKind.Drive => Drive,
         FunctionKind.Payload => Payload,
         FunctionKind.Controller => Nodes,
+        FunctionKind.Camera => Camera,
         _ => throw new ArgumentException("Для этой функции нет команд оператора.")
     };
 
@@ -19,6 +21,7 @@ public sealed record Assignments(ControlGrant Drive, ControlGrant Payload, Contr
         FunctionKind.Drive => this with { Drive = grant },
         FunctionKind.Payload => this with { Payload = grant },
         FunctionKind.Controller => this with { Nodes = grant },
+        FunctionKind.Camera => this with { Camera = grant },
         _ => throw new ArgumentException("Для этой функции нет команд оператора.")
     };
 }
@@ -77,7 +80,7 @@ public sealed partial class Episode
             request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs)
         {
             Assignment = known?.Number ?? 0,
-            Part = request.Part, Load = request.Load,
+            Part = request.Part, Load = request.Load, Sensor = request.Sensor,
             Ground = request.Ground, Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
         };
     }

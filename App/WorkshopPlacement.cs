@@ -25,29 +25,92 @@ public partial class Workshop
     private void PlacementForm()
     {
         var current = PickVehicle(true);
-        var name = current == null ? Entry("Имя экземпляра", "") : null;
-        Build? selectedBuild = null;
-        Labeled("Сборка и версия", BuildPicker("PlacementVersion", current, name, b => selectedBuild = b));
-        var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
-        var point = Coordinates(current?.Start.Position);
-        var heading = Entry("Курс, рад", current?.Start.Heading.ToString() ?? "0");
         var terrain = new Terrain(scenario.Map);
-        Note($"Карта «{terrain.Name}» · X от 0 до {terrain.Width} м, Y от 0 до {terrain.Height} м. Курс от +X к +Y. " +
-            "Заряд, повреждения и отказы задаются в «Состоянии техники».");
-        if (current != null)
+        var row = Row();
+        var map = PositionsMap(terrain, current, 418, selectVehicle: false);
+        row.AddChild(map);
+        var fields = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        fields.AddThemeConstantOverride("separation", 6);
+        row.AddChild(fields);
+        void Hint(string text)
         {
-            if (scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == current.Vehicle))
-                Note("Экземпляр в резерве. Координаты задают место поступления на карту.");
-            if (current.Mount is { } mount)
-                Note($"Аппарат на носителе «{mount.Carrier}». Точка и курс здесь действуют без крепления. Смещение задайте в «Старт с носителя».");
-            form.AddChild(Act("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
+            var label = Text(text, 15, Muted);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            fields.AddChild(label);
         }
+
+        fields.AddChild(Text($"{terrain.Name}  ·  {terrain.Width} × {terrain.Height} м", 20, Ink, true));
+        var sides = new HBoxContainer();
+        fields.AddChild(sides);
+        foreach (var goal in scenario.Goals)
+        {
+            var sideLabel = Text("●  " + goal.Side, 15, SideColor(goal.Side), true);
+            sideLabel.ClipText = true;
+            sideLabel.TooltipText = goal.Side;
+            sideLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            sides.AddChild(sideLabel);
+        }
+        Hint("Квадрат — резерв." + (scenario.Goals.Any(scenario.UsesGoalArea) ? " Пунктир — зона цели." : ""));
+        if (current?.Mount is { } mount)
+            Hint($"✓ Носитель «{mount.Carrier}». Точка и курс действуют без крепления. Смещение — в «Старт с носителя».");
+        else if (current != null)
+        {
+            var at = current.Start.Position;
+            string location = InReserve(current) ? "Поступление из резерва" : "Старт по плану";
+            Hint($"{(terrain.Contains(at) ? "✓ " : "")}{location} · X {at.X} м   Y {at.Y} м");
+        }
+
+        fields.AddChild(Text("Щёлкните по карте или введите X и Y", 16, Teal, true));
+        var axes = new HBoxContainer();
+        axes.AddThemeConstantOverride("separation", 10);
+        fields.AddChild(axes);
+        LineEdit Axis(string axis, string direction, double limit, double? value)
+        {
+            var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            axes.AddChild(column);
+            var label = $"{axis} {direction}   0–{limit} м";
+            column.AddChild(Text(label, 15, Ink, true));
+            var input = Field(value?.ToString() ?? "");
+            input.Name = "Placement" + axis;
+            input.AccessibilityName = label;
+            input.PlaceholderText = axis;
+            column.AddChild(input);
+            return input;
+        }
+        var x = Axis("X", "→", terrain.Width, current?.Start.Position.X);
+        var y = Axis("Y", "↓", terrain.Height, current?.Start.Position.Y);
+        var proposal = Text("", 14, Teal, true);
+        fields.AddChild(proposal);
+        EditPosition(map, terrain, current, x, y, proposal);
+
+        LineEdit Detail(string caption, string value)
+        {
+            var line = new HBoxContainer();
+            line.AddThemeConstantOverride("separation", 12);
+            fields.AddChild(line);
+            line.AddChild(Text(caption, 15, Ink, true));
+            var input = Field(value);
+            input.AccessibilityName = caption;
+            input.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            input.TextChanged += _ => MarkFields();
+            line.AddChild(input);
+            return input;
+        }
+        var heading = Detail("Курс, рад · от +X к +Y", current?.Start.Heading.ToString() ?? "0");
+        var name = current == null ? Detail("Имя экземпляра", "") : null;
+        Build? selectedBuild = null;
+        fields.AddChild(Text("Сборка и версия", 15, Ink, true));
+        fields.AddChild(BuildPicker("PlacementVersion", current, name, b => selectedBuild = b));
+        Hint("Заряд, урон и отказы — «Состояние техники».");
+        var radio = current == null && scenario.Terminals.Length > 0 ? RadioConnection() : null;
+        if (current != null)
+            form.AddChild(Act("Удалить экземпляр, его назначения и связи", () => RemoveVehicle(current)));
         readPlan = () =>
         {
             string id = current?.Vehicle ?? name!.Text.Trim();
             if (current == null) CheckAddress(id);
             if (current == null && selectedBuild == null) throw new InvalidDataException("Выберите версию сборки.");
-            if (point() is not { } at || !terrain.Contains(at))
+            if (ReadPoint(x, y) is not { } at || !terrain.Contains(at))
                 throw new InvalidDataException("Укажите обе координаты в пределах карты.");
             var start = new Pose(at, Parse<double>(heading.Text, "Курс"));
             var vehicle = current == null ? new Placement(id, selectedBuild!.Id, selectedBuild.Version, start) { Side = Side }
@@ -65,6 +128,61 @@ public partial class Workshop
             placementId = id;
             UpdatePlan(next);
         };
+    }
+
+    private void EditPosition(TextureRect map, Terrain terrain, Placement? current, LineEdit x, LineEdit y, Label proposal)
+    {
+        Point? pending = null;
+        void Preview()
+        {
+            try { pending = ReadPoint(x, y); }
+            catch (ArgumentException) { pending = null; } // A number may be incomplete during typing.
+            if (pending is { } p && !terrain.Contains(p)) pending = null;
+            if (pending == null)
+                proposal.Text = "Укажите обе координаты в пределах карты.";
+            else if (current?.Mount == null && current?.Start.Position == pending)
+            {
+                pending = null;
+                proposal.Text = "Координаты совпадают с планом.";
+            }
+            else
+                proposal.Text = current?.Mount == null
+                    ? "Перекрестие — точка из полей до «Применить»."
+                    : "Перекрестие — точка без крепления.";
+            map.QueueRedraw();
+        }
+        void Changed()
+        {
+            MarkFields();
+            Preview();
+        }
+
+        x.TextChanged += _ => Changed();
+        y.TextChanged += _ => Changed();
+        map.MouseFilter = MouseFilterEnum.Stop;
+        map.MouseDefaultCursorShape = CursorShape.Cross;
+        map.GuiInput += e =>
+        {
+            if (e is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click) return;
+            x.Text = Math.Round(click.Position.X * terrain.Width / map.Size.X, 1).ToString();
+            y.Text = Math.Round(click.Position.Y * terrain.Height / map.Size.Y, 1).ToString();
+            Changed();
+            map.AcceptEvent();
+        };
+        map.Draw += () =>
+        {
+            if (pending is not { } at) return;
+            var center = MapPixel(terrain, map.Size, at);
+            void Reticle(Color color, float width)
+            {
+                map.DrawArc(center, 14, 0, Mathf.Tau, 40, color, width, true);
+                map.DrawLine(center - Vector2.Right * 19, center + Vector2.Right * 19, color, width, true);
+                map.DrawLine(center - Vector2.Down * 19, center + Vector2.Down * 19, color, width, true);
+            }
+            Reticle(AtlasUi.White, 5);
+            Reticle(Ink, 2);
+        };
+        Preview();
     }
 
     private void LaunchForm()

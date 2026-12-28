@@ -93,7 +93,10 @@ public partial class Workshop
             field.TextChanged += _ => MarkFields();
             row.AddChild(field);
         }
-        return () => x.Text.Trim() == "" && y.Text.Trim() == "" ? null :
-            new(Parse<double>(x.Text, "X"), Parse<double>(y.Text, "Y"));
+        return () => ReadPoint(x, y);
     }
+
+    private static Point? ReadPoint(LineEdit x, LineEdit y) =>
+        x.Text.Trim() == "" && y.Text.Trim() == "" ? null :
+            new(Parse<double>(x.Text, "X"), Parse<double>(y.Text, "Y"));
 }

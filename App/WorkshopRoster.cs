@@ -17,24 +17,38 @@ public partial class Workshop
 
     private void DrawPositions(Terrain terrain, Placement? current)
     {
-        const int width = 264;
-        var map = A.Place(planOverview, new TextureRect
+        var map = PositionsMap(terrain, current, 264, selectVehicle: true);
+        map.Position = new(256, 152);
+        planOverview.AddChild(map);
+    }
+
+    private Color SideColor(string? team) => team == scenario.Goals[0].Side ? A.Teal : A.Rust;
+
+    private static Vector2 MapPixel(Terrain terrain, Vector2 size, Point p) =>
+        new((float)(p.X * size.X / terrain.Width), (float)(p.Y * size.Y / terrain.Height));
+
+    private TextureRect PositionsMap(Terrain terrain, Placement? current, int extent, bool selectVehicle)
+    {
+        double scale = extent / Math.Max(terrain.Width, terrain.Height);
+        Vector2 size = new((float)Math.Round(terrain.Width * scale), (float)Math.Round(terrain.Height * scale));
+        var map = new TextureRect
         {
-            Name = "StartMap", Texture = Relief.Preview(terrain), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            ClipContents = true, TooltipText = "Выберите машину на карте. Квадрат — точка поступления из резерва."
-        }, 256, 152, width, width);
-        float scale = width / (float)terrain.Width;
-        Vector2 Pixel(Point p) => new((float)p.X * scale, (float)p.Y * scale);
-        Color ColorOf(string? team) => team == scenario.Goals[0].Side ? A.Teal : A.Rust;
+            Name = selectVehicle ? "StartMap" : "PlacementMap",
+            Texture = Relief.Preview(terrain), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Size = size, CustomMinimumSize = size, SizeFlagsVertical = SizeFlags.ShrinkBegin,
+            ClipContents = true, TooltipText = selectVehicle
+                ? "Выберите машину на карте. Квадрат — точка поступления из резерва."
+                : "Щёлкните, чтобы задать X и Y. Изменения вступят в силу после «Применить»."
+        };
         map.Draw += () =>
         {
             foreach (var goal in scenario.Goals)
             {
                 if (!scenario.UsesGoalArea(goal)) continue;
-                var center = Pixel(goal.Center);
-                float radius = (float)goal.RadiusM * scale;
+                var center = MapPixel(terrain, size, goal.Center);
+                float radius = (float)(goal.RadiusM * scale);
                 if (radius <= 0) continue;
-                var color = ColorOf(goal.Side);
+                var color = SideColor(goal.Side);
                 map.DrawCircle(center, radius, new Color(color, .12f));
                 // Alternate strokes keep both colors visible for coincident objectives.
                 for (int i = goal == scenario.Goals[0] ? 0 : 1; i < 32; i += 2)
@@ -44,11 +58,12 @@ public partial class Workshop
         // Mounted aircraft use their carrier, not their fallback ground coordinates.
         foreach (var v in scenario.Vehicles.Where(v => v.Mount == null).OrderBy(v => v == current))
         {
-            var p = Pixel(v.Start.Position);
+            var p = MapPixel(terrain, size, v.Start.Position);
             if (!terrain.Contains(v.Start.Position)) continue;
-            var marker = A.ActionButton("", () => ChooseVehicle(v));
+            var marker = selectVehicle ? A.ActionButton("", () => ChooseVehicle(v))
+                : new Button { MouseFilter = MouseFilterEnum.Ignore, FocusMode = FocusModeEnum.None };
             marker.Name = $"Start{Array.IndexOf(scenario.Vehicles, v)}";
-            var color = ColorOf(v.Side);
+            var color = SideColor(v.Side);
             bool selected = current == v || current?.Mount?.Carrier == v.Vehicle;
             string location = InReserve(v) ? "Поступление" : "Старт";
             marker.TooltipText = $"{v.Side} · {v.Vehicle}\n{location} ({v.Start.Position.X}, {v.Start.Position.Y}) м";
@@ -59,6 +74,7 @@ public partial class Workshop
             marker.AddThemeFontSizeOverride("font_size", selected ? 13 : 1);
             A.Place(map, marker, (int)p.X - r, (int)p.Y - r, 2 * r, 2 * r);
         }
+        return map;
     }
 
     private void Roster(Placement? current)

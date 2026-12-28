@@ -67,6 +67,45 @@ static class FieldAirChecks
             Pick("air-reliant", "ISR").Kit == KitKind.Scout && Pick("air-reliant", "AUSA 2025").Kit == KitKind.Carrier,
             "A carrier needs real spare capacity. Alternate cargo and observation modules stay separate.");
         Fly(FieldCatalog.Create(Pick("air-baha")), carrier);
+        LandHelicopter(FieldCatalog.Create(Pick("air-blackhornet3")));
+        LandHelicopter(FieldCatalog.Create(Pick("air-alpin-2", "Груз")));
+        LandHelicopter(FieldCatalog.Create(Pick("air-alpin-2", "Ретранслятор")));
+    }
+
+    private static void LandHelicopter(Build craft)
+    {
+        var d = craft.Design;
+        double Bottom(Part p) => d.PoseOf(p.Id).Z - p.Profile.HeightM / 2;
+        double Top(Part p) => Bottom(p) + p.Profile.HeightM;
+        var drive = d.Owner(FunctionKind.Drive)!;
+        Check.That(Math.Abs(Bottom(drive)) < 1e-9 &&
+            d.Parts.Where(p => p != drive).All(p => Bottom(p) > 0 && Top(p) < Top(drive) * .86) &&
+            d.Parts.Where(p => p.Cargo).All(p => Top(p) <= Bottom(d.Root) + 1e-9),
+            $"{craft.Id}: only skids touch the ground, cargo fits under the cabin and the rotor clears every module.");
+
+        var s = Scenario.Read<Scenario>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "pass.json")));
+        var pilot = s.Actors[0] with
+        {
+            Local = true, CanUsePayload = false, Destination = new(60, 80),
+            Flight = new(AirMode.Hover, 4, 1, LaunchAction.Vertical)
+        };
+        var setup = s with
+        {
+            Actors = [pilot, s.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false }],
+            Vehicles = [s.Vehicles[0] with { BuildId = craft.Id, Version = craft.Version, Start = new(new(20, 80), 0) },
+                s.Vehicles[1] with { BuildId = craft.Id, Version = craft.Version }],
+            Goals = [.. s.Goals.Select(g => g with { Function = FunctionKind.Camera })]
+        };
+        using var episode = Episode.Load(Scenario.Write(new Catalog(2, [craft])), Scenario.Write(setup));
+        episode.Advance(6);
+        Check.That(episode.Machines[0] is { Flight.Mode: AirMode.Hover, Z: > 0, Pose.Position.X: > 20 },
+            $"{craft.Id}: vertical launch must lead to forward motion.");
+        using var resumed = Episode.Resume(episode.Snapshot());
+        resumed.RunToEnd();
+        Check.That(resumed.Machines[0] is { Flight.Landed: true } landed &&
+            landed.Pose.Position.DistanceTo(pilot.Destination) < 1e-6 &&
+            !resumed.Events.Any(e => e.Source == pilot.Vehicle && e.Kind == "contact"),
+            $"{craft.Id}: the skids must land at the destination without a collision after resume.");
     }
 
     private static void Fly(Build hybrid, Build carrier)

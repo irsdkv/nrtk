@@ -39,6 +39,14 @@ internal sealed partial class PartSkin
             Box(paint, 0, .4f, 0, 1, .12f, 1);
         }
 
+        // A saved design may still have a shallow landing drive entirely below the cabin.
+        if (flight != null && frame == FrameKind.Helicopter && drive != null &&
+            build.Design.PoseOf(drive.Id).Z > build.Design.PoseOf(build.Design.Root.Id).Z)
+        {
+            if (part == drive) { HelicopterDrive(); return; }
+            if (part.Profile.Kind == PartKind.Platform) { Helicopter(); return; }
+        }
+
         switch (profile.Kind)
         {
             case PartKind.Platform when flight != null:

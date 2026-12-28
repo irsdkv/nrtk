@@ -14,6 +14,7 @@ internal sealed partial class PartSkin
         if (frame == FrameKind.Helicopter)
         {
             Helicopter();
+            Blades(.064f, 0, .43f, new(.29f, .43f), .255f);
             return;
         }
 
@@ -101,10 +102,23 @@ internal sealed partial class PartSkin
         Box(paint, -.32f, .04f, 0, .35f, .18f, .08f);
         Box(paint, -.398f, .13f, 0, .084f, .066f, .46f);
         Fin(0);
-        // Park the rotor diagonally to fit the narrow hull envelope.
-        Blades(.064f, 0, .43f, new(.29f, .43f), .255f);
         Box(dark, -.437f, .25f, -.055f, .044f, .1f, .11f);
         Beam(rubber, new(-.475f, .043f, -.105f), new(-.397f, .458f, -.105f), .03f, .027f);
+    }
+
+    private void HelicopterDrive()
+    {
+        // The struts straddle the cargo bay and the rails stay below the sliding load.
+        foreach (int side in sides)
+        {
+            float z = side * .26f;
+            Box(paint, .02f, -.485f, z, .56f, .03f, .042f);
+            Beam(paint, new(.297f, -.481f, z), new(.352f, -.437f, z), .041f, .03f);
+            foreach (int end in sides)
+                Beam(steel, new(end * .169f, -.04f, z * .44f), new(end * .216f, -.48f, z), .031f, .038f);
+        }
+        Drum(steel, new(.064f, .084f, 0), .18f, .16f);
+        Blades(.064f, 0, .43f, new(.29f, .43f), .255f);
     }
 
     private void Fin(float z)

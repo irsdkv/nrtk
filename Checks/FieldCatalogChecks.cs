@@ -213,7 +213,10 @@ static class FieldCatalogChecks
                      part.Profile.Kind != PartKind.Drive && !design.Towed(part.Id)))
         {
             var at = design.PoseOf(part.Id);
-            Check.That(Math.Abs(at.Z - part.Profile.HeightM / 2 - top) < tolerance &&
+            bool underslung = p.Frame == FrameKind.Helicopter && part.Cargo;
+            double baseZ = at.Z - part.Profile.HeightM / 2;
+            double seat = underslung ? top - hull.Profile.HeightM - part.Profile.HeightM : top;
+            Check.That(baseZ > 0 && Math.Abs(baseZ - seat) < tolerance &&
                 2 * Math.Abs(at.X) + part.Profile.LengthM <= length * p.LengthM + tolerance &&
                 2 * Math.Abs(at.Y) + part.Profile.WidthM <= width * p.WidthM + tolerance,
                 $"{p.Name}: {part.Id} is not seated on the equipment deck.");

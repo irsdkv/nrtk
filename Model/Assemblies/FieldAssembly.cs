@@ -47,9 +47,13 @@ public static partial class FieldCatalog
             FrameKind.Handheld => p.LengthM * .45,
             _ => template.Root.Profile.HeightM * z
         };
-        double driveHeight = p.SpeedMps == 0 ? 0 :
+        // A helicopter drive includes the landing skids, mast and rotor. It alone
+        // touches the ground. The cabin sits high enough for a load between the skids.
+        bool helicopter = p.Frame == FrameKind.Helicopter;
+        double driveHeight = p.SpeedMps == 0 ? 0 : helicopter ? 1.32 * z :
             p.Frame == FrameKind.Legs ? p.LengthM * .45 : template.Get("drive").Profile.HeightM * z;
         double cargoHeight = .4 * z;
+        double hullCenter = (helicopter ? cargoHeight + .07 * z : driveHeight) + hullHeight / 2;
         double deckLoadHeight = p.Kit is KitKind.Cargo or KitKind.Rescue ? cargoHeight :
             (parts.FirstOrDefault(part => part.Mount == "deck")?.Profile.HeightM ?? template.Root.Profile.HeightM) * z;
         double span = Math.Max(x, Math.Max(y, z));
@@ -63,9 +67,9 @@ public static partial class FieldCatalog
             var at = port.At;
             Transform3 position = port.Id switch
             {
-                "drive" => new(0, 0, -(hullHeight + driveHeight) / 2),
+                "drive" => new(0, 0, helicopter ? driveHeight / 2 - hullCenter : -(hullHeight + driveHeight) / 2),
                 "tow" or "top" => new(at.X * x, at.Y * y, at.Z * z),
-                "deck" => new(0, 0, (hullHeight + deckLoadHeight) / 2),
+                "deck" => new(0, 0, (helicopter ? -1 : 1) * (hullHeight + deckLoadHeight) / 2),
                 _ => new(at.X * x * deckLength, at.Y * y * deckWidth,
                     hullHeight / 2 + (at.Z - template.Root.Profile.HeightM / 2) * z, at.Yaw)
             };
@@ -91,7 +95,7 @@ public static partial class FieldCatalog
             bool chassis = profile.Kind is PartKind.Platform or PartKind.Drive;
             parts[i] = part with
             {
-                Local = profile.Kind == PartKind.Platform ? new(0, 0, driveHeight + hullHeight / 2) : part.Local,
+                Local = profile.Kind == PartKind.Platform ? new(0, 0, hullCenter) : part.Local,
                 Profile = profile with
                 {
                     Name = name, MassKg = profile.MassKg * mass,

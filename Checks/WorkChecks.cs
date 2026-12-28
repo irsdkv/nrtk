@@ -285,6 +285,48 @@ static class WorkChecks
             exchanged.Inventory.Balances.Single(b => b.Item.Id == replacement).Item.Spare == removed,
             "New service instructions, skin and slot name preserve the exact incoming serial, model and condition and the returned part.");
 
+        // One stock slot carries an original v1 part through a different v2 host and back to the bench.
+        var fit = s.WorkOrders[2] with { Id = "Перенос", Vehicle = v, Part = cell };
+        var move = request with { Id = "3", Recipient = v, WorkId = fit.Id };
+        using var rotation = Episode.Load(Scenario.Write(versions), Scenario.Write(plan with
+        {
+            DurationUs = 30 * second,
+            Vehicles = [s.Vehicles[0] with { Version = 2 }, s.Vehicles[1],
+                s.Vehicles[2] with { Conditions = [new(battery, 7, EnergyUj: 1_000_000_000.25m)] }],
+            WorkOrders = [.. plan.WorkOrders, fit, fit with { Id = "Возврат" }],
+            Deliveries = [new(0, actor, request), new(7 * second, actor, move),
+                new(14 * second, actor, move with { Id = "4", WorkId = "Возврат" })]
+        }));
+        var home = rotation.PartState(v, cell);
+        rotation.Advance(14);
+        using var mounted = Episode.Resume(rotation.Snapshot());
+        var moved = mounted.PartState(v, cell);
+        Check.That(moved.Serial == old.Serial && moved.Model == old.Model && moved.Durability == 7,
+            "A machine's original part must not acquire its second host's model.");
+        mounted.Advance(7);
+        using var back = Episode.Resume(mounted.Snapshot());
+        var withdrawn = back.Inventory.Balances[1].Item.Spare!;
+        Check.That(withdrawn.Serial == old.Serial && withdrawn.Model == old.Model && withdrawn.EnergyUj % 1 == .25m &&
+            back.PartState(v, cell).Serial == home.Serial && back.PartState(other, battery).Serial == spare.Serial,
+            "All three serials survive three exchanges across two compatible profiles.");
+        back.RequestStock(actor, repair);
+        back.RunToEnd();
+        using var fixedOriginal = Episode.Resume(back.Snapshot());
+        Check.That(fixedOriginal.Inventory.Balances[0].Free == 1 &&
+            fixedOriginal.Inventory.Balances[1].Item.Spare == (withdrawn with { Durability = full.Durability }),
+            "One kit repairs the returned v1 serial without altering its source profile or charge.");
+        foreach (var (key, value) in new[] { ("Model", home.Model), ("Serial", spare.Serial) })
+        {
+            var corrupt = System.Text.Json.Nodes.JsonNode.Parse(mounted.Snapshot())!;
+            corrupt["Inventory"]!["Spares"]![replacement]![key] = value;
+            try
+            {
+                using var invalid = Episode.Resume(corrupt.ToJsonString());
+                throw new Exception("A relabeled or duplicate physical part must fail restore.");
+            }
+            catch (InvalidDataException) { }
+        }
+
         // Equal dimensions alone do not imply equal power or data limits.
         var restricted = build with
         {

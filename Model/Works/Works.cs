@@ -268,18 +268,16 @@ internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> 
             sites.Values.Any(s => jobs.Count(j => j.Stage == WorkStage.Working && j.Order.Site == s.Id) > s.Slots))
             throw Invalid();
         foreach (var (slot, serial) in state.Serials) serials.Add(slot, serial);
-        Dictionary<string, string> slots = [];
         foreach (var w in scenario.WorkOrders.Where(w => w.Kind == WorkKind.Replace))
         {
             var build = unit(w.Vehicle).Build;
             if (!WorkOrder.Accepts(build, build.Design.Get(w.Part), w.Kind, stock.Item(w.Item!), w.Vehicle, stock.Catalog))
                 throw Invalid();
-            slots[Spare.OriginalSerial(w.Vehicle, w.Part)] = WorkOrder.Model(build, w.Part);
         }
         // Every serial keeps its source profile, even when a compatible slot has a different key.
-        var expected = slots.Concat(spareModels).ToDictionary();
-        if (serials.Keys.Any(k => !slots.ContainsKey(k))) throw Invalid();
-        foreach (var (slot, model) in slots)
+        var expected = slotModels.Concat(spareModels).ToDictionary();
+        if (serials.Keys.Any(k => !slotModels.ContainsKey(k))) throw Invalid();
+        foreach (var (slot, model) in slotModels)
             if (!expected.Remove(serials.GetValueOrDefault(slot, slot), out var source) ||
                 !stock.Catalog.Interchangeable(source, model)) throw Invalid();
         foreach (var item in scenario.Stock.Where(i => i.Spare != null))

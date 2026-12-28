@@ -34,23 +34,40 @@ internal sealed partial class Transport
 
     // A lost receiver cannot rejoin midway. In multicast its loss does not
     // change the rate of other copies, which share the transmitter's profile.
-    private double Refresh(Batch b, double[] chances)
+    private double Refresh(Active a, int preceding)
     {
+        // A unicast waits for its whole path. For multicast a busy receiver
+        // misses only its own copy, just like a receiver that cannot keep up.
+        bool Busy(List<DataPort>? ports)
+        {
+            if (ports == null) return false;
+            for (int j = 0; j < preceding; ++j)
+                if (active[j].Ports.Overlaps(ports)) return true;
+            return false;
+        }
+
+        var b = a.Batch;
         if (status(b.Node) != TerminalState.Ready) return 0;
+        a.Ports.Clear();
+        // Several addresses can share one physical receiver up to a relay.
+        // Count the intended next hops, including any lost during this transfer.
+        var first = Edge(b);
+        bool multicast = b.Copies.Length > 1 && first.Line == null &&
+            b.Copies.Any(c => links[c.Path[b.Hop]].To != first.To);
         double rate = 0;
         for (int i = 0; i < b.Copies.Length; i++)
         {
-            if (chances[i] < 0) continue;
+            if (a.Chances[i] < 0) continue;
             var edge = links[b.Copies[i].Path[b.Hop]];
             var link = status(edge.To) == TerminalState.Ready ? condition(edge) : default;
-            if (link.BytesPerSecond <= 0)
-                chances[i] = -1;
-            else if (rate == 0)
+            double speed = Math.Min(rates[edge.Id], multicast ? link.SourceBytesPerSecond : link.BytesPerSecond);
+            if (link.BytesPerSecond <= 0 || link.BytesPerSecond < speed || Busy(link.Ports))
             {
-                double cap = b.Copies.Length > 1 && edge.Line == null
-                    ? link.SourceBytesPerSecond : link.BytesPerSecond;
-                rate = Math.Min(rates[edge.Id], cap);
+                a.Chances[i] = -1;
+                continue;
             }
+            if (link.Ports != null) a.Ports.UnionWith(link.Ports);
+            rate = speed;
         }
         return rate;
     }
@@ -68,8 +85,8 @@ internal sealed partial class Transport
             if (occupied.Overlaps(resources) || startSender?.Invoke(b.Node) == false) continue;
             // Reserving TX power can starve a relay on the sender's own data bus.
             // Commit the queue removal only if a recipient remains reachable.
-            var chances = new double[b.Copies.Length];
-            double rate = Refresh(b, chances);
+            var candidate = new Active(b, new double[b.Copies.Length], 0, NowUs, 0);
+            double rate = Refresh(candidate, active.Count);
             if (rate <= 0)
             {
                 if (startSender != null) stopSender?.Invoke(b.Node);
@@ -77,7 +94,7 @@ internal sealed partial class Transport
             }
             occupied.UnionWith(resources);
             waiting.RemoveAt(i--);
-            active.Add(new(b, chances, rate, NowUs, 0));
+            active.Add(candidate with { Rate = rate });
             Log(b, "sending", $"передача {b.Message.Bytes} байт", true);
         }
     }
@@ -140,7 +157,7 @@ internal sealed partial class Transport
             var a = active[i];
             var b = a.Batch;
             bool expired = b.Message.DeadlineUs <= NowUs;
-            double rate = expired ? 0 : Refresh(b, a.Chances);
+            double rate = expired ? 0 : Refresh(a, i);
             if (rate == 0)
             {
                 if (expired) Log(b, "expired", "срок доставки истёк", true);
@@ -148,7 +165,7 @@ internal sealed partial class Transport
                 Release(i--, completed, false);
             }
             else if (rate != a.Rate)
-                active[i] = new(b, a.Chances, rate, NowUs, Progress(a));
+                active[i] = a with { Rate = rate, SinceUs = NowUs, PriorBytes = Progress(a) };
         }
 
         for (int i = 0; i < waiting.Count; i++)
@@ -171,7 +188,8 @@ internal sealed partial class Transport
             string node = Edge(b).To;
             var target = b.Copies[0].Target;
             if (b.Message.DeadlineUs <= NowUs) Log(b, "expired", "срок доставки истёк");
-            else if (status(node) != TerminalState.Ready) Log(b, "lost", "приёмник недоступен");
+            else if (status(node) != TerminalState.Ready || receivePath?.Invoke(node) == false)
+                Log(b, "lost", "приёмник недоступен");
             else if (node == target.Node)
             {
                 Log(b, "received", "доставлено на интерфейс");

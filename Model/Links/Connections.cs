@@ -65,7 +65,7 @@ public sealed partial class Episode
         }
 
         var network = new Transport(nodes, links, resources, terminals.State, Condition, random, journal,
-            terminals.Start, terminals.Stop);
+            terminals.Start, terminals.Stop, id => terminals.DataRate(id, false) > 0);
         terminals.ValidateLinks(links);
         foreach (var outage in Scenario.Outages)
             if (outage == null || outage.FromUs < 0 || outage.FromUs >= outage.UntilUs ||
@@ -94,12 +94,13 @@ public sealed partial class Episode
         if (!NetworkOpen(link.Id) || NowUs >= cutUs && terminals.Resolve(roster[0].Vehicle) == link.From ||
             Scenario.Outages.Any(o => o.Link == link.Id && NowUs >= o.FromUs && NowUs < o.UntilUs))
             return default;
-        if (link.Line != null) return new(terminals.WiredRate(link), link.Success);
+        var ports = new List<DataPort>();
+        if (link.Line != null) return new(terminals.WiredRate(link, ports), link.Success, Ports: ports);
         double factor = RadioFactor(terminals.Endpoint(link.From), terminals.Endpoint(link.To));
         if (factor <= 0) return default;
-        double receive = terminals.DataRate(link.To, false);
-        double rate = terminals.DataRate(link.From, true);
-        return new(Math.Min(rate, receive), link.Success * factor, rate);
+        double receive = terminals.DataRate(link.To, false, ports);
+        double rate = terminals.DataRate(link.From, true, ports);
+        return new(Math.Min(rate, receive), link.Success * factor, rate, ports);
     }
 
     // Delayed arrival must not reroll reception. A completed span sees the

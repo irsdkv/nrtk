@@ -121,21 +121,21 @@ internal sealed partial class Terminals
 
     // The local controller bus is implicit only for a built-in radio. Remote
     // modules use actual, separately queued directed links to the controller.
-    public double DataRate(string id, bool outgoing)
+    public double DataRate(string id, bool outgoing, List<DataPort>? ports = null)
     {
         var n = profiles[id];
         return n.Station != null || carriers[n.Vehicle].Design.Owner(FunctionKind.Radio)?.Id != n.Part
-            ? double.PositiveInfinity : ControllerRate(n, outgoing);
+            ? double.PositiveInfinity : ControllerRate(n, outgoing, ports);
     }
 
-    public double ControllerRate(TerminalProfile n, bool outgoing)
+    public double ControllerRate(TerminalProfile n, bool outgoing, List<DataPort>? ports = null)
     {
         var u = carriers[n.Vehicle];
         if (u.Design.Owner(FunctionKind.Controller) is not { } controller) return 0;
         var power = u.Allocate();
         bool Online(string part) => u.Design.Installed(part) && u.Equipment.HasSupply(part, power);
-        return outgoing ? VehicleLink.DataRate(u.Design, controller.Id, n.Part, Online)
-            : VehicleLink.DataRate(u.Design, n.Part, controller.Id, Online);
+        return outgoing ? VehicleLink.DataRate(u.Design, controller.Id, n.Part, Online, u.Vehicle, ports)
+            : VehicleLink.DataRate(u.Design, n.Part, controller.Id, Online, u.Vehicle, ports);
     }
 
     public void ValidateLinks(TransportLink[] links)
@@ -158,17 +158,24 @@ internal sealed partial class Terminals
         }
     }
 
-    public double WiredRate(TransportLink link)
+    public double WiredRate(TransportLink link, List<DataPort>? ports = null)
     {
         var a = profiles[link.From];
         var b = profiles[link.To];
         if (a.Station != null || a.Vehicle != b.Vehicle || link.Line == null) return 0;
         var d = carriers[a.Vehicle].Design;
         double rate = 0;
+        Connection? selected = null;
         foreach (var c in d.Connections)
-            if (c.Service == Service.Data && c.Line == link.Line && c.From == a.Part && c.To == b.Part)
-                rate = Math.Max(rate, Math.Min(d.PortOf(c.From, c.FromPort).BytesPerSecond,
-                    d.PortOf(c.To, c.ToPort).BytesPerSecond));
+        {
+            if (c.Service != Service.Data || c.Line != link.Line || c.From != a.Part || c.To != b.Part) continue;
+            double limit = Math.Min(d.PortOf(c.From, c.FromPort).BytesPerSecond,
+                d.PortOf(c.To, c.ToPort).BytesPerSecond);
+            if (limit <= rate) continue;
+            selected = c;
+            rate = limit;
+        }
+        if (ports != null && selected != null) DataPort.Add(ports, a.Vehicle, selected);
         return rate;
     }
 

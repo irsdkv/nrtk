@@ -78,9 +78,55 @@ static class TransportChecks
         Check.That(result.SequenceEqual(["c"]) && rng.Capture().SequenceEqual(expected.Capture()) &&
             link.SentBytes == 1024, "Only eligible recipients draw, once at completion. Resume must not reroll.");
         SharedRate(channels);
+        SharedReceiver();
         CompletionLoss(channels[0]);
         Relay();
         SharedPower();
+        ReceiverBus();
+    }
+
+    private static void ReceiverBus()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var setup = Scenario.Read<Scenario>(Read("pass.json"));
+        var build = Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1);
+        var bus = AssemblyDesign.Standard();
+        var radio = bus.Get("radio");
+        var port = bus.PortOf("radio", "bus");
+        radio.Profile.Ports[Array.IndexOf(radio.Profile.Ports, port)] = port with { BytesPerSecond = 256 };
+        bus = bus with { Connections = [.. bus.Connections.Select(c =>
+            c.From == "radio" && c.Service == Service.Data ? c with { Line = "rx" } : c)] };
+        var reader = setup.Actors[0] with { Local = true, CanDrive = false, CanUsePayload = false,
+            Addresses = [new("a")] };
+        var sender = reader with { Actor = "a", Local = false, Addresses = [new(reader.Actor)],
+            Feeds = [new(reader.Vehicle, false)] };
+        string v = reader.Vehicle;
+        setup = setup with
+        {
+            IntervalUs = 250_000, DurationUs = 2 * Second, Mail = new(MessageBytes: 128),
+            Actors = [reader, sender, sender with { Actor = "b" }, setup.Actors[1] with { Local = true }],
+            Resources = Channels,
+            Links = [new("a", "a", v, ["a"], 512, Second), new("b", "b", v, ["b"], 512, Second),
+                new("back", v, "a", ["r"], 512, Second)]
+        };
+        using var battle = Episode.Load(Scenario.Write(new Catalog(2, [build with { Design = bus }])), Scenario.Write(setup));
+        battle.SendMail("a", reader.Actor, "one");
+        battle.SendMail("b", reader.Actor, "two");
+        battle.SendMail(reader.Actor, "a", "back");
+        battle.Advance(.25);
+        using var resumed = Episode.Resume(battle.Snapshot());
+        using var cut = Episode.Resume(battle.Snapshot());
+        cut.Advance(.75);
+        cut.CutLine(v, "rx");
+        cut.RunToEnd();
+        resumed.RunToEnd();
+        battle.RunToEnd();
+        Check.That(battle.View(reader.Actor).Inbox is [{ Text: "one", ReceivedUs: 1_500_000 },
+                { Text: "two", ReceivedUs: 2_000_000 }] && battle.View("a").Inbox is [{ ReceivedUs: 1_500_000 }] &&
+            battle.Snapshot() == resumed.Snapshot(),
+            "Separate links share a 256 B/s input, while the same port can send concurrently across a save.");
+        Check.That(cut.View(reader.Actor).Inbox.Count == 0 && cut.View("a").Inbox.SequenceEqual(battle.View("a").Inbox),
+            "A receiver bus cut during propagation prevents delivery without recalling the completed return send.");
     }
 
     private static void SharedRate(TransportLink[] links)
@@ -95,13 +141,57 @@ static class TransportChecks
             net.TrySend(Pair(), 1, "a", [new("b", "b"), new("c", "c")]);
             net.Start();
             long finish = (long)(1024 / source * Second);
-            Check.That(net.NextUs == finish, "A receiver-specific limit cannot set the common transmitter rate.");
+            Check.That(net.NextUs == finish && !net.Receiving(slow) && net.Receiving(slow == "b" ? "c" : "b"),
+                "A slow recipient cannot exceed its own bus limit or throttle the common transmitter.");
             net.Advance(Second, (_, _) => { });
             cut = true;
             net.Settle((_, _) => { }, (_, _) => { });
             Check.That(net.NextUs == finish && net.SentBytes == source, "Receiver loss cannot accelerate multicast.");
             net.Advance(finish, (_, _) => { });
             Check.That(net.SentBytes == 1024, "A shared transfer pays its source bottleneck once.");
+        }
+
+        var busy = new Transport(Nodes, [.. links, new("rb", "r", "b", ["r"], 512, 0)], Channels,
+            _ => TerminalState.Ready, e => new(512, 1, Ports: [new(e.To, "bus", "in", false)]), new(1), new());
+        busy.TrySend(Pair() with { Sender = "r" }, 1, "r", [new("b", "b")]);
+        busy.TrySend(Pair(2), 1, "a", [new("b", "b"), new("c", "c")]);
+        busy.Start();
+        busy.Advance(2 * Second, (_, _) => { });
+        Check.That(busy.Capture().Sent.Select(f => f.Batch.Copies[0].Target.Address).SequenceEqual(["b", "c"]),
+            "An occupied recipient misses the multicast without delaying the other recipient or receiving twice.");
+    }
+
+    private static void SharedReceiver()
+    {
+        var links = new TransportLink[]
+        {
+            new("ar", "a", "r", ["a"], 512, 0, Multicast: true),
+            new("rb", "r", "b", ["r"], 512, 0, Multicast: true),
+            new("rc", "r", "c", ["r"], 512, 0, Multicast: true)
+        };
+        Transport Network() => new(Nodes, links, Channels, _ => TerminalState.Ready,
+            e => new(e.To == "r" ? 256 : 512, 1, 512), new(1), new());
+        foreach (bool relay in new[] { false, true })
+        {
+            var net = Network();
+            net.TrySend(Pair(), 1, "a", [new("b", relay ? "b" : "r"), new("c", relay ? "c" : "r")]);
+            net.Start();
+            Check.That(net.Receiving("r") && net.NextUs == 4 * Second,
+                "Two addresses sharing a slow next hop require one transfer at the receiver's rate.");
+            net.Advance(Second, (_, _) => { });
+            var saved = Scenario.Write(net.Capture());
+            net = Network();
+            net.Restore(Scenario.Read<Transport.State>(saved));
+            var received = new List<string>();
+            while (net.NextUs != long.MaxValue)
+            {
+                net.Advance(net.NextUs, (_, _) => { });
+                net.Settle((_, _) => { }, (_, address) => received.Add(address));
+                net.Start();
+            }
+            Check.That(received.SequenceEqual(["b", "c"]) && net.NowUs == (relay ? 6 : 4) * Second &&
+                net.SentBytes == (relay ? 2048 : 1024) && !net.Sending("a") && !net.Sending("r"),
+                "A shared hop resumes once, releasing the sender before any separate relay transmission.");
         }
     }
 

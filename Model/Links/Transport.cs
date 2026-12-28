@@ -6,7 +6,7 @@ public sealed record TransportLink(string Id, string From, string To, string[] R
 
 internal sealed record Endpoint(string Address, string? Node);
 internal readonly record struct LinkCondition(double BytesPerSecond, double Success,
-    double SourceBytesPerSecond = double.PositiveInfinity);
+    double SourceBytesPerSecond = double.PositiveInfinity, List<DataPort>? Ports = null);
 
 // Paths contain link IDs. An empty path is a source waiting for its first route.
 // Each batch occupies one queue slot (measured in bytes) or one physical transfer.
@@ -15,7 +15,11 @@ internal sealed partial class Transport
     internal sealed record Copy(Endpoint Target, string[] Path);
     internal sealed record Batch(Message Message, int Attempt, string Node, long QueuedUs,
         int Hop, Copy[] Copies, long RecheckUs = long.MaxValue);
-    internal sealed record Active(Batch Batch, double[] Chances, double Rate, long SinceUs, double PriorBytes);
+    internal sealed record Active(Batch Batch, double[] Chances, double Rate, long SinceUs, double PriorBytes)
+    {
+        // Derived from the powered path. Restore it after all transmitters are powered.
+        [System.Text.Json.Serialization.JsonIgnore] public HashSet<DataPort> Ports { get; init; } = [];
+    }
     internal sealed record Flight(Batch Batch, long DueUs);
     internal sealed record State(long NowUs, double ReleasedBytes, Batch[] Waiting, Active[] Sending, Flight[] Sent);
 
@@ -27,6 +31,7 @@ internal sealed partial class Transport
     private readonly Func<TransportLink, LinkCondition> condition;
     private readonly Func<string, bool>? startSender;
     private readonly Action<string>? stopSender;
+    private readonly Func<string, bool>? receivePath;
     private readonly Random random;
     private readonly Journal journal;
     private readonly List<Batch> waiting = [];
@@ -37,7 +42,8 @@ internal sealed partial class Transport
 
     public Transport(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources,
         Func<string, TerminalState> status, Func<TransportLink, LinkCondition> condition,
-        Random random, Journal journal, Func<string, bool>? startSender = null, Action<string>? stopSender = null)
+        Random random, Journal journal, Func<string, bool>? startSender = null, Action<string>? stopSender = null,
+        Func<string, bool>? receivePath = null)
     {
         Validate(nodes, links, resources);
         this.nodes = nodes.ToDictionary(n => n.Id);
@@ -51,6 +57,7 @@ internal sealed partial class Transport
         this.journal = journal;
         this.startSender = startSender;
         this.stopSender = stopSender;
+        this.receivePath = receivePath;
     }
 
     public static void Validate(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources)

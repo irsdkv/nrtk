@@ -2,7 +2,7 @@ namespace Nrtk;
 
 internal sealed partial class Transport
 {
-    private static Active Freeze(Active a) => a with { Chances = [.. a.Chances] };
+    private static Active Freeze(Active a) => a with { Chances = [.. a.Chances], Ports = [] };
 
     // ReleasedBytes excludes active spans. Their progress is reconstructed
     // directly from the same anchors used by the uninterrupted run.
@@ -72,5 +72,8 @@ internal sealed partial class Transport
             occupied.UnionWith(Edge(b).Resources);
             active.Add(Freeze(a));
         }
+        for (int i = 0; i < active.Count; ++i)
+            if (Refresh(active[i], i) != active[i].Rate ||
+                !active[i].Chances.SequenceEqual(state.Sending[i].Chances)) throw Invalid();
     }
 }

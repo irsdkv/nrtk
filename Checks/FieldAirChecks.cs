@@ -49,6 +49,12 @@ static class FieldAirChecks
             Pick("air-saka", "Дневной").Channels.SequenceEqual([Visual]) &&
             Pick("air-saka", "Тепловизионный").Channels.SequenceEqual([Heat]),
             "Do not merge mutually exclusive optics or grant thermal imaging to every family member.");
+        var trainer = FieldCatalog.Create(Pick("air-malloy-t600"));
+        var transport = FieldCatalog.Create(Pick("air-malloy-t150", "T-150"));
+        Check.That(trainer.Assembly.Charges == 0 && trainer.Design.Owner(FunctionKind.Payload) == null &&
+            trainer.Design.Get("cargo").Cargo && trainer.Design.OnBoard("cargo") &&
+            trainer.Design.MassKg("cargo") > transport.Design.MassKg("cargo"),
+            "The T-600 carries a heavier inert training load than the T-150 and cannot deliver damage.");
         var carrier = FieldCatalog.Create(Pick("air-bm24"));
         var child = FieldCatalog.Create(Pick("air-saka", "Дневной"));
         var port = carrier.Design.PortOf("cradle", "top");

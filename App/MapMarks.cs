@@ -248,7 +248,7 @@ public partial class Battle
         var point = MapPoint(pose.Position);
         Color tint = stale ? Muted : Team(index);
         var row = roster[index];
-        if (showTask && (row.Guidance ?? (row.Station ? null : row.Destination)) is { } destination &&
+        if (showTask && row.Guidance is { } destination &&
             episode.Terrain.Contains(destination) && (actual == null || selected == index))
         {
             var target = MapPoint(destination);

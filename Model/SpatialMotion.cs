@@ -65,8 +65,16 @@ public sealed partial class Episode
                 u.Watts = u.Motion.Watts;
             }
         }
+        List<BattleUnit>? guides = null;
         foreach (var u in units)
-            if (u.Launch.Occupied) Launches.Propose(u, units, Terrain, elapsed);
+        {
+            if (!u.Launch.Occupied) continue;
+            if (u.Launch.Action != LaunchAction.Guide) Launches.Propose(u, units, Terrain, elapsed);
+            else (guides ??= []).Add(u);
+        }
+        if (guides != null)
+            foreach (var u in guides.OrderBy(u => u.Launch.Mount!.Priority).ThenBy(u => u.Vehicle, StringComparer.Ordinal))
+                Launches.Propose(u, units, Terrain, elapsed);
 
         long limit = elapsed;
         foreach (var u in units)

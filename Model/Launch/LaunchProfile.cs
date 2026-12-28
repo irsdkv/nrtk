@@ -38,7 +38,7 @@ public sealed record LaunchProfile(bool Vertical = false, StartRun? Runway = nul
 // The rail belongs to the carrier and draws from its propulsion circuit.
 // The aircraft keeps its own power system, radio, controller and identity.
 public sealed record LaunchMount(string Carrier, Transform3 Offset, double MaxMassKg, double MaxSizeM,
-    StartRun? Guide = null, double LengthM = 0);
+    StartRun? Guide = null, double LengthM = 0, int Priority = 0);
 
 public sealed partial record Build
 {

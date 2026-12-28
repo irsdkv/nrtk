@@ -15,6 +15,7 @@ static class LaunchChecks
             Design = ground.Design with { Parts = ground.Design.Parts.Where(p => p.Parent != null ||
                 p.Id == ground.Design.Root.Id).ToArray() }
         };
+        SharedDrive(template, carrier, air);
         Episode Start(Build aircraft, LaunchAction action, double obstacleX = 140, double? netZ = null, long? cut = null,
             FieldSite? hazard = null)
         {
@@ -162,5 +163,53 @@ static class LaunchChecks
             blocked.Machines[2].Flight is { Mode: null, Active: LaunchAction.None, Outcome: not null } &&
             blocked.Machines[2].Pose.Position.X < 23,
             "An intervening body must interrupt the run before reaching the otherwise valid takeoff speed.");
+    }
+
+    private static void SharedDrive(Scenario template, Build carrier, Build air)
+    {
+        carrier = carrier with { Design = carrier.Design with { CapacityKg = 100 } };
+        var owner = template.Actors[0] with { Local = true, CanUsePayload = false };
+        ActorProfile Pilot(string id) => owner with
+        {
+            Actor = "Пилот " + id, Vehicle = id, Destination = new(60, 80),
+            Flight = new(AirMode.Hover, 4, 1, LaunchAction.Guide)
+        };
+        // Each rail can use the carrier's entire budget left after idling.
+        double spare = carrier.Drive.MaxWatts - carrier.Drive.IdleWatts;
+        Placement Child(string id, int y, int priority = 0) =>
+            new(id, air.Id, air.Version, new(new(20, 80), 0))
+            { Mount = new(owner.Vehicle, new(0, y, 2), 35, 3, new(spare, 2, 1, 10), 4, priority) };
+        foreach (bool reverse in new[] { false, true })
+        foreach (int priority in new[] { -1, 0 })
+        {
+            var a = Child("А", -3);
+            var b = Child("Б", 3, priority);
+            var input = template with
+            {
+                DurationUs = 4_000_000,
+                Actors = [owner with { CanDrive = false }, template.Actors[1] with { CanDrive = false, CanUsePayload = false },
+                    Pilot(reverse ? "А" : "Б"), Pilot(reverse ? "Б" : "А")],
+                Vehicles = [template.Vehicles[0] with { Start = new(new(20, 80), 0) },
+                    template.Vehicles[1] with { Start = new(new(140, 80), 0) }, reverse ? b : a, reverse ? a : b],
+                Goals = [template.Goals[0] with { Vehicles = ["А", "Б"] }, template.Goals[1]]
+            };
+            using var run = Episode.Load(Scenario.Write(new Catalog(2, [carrier, air])), Scenario.Write(input));
+            Machine Find(string id) => run.Machines.Single(m => m.Vehicle == id);
+            string first = priority == 0 ? "А" : "Б", waiting = priority == 0 ? "Б" : "А";
+            run.Advance(2);
+            Check.That(Math.Abs(Find(first).Pose.Position.X - 21) < 1e-8 && Find(waiting).Pose.Position.X == 20 &&
+                Find(waiting).Flight?.Active == LaunchAction.Guide,
+                "Priority, then vehicle ID, allocates scarce guide power independently of roster and actor order.");
+            using var saved = Episode.Resume(run.Snapshot());
+            run.RunToEnd();
+            saved.RunToEnd();
+            var release = run.Events.Single(e => e.Kind == "release");
+            Check.That(release.Source == first && release.TimeUs == 3_000_000 &&
+                Math.Abs(Find(waiting).Pose.Position.X - 21) < 1e-8 &&
+                Find(owner.Vehicle).EnergyUj == carrier.Assembly.Battery.CapacityUj -
+                    4_000_000 * carrier.Drive.IdleWatts - 3_000_000 * spare - 5 * carrier.Assembly.SampleUj &&
+                run.Snapshot() == saved.Snapshot(),
+                "Guide exit frees the same power for the waiting request. Charge the carrier once across replay.");
+        }
     }
 }

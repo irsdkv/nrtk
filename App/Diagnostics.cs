@@ -276,6 +276,8 @@ public partial class Battle
             text += active.Action switch
             {
                 MechanicalAction.Place => $"Установка   ·   {name}   ·   трос до {active.Target:0.###} м\n",
+                MechanicalAction.Release when design.OnBoard(active.PartId) =>
+                    $"Выгрузка   ·   {name}   ·   до {active.Target:0.###} м\n",
                 MechanicalAction.Release => $"Падение   ·   {name}   ·   до Z {active.Target:0.###} м\n",
                 _ => $"{name}   ·   цель {active.Target:0.###} {units}\n"
             };
@@ -310,7 +312,7 @@ public partial class Battle
         }
         if (active != null)
         {
-            if (active.Action != MechanicalAction.Release && active.PartId == current)
+            if (active.PartId == current && (active.Action != MechanicalAction.Release || design.OnBoard(current)))
                 ActionButton("Отменить", 0, 110, () => Request(new(active.PartId, MechanicalAction.Cancel)));
             return;
         }
@@ -330,6 +332,7 @@ public partial class Battle
             var (prompt, action) = drive.Axis switch
             {
                 JointAxis.Yaw => ("Целевой угол, рад", "Повернуть"),
+                JointAxis.Slide => ("Смещение, м", "Выдвинуть"),
                 JointAxis.Lift => ("Целевая высота, м", "Задать высоту"),
                 _ => ("Длина троса, м", "Задать длину")
             };

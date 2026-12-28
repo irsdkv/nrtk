@@ -160,7 +160,7 @@ internal static partial class Flight
             ? request with { Suspended = true } : null;
     }
 
-    private static bool CanRecover(BattleUnit u, AirMode mode, PowerPlan power) =>
+    internal static bool CanRecover(BattleUnit u, AirMode mode, PowerPlan power) =>
         CanEnter(u, mode, u.Velocity) && u.Controlled(FunctionKind.Drive, power) &&
         power.DriveWatts >= u.Build.Flight!.Band(mode).Reference.Watts.At(u.Load);
 

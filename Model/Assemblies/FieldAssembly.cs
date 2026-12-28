@@ -52,16 +52,40 @@ public static partial class FieldCatalog
         bool helicopter = p.Frame == FrameKind.Helicopter;
         double driveHeight = p.SpeedMps == 0 ? 0 : helicopter ? 1.32 * z :
             p.Frame == FrameKind.Legs ? p.LengthM * .45 : template.Get("drive").Profile.HeightM * z;
+        double cargoLength = p.LengthM * deckLength * .56, cargoWidth = p.WidthM * deckWidth * .72;
         double cargoHeight = .4 * z;
         double hullCenter = (helicopter ? cargoHeight + .07 * z : driveHeight) + hullHeight / 2;
-        double deckLoadHeight = p.Kit is KitKind.Cargo or KitKind.Rescue ? cargoHeight :
+        bool slide = p.Kit is KitKind.Cargo or KitKind.Rescue;
+        const double railHeight = .025;
+        double deckLoadHeight = slide ? railHeight * z :
             (parts.FirstOrDefault(part => part.Mount == "deck")?.Profile.HeightM ?? template.Root.Profile.HeightM) * z;
+        if (slide)
+        {
+            // The fixed rail shares the load's mounting foot. The stop clears the
+            // full platform cylinder, including the rotor and skids on a helicopter.
+            double reach = (double.Hypot(p.LengthM, p.WidthM) +
+                double.Hypot(cargoLength, cargoWidth)) / 2 + .01;
+            var rail = PartTemplates.Create(PartKind.Joint) with
+            {
+                Name = "Выдвижная платформа", HeightM = railHeight,
+                Joint = new(JointAxis.Slide, 0, reach, .5, 30)
+            };
+            parts.Add(new("slide", rail, "hull", "deck", default));
+            links.Add(new("battery", "out", "slide", "in", Service.Power));
+            links.Add(new("controller", "bus", "slide", "bus", Service.Control));
+        }
         double span = Math.Max(x, Math.Max(y, z));
         double mass = p.MassKg / parts.Sum(part => part.Profile.MassKg);
         Port Socket(Port port)
         {
             if (port.Services.Contains(Service.Power)) return port with { Watts = output };
             if (!port.Services.Contains(Service.Mount) || port.Direction == PortDirection.In) return port;
+            if (slide && port.Id == "top")
+                return port with
+                {
+                    Mode = "deck", At = new(0, 0, (helicopter ? -1 : 1) * (cargoHeight - deckLoadHeight) / 2),
+                    MaxKg = p.CapacityKg, MaxSizeM = 1.6 * span
+                };
             // Root sockets are relative to the hull centre. A module's own top socket
             // is relative to that module, independent of the stand below it.
             var at = port.At;
@@ -115,6 +139,7 @@ public static partial class FieldCatalog
         // Removable equipment counts against the mount budget, but does not consume
         // the authored cargo allowance. A trailer has its own ground contact and mass.
         string[] included = [.. template.Included.Where(Keep)];
+        if (slide) included = [.. included, "slide"];
         double fixedKg = parts.Where(part => included.Contains(part.Id)).Sum(part => part.Profile.MassKg);
         double fittedKg = parts.Where(part => !included.Contains(part.Id)).Sum(part => part.Profile.MassKg);
         if (p.Kit is KitKind.Cargo or KitKind.Rescue or KitKind.Tow)
@@ -123,10 +148,9 @@ public static partial class FieldCatalog
             var cargo = PartTemplates.Create(PartKind.Cargo) with
             {
                 Name = p.Kit switch { KitKind.Rescue => "Носилки", KitKind.Tow => "Прицеп", _ => "Контейнер" },
-                MassKg = p.CapacityKg * .6, LengthM = p.LengthM * deckLength * .56,
-                WidthM = p.WidthM * deckWidth * .72, HeightM = cargoHeight
+                MassKg = p.CapacityKg * .6, LengthM = cargoLength, WidthM = cargoWidth, HeightM = cargoHeight
             };
-            parts.Add(new("cargo", cargo, "hull", trailer ? "tow" : "deck", default, Cargo: true));
+            parts.Add(new("cargo", cargo, trailer ? "hull" : "slide", trailer ? "tow" : "top", default, Cargo: true));
         }
         return new([.. parts], [.. links], included, fixedKg, fittedKg + p.CapacityKg);
     }

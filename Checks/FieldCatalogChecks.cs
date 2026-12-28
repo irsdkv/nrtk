@@ -209,11 +209,11 @@ static class FieldCatalogChecks
             FrameKind.Handheld or FrameKind.Tripod or FrameKind.Mast or FrameKind.Array => (.55, .55),
             _ => (1d, 1d)
         };
-        foreach (var part in design.Parts.Where(part => part.Parent == hull.Id &&
+        foreach (var part in design.Parts.Where(part => (part.Parent == hull.Id || part.Cargo) &&
                      part.Profile.Kind != PartKind.Drive && !design.Towed(part.Id)))
         {
             var at = design.PoseOf(part.Id);
-            bool underslung = p.Frame == FrameKind.Helicopter && part.Cargo;
+            bool underslung = p.Frame == FrameKind.Helicopter && (part.Cargo || part.Profile.Joint?.Axis == JointAxis.Slide);
             double baseZ = at.Z - part.Profile.HeightM / 2;
             double seat = underslung ? top - hull.Profile.HeightM - part.Profile.HeightM : top;
             Check.That(baseZ > 0 && Math.Abs(baseZ - seat) < tolerance &&

@@ -236,7 +236,7 @@ public sealed partial class Episode : IDisposable
         {
             var before = u.Equipment.Sources;
             u.Power.Consume(elapsed, u.Watts);
-            if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others) is { } detail)
+            if (u.Mechanics.Advance(elapsed, u.Pose, u.Power.HasPower, u.Others, u.Path.End == u.Position) is { } detail)
                 journal.Add(NowUs, "mechanics", u.Vehicle, detail);
             u.Position = u.Path.End;
             u.Velocity = u.Path.After;

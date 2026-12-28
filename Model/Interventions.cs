@@ -54,14 +54,24 @@ public sealed partial class Episode
         AdvanceLinks(startQueued: true);
     }
 
+    private string? AdmitMechanical(BattleUnit unit, MechanicalCommand command)
+    {
+        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true)
+            return "Размещением выносного узла управляет контроллер.";
+        bool hover = command.Action == MechanicalAction.Release &&
+            unit.Design.Parts.Any(p => p.Id == command.PartId && p.Cargo) &&
+            unit.Flight is { Airborne: true, Mode: AirMode.Hover, Passive: false, Progress: null, Order.Climb: 0 } flight &&
+            unit.Velocity == default && flight.Target.DistanceTo(unit.Pose.Position) < 1e-8 &&
+            Flight.CanRecover(unit, AirMode.Hover, unit.Allocate());
+        bool landed = unit.Flight is not ({ Airborne: true } or { Rolling: true }) && Contacts.OnGround(unit, Terrain);
+        return unit.Mechanics.Request(command, unit.Pose, unit.Target == null &&
+            !unit.Launch.Occupied && !unit.Contact.Falling && (landed || hover), OtherBodies(unit));
+    }
+
     public string? RequestMechanical(string vehicle, MechanicalCommand command)
     {
         var unit = InterventionTarget(vehicle);
-        if (unit.Build.RemoteNodes?.Parts.Contains(command.PartId) == true)
-            return "Размещением выносного узла управляет контроллер.";
-        string? problem = unit.Mechanics.Request(command, unit.Pose, unit.Target == null &&
-            !unit.Launch.Occupied && unit.Flight is not ({ Airborne: true } or { Rolling: true }) &&
-            !unit.Contact.Falling && Contacts.OnGround(unit, Terrain), OtherBodies(unit));
+        string? problem = AdmitMechanical(unit, command);
         string action = command.Action switch
         {
             MechanicalAction.Move => FormattableString.Invariant($"переместить до {command.Target}"),

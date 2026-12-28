@@ -5,7 +5,7 @@ namespace Nrtk;
 public enum PartKind { Platform, Controller, Drive, Camera, Payload, Radio, Battery, Generator, Converter, Joint, Winch, Cargo, Module }
 public enum Service { Mount, Power, Data, Control }
 public enum PortDirection { In, Out, Both }
-public enum JointAxis { Yaw, Lift, Winch }
+public enum JointAxis { Yaw, Lift, Winch, Slide }
 
 public sealed record JointProfile(JointAxis Axis, double Min, double Max, double Rate, double Watts);
 
@@ -98,6 +98,7 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
         {
             JointAxis.Yaw => new Transform3(0, 0, 0, parent.Offset),
             JointAxis.Lift => new Transform3(0, 0, parent.Offset),
+            JointAxis.Slide => new Transform3(0, parent.Offset, 0),
             JointAxis.Winch => new Transform3(0, 0, -parent.Offset),
             _ => default
         };

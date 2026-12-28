@@ -69,8 +69,8 @@ public partial class Workshop
     {
         var p = Current.Profile;
         var j = p.Joint!;
-        var axis = Pick(["Поворот", "Подъём", "Лебёдка"], (int)j.Axis);
-        Hint("Поворот в радианах, подъём и спуск в метрах. Ход включает ноль.");
+        var axis = Pick(["Поворот", "Подъём", "Лебёдка", "Выдвижение"], (int)j.Axis);
+        Hint("Поворот в радианах, подъём, спуск и боковое выдвижение в метрах. Ход включает ноль.");
         var min = Number("Минимум", j.Min);
         var max = Number("Максимум", j.Max);
         var start = Number("Начальное положение", Current.Offset);

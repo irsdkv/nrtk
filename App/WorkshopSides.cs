@@ -230,7 +230,8 @@ public partial class Workshop
         {
             var v = primary.Selected <= 0 ? null : scenario.Vehicles.FirstOrDefault(v => v.Vehicle == vehicles[primary.Selected]);
             var build = v == null ? null : ReadyBuilds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
-            var tools = build?.PayloadOptions().Where(p => p.Effect.Impact.WorkReachM > 0).ToArray() ?? [];
+            var loads = build?.PayloadOptions() ?? [];
+            var tools = loads.Where(p => p.Effect.Impact.WorkReachM > 0).ToArray();
             var reaches = tools.Where(p => build!.Design.Installed(p.Part)).Select(p => p.Effect.Impact.WorkReachM).Distinct().ToArray();
             bool active = actor.Program.External || (ActorRole)role.Selected is ActorRole.Operator or ActorRole.Onboard;
             pick.GetParent<Control>().Visible = active && reaches.Length > 0 && sites.Length > 0;
@@ -246,7 +247,17 @@ public partial class Workshop
             {
                 hint.Text += "Для основной машины нужны телеметрия, допуск и назначение на нагрузку. ";
                 if (tools.Length > 0) hint.Text += "Запрос на работу не повторяется автоматически. Подъезд задайте отдельно. «Работай X Y Z» имеет приоритет. ";
-                else hint.Text += "Без инструмента это цель обычной нагрузки.";
+                else if (loads.Length == 0) hint.Text += "Для этой машины нагрузка не задана.";
+                else if (loads is [{ Effect.Delivery.Mode: DeliveryMode.SingleUse }])
+                    hint.Text += "Заданная точка разрешает одноразовое применение в пределах досягаемости. Машина выйдет из строя без возможности ремонта.";
+                else if (loads is [{ Effect.Delivery.Mode: DeliveryMode.Drop }])
+                    hint.Text += "Заданная точка разрешает повторные сбросы до исчерпания запаса. Груз отделяется от машины после остановки или в зависании. Координаты не задают место падения.";
+                else if (loads.Any(p => p.Effect.Delivery.Mode == DeliveryMode.Timed))
+                    hint.Text += "Точка служит целью обычной нагрузки. ";
+                if (loads.Length > 1 && loads.Any(p => p.Effect.Delivery.Mode == DeliveryMode.SingleUse))
+                    hint.Text += "Для расхода носителя нужно отдельное указание «Примени …». ";
+                if (loads.Length > 1 && loads.Any(p => p.Effect.Delivery.Mode == DeliveryMode.Drop))
+                    hint.Text += "Для сброса нужно отдельное указание «Сбрось …». ";
             }
             if (tools.Length == 0) return;
             if (reaches.Length == 0) hint.Text += "Установите инструмент на машину.";

@@ -115,16 +115,21 @@ public static class Operators
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
-        // A fresh observation alone never authorizes a drop or the loss of a carrier.
-        bool automatic = profile.FieldTarget == null;
-        if (payload?.Request is { } request && (work || hasTool || automatic && self.Devices.Any(d => d.Use != null) ||
+        // A configured point identifies a conditional load only when it is the sole
+        // declared option. Running out of another load cannot grant that choice.
+        if (payload?.Request is { } request && (work || hasTool ||
+            profile.FieldTarget == null && self.Devices.Any(d => d.Use != null) ||
             self.Devices.Count(d => d.Function == FunctionKind.Payload) > 1))
         {
             var selected = self.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
-                (!automatic || d.Use == null) && (d.WorkReachM > 0) == work &&
+                d.Use == null && (d.WorkReachM > 0) == work &&
                 d.Charges > 0 && d.Problem == null && d.BusyUntilUs <= view.NowUs);
-            payload = selected == null ? new(null, work ? "Нет доступного инструмента" : "Нет свободной нагрузки для воздействия") :
-                payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
+            if (selected != null)
+                payload = payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
+            else if (work) payload = new(null, "Нет доступного инструмента");
+            else if (self.Devices.Any(d => d.Use != null && d.Charges > 0))
+                payload = new(null, "Для сброса или расхода носителя нужно отдельное указание");
+            else payload = new(null, "Нет свободной нагрузки для воздействия");
         }
 
         if (Flight.Decide(profile, view, payload) is { } flight) return flight;

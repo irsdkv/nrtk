@@ -27,6 +27,21 @@ static class SingleUseChecks
             Episode.Load(Scenario.Write(new Catalog(2, [source ?? carrier, basis])), Scenario.Write(plan ?? setup));
 
         var issued = actor with { FieldTarget = null, Directive = new("Примени payload / Метка / 44 80 0,85") };
+        var mixed = carrier with { Payloads = [new(device.Id, basis.Effect, 1), new(device.Id, carrier.Effect, 1)] };
+        var fixedPoint = setup with { DurationUs = 10_000_000, Actors = [actor with { CanDrive = false }, other] };
+        using var aimed = Start(fixedPoint, mixed);
+        aimed.Advance(2);
+        using var replay = Episode.Resume(aimed.Snapshot());
+        using var authorized = Episode.Resume(aimed.Snapshot());
+        authorized.SetDirective(actor.Actor, issued.Directive);
+        aimed.RunToEnd();
+        replay.RunToEnd();
+        authorized.RunToEnd();
+        Check.That(aimed.EventsFor(actor.Actor).Single(e => e.Request != null).Request!.Load == basis.Effect.Load.Name &&
+            aimed.Machines[0].Charges == 1 && !aimed.Inspect(vehicle).Damage.CarrierSpent &&
+            replay.Snapshot() == aimed.Snapshot() && authorized.Inspect(vehicle).Damage.CarrierSpent,
+            "After the ordinary load runs out, a fixed point cannot replace an explicit single-use order.");
+
         using var deliberate = Start(setup with { Actors = [issued, other] });
         deliberate.RunToEnd();
         Check.That(deliberate.EventsFor(actor.Actor).Single(e => e.Request != null).Request is

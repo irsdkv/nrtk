@@ -378,6 +378,7 @@ public partial class Workshop
         var id = task == null ? Entry("Номер или имя задачи", "") : null;
         var authors = People;
         var author = SelectField("Источник", ["Сценарий", .. authors], Array.IndexOf(authors, task?.Author) + 1);
+        if (ReferenceHints.PayloadAdvice(a.Program, a.Role) is { } advice) Note(advice);
         var text = Instruction(a, "Порученный результат", task?.Text ?? "", 116);
         var target = Coordinates(task?.Destination);
         Note("Точку можно не задавать. Оставьте обе координаты пустыми. Номер задачи уникален у этого актора.");
@@ -424,6 +425,7 @@ public partial class Workshop
     private void Instructions(ActorProfile a)
     {
         var info = Paragraph("Исходные сведения", a.InitialInfo);
+        if (ReferenceHints.PayloadAdvice(a.Program, a.Role) is { } advice) Note(advice);
         var charter = Instruction(a, "Личный устав", a.Charter);
         var directive = Instruction(a, "Указание · пустое поле снимает его", a.Directive?.Text ?? "");
         var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],

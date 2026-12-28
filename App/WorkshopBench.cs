@@ -12,7 +12,7 @@ public partial class Workshop
     private readonly ScrollContainer card = new() { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
     private readonly VBoxContainer actions = new() { Alignment = BoxContainer.AlignmentMode.End };
     private Button undoBuild = null!, publish = null!;
-    private Button returnButton = null!;
+    private Button returnButton = null!, checkCopy = null!;
 
     private static string Amount(double value) => value.ToString(value is > 0 and < .01 or >= 10000 ? "g3" : "0.##");
     private static string Kg(double value) => $"{Amount(value)} кг";
@@ -67,8 +67,7 @@ public partial class Workshop
         subtitle = Line(A.Text("", 15, A.Muted), 24, 119, 719, 25);
         address = Line(A.Text("", 15, A.Deep, true), 755, 119, 381, 25);
         address.HorizontalAlignment = HorizontalAlignment.Right;
-        var check = Place(BenchButton("Проверить", Check), 736, 78, 104, 40);
-        A.Paint(check, AtlasAction.Link);
+        checkCopy = Place(BenchButton("Проверить", Check), 736, 78, 104, 40);
         Place(BenchButton("В черновики", () => Save(false)), 849, 78, 120, 40).TooltipText =
             "Сохранить работу, чтобы продолжить позже.\nОткройте «Каталог» → «Черновики». Для боя нужна версия.";
         returnButton = Place(BenchButton("", Back), 980, 78, 156, 40);

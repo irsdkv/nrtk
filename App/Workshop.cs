@@ -275,7 +275,11 @@ public partial class Workshop : Control
     private Build Candidate()
     {
         var name = title.Text.Trim();
-        if (name.Length == 0) throw new ArgumentException("Задайте имя сборки.");
+        if (name.Length == 0)
+        {
+            title.GrabFocus();
+            throw new ArgumentException("Введите имя сборки в поле вверху.");
+        }
         int version = ReadyBuilds.Where(b => b.Id == name).Select(b => b.Version).DefaultIfEmpty().Max() + 1;
         return draft with { Id = name, Version = version };
     }
@@ -363,7 +367,7 @@ public partial class Workshop : Control
 
     private void CopyEdited()
     {
-        if (clearMessageOnEdit) Guide();
+        if (dirty || clearMessageOnEdit) Guide();
         RefreshCopy();
     }
 

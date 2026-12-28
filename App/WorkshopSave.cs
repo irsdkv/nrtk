@@ -16,12 +16,15 @@ public partial class Workshop
     {
         bool ready = SavedVersion;
         bool savedDraft = !ready && drafts.Builds.Any(b => ReferenceEquals(b, baseline));
-        sourceVersion.Text = ready ? $"Версия {baseline.Version}" : savedDraft ? "Черновик" : "Новая сборка";
+        bool named = !string.IsNullOrWhiteSpace(title.Text);
+        sourceVersion.Text = ready ? (HasWorkshopChanges ? $"Из версии {baseline.Version}" : $"Версия {baseline.Version}") :
+            savedDraft ? "Черновик" : "Новая сборка";
         sourceVersion.TooltipText = ready ? Caption(baseline) : baseline.Id;
         string state = trial != null ? "Примерка · ещё не применено" : dirty ? "Есть правки в полях" :
+            !named ? "Введите имя сборки" :
             HasWorkshopChanges || !ready && !savedDraft ? "Рабочая копия не сохранена" :
             savedDraft ? "Черновик сохранён" : "Без изменений";
-        subtitle.Text = subtitle.TooltipText = ModelName(draft) is { } model ? $"{model}   /   {state}" : state;
+        subtitle.Text = subtitle.TooltipText = ModelName(draft) is { } model ? $"{state}   /   {model}" : state;
         address.Text = address.TooltipText = TargetCaption is { } target ? $"Для машины · {target}" : "";
         returnButton.Text = route.Count < 2 ? "←  Назад" : route[^2] switch
         {
@@ -31,15 +34,24 @@ public partial class Workshop
         ShowMetrics(ready, savedDraft);
 
         bool assign = CanAssignCopy;
-        publish.Text = assign ? TargetCaption == null ? "Выбрать машину…" : $"Назначить в. {baseline.Version}…"
-            : "Сохранить версию…";
-        A.Paint(publish, editor.Visible && !dirty ? AtlasAction.Primary : AtlasAction.Secondary);
+        bool assigned = assign && selection is { Vehicle: { } vehicle } && ReferenceEquals(selection.Plan, scenario)
+            && scenario.Vehicles.Any(v => ReferenceEquals(v, vehicle)) && ReferenceEquals(PinnedBuild(vehicle), baseline);
+        publish.Text = assigned ? "Уже назначено · к подготовке" :
+            !assign ? "Сохранить версию…" : TargetCaption == null ? "Выбрать машину…" : $"Назначить в. {baseline.Version}…";
+        bool review = trial == null && !editor.Visible && !offer.ContinuesFit && !assign && SelectedIssue != null;
+        bool primary = trial == null && !dirty && named && report.Problem == null && !review &&
+            (editor.Visible || assign && !assigned || !offer.ContinuesFit && (!ready || HasWorkshopChanges));
+        A.Paint(publish, primary ? AtlasAction.Primary : AtlasAction.Secondary);
         A.Paint(apply, dirty ? AtlasAction.Primary : AtlasAction.Secondary);
-        publish.TooltipText = !assign
-            ? "Новая версия появится в разделе «Мои версии».\nНазначение машине в подготовке нужно подтвердить отдельно."
-            : TargetCaption != null
-                ? $"Перейти к подтверждению назначения «{Caption(baseline)}» для «{TargetCaption}»."
-                : $"Выбрать машину в подготовке и подтвердить назначение «{Caption(baseline)}».";
+        A.Paint(checkCopy, review ? AtlasAction.Primary : AtlasAction.Link);
+        if (!editor.Visible) A.Paint(offer.Button, primary || review ? AtlasAction.Secondary : AtlasAction.Primary);
+        publish.TooltipText = trial != null ? "Сначала подтвердите или отмените примерку." :
+            dirty ? "Завершите правку в полях перед сохранением версии." :
+            !named ? "Введите имя сборки в поле вверху." :
+            assigned ? $"«{Caption(baseline)}» уже назначена машине «{TargetCaption}»." :
+            !assign ? report.Problem ?? "Новая версия появится в разделе «Мои версии».\nНазначение машине в подготовке нужно подтвердить отдельно." :
+            TargetCaption != null ? $"Перейти к подтверждению назначения «{Caption(baseline)}» для «{TargetCaption}»." :
+            $"Выбрать машину в подготовке и подтвердить назначение «{Caption(baseline)}».";
     }
 
     private void ShowMetrics(bool ready, bool savedDraft)
@@ -122,21 +134,21 @@ public partial class Workshop
         {
             void WriteDraft() => Store(drafts with { Builds = [.. drafts.Builds.Where(b => b.Id != next.Id), next] }, false);
             if (drafts.Builds.Any(b => b.Id == next.Id))
-                ConfirmCopy("КАТАЛОГ   /   ЧЕРНОВИКИ", $"Заменить черновик «{next.Id}»?",
-                    "Прежний черновик будет потерян. Чтобы оставить обе копии, отмените замену и измените имя сборки. " +
+                ConfirmCopy("КАТАЛОГ   /   ЧЕРНОВИКИ", "Заменить черновик?",
+                    $"Черновик «{next.Id}» будет заменён. Чтобы оставить обе копии, отмените замену и измените имя сборки. " +
                     "Сохранённые версии не изменятся.", "Заменить черновик", WriteDraft);
             else WriteDraft();
             return;
         }
 
-        string text = next.Version == 1 ? "В каталоге появится новая серия." : "Прежние версии останутся в каталоге.";
-        text += TargetCaption is { } target
-            ? $" Назначение для «{target}» подтвердите отдельно."
-            : " Выберите машину из подготовки и подтвердите замену отдельно.";
-        text += " Если отменить назначение, версия останется в каталоге.";
+        string text = next.Version == 1 ? "Начнётся новая серия." : "Прежние версии останутся в каталоге.";
         if (personalSeries != null && next.Id == draft.Id)
-            text = $"Вы продолжите серию «{draft.Id}». Для личной серии укажите имя «{personalSeries}». " + text;
-        ConfirmCopy("КАТАЛОГ   /   МОИ ВЕРСИИ", $"Сохранить версию {next.Version} сборки «{next.Id}»?", text,
+            text += $" Чтобы продолжить личную серию, укажите имя «{personalSeries}».";
+        text += TargetCaption is { } target
+            ? $"\n\nДля «{target}» назначение нужно подтвердить отдельно."
+            : "\n\nПосле сохранения можно выбрать машину в подготовке и подтвердить замену.";
+        text += " При отмене назначения версия останется в каталоге.";
+        ConfirmCopy("КАТАЛОГ   /   МОИ ВЕРСИИ", $"Сохранить версию {next.Version}?", $"Сборка «{next.Id}». {text}",
             TargetCaption == null ? "Сохранить и выбрать машину" : "Сохранить и перейти к назначению",
             () => Store(updated, true, assign: true), () => Store(updated, true));
     }
@@ -157,20 +169,23 @@ public partial class Workshop
         title.Text = draft.Id;
         Overview();
         view.Present(draft, selected);
-        Say(ready ? $"Версия «{Caption(draft)}» сохранена в разделе «Мои версии». Машина не изменилась. Для замены нажмите «{publish.Text}» и подтвердите выбор." :
-            $"Черновик «{draft.Id}» сохранён. Для доработки откройте «Каталог» → «Черновики». Для боя нужна версия.", untilEdit: true);
+        Say(ready
+            ? $"Версия {draft.Version} сохранена в разделе «Мои версии». Машина не изменилась.\nДля назначения нажмите «{publish.Text}» и подтвердите выбор."
+            : "Черновик сохранён. Продолжить можно через «Каталог» → «Черновики». Для назначения машине нужна версия.",
+            untilEdit: true);
+        message.TooltipText = $"{(ready ? Caption(draft) : draft.Id)}\n{message.Text}";
         if (assign) AssignPublished(versions.Builds[^1]);
     }
 
     private void ConfirmCopy(string sectionName, string question, string explanation, string action,
         Action accept, Action? saveOnly = null)
     {
-        int width = saveOnly == null ? 514 : 634;
-        var shade = A.Place(this, new ColorRect { Color = new("102b2aba") }, 0, 0, 1160, 760);
+        int width = saveOnly == null ? 554 : 670;
+        var shade = A.Place(this, new ColorRect { Color = new("102b2acc") }, 0, 0, 1160, 760);
         var dialog = new Window
         {
             Name = "ConfirmCopy", Visible = false, Borderless = true, Transient = true, Exclusive = true,
-            Unresizable = true, MinSize = new(width, 290)
+            Unresizable = true, MinSize = new(width, 326)
         };
         shade.AddChild(dialog);
         void Close()
@@ -194,16 +209,17 @@ public partial class Workshop
         headline.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         headline.MouseFilter = MouseFilterEnum.Pass;
         headline.TooltipText = question;
-        A.Place(paper, headline, 30, 51, width - 60, 76);
-        var body = A.Place(paper, new RichTextLabel { Text = explanation }, 30, 131, width - 60, 82);
-        body.AddThemeFontOverride("normal_font", A.Body);
-        body.AddThemeFontSizeOverride("normal_font_size", 16);
-        body.AddThemeColorOverride("default_color", A.Ink);
-        var cancel = A.Place(paper, BenchButton("Отмена", Close), 30, 224, 90, 41);
+        A.Place(paper, headline, 30, 48, width - 60, 68);
+        var body = A.Place(paper, A.DialogText(width - 60, 120), 30, 121, width - 60, 120);
+        body.Text = explanation;
+        body.FocusMode = FocusModeEnum.All;
+        var cancel = A.Place(paper, BenchButton("Отмена", Close), 30, 258, 92, 42);
+        bool continueToTarget = saveOnly == null || TargetCaption != null;
         if (saveOnly != null)
-            A.Place(paper, BenchButton("Только сохранить", () => { Close(); saveOnly(); }), 130, 224, 153, 41);
-        int actionWidth = saveOnly == null ? 216 : 311;
-        A.Place(paper, BenchButton(action, () => { Close(); accept(); }, true), width - 30 - actionWidth, 224, actionWidth, 41);
+            A.Place(paper, BenchButton("Только сохранить", () => { Close(); saveOnly(); }, !continueToTarget), 134, 258, 166, 42);
+        int actionWidth = saveOnly == null ? 216 : 328;
+        A.Place(paper, BenchButton(action, () => { Close(); accept(); }, continueToTarget),
+            width - 30 - actionWidth, 258, actionWidth, 42);
         A.PopupDialog(this, dialog, cancel);
     }
 }

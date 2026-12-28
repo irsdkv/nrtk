@@ -7,6 +7,17 @@ public partial class Workshop
     private WorkshopAssessment report = null!;
     private sealed record Fitting(Build Build, WorkshopAssessment Report, bool FromFields);
     private Fitting? trial;
+    private (Button Button, bool ContinuesFit) offer;
+    private string? SelectedIssue
+    {
+        get
+        {
+            if (report.Problem != null || !Design.Installed(selected)) return null;
+            if (Current.Profile.Kind == PartKind.Generator && !Outputs(Design).Any())
+                return "У генератора нет провода";
+            return report.Functions.FirstOrDefault(f => f.Part == selected && f.Problem != null)?.Problem;
+        }
+    }
 
     private void Preview(Build candidate)
     {
@@ -39,13 +50,20 @@ public partial class Workshop
                 : new(action, $"{PartName(link.From)} → {PartName(link.To)}");
         }
         Replace(accepted, selected, hint);
-        Say(report.Problem ?? "Изменение принято в рабочей копии. Его можно отменить. Для нового боя сохраните версию.",
-            report.Problem != null);
+        if (report.Problem != null) Say(report.Problem, true);
+        else if (offer.ContinuesFit && Design.Installed(selected))
+            Say($"Изменение применено. Для подключения выберите «{offer.Button.Text}».\nМожно сохранить версию и без подключения.", untilEdit: true);
+        else if (SelectedIssue is { } reason)
+            Say($"Изменение применено. {reason}. Выберите «Проверить» или вернитесь на слой «Сборка».\nСохранить версию можно и с этим ограничением.", untilEdit: true);
+        else Say("Изменение применено к рабочей копии. Его можно отменить.\nСохраните версию, чтобы затем назначить её машине в подготовке.", untilEdit: true);
     }
 
     private void Guide()
     {
-        Say(trial != null ? "Показана примерка. Сравните параметры и связи. Подтвердите изменение или отмените его клавишей Esc." :
+        Say(trial != null ? "Сравните параметры и соединения. Чтобы изменить рабочую копию, подтвердите примерку справа. Esc отменит примерку." :
+            dirty ? (section.GetItemId(page) is 1 or 3
+                ? "Изменения пока в полях. Нажмите «Примерить», затем подтвердите или отмените примерку."
+                : "Изменения пока в полях. Нажмите «Применить», чтобы увидеть результат, или «Сбросить поля» для отмены.") :
             view.Layer switch
             {
                 Service.Mount => "Перетащите модуль к свободной точке или выберите место в настройках размещения. Проверьте, какие линии разорвутся.",
@@ -85,7 +103,7 @@ public partial class Workshop
         overview.AddChild(row);
     }
 
-    private void Offer(string name, Action action, string? tooltip = null)
+    private void Offer(string name, Action action, string? tooltip = null, bool continuesFit = false)
     {
         var button = BenchButton(name, action, true);
         button.ClipText = true;
@@ -93,6 +111,7 @@ public partial class Workshop
         button.CustomMinimumSize = new(0, 47);
         button.AddThemeFontSizeOverride("font_size", 16);
         actions.AddChild(button);
+        offer = (button, continuesFit);
     }
 
     private static string Location(AssemblyDesign design, Part part) =>
@@ -109,9 +128,13 @@ public partial class Workshop
 
     private void Overview()
     {
-        RefreshCopy();
         actions.Visible = card.Visible = !editor.Visible;
-        if (editor.Visible) return;
+        if (!editor.Visible) RenderPartOverview();
+        RefreshCopy();
+    }
+
+    private void RenderPartOverview()
+    {
         foreach (var parent in new Container[] { overview, actions })
             foreach (Node child in parent.GetChildren())
             {
@@ -343,7 +366,8 @@ public partial class Workshop
                 overview.AddChild(where);
                 string caption = choices.Count == 1
                     ? MountAction(choices[0].Design, choices[0].Design.Get(selected), "Примерить") : "Примерить на крепление";
-                Offer(caption, () => Preview(draft with { Design = choices[where.Selected].Design }));
+                Offer(caption, () => Preview(draft with { Design = choices[where.Selected].Design }),
+                    continuesFit: Current.Parent == null);
             }
             else CardText(blocked == null ? "Нет другого совместимого крепления. Проверьте точки и типы стыковки." :
                 WorkshopNames.Reason(Design, blocked), true);
@@ -365,16 +389,17 @@ public partial class Workshop
             {
                 view.ShowLayer(Service.Power);
                 Preview(next);
-            }, LinkText(Design, next.Design.Connections[^1]));
+            }, LinkText(Design, next.Design.Connections[^1]), continuesFit: true);
         else if (Current.Profile.Ports.Any(p => p.Services.Contains(Service.Power)) && !report.Supplied.Contains(selected))
-            Offer("Проверить питание", () => view.ShowLayer(Service.Power));
+            Offer("Проверить питание", () => view.ShowLayer(Service.Power), continuesFit: true);
         else if (controller != null && Current.Profile.Functions.Length > 0 &&
             !Design.Linked(controller.Id, selected, Service.Control))
-            Offer("Проверить управление", () => view.ShowLayer(Service.Control));
+            Offer("Проверить управление", () => view.ShowLayer(Service.Control), continuesFit: true);
         else if (camera && channel >= 0 && controller != null && Design.Linked(selected, controller.Id, Service.Data))
             Offer("Каналы наблюдения", () => Details(channel: channel));
         else if (camera || Current.Profile.Functions.Contains(FunctionKind.Radio))
-            Offer("Показать данные", () => view.ShowLayer(Service.Data));
+            Offer("Показать данные", () => view.ShowLayer(Service.Data),
+                continuesFit: SelectedIssue != null);
         else if (Current.Profile.Kind is PartKind.Battery or PartKind.Generator)
             Offer("Показать питание", () => view.ShowLayer(Service.Power));
         else Offer("Показать крепления", () => view.ShowLayer(Service.Mount));
@@ -437,7 +462,7 @@ public partial class Workshop
                 return false;
             }
             CardText($"Можно соединить · {LinkText(Design, next.Design.Connections[^1])}");
-            Offer(label, () => Preview(next));
+            Offer(label, () => Preview(next), continuesFit: true);
             return true;
         }
     }

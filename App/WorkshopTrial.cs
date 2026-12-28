@@ -22,6 +22,7 @@ public partial class Workshop
         var summary = new RichTextLabel { CustomMinimumSize = new(555, 306) };
         content.AddChild(summary);
         AddChild(dialog);
+        var functions = WorkshopAssessment.Inspect(build).Functions;
         FieldTrial? trial = null;
         void Preview()
         {
@@ -29,9 +30,22 @@ public partial class Workshop
             {
                 trial = FieldTrial.Prepare(pass, new(supplied.Format, ReadyBuilds), build, sides[sideChoice.Selected]);
                 var lead = trial.Plan.Actors[0];
-                summary.Text = $"«{FieldTrial.Vehicle}» · {AssignmentCaption(build)}\n\n{trial.Brief}\n\n" +
-                    $"К концу минуты в зоне должна оказаться машина «{lead.Vehicle}» с рабочей нагрузкой. " +
-                    $"Начните за «{lead.Actor}». Для пробы выберите роль «{FieldTrial.Support}» (Page Down).\n\n" +
+                var helper = trial.Plan.Actors[1];
+                string role = helper.CanDrive ? $"За движение машины «{helper.Vehicle}» отвечает" :
+                    $"За оборудование машины «{helper.Vehicle}» отвечает";
+                string roles = $"На старте «{lead.Actor}» управляет машиной «{lead.Vehicle}». " +
+                    $"К концу минуты она должна быть в зоне с рабочей нагрузкой.\n{role} «{helper.Actor}» (Page Down).";
+                if (helper.CanDrive && functions.FirstOrDefault(f => f.Function == FunctionKind.Drive)?.Problem is { } drive)
+                    roles += $" Привод на старте · {drive}.";
+                if (lead.Feeds.Any(f => f.Source == helper.Vehicle && f.Live))
+                {
+                    var sensors = functions.Where(f => f.Function == FunctionKind.Camera).ToArray();
+                    if (sensors.All(s => s.Problem != null) && sensors.FirstOrDefault()?.Problem is { } issue)
+                        roles += $" Датчики на старте недоступны · {issue}.";
+                    roles += $"\n\n«{lead.Actor}» → «Сообщения». «Снимок получен» — телеметрия машины «{lead.Vehicle}». " +
+                        $"Если появится «Поток / {helper.Vehicle}», проверьте время получения и число наблюдений. Их может быть 0.";
+                }
+                summary.Text = $"{roles}\n\n«{helper.Vehicle}» · {AssignmentCaption(build)}\n{trial.Brief}\n\n" +
                     "Подготовка не запускает бой. Предыдущий план можно вернуть отменой правки.";
                 summary.ScrollToLine(0);
             }

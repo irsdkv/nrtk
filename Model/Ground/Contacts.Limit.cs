@@ -130,7 +130,9 @@ internal static partial class Contacts
                     c.Hits.Any(h => h.Pressing && h.Time <= 1e-9 && c.Contact.Touches?.Contains(h.Key) == true))) continue;
                 u.Path = new(u.Position, u.Position, default, default, us);
                 u.LaunchStep = (u.Launch.Distance, 0);
-                if (u.Flight == null && !u.Launch.Occupied)
+                if (u.Flight is { Airborne: true, Mode: AirMode.Hover, Progress: null })
+                    u.Watts = Math.Min(u.Watts, u.Build.Flight!.Hover!.Reference.Watts.At(u.Load));
+                else if (u.Build.Flight == null && !u.Launch.Occupied)
                 {
                     u.Watts = Math.Min(u.Watts, u.Build.Drive.IdleWatts);
                     u.Motion = new(u.Pose, u.Watts, true, false, us);

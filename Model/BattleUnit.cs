@@ -188,6 +188,9 @@ internal sealed partial class BattleUnit
         return new(Vehicle, Side, Pose, Equipment.EnergyUj, Equipment.Charges,
             Unavailable(FunctionKind.Drive, power) == null, Unavailable(FunctionKind.Camera, power) == null,
             Unavailable(FunctionKind.Payload, power) == null, Payload.Durability, HasBattery, HasPayload, Z, Design.Root.Profile.Skin, Build.Flight?.Wing != null)
-            { Ground = Ground, Flight = Nrtk.Flight.Inspect(this), Guidance = Flight?.Target ?? Target };
+        {
+            Ground = Ground, Flight = Nrtk.Flight.Inspect(this),
+            Guidance = Flight is { Passive: false } request ? request.Target : Target
+        };
     }
 }

@@ -126,12 +126,25 @@ static class ContactChecks
         Check.That(wing.Flight?.Airborne == true && !wing.Contact.Falling, "Passive glide is a valid airborne mode.");
         wing.Payload.Receive(wing.Design.Root, 0, 100, now);
         Contacts.Refresh([wing], terrain, []);
+        Check.That(wing.Flight == null && wing.Contact.Falling &&
+            Contacts.Fall(wing, 100_000).Before == new Transform3(4, 0, -1),
+            "Airframe loss starts a fall with the actual incoming velocity.");
         wing.Payload.Recover(now + 100, wing.Vehicle, journal);
         now += 100;
         Contacts.Refresh([wing], terrain, []);
-        Check.That(wing.Payload.Operational(wing.Design.Root.Id) && wing.Flight == null && wing.Contact.Falling &&
-            Contacts.Fall(wing, 100_000).Before == new Transform3(4, 0, -1),
-            "An unavailable airframe loses glide, inherits actual velocity and cannot resume on repair alone.");
+        wing.Power = wing.Allocate();
+        var glide = Flight.Propose(wing, terrain, 100_000);
+        Check.That(wing.Flight is { Passive: true } && !wing.Contact.Falling && glide.Watts == 0 &&
+            glide.Path.End.X == 22.5 && glide.Path.End.Z < 5 && wing.Inspect().Guidance == null,
+            "An intact aligned wing recovers only a passive glide, with no thrust request.");
+        wing.Payload.Receive(wing.Design.Root, 0, 100, now);
+        Contacts.Refresh([wing], terrain, []);
+        wing.Velocity = new(0, 4, -1);
+        wing.Payload.Recover(now + 100, wing.Vehicle, journal);
+        now += 100;
+        Contacts.Refresh([wing], terrain, []);
+        Check.That(wing.Flight == null && wing.Contact.Falling,
+            "A repaired wing with sideways speed cannot enter a glide.");
 
         foreach (bool blocked in new[] { false, true })
         {
@@ -145,7 +158,7 @@ static class ContactChecks
             (plane.Position, plane.Velocity) = (plane.Path.End, plane.Path.After);
             Contacts.Resolve([plane], terrain, now, journal, end);
             Check.That(plane.Contact.Blocked == blocked && plane.Contact.Landed != blocked &&
-                (blocked ? plane.Flight == null : plane.Flight!.Rolling && Health(plane) == before),
+                (blocked ? plane.Flight is { Suspended: true } : plane.Flight!.Rolling && Health(plane) == before),
                 "A simultaneous obstacle must override an otherwise valid, damage-free landing.");
         }
 

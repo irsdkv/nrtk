@@ -154,19 +154,33 @@ internal static partial class Flight
     {
         if (u.Flight is { Progress: double completed } flight)
             u.Interrupted = new(flight.Mode, flight.Order.Mode, progress ?? completed);
-        u.Flight = null;
+        // Ordinary guidance survives a forced stop. A launch, landing roll or
+        // unfinished conversion cannot supply a request to restart the aircraft.
+        u.Flight = u.Flight is { Landed: false, Rolling: false, Passive: false, Progress: null } request
+            ? request with { Suspended = true } : null;
     }
 
-    public static bool Impact(BattleUnit u, bool supported)
+    private static bool CanRecover(BattleUnit u, AirMode mode, PowerPlan power) =>
+        CanEnter(u, mode, u.Velocity) && u.Controlled(FunctionKind.Drive, power) &&
+        power.DriveWatts >= u.Build.Flight!.Band(mode).Reference.Watts.At(u.Load);
+
+    // Only for a free, unsupported aircraft. Check the real velocity before
+    // applying the flight band, which would otherwise manufacture wing speed.
+    public static bool Recover(BattleUnit u)
     {
-        var flight = u.Flight;
-        // Contact replaces Advance for this span. Preserve the work paid through the impact.
-        Interrupt(u, u.NextProgress);
-        if (supported || flight is not { Airborne: true, Mode: AirMode.Hover, Progress: null }) return false;
-        var power = u.Allocate();
-        if (!u.Controlled(FunctionKind.Drive, power) || power.DriveWatts < u.Build.Flight!.Hover!.Reference.Watts.At(u.Load))
-            return false;
-        Enter(u, AirMode.Hover, default, u.Pose.Position, 0);
+        if (u.Build.Flight == null || u.Interrupted != null) return false;
+        if (u.Flight is { Suspended: true } request)
+        {
+            // A retained wing order can continue without thrust under the
+            // forced-descent law. Hover must first be able to hold altitude.
+            bool allowed = request.Mode == AirMode.Wing ? CanEnter(u, request.Mode, u.Velocity)
+                : CanRecover(u, request.Mode, u.Allocate());
+            if (!allowed) return false;
+            u.Flight = request with { Suspended = false };
+            return true;
+        }
+        if (!CanEnter(u, AirMode.Wing, u.Velocity)) return false;
+        Enter(u, AirMode.Wing, u.Velocity, u.Pose.Position, 0, passive: true);
         return true;
     }
 }

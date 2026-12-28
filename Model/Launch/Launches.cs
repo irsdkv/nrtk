@@ -78,6 +78,7 @@ internal static partial class Launches
             order.Launch == LaunchAction.Runway && (!Contacts.OnGround(u, terrain) || !Runway(u, terrain)))
             return "Недопустимые условия отрыва от опоры";
 
+        if (u.Flight is { Suspended: true }) u.Flight = null;
         state.Order = order;
         state.Target = target;
         state.Outcome = null;

@@ -15,7 +15,8 @@ static class LaunchChecks
             Design = ground.Design with { Parts = ground.Design.Parts.Where(p => p.Parent != null ||
                 p.Id == ground.Design.Root.Id).ToArray() }
         };
-        Episode Start(Build aircraft, LaunchAction action, double obstacleX = 140, double? netZ = null, long? cut = null)
+        Episode Start(Build aircraft, LaunchAction action, double obstacleX = 140, double? netZ = null, long? cut = null,
+            FieldSite? hazard = null)
         {
             var actor = template.Actors[0] with { CanUsePayload = false, Local = true };
             var child = actor with
@@ -27,7 +28,8 @@ static class LaunchChecks
             var input = template with
             {
                 DurationUs = 3_300_000,
-                Sites = netZ is double z ? [new("net", SiteKind.Net, new(new(20, 80), 1, .2, BaseZ: z))] : [],
+                Sites = hazard != null ? [hazard] :
+                    netZ is double z ? [new("net", SiteKind.Net, new(new(20, 80), 1, .2, BaseZ: z))] : [],
                 Actors = [actor with { CanDrive = false }, template.Actors[1] with { CanDrive = false, CanUsePayload = false }, child],
                 Vehicles = [template.Vehicles[0] with { Start = new(new(mount == null ? 10 : 20, 80), 0) },
                     template.Vehicles[1] with { Start = new(new(obstacleX, 80), 0) },
@@ -99,6 +101,38 @@ static class LaunchChecks
             gap.Events.Single(e => e.Kind == "launch").TimeUs == 1_000_001 &&
             gap.Events.Any(e => e.Kind == "contact" && e.TimeUs == 1_050_000),
             "An unrelated link event cannot decide whether lift preceded the overhead contact.");
+
+        var pressed = gap.Machines[2];
+        long pressedAt = gap.NowUs;
+        gap.Advance(.9);
+        Check.That(gap.NowUs == 2_000_000 && pressed.Guidance == new Point(60, 80) && gap.Machines[2].Z == pressed.Z &&
+            pressed.EnergyUj - gap.Machines[2].EnergyUj == air.Assembly.SampleUj + 100 * (gap.NowUs - pressedAt),
+            "A net holds the climb but preserves guidance. Pay only 100 W of hover during the actual blocked interval.");
+        using var held = Episode.Resume(gap.Snapshot());
+        gap.RunToEnd();
+        held.RunToEnd();
+        Check.That(gap.Snapshot() == held.Snapshot() && gap.Events.Count(e => e.Kind == "contact") == 1,
+            "A checkpoint while held must not replay impact damage or forget the active order.");
+
+        // At 1 m/s the top of the hull reaches the trigger just before the second decision.
+        var trigger = new FieldSite("trip", SiteKind.Tripwire, new(new(20, 80), 1, .1, 1.55), new(0, 200_000));
+        using var interrupted = Start(air, LaunchAction.Vertical, hazard: trigger);
+        interrupted.Advance(2);
+        long failure = interrupted.Events.Single(e => e.Kind == "hazard").TimeUs;
+        Check.That(Math.Abs(failure - 1_950_000) <= 1 && interrupted.Machines[2].Flight is { Falling: true, Mode: null } &&
+            interrupted.Machines[2].Guidance == new Point(60, 80),
+            "The disabled airframe falls without forgetting its flight order.");
+        using var savedFall = Episode.Resume(interrupted.Snapshot());
+        interrupted.Advance(.06);
+        double expected = (failure - 1_000_000) / 1e6 - .5 * 9.81 * .1 * .1;
+        Check.That(interrupted.NowUs == failure + 100_000 &&
+            interrupted.Events.Single(e => e.Kind == "effect.recovered").TimeUs == interrupted.NowUs &&
+            interrupted.Machines[2].Flight is { Falling: false, Mode: AirMode.Hover } &&
+            Math.Abs(interrupted.Machines[2].Z - expected) < 1e-8,
+            "The recovered hover starts at its actual altitude exactly when the outage ends.");
+        interrupted.RunToEnd();
+        savedFall.RunToEnd();
+        Check.That(interrupted.Snapshot() == savedFall.Snapshot(), "Resume the same fall and recover at the same instant.");
 
         var stalled = Start(air with { Assembly = air.Assembly with { Battery = new(1_000_000_000, 50) } },
             LaunchAction.Vertical);

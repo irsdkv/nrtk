@@ -5,7 +5,9 @@ namespace Nrtk;
 public sealed record InterruptedTransition(AirMode From, AirMode To, double Progress);
 public sealed record FlightStatus(AirMode? Mode, double Speed, double Climb, double? Progress,
     bool Rolling, bool Landed, LaunchAction Active, string? Carrier, string? Outcome,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InterruptedTransition? Interrupted = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InterruptedTransition? Interrupted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Falling = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Passive = false);
 
 public sealed partial record ActorProfile
 {
@@ -27,9 +29,10 @@ internal sealed partial class BattleUnit
 }
 
 internal sealed record FlightState(AirMode Mode, Point Target, FlightOrder Order, bool Passive = false,
-    double? Progress = null, double StartSpeed = 0, bool Rolling = false, bool Landed = false)
+    double? Progress = null, double StartSpeed = 0, bool Rolling = false, bool Landed = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Suspended = false)
 {
-    [JsonIgnore] public bool Airborne => !Rolling && !Landed;
+    [JsonIgnore] public bool Airborne => !Rolling && !Landed && !Suspended;
 }
 
 internal static partial class Flight
@@ -39,7 +42,8 @@ internal static partial class Flight
     public static FlightStatus? Inspect(BattleUnit u) => u.Build.Flight == null ? null :
         new(u.Flight?.Airborne == true ? u.Flight.Mode : null, Speed(u.Velocity), u.Velocity.Z,
             u.Flight?.Progress, u.Flight?.Rolling == true, u.Flight?.Landed == true,
-            u.Launch.Action, u.Launch.Mount?.Carrier, u.Launch.Outcome, u.Interrupted);
+            u.Launch.Action, u.Launch.Mount?.Carrier, u.Launch.Outcome, u.Interrupted,
+            u.Contact.Falling, u.Flight is { Airborne: true, Passive: true });
 
     private static FlightOrder Start(FlightOrder plan) =>
         plan.Launch == LaunchAction.Vertical ? plan with { Mode = AirMode.Hover, Speed = 0 } : plan;
@@ -67,6 +71,7 @@ internal static partial class Flight
         if (u.Flight is not { } state) return;
         if (u.Build.Flight is not { } profile || !profile.Supports(state.Mode) || !Valid(profile, state.Order) ||
             state.Order.Launch != LaunchAction.None || !double.IsFinite(state.Target.X) || !double.IsFinite(state.Target.Y) ||
+            state.Suspended && (state.Rolling || state.Landed || state.Passive) ||
             state.Rolling && (state.Mode != AirMode.Wing || state.Landed || Speed(u.Velocity) == 0) ||
             (state.Progress != null) != (state.Order.Mode != state.Mode) ||
             state.Progress is double x && (x is not (>= 0 and < 1) || !state.Airborne ||
@@ -115,10 +120,20 @@ internal static partial class Flight
     {
         ActionResult Reject(string reason) => new(command.Id, false, reason, nowUs);
         if (u.Build.Flight is not { } profile || command.Flight is not { Launch: LaunchAction.None } order ||
-            !Valid(profile, order) || u.Flight is not { Airborne: true } flight)
+            !Valid(profile, order))
             return Reject("Нет допустимого полётного режима");
-        if (flight.Progress != null) return Reject("Переход уже выполняется");
         var power = u.Allocate();
+        if (u.Contact.Falling)
+        {
+            if (u.Interrupted != null || u.Flight is { } held && held.Mode != order.Mode ||
+                !CanRecover(u, order.Mode, power))
+                return Reject("Нет условий для восстановления полёта");
+            u.Flight = new(order.Mode, command.Target, order);
+            u.Contact = u.Contact with { Falling = false };
+            return new(command.Id, true, "Управляемый полёт восстановлен", nowUs);
+        }
+        if (u.Flight is not { Airborne: true } flight) return Reject("Нет допустимого полётного режима");
+        if (flight.Progress != null) return Reject("Переход уже выполняется");
         if (!u.Controlled(FunctionKind.Drive, power)) return Reject("Полётное управление недоступно");
         bool changing = order.Mode != flight.Mode;
         double speed = Speed(u.Velocity);

@@ -20,7 +20,7 @@ internal static partial class Contacts
 
     public static void Validate(BattleUnit u)
     {
-        if (u.Contact == null || u.Contact.Falling && (u.Launch.Mount != null || u.Flight != null ||
+        if (u.Contact == null || u.Contact.Falling && (u.Launch.Mount != null || u.Flight is { Suspended: false } ||
             u.Velocity.Z > 0 || u.Velocity.Yaw != 0) || u.Contact.Blocked && u.Contact.Landed ||
             u.Contact.Touches?.Any(t => t == null || !u.Design.Parts.Any(p => p.Id == t.Part) ||
                 t.Surface is not ("ground" or "edge" or "rim" or "body") ||
@@ -101,14 +101,15 @@ internal static partial class Contacts
             // airframe cannot continue powered flight, glide or transition.
             if (u.Flight?.Airborne == true && !u.Payload.Operational(u.Design.Root.Id)) Flight.Interrupt(u);
             bool falling = u.Launch.Mount == null && u.Flight?.Airborne != true && !Supported(u, units, terrain, obstacles);
-            if (falling == u.Contact.Falling) continue;
             if (falling)
             {
                 u.Launch.Interrupt();
-                u.Flight = null;
-                u.Velocity = u.Velocity with { Z = Math.Min(0, u.Velocity.Z), Yaw = 0 };
+                if (u.Flight is { Suspended: false }) u.Flight = null;
+                falling = !Flight.Recover(u);
+                if (falling && !u.Contact.Falling)
+                    u.Velocity = u.Velocity with { Z = Math.Min(0, u.Velocity.Z), Yaw = 0 };
             }
-            u.Contact = u.Contact with { Falling = falling };
+            if (falling != u.Contact.Falling) u.Contact = u.Contact with { Falling = falling };
         }
     }
 
@@ -226,7 +227,9 @@ internal static partial class Contacts
                     journal.Add(nowUs, "launch", u.Vehicle, "Старт прерван препятствием");
                 u.Launch.Interrupt();
                 u.Velocity = default;
-                Flight.Impact(u, Supported(u, units, terrain, obstacles));
+                // Preserve the paid transition fraction through this impact.
+                // Refresh will choose motion after all support changes settle.
+                Flight.Interrupt(u, u.NextProgress);
             }
         }
     }

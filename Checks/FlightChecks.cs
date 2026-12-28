@@ -73,13 +73,49 @@ static class FlightChecks
             "Progress resumes from the paid fraction and cannot count as landing.");
         var impact = Flight.Propose(hybrid, terrain, 500_000);
         hybrid.Power.Consume(impact.Path.IntervalUs, impact.Watts);
-        Flight.Impact(hybrid, false);
+        Flight.Interrupt(hybrid, hybrid.NextProgress);
         Check.That(hybrid.Flight == null && hybrid.Interrupted == new InterruptedTransition(AirMode.Hover, AirMode.Wing, 50d / 360)
             && !Flight.Admit(hybrid, order, 0).Accepted,
             "An impact records the final paid fraction, without leaving an active mode to resume.");
         Flight.Enter(hybrid, AirMode.Hover, default, target, 1);
         Check.That(hybrid.Interrupted == null && hybrid.Flight?.Progress == null,
             "A new departure cannot resume an old conversion.");
+
+        var waiting = Aircraft(510, 1_000_000_000);
+        Flight.Enter(waiting, AirMode.Hover, new(3, 0, 0), target, 1);
+        var accepted = waiting.Flight;
+        Flight.Interrupt(waiting);
+        var deck = new Obstacle(new(22, 80), 1, 5);
+        Contacts.Refresh([waiting], terrain, [deck]);
+        Check.That(waiting.Flight is { Suspended: true } && !waiting.Contact.Falling &&
+            waiting.Inspect().Guidance == target && !Flight.Admit(waiting, order, 0).Accepted,
+            "Power on a support cannot launch an aircraft, even with an ordinary instruction still pending.");
+        Contacts.Refresh([waiting], terrain, []);
+        Check.That(waiting.Flight == accepted && Flight.Propose(waiting, terrain, 100_000).Path.End.X > 22,
+            "Removing the last support lets a powered hover craft continue its original route.");
+
+        Flight.Interrupt(small);
+        Contacts.Refresh([small], terrain, []);
+        Check.That(small.Contact.Falling && small.Flight is { Suspended: true },
+            "Without enough power for hover a stopped craft cannot hold itself after contact.");
+        waiting.Velocity = default;
+        Flight.Enter(waiting, AirMode.Wing, new(4, 0, 0), target, 0);
+        Flight.Interrupt(waiting);
+        Contacts.Refresh([waiting], terrain, []);
+        Check.That(waiting.Contact.Falling && waiting.Flight is { Suspended: true } &&
+            waiting.Inspect().Guidance == target && !Flight.Admit(waiting, order, 0).Accepted,
+            "A stopped wing keeps its waypoint but its old request cannot supply missing airspeed.");
+
+        var falling = Aircraft(510, 1_000_000_000);
+        Contacts.Refresh([falling], terrain, []);
+        var hoverOrder = order with { Flight = new(AirMode.Hover, 2, 0) };
+        falling.Velocity = new(0, 0, -2.1);
+        Check.That(!Flight.Admit(falling, hoverOrder, 1).Accepted && falling.Contact.Falling,
+            "Actual descent outside the band cannot be clipped to pass entry.");
+        falling.Velocity = new(0, 0, -1);
+        Check.That(!Flight.Admit(falling, order, 2).Accepted && Flight.Admit(falling, hoverOrder, 3).Accepted &&
+            falling.Flight is { Mode: AirMode.Hover, Airborne: true } && !falling.Contact.Falling,
+            "A valid recovery order cannot manufacture forward speed, but can engage powered hover.");
 
         var touch = new Transform3(3.5, 0, -1);
         Check.That(Flight.CanLand(wing, touch, 0, true) && !Flight.CanLand(wing, touch with { Z = -2 }, 0, true),

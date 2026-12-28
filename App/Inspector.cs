@@ -149,6 +149,7 @@ public partial class Battle
     private void PopulateUnits(string? vehicle)
     {
         checkedThrough = 0;
+        shift = null;
         answered = null;
         ReadDesk();
         FillUnits(vehicle);
@@ -431,6 +432,7 @@ public partial class Battle
             states.Select(filterIndex);
             RefreshControls();
         }
+        ReadShift();
         ReadAnswers();
         UpdatePage();
         UpdateFeed();

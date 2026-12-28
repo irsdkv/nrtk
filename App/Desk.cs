@@ -213,7 +213,7 @@ public partial class Battle
             UpdateList();
             return;
         }
-        int spacing = page == Page.Guide && (SupplyDesk || roster.Length > 0 && Selected.Sample?.Ground != null) ? 2 : 4;
+        int spacing = page == Page.Guide && (SupplyDesk || ShiftDesk || roster.Length > 0 && Selected.Sample?.Ground != null) ? 2 : 4;
         if (panel.GetThemeConstant("line_separation") != spacing)
             panel.AddThemeConstantOverride("line_separation", spacing);
         double offset = panel.GetVScrollBar().Value;
@@ -452,6 +452,63 @@ public partial class Battle
         return $"{near:0.#}–{far:0.#}\u00a0м";
     }
 
+    private bool ShiftDesk => roster.Length == 0 && !SupplyDesk && view is { Controls.Length: > 0 } actor &&
+        actor.Permissions.Any(p => p.Key.Actor == actor.Actor && p.Key.Kind == PermissionKind.ManageFunction);
+
+    // Follow the same personal tail as the event summary, retaining at most one request.
+    private sealed record Shift(int Order, long IssuedUs, long InputUs, FunctionAssignment Before,
+        string? Candidate, long? Number = null, Entry? Refusal = null);
+    private Shift? shift;
+
+    private void ReadShift()
+    {
+        if (!ShiftDesk)
+        {
+            shift = null;
+            return;
+        }
+        var events = Entries;
+        int first = Math.Max(0, events.Count - PageSize * 2);
+        if (shift?.Order <= first) shift = null;
+        for (int i = Math.Max(first, checkedThrough); i < events.Count; i++)
+        {
+            var e = events[i];
+            if (e is { Input: { } input, Decision.Reply.Actions: { Length: > 0 } actions } &&
+                actions.FirstOrDefault(a => a.Handover != null)?.Handover is { } request)
+            {
+                // Handover and permission actions share the same request event.
+                shift = null;
+                if (actions.Count(a => a.Handover != null || a.PermissionChange != null) != 1) continue;
+                var before = input.Controls.FirstOrDefault(c => c.Vehicle == request.Vehicle &&
+                    c.Function == request.Function && c.Number == request.ExpectedNumber);
+                if (before != null) shift = new(e.Order, e.TimeUs, input.NowUs, before, request.Candidate);
+            }
+            else if (shift != null && e.Kind == "control-request" && e.TimeUs == shift.IssuedUs)
+                shift = shift with { Number = e.CommandId };
+            else if (shift?.Number is long id && e.Kind == "control-answer" && e.CommandId == id &&
+                e.Source == shift.Before.Vehicle)
+                shift = shift with { Refusal = e };
+        }
+    }
+
+    private void ShiftGuide(ActorView actor)
+    {
+        if (shift is not { Number: { } id } change ||
+            actor.Controls.FirstOrDefault(c => c.Vehicle == change.Before.Vehicle &&
+                c.Function == change.Before.Function) is not { } latest)
+        {
+            KnownAssignments(actor, null);
+            return;
+        }
+        var old = change.Before;
+        Line($"{old.Vehicle} · {FunctionTitle(old.Function)}", Ink, true);
+        Line($"По данным на {At(change.InputUs)} · №{old.Number} · {old.Actor ?? "не назначен"}");
+        Line($"Запрос №{id} в {At(change.IssuedUs)} → {change.Candidate ?? "снять назначение"}");
+        if (change.Refusal is { } response) Line($"Отказ в {At(response.TimeUs)} · {response.Detail}", Red);
+        else if (latest.Number == old.Number) Line("Новых сведений о назначении нет.", Muted);
+        Line($"Известно · назначение №{latest.Number} · {latest.Actor ?? "не назначен"}", Teal, true);
+    }
+
     private void Guide()
     {
         if (roster.Length > 0)
@@ -487,7 +544,7 @@ public partial class Battle
                 else Line(Functions(row));
             }
         }
-        else if (!SupplyDesk) Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
+        else if (!SupplyDesk && !ShiftDesk) Line(view == null ? "На карте нет машин. Проверьте резерв." : "Нет источников телеметрии.", Muted);
         bool peer = view != null && roster.Length > 0 && Selected.Vehicle != view.Assignment?.Vehicle;
         bool controls = view != null && (peer || roster.Length > 1) &&
             FunctionProfile.Kinds.Any(kind => ControlsFunction(view, Selected.Vehicle, kind));
@@ -513,6 +570,11 @@ public partial class Battle
         else if (SupplyDesk)
         {
             SupplyGuide(view, showTask: true);
+            return;
+        }
+        else if (ShiftDesk)
+        {
+            ShiftGuide(view);
             return;
         }
         else if (peer && !controls)
@@ -553,6 +615,7 @@ public partial class Battle
             Line($"{Organization.RoleName(view.Brief.Role)} {view.Actor} решает, как действовать. Можно дать указание к следующему решению.", Muted);
 
         if (SupplyDesk) SupplyGuide(view!, showTask: false);
+        else if (ShiftDesk) ShiftGuide(view!);
     }
 
     private void SupplyGuide(ActorView recipient, bool showTask)

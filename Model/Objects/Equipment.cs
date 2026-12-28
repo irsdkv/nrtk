@@ -195,9 +195,11 @@ public sealed class Equipment
             : new SourceState(id, 0, pair.Value / (profile.JoulesPerMl * 1_000_000m), Running(id));
     }).ToArray();
 
+    internal bool HasTank(Part part) => part.Profile.Kind == PartKind.Generator && profiles[part.Id].FuelMl >= 1;
+
     // The delivery is counted in whole items or ml. Part order breaks ties
     // between compatible generators. Never round away existing fractional fuel.
-    internal int Refill(StockKind kind, int available, out string blocked)
+    internal int Refill(StockKind kind, int available, out string blocked, Func<string, bool>? deliveredTo = null)
     {
         if (kind == StockKind.Light)
         {
@@ -222,7 +224,8 @@ public sealed class Equipment
         foreach (var part in Assembly.Design.Parts)
         {
             string id = part.Id;
-            if (part.Profile.Kind != PartKind.Generator || part.Cargo || !Operational(id)) continue;
+            if (part.Profile.Kind != PartKind.Generator || part.Cargo || !Operational(id) ||
+                deliveredTo?.Invoke(id) == false) continue;
             blocked = "В баке нет места для целого миллилитра";
             var profile = profiles[id];
             decimal perMl = profile.JoulesPerMl * 1_000_000m;

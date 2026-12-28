@@ -89,6 +89,7 @@ public sealed partial class Episode
     private void OnPartReplaced(string vehicle, string part)
     {
         var owner = Unit(vehicle);
+        supply.PartReplaced(owner, part);
         owner.DiscardCaptures(part);
         if (owner.Drop is { } drop && owner.Design.Get(drop.DropPart!).Parent is { } holder &&
             (drop.Command.Part == part || holder == part))

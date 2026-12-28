@@ -2,11 +2,11 @@ namespace Nrtk;
 
 static class CarrierChecks
 {
-    private sealed class Driver : IActorProgram
+    private sealed class Driver(Func<long, Request?>? orders = null) : IActorProgram
     {
         public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
         {
-            Request? move = call.Id.Cycle switch
+            Request? move = orders != null ? orders(call.Id.Cycle) : call.Id.Cycle switch
             {
                 2 => new(FunctionKind.Drive, new(31, 85)),
                 13 => new(FunctionKind.Drive, new(21, 85)) { Ground = GroundOrder.Reverse },
@@ -151,5 +151,113 @@ static class CarrierChecks
         coupled.Advance(1);
         Check.That(Load(coupled) == 4 && coupled.Inventory.Requests[1].Stage == StockStage.Preparing,
             "A mounted aircraft leaves only five kilograms for supplies, so only one battery can be picked up.");
+
+        var fuel = new StockOrder("Бак", depot, "Топливо", target, 10);
+        var station = plan.Vehicles[2] with { Start = new(new(54, 85), 0), Conditions = [new("generator", FuelMl: 0)] };
+        var tanker = plan with
+        {
+            Vehicles = [plan.Vehicles[0], plan.Vehicles[1], station],
+            Actors = [pilot, pilot with { Actor = "Пилот", Vehicle = target, CanUsePayload = false }, plan.Actors[1]],
+            Terminals = [.. plan.Terminals, new(target, target, "radio", 4096, Addresses: [target, "Пилот"])],
+            WorkOrders = [],
+            Stock = [new(fuel.Item, depot, "запас", StockKind.Fuel, 20) { UnitKg = .001 }],
+            Deliveries = [new(0, driver, fuel)]
+        };
+        decimal Fuel(Episode e, string id = "generator") => e.Inspect(target).Sources.Single(s => s.Id == id).FuelMl;
+        using var distant = Start(tanker);
+        distant.Bind("Пилот", new Driver(n => n == 1 ? new(FunctionKind.Drive, new(34, 85)) { Ground = GroundOrder.Reverse } : null));
+        distant.Advance(8);
+        var truck = distant.Machines[0].Pose.Position;
+        Check.That(truck.DistanceTo(distant.Machines.Single(m => m.Vehicle == target).Pose.Position) == 3 &&
+            truck.DistanceTo(distant.Detached(target).Single().Body.Center) > 23 && Fuel(distant) == 0 &&
+            distant.Inventory.Requests.Single().Stage == StockStage.Transit && Load(distant) > 0,
+            "Stopping near a chassis must not refill the generator it left 23 m away.");
+
+        Episode Deliver(Build model, Scenario s, string? save = null)
+        {
+            var run = save == null ? Episode.Load(Scenario.Write(new Catalog(2, [build, model])), Scenario.Write(s))
+                : Episode.Resume(save);
+            run.Bind(driver, new Driver());
+            run.Bind("Пилот", new Driver(n => n == 9 ? new(FunctionKind.Drive, new(44, 85)) : null));
+            return run;
+        }
+        var generator = build.Design.Get("generator");
+        var bank = build with
+        {
+            Id = "Баки",
+            Design = build.Design with { Parts = [.. build.Design.Parts,
+                generator with { Id = "near1", Local = new(-23, -2, .3) },
+                generator with { Id = "near2", Local = new(-21, -2, .3) }] }
+        };
+        var multi = tanker with { Vehicles = [plan.Vehicles[0], plan.Vehicles[1],
+            station with { BuildId = bank.Id, Conditions = [.. station.Conditions, new("near1", FuelMl: 15), new("near2", FuelMl: 0)] }] };
+        using var off = Deliver(bank, multi);
+        off.SetExternalPower(target, false);
+        off.Advance(8);
+        Check.That(off.Inventory.Requests.Single().Stage == StockStage.Arrived && Load(off) == 0 &&
+            Fuel(off, "near1") == 15 && Fuel(off, "near2") == 0,
+            "A physical delivery to nearby detached tanks releases the truck before the generators can accept fuel.");
+        var missing = System.Text.Json.Nodes.JsonNode.Parse(off.Snapshot())!;
+        missing["Supply"]!.AsObject().Remove("Fuel");
+        try
+        {
+            using var invalid = Episode.Resume(missing.ToJsonString());
+            throw new InvalidOperationException("Cannot infer a pending physical fuel delivery from current positions.");
+        }
+        catch (InvalidDataException e) when (e.Message.Contains("местам передачи топлива")) { }
+        using var deferred = Deliver(bank, multi, off.Snapshot());
+        foreach (var e in new[] { off, deferred })
+        {
+            e.Advance(11);
+            e.SetExternalPower(target, true);
+        }
+        Check.That(Fuel(off) == 0 && Fuel(off, "near1") == 20 && Fuel(off, "near2") == 5 &&
+            off.Inventory.Requests.Single().Stage == StockStage.Used && off.Snapshot() == deferred.Snapshot(),
+            "After the truck leaves, only the reached tanks refill in part order, identically after a checkpoint.");
+
+        var limited = multi with
+        {
+            Vehicles = [plan.Vehicles[0], plan.Vehicles[1], multi.Vehicles[2] with
+                { Conditions = [.. station.Conditions, new("near1", FuelMl: 15), new("near2", FuelMl: 19)] }],
+            Deliveries = [.. multi.Deliveries, new(11 * second, driver, fuel with { Cancel = true })]
+        };
+        using var partial = Deliver(bank, limited);
+        partial.Advance(10);
+        Check.That(Fuel(partial) == 0 && partial.Inventory.Requests.Single() is { Stage: StockStage.Ready, Remaining: 4 },
+            "Six ml fit in the two reached tanks. A third empty tank outside the radius cannot absorb the rest.");
+        using var collected = Deliver(bank, limited, partial.Snapshot());
+        collected.RunToEnd();
+        Check.That(collected.Inventory.Requests.Single().Stage == StockStage.Returned &&
+            collected.Inventory.Balances.Single().Free == 14 && Fuel(collected) == 0,
+            "The four unused ml can be collected at the reached tanks and credited only on return.");
+
+        var mountedTank = build with { Id = "Бак на борту",
+            Design = build.Design.Move("generator", "hull", "deck", default) };
+        var exchange = new StockOrder("Смена", depot, "Новый", target);
+        var swap = tanker with
+        {
+            Vehicles = [plan.Vehicles[0], plan.Vehicles[1],
+                station with { BuildId = mountedTank.Id, Start = new(new(34, 85), 0) }],
+            Stock = [.. tanker.Stock, new(exchange.Item, depot, "запас", StockKind.Module,
+                Spare: new(exchange.Item, WorkOrder.Model(mountedTank, "generator"), 12))],
+            WorkOrders = [new("Смена", "Участок", target, "generator", WorkKind.Replace, second, exchange.Item)],
+            Deliveries = [.. tanker.Deliveries, new(0, driver, exchange),
+                new(11 * second, driver, fuel with { Cancel = true })]
+        };
+        using var replaced = Deliver(mountedTank, swap);
+        replaced.SetExternalPower(target, false);
+        replaced.Advance(9);
+        Check.That(replaced.PartState(target, "generator").Serial == exchange.Item &&
+            replaced.Inventory.Requests[0].Stage == StockStage.Arrived, "Swap the tank while its fuel is waiting.");
+        using var restored = Deliver(mountedTank, swap, replaced.Snapshot());
+        foreach (var e in new[] { replaced, restored })
+        {
+            e.SetExternalPower(target, true);
+            e.RunToEnd();
+        }
+        Check.That(Fuel(restored) == 0 && restored.Machines.Single(m => m.Vehicle == target).Pose.Position.X == 44 &&
+            restored.Inventory.Balances[0].Free == 20 && restored.Inventory.Requests[0].Stage == StockStage.Returned &&
+            replaced.Snapshot() == restored.Snapshot(),
+            "Pending fuel is recovered at the exchange point. A replacement moving away cannot take it.");
     }
 }

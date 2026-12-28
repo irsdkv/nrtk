@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 // Stock owns custody. A trip holds one route slot from preparation to unloading,
@@ -91,9 +93,16 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
                     stock.Wait(o.Key, "Получатель отсутствует или ещё не готов");
                 else
                 {
-                    int loaded = target.Equipment.Refill(item.Kind, request.Remaining, out string blocked);
-                    if (loaded == 0) stock.Wait(o.Key, blocked);
-                    else stock.Use(o.Key, loaded);
+                    var delivery = fuel.GetValueOrDefault(o.Key);
+                    int loaded = target.Equipment.Refill(item.Kind, request.Remaining, out string blocked,
+                        delivery == null ? null : delivery.Accepts);
+                    if (loaded == 0) stock.Wait(o.Key, delivery != null && delivery.Tanks.All(t => t.RemovedAt != null)
+                        ? "Баки заменены. Для получения остатка оформите возврат топлива" : blocked);
+                    else
+                    {
+                        stock.Use(o.Key, loaded);
+                        if (loaded == request.Remaining) fuel.Remove(o.Key);
+                    }
                 }
             }
             if (item.Kind == StockKind.Equipment && request.ServiceStage == StockStage.Ready && !unit(o.Item).Ready)
@@ -136,6 +145,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             return block.Reason;
         }
         stock.Depart(o.Key);
+        fuel.Remove(o.Key);
         Start(o, TripStage.Returning);
         return null;
     }
@@ -198,9 +208,11 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             stock.Ready(o.Key);
     }
 
-    internal sealed record State(Trip[] Trips);
+    internal sealed record State(Trip[] Trips,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FuelDelivery[]? Fuel = null);
     public State Capture() => new([.. trips.Values.OrderBy(t => t.Key.Warehouse, StringComparer.Ordinal)
-        .ThenBy(t => t.Key.Id, StringComparer.Ordinal)]);
+        .ThenBy(t => t.Key.Id, StringComparer.Ordinal)], fuel.Count == 0 ? null :
+        [.. fuel.Values.OrderBy(d => d.Key.Warehouse, StringComparer.Ordinal).ThenBy(d => d.Key.Id, StringComparer.Ordinal)]);
 
     public void Restore(State state)
     {
@@ -226,6 +238,7 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
         foreach (var group in trips.Keys.GroupBy(key => Route(stock.Find(key)!.Order)))
             if (group.Count() > group.Key.Slots)
                 throw new InvalidDataException("Превышена пропускная способность маршрута.");
+        RestoreFuel(state.Fuel);
         foreach (var vehicle in routes.Values.Where(r => r.Carrier != null).Select(r => r.Carrier!.Vehicle).Distinct())
         {
             UpdateLoad(vehicle);

@@ -78,7 +78,8 @@ public partial class Battle
         hideNotice.Timeout += notice.Hide;
         AddChild(hideNotice);
         roles = Selector("Roles", 742, ChangeRole);
-        units = Selector("Units", 946, Select);
+        units = Selector("Units", 946, index =>
+            Select(index, page == Page.Messages && view != null ? Page.Messages : Page.Guide));
         roles.TextOverrunBehavior = units.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         SetupDesk();
         PopulateRoles();
@@ -283,11 +284,11 @@ public partial class Battle
         ResetFeed();
     }
 
-    private void Select(int index)
+    private void Select(int index, Page next = Page.Guide)
     {
         if ((uint)index >= (uint)roster.Length) return;
         selected = index;
-        ShowPage(Page.Guide);
+        ShowPage(next);
     }
 
     public override void _Input(InputEvent input)

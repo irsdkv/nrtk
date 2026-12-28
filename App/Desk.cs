@@ -1120,7 +1120,7 @@ public partial class Battle
         }
         if (!recipient.Streams.IsEmpty)
             Line(detailed ? "Последние пакеты. История в «Сводке»"
-                : "Последние пакеты. История · «Сводка» → «Все записи»", Muted);
+                : "Последние пакеты. Ещё · «Сводка» → «Все записи»", Muted);
 
         var focus = roster.Length == 0 ? null : recipient.Feeds.FirstOrDefault(f => f.Source == Selected.Vehicle);
         if (focus != null) ShowSource(focus);

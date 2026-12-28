@@ -19,7 +19,18 @@ internal static class WorkshopNames
     public static string Part(AssemblyDesign design, string id)
     {
         string name = design.Get(id).Profile.Name;
-        return design.Parts.Any(p => p.Id != id && p.Profile.Name == name) ? $"{name} · {id}" : name;
+        if (!design.Parts.Any(p => p.Id != id && p.Profile.Name == name)) return name;
+
+        // Mounts change tree order. Number by assembly order and leave authored names free.
+        int number = 0;
+        string label = name;
+        foreach (var part in design.Parts)
+        {
+            if (part.Profile.Name != name) continue;
+            do label = $"{name} №{++number}"; while (design.Parts.Any(p => p.Profile.Name == label));
+            if (part.Id == id) break;
+        }
+        return label;
     }
 
     public static string Reason(AssemblyDesign design, string message)

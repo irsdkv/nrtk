@@ -94,9 +94,9 @@ internal partial class EquipmentCatalog
             Note($"На борту {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
             RuleLine();
             Note("Установлено", true);
-            Note(string.Join(", ", design.Parts.Where(p => design.Installed(p.Id)).Select(p => p.Profile.Name)));
+            Note(string.Join(", ", design.Parts.Where(p => design.Installed(p.Id)).Select(p => WorkshopNames.Part(design, p.Id))));
             var loose = design.Parts.Where(p => p.Parent == null && p != design.Root).ToArray();
-            if (loose.Length != 0) Note("Рядом · " + string.Join(", ", loose.Select(p => p.Profile.Name)), true, Rust);
+            if (loose.Length != 0) Note("Рядом · " + string.Join(", ", loose.Select(p => WorkshopNames.Part(design, p.Id))), true, Rust);
             if (!draft)
             {
                 var assessment = WorkshopAssessment.Inspect(build);

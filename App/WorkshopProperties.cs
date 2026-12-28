@@ -202,6 +202,12 @@ public partial class Workshop
     {
         var p = Current.Profile;
         var name = InputField("Название", p.Name, true);
+        Hint("Идентификатор узла для команд");
+        var id = Field(selected);
+        id.Editable = false;
+        id.AddThemeStyleboxOverride("read_only", Box(Pale));
+        id.AddThemeColorOverride("font_uneditable_color", Ink);
+        fields.AddChild(id);
         var mass = Number("Масса, кг > 0", p.MassKg);
         var length = Number("Длина, м > 0", p.LengthM);
         var width = Number("Ширина, м > 0", p.WidthM);

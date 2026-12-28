@@ -149,6 +149,9 @@ public partial class Workshop
             return MountChoices(design, design.Parts[^1], out _).Count > 0;
         }
 
+        string EntryName(PartEntry entry) => entry.Slot == null
+            ? entry.Profile.Name : WorkshopNames.Part(focus!.Design, entry.Slot);
+
         void Populate()
         {
             list.Clear();
@@ -166,8 +169,8 @@ public partial class Workshop
             foreach (var entry in entries)
             {
                 var p = entry.Profile;
-                string name = entry.Slot == null ? p.Name : WorkshopNames.Part(source!.Design, entry.Slot);
-                string label = name == NameOf(p.Kind) ? name : $"{NameOf(p.Kind)} · {name}";
+                string name = EntryName(entry);
+                string label = p.Name == NameOf(p.Kind) ? name : $"{NameOf(p.Kind)} · {name}";
                 if (shelf != PartShelf.Templates) label += $" · в. {p.Version}";
                 int row = list.AddItem(label);
                 list.SetItemTooltip(row, label);
@@ -202,7 +205,7 @@ public partial class Workshop
             {
                 var snapshot = entry.Slot == null ? entry.Saved?.Copy() : PartSnapshot.Capture(focus!, entry.Slot);
                 var profile = snapshot?.Profile ?? entry.Profile;
-                Note($"{profile.Name}  ·  {Kg(profile.MassKg)}", A.Ink, true);
+                Note($"{EntryName(entry)}  ·  {Kg(profile.MassKg)}", A.Ink, true);
                 if (entry.Slot != null)
                 {
                     var origin = focus!.Origin;

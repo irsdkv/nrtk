@@ -106,7 +106,7 @@ public partial class Workshop
 
     private void Store(Catalog updated, bool ready, bool assign = false)
     {
-        LocalFile.Write(ready ? "versions-v3" : "drafts-v3", Scenario.Write(updated), json => ReadLibrary(json, ready));
+        LocalFile.Write(ready ? VersionsFile : DraftsFile, Scenario.Write(updated), json => ReadLibrary(json, ready));
         if (ready) versions = updated;
         else drafts = updated;
         if (ready || updated.Builds[^1].Id != draft.Id)

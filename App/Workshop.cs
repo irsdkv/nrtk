@@ -16,6 +16,7 @@ public partial class Workshop : Control
     private LineEdit title = null!;
     private OptionButton section = null!;
     private Label message = null!, heading = null!;
+    private const string VersionsFile = "versions-v4", DraftsFile = "drafts-v4";
     private Catalog supplied = null!, versions = null!, drafts = null!;
     private long? cutReturnUs;
     private Build draft = null!, baseline = null!;
@@ -38,9 +39,11 @@ public partial class Workshop : Control
         Layout();
         supplied = Scenario.Read<Catalog>(catalog);
         cutReturnUs = cut;
-        string? saved = LocalFile.Read("versions-v3");
+        // Older readers reject new profile fields. Leave their files untouched even on first save.
+        string? saved = LocalFile.Read(VersionsFile) ?? LocalFile.Read("versions-v3");
         versions = ReadLibrary(saved ?? LocalFile.Read("versions-v2") ?? LocalFile.Read("versions"), true);
-        drafts = ReadLibrary(LocalFile.Read("drafts-v3") ?? LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
+        drafts = ReadLibrary(LocalFile.Read(DraftsFile) ?? LocalFile.Read("drafts-v3") ??
+            LocalFile.Read("drafts-v2") ?? LocalFile.Read("drafts"), false);
         (supplied, campaignRename) = FieldCatalog.ProjectCampaign(supplied, versions);
         bool renamed = saved == null && SeparateLegacySeries();
         supplied = FieldCatalog.Extend(supplied, versions);

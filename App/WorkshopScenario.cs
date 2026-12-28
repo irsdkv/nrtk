@@ -10,7 +10,7 @@ public partial class Workshop
             ("command", "Командование"), ("campaign", "Трое суток"), ("service", "Снабжение и замена")];
 
     private sealed record Plan(string Name, Scenario Data);
-    private const string DraftFile = "scenario-draft-v1", PlansFile = "scenarios-v1";
+    private const string DraftFile = "scenario-draft-v2", PlansFile = "scenarios-v2";
     private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor, (string Side, string? Vehicle)? Focus)> undo = new();
     private Scenario scenario = null!;
     private LineEdit planName = null!;
@@ -86,16 +86,18 @@ public partial class Workshop
         body.AddChild(form);
 
         string? fileError = null;
-        try
-        {
-            var library = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
-            if (library.Any(p => p == null)) throw new InvalidDataException("Проверьте список сохранённых сценариев.");
-            savedPlans = library;
-        }
+        try { savedPlans = ReadPlans(); }
         catch (Exception e) { fileError = LocalFile.Explain(e); }
         ListPlans(0);
         LoadPlan(Preset(0, firstMap, firstSide), initial: true);
         if (fileError != null) Alert(fileError, true);
+    }
+
+    private static Plan[] ReadPlans()
+    {
+        var library = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? LocalFile.Read("scenarios-v1") ?? "[]");
+        if (library.Any(p => p == null)) throw new InvalidDataException("Проверьте список сохранённых сценариев.");
+        return library;
     }
 
     private void ListPlans(int index)
@@ -123,7 +125,8 @@ public partial class Workshop
 
     private void RestorePlan()
     {
-        var json = LocalFile.Read(DraftFile) ?? throw new InvalidDataException("Автосохранения пока нет.");
+        var json = LocalFile.Read(DraftFile) ?? LocalFile.Read("scenario-draft-v1") ??
+            throw new InvalidDataException("Автосохранения пока нет.");
         LoadPlan(Scenario.Read<Plan>(json));
     }
 
@@ -158,7 +161,7 @@ public partial class Workshop
     {
         var name = planName.Text.Trim();
         if (name.Length == 0) throw new InvalidDataException("Укажите имя сценария.");
-        var existing = Scenario.Read<Plan[]>(LocalFile.Read(PlansFile) ?? "[]");
+        var existing = ReadPlans();
         if (copy)
         {
             var root = $"{name} · копия";

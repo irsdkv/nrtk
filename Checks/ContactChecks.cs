@@ -89,6 +89,10 @@ static class ContactChecks
         Obstacle wall = new(new(24, 80), 1, 6), support = new(new(22, 80), 1, 2);
         Contacts.Refresh([falling], terrain, [wall, support]);
         Check.That(!falling.Contact.Falling, "A solid top can support a stopped assembly.");
+        var up = new Transform3(0, 0, 1);
+        falling.Path = new(falling.Position, falling.Position with { Z = 2.1 }, up, up, 100_000);
+        Check.That(Contacts.Limit([falling], terrain, 100_000, [support with { Height = 2 + 1e-10 }]) == 100_000 &&
+            falling.Hits.Count == 0, "A tiny overlap with the support must not block lift-off.");
         Contacts.Refresh([falling], terrain, [wall]);
         var whole = Contacts.Fall(falling, 500_000);
         Step([falling], 200_000, [wall]);
@@ -103,6 +107,8 @@ static class ContactChecks
             !falling.Contact.Falling && falling.Contact.Blocked && journal.Entries.Count == held + 1,
             "A two-metre fall must use actual time and pre-impact speed. Only the drive touches the floor.");
 
+        // A swept stop can leave a tiny overlap inside the contact tolerance.
+        foreach (double overlap in new[] { 0, 1e-10 })
         foreach (bool reverse in new[] { false, true })
         {
             var rear = Unit("rear", 26);
@@ -110,10 +116,11 @@ static class ContactChecks
             BattleUnit[] pair = reverse ? [front, rear] : [rear, front];
             Step(pair, 1_000_000, [], u => u == rear ? 2 : 0);
             int contacts = journal.Entries.Count;
+            front.Position = front.Position with { X = front.Position.X - overlap };
             rear.Watts = front.Watts = 200;
             Check.That(Step(pair, 500_000, [], u => u == rear ? 2 : 1) == 500_000 &&
                 rear.Position.X == 28 && rear.Watts == build.Drive.IdleWatts &&
-                front.Position.X == 30.5 && front.Watts == 200 && journal.Entries.Count == contacts,
+                front.Position.X == 30.5 - overlap && front.Watts == 200 && journal.Entries.Count == contacts,
                 "Hold and idle only the pressing drive. The departing one must move independently in either order.");
         }
 

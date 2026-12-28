@@ -23,6 +23,9 @@ internal static partial class Contacts
             double d = radius * radius * length2 - cross * cross;
             if (trigger ? d < 0 : d <= 0) return null;
             double projection = -from.X * dx - from.Y * dy;
+            // A swept stop can leave a roundoff overlap. For a separating
+            // chord the closest point is the start. Later chords still sweep.
+            if (!trigger && projection <= 0 && double.Hypot(from.X, from.Y) - radius >= -Precision) return null;
             double root = Math.Sqrt(d);
             enter = Math.Max(enter, (projection - root) / length2);
             leave = (projection + root) / length2;
@@ -34,6 +37,8 @@ internal static partial class Contacts
         }
         else
         {
+            // Apply the same rule only to the face we are leaving.
+            if (!trigger && (dz > 0 ? from.Z - above : -below - from.Z) >= -Precision) return null;
             double a = (-below - from.Z) / dz, b = (above - from.Z) / dz;
             enter = Math.Max(enter, Math.Min(a, b));
             leave = Math.Min(leave, Math.Max(a, b));

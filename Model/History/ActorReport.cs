@@ -76,7 +76,7 @@ public sealed partial class Episode
         // Sampling precedes decision admission even at the terminal instant.
         // Never promote a dated report to the actual final cause.
         var verdict = PublicVerdict(profile.Side);
-        if (objectives[actor] is not { } goal) return new(actor, verdict, null, [], []);
+        if (ObjectiveAt(actor) is not { } goal) return new(actor, verdict, null, [], []);
         var known = KnowledgeOf(actor);
         var rows = goal.Vehicles.Select(vehicle =>
         {

@@ -145,6 +145,6 @@ public sealed partial class Episode
         }
         return new([.. Scenario.Goals.Select(g => Totals(g.Side))], equipment, consumed, PendingMessages(), [.. effects],
             journal.Index.Highlights(), new(journal.Index.Actions), new(journal.Index.Missed),
-            Finished ? [.. Scenario.Goals.SelectMany(Candidates)] : [], [.. nodeJobs]);
+            Finished && Scenario.Contest == null ? [.. Scenario.Goals.SelectMany(Candidates)] : [], [.. nodeJobs]);
     }
 }

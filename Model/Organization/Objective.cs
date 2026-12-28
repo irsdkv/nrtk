@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Collections.Immutable;
 
 namespace Nrtk;
@@ -12,17 +13,24 @@ public sealed record MapBrief(string MapId, int StartSecond, long DurationUs)
 public sealed record GoalBrief(string Side, Point Center, double RadiusM, FunctionKind Function,
     ImmutableArray<string> Vehicles, bool EndsOnSuccess)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ContestBrief? Contest { get; init; }
+
     public bool Equals(GoalBrief? other) => ReferenceEquals(this, other) ||
         other != null && Side == other.Side && Center == other.Center && RadiusM == other.RadiusM &&
-        Function == other.Function && EndsOnSuccess == other.EndsOnSuccess && Vehicles.SequenceEqual(other.Vehicles);
+        Function == other.Function && Contest == other.Contest && EndsOnSuccess == other.EndsOnSuccess &&
+        Vehicles.SequenceEqual(other.Vehicles);
 
-    public override int GetHashCode() => HashCode.Combine(Side, Center, RadiusM, Function, EndsOnSuccess);
+    public override int GetHashCode() => HashCode.Combine(Side, Center, RadiusM, Function, EndsOnSuccess, Contest);
 
-    internal static GoalBrief Declare(Scenario scenario, Goal goal) =>
-        new(goal.Side, goal.Center, goal.RadiusM, goal.Function,
+    internal static GoalBrief Declare(Scenario scenario, Goal goal)
+    {
+        var area = scenario.GoalArea(goal);
+        return new(goal.Side, area.Center, area.RadiusM, goal.Function,
             goal.Vehicles != null ? [.. goal.Vehicles] :
                 [scenario.Vehicles.Single(v => scenario.SideOf(v.Vehicle) == goal.Side).Vehicle],
             scenario.EndWhen == goal.Side);
+    }
 
     internal GoalBrief? For(ActorProfile actor) => actor.Role switch
     {

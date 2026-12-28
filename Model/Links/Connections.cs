@@ -178,6 +178,9 @@ public sealed partial class Episode
             // ongoing job even if transmission ends before the next step.
             CheckWork();
             ResolveSupport();
+            // Manual interventions also settle here. Capture must reflect a
+            // changed supply or control path before the next save or decision.
+            if (Scenario.Contest != null) UpdateContest();
         }
         else
         {
@@ -238,7 +241,7 @@ public sealed partial class Episode
     }
 
     public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
-        .View(NowUs) with { Map = mapBrief, Objective = objectives[actor],
+        .View(NowUs) with { Map = mapBrief, Objective = ObjectiveAt(actor),
             Addresses = delivery.Addresses(actor),
             Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs,
             DecisionIntervalUs = Scenario.IntervalUs }));

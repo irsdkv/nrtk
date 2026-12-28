@@ -210,7 +210,9 @@ public sealed partial class Episode : IDisposable
             u.Power = u.Allocate();
             u.Others = u.Mechanics.RequiresStop ? OtherBodies(u) : [];
         }
-        long elapsed = terminals.LimitInterval(Math.Min(next - NowUs, MaxStepUs));
+        long step = Math.Min(next - NowUs, MaxStepUs);
+        if (heldSinceUs != null) step = Math.Min(step, CaptureUs - HeldUs);
+        long elapsed = terminals.LimitInterval(step);
 
         // A turn, terrain change or battery cutoff on either machine shortens the
         // common step. Recalculate both actual draws for that shorter segment.
@@ -219,6 +221,7 @@ public sealed partial class Episode : IDisposable
         {
             proposed = elapsed;
             elapsed = ProposeMotion(proposed, obstacles);
+            if (Scenario.Contest != null && elapsed == proposed) elapsed = LimitContest(elapsed);
         } while (elapsed < proposed);
         return elapsed;
     }
@@ -283,6 +286,7 @@ public sealed partial class Episode : IDisposable
         }
         if (Cycle.Opened && NowUs == boundaryUs)
         {
+            if (Scenario.Contest != null && NowUs < Scenario.DurationUs) UpdateContest();
             if (EndOnGoal()) return;
             Cycle.ReachBoundary();
             ReleaseGroup();
@@ -306,8 +310,8 @@ public sealed partial class Episode : IDisposable
 
     private bool EndOnGoal()
     {
-        if (Scenario.EndWhen == null || NowUs >= Scenario.DurationUs ||
-            !Reached(sideGoals[Scenario.EndWhen])) return false;
+        if (Scenario.EndWhen == null || NowUs >= Scenario.DurationUs) return false;
+        if (Scenario.Contest == null ? !Reached(sideGoals[Scenario.EndWhen]) : !AttackSucceeded) return false;
         if (Cycle.Opened)
         {
             if (NowUs == boundaryUs)
@@ -348,7 +352,9 @@ public sealed partial class Episode : IDisposable
 
     private Outcome PublicVerdict(string side)
     {
-        bool achieved = actualResults.Single(r => r.Side == side).Achieved;
+        var result = actualResults.Single(r => r.Side == side);
+        if (Scenario.Contest != null) return result;
+        bool achieved = result.Achieved;
         return new(side, achieved, achieved ? "Условия цели выполнены" : "Причина не установлена");
     }
 
@@ -378,6 +384,7 @@ public sealed partial class Episode : IDisposable
 
     private Outcome Evaluate(Goal goal)
     {
+        if (Scenario.Contest != null) return ContestResult(goal.Side);
         var candidates = Candidates(goal).ToArray();
         return new(goal.Side, candidates.Any(c => c.Achieved), string.Join(" · ", candidates.Select(c =>
             $"«{c.Vehicle}» — {c.Problem ?? "в области, функция доступна"}")));

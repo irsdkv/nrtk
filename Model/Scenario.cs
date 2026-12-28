@@ -108,6 +108,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
 
         if (EndWhen != null && !Goals.Any(g => g.Side == EndWhen))
             throw new InvalidDataException("Выберите сторону для досрочной остановки по цели.");
+        Contest?.Validate(this);
         if (PlayerSide != null && !Actors.Any(a => a.Side == PlayerSide))
             throw new InvalidDataException("Выберите сторону с доступными акторами.");
         Organization.Validate(this);

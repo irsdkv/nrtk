@@ -14,7 +14,7 @@ public sealed partial class Episode
         if (PlayerSide != null) throw new InvalidOperationException("Обзор стороны доступен исследователю.");
         if (!sideGoals.TryGetValue(side, out var goal)) throw new ArgumentException("Неизвестная сторона.", nameof(side));
         var service = Scenario.Boards.FirstOrDefault(b => b.Side == side);
-        return new(side, NowUs, mapBrief, goal, [.. board.Publications(side)],
+        return new(side, NowUs, mapBrief, BriefAt(goal), [.. board.Publications(side)],
             service == null ? StockView.Empty : stock.Ledger(service.Address));
     }
 }

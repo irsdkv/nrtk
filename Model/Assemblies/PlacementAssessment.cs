@@ -58,7 +58,8 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             {
                 if (unit.Unavailable(goal.Function, power) is { } problem)
                     warnings.Add($"Цель стороны требует «{FunctionName(goal.Function)}». На старте недоступно · {problem}.");
-                if (build.Design.Owner(FunctionKind.Drive) == null && unit.Pose.Position.DistanceTo(goal.Center) > goal.RadiusM)
+                var area = plan.GoalArea(goal);
+                if (build.Design.Owner(FunctionKind.Drive) == null && unit.Pose.Position.DistanceTo(area.Center) > area.RadiusM)
                     warnings.Add("Машина вне целевой зоны и не сможет добраться туда своим ходом.");
             }
             foreach (var f in plan.Functions.Where(f => f.Vehicle == unit.Vehicle && f.Actor != null))

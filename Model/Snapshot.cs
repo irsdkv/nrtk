@@ -11,7 +11,9 @@ public sealed partial class Episode
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
         ActorView[] Knowledge, Outcome[] Results, FieldState Fields, TerminalSnapshot Terminals,
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
-        string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null);
+        string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        long? HeldSinceUs = null);
     private sealed record SavedUnit(bool Present, bool Ready, Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
         string? SampleProblem, Dictionary<string, Dictionary<string, Signal>> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
@@ -51,7 +53,7 @@ public sealed partial class Episode
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), actualResults, Fields.Capture(),
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(),
-            ModelVersion, GroupWaitSeconds);
+            ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs);
     }
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
@@ -160,6 +162,7 @@ public sealed partial class Episode
         works.Restore(saved.Works);
         transport.Restore(saved.Transport);
         ValidateWork();
+        RestoreContest(saved.HeldSinceUs);
         if (EndedEarly && !actualResults.Any(r => r.Side == Scenario.EndWhen && r.Achieved) ||
             Finished && !actualResults.SequenceEqual(Scenario.Goals.Select(Evaluate)))
             throw new InvalidDataException("Итоги не соответствуют состоянию завершённого боя.");

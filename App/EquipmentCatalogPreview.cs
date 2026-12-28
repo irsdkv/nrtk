@@ -23,18 +23,19 @@ internal partial class EquipmentCatalog
         var basis = build.Origin;
         string title = field ? basis!.Original : build.Id;
         Line(details, Library(family.Source).ToUpperInvariant(), 20, 13, field ? 128 : 296, 26, 13, Muted, true);
+        int width = field ? 190 : 296;
         int size = title.Length > 18 ? 21 : 27;
-        if (field && Display.GetStringSize(title, fontSize: size).X > 296) size = 17;
-        var heading = Line(details, title, 20, 35, 296, 44, size, Ink);
-        if (field) heading.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (Display.GetStringSize(title, fontSize: size).X > width) size = 17;
+        var heading = Line(details, title, 20, 35, width, field ? 74 : 44, size, Ink);
+        heading.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         heading.AddThemeFontOverride("font", Display);
         heading.TooltipText = title;
         heading.MouseFilter = MouseFilterEnum.Pass;
         var stats = field ? new Specs(build) : null;
         bool choose = family.Variants.Length > 1 && !comparing;
-        int top = field ? 180 : 226;
-        if (choose) top -= 20;
-        Place(details, MachinePortrait.Create(build), 20, 80, 296, top - 86);
+        int top = field ? 116 : 226;
+        if (field) Place(details, MachinePortrait.Create(build), 216, 36, 100, 74);
+        else Place(details, MachinePortrait.Create(build), 20, 80, 296, 140);
         if (choose)
         {
             Place(details, ActionButton($"Сравнить варианты  ·  {family.Variants.Length}   ›", () => Compare(family, build), White, Teal),
@@ -45,9 +46,12 @@ internal partial class EquipmentCatalog
         {
             Line(details, $"Штатная цена · {price} кр.", 148, 13, 168, 26, 13, Teal, true)
                 .HorizontalAlignment = HorizontalAlignment.Right;
-            Line(details, $"{build.Id} · в. {build.Version}", 20, top, 296, 22, 15, Ink, true);
-            Line(details, basis!.Variant ?? basis.Role, 20, top + 22, 296, 22, 15, Teal, true);
-            top = Summary(stats, top + 44);
+            string identity = $"{build.Id} · в. {build.Version}";
+            int height = Bold.GetStringSize(identity, fontSize: 15).X > 296 ? 44 : 22;
+            Line(details, identity, 20, top, 296, height, 15, Ink, true).AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            top += height;
+            Line(details, basis!.Variant ?? basis.Role, 20, top, 296, 22, 15, Teal, true);
+            top = Summary(stats, top + 22);
         }
 
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : target?.Rejection(build);
@@ -111,12 +115,20 @@ internal partial class EquipmentCatalog
             if (price.HasValue) Note($"Штатная цена · {price} кр.", true, Teal);
             else Note("Цена появится в каталоге после сохранения версии в конструкторе.", false, Muted);
             if (basis != null) Note($"Основа · {basis.Caption} · в. {basis.Version} · {basis.Country}", false, Muted);
-            Note($"На борту {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
+            Note($"Масса машины {design.MassKg(design.Root.Id):0.##} кг · свободно {design.CapacityKg - design.LoadKg:0.##} кг");
+            var loose = design.Parts.Where(p => p.Parent == null && p != design.Root).ToArray();
+            foreach (var part in loose)
+            {
+                Note($"Вне машины · {WorkshopNames.Part(design, part.Id)} · {design.MassKg(part.Id):0.##} кг", true, Rust);
+                if (part.Profile.Kind != PartKind.Generator) continue;
+                int wires = design.Connections.Count(c => c.Service == Service.Power && c.From == part.Id);
+                Note(wires == 0 ? "Выход не подключён" : $"Выходных проводов · {wires}");
+            }
+            if (price.HasValue && loose.Length > 0) Note("В цену входят и отдельные узлы.", false, Muted);
+            if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
             RuleLine();
             Note("Установлено", true);
             Note(string.Join(", ", design.Parts.Where(p => design.Installed(p.Id)).Select(p => WorkshopNames.Part(design, p.Id))));
-            var loose = design.Parts.Where(p => p.Parent == null && p != design.Root).ToArray();
-            if (loose.Length != 0) Note("Рядом · " + string.Join(", ", loose.Select(p => WorkshopNames.Part(design, p.Id))), true, Rust);
             if (!draft)
             {
                 var assessment = WorkshopAssessment.Inspect(build);
@@ -132,7 +144,7 @@ internal partial class EquipmentCatalog
         }
 
         if (!draft)
-            Note("В цену входят все узлы сборки, в том числе стоящие рядом, и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
+            Note("В цену входят все узлы сборки и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
 
         if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
         Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, draft)),

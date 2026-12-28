@@ -126,9 +126,9 @@ static class DeviceChecks
             continuation.Snapshot() == bursts.Snapshot(),
             "A burst is captured once per receiver and survives a checkpoint between sampling boundaries.");
 
-        ActorAction Use(string? part, string? load) => new()
+        ActorAction Use(string? part, string? load, double x = 51) => new()
         {
-            Command = new(FunctionKind.Payload, new(51, 80)) { Part = part, Load = load }
+            Command = new(FunctionKind.Payload, new(x, 80)) { Part = part, Load = load }
         };
         var orders = new Orders(Use(null, null), Use("payload", null), Use("missing", "Свет"),
             Use("payload", "Жетон"), Use("payload", "Свет"), Use("second", "Свет"));
@@ -223,6 +223,50 @@ static class DeviceChecks
         Check.That(clearing.Fields.ActiveSites.Count == 0 && interrupted.Fields.ActiveSites.Count == 1 &&
             interrupted.Events.Count(e => e.Kind == "work.interrupted") == 1 && interrupted.Machines[0].Charges == 1,
             "Only the actual tool can finish paid work. Losing it cannot switch tools or refund the stock.");
+
+        // The tool and the independent light both start at 1 s and resolve at 3.5 s.
+        var pair = build with { Payloads = [new("payload", light, 1), new("second", tool, 1)] };
+        var both = new Orders(Use("payload", "Свет", 47), Use("second", "Резец"));
+        void Exchange(string part, long durationUs, bool interrupts)
+        {
+            const string depot = "Склад", spare = "Смена";
+            using var swapping = Start(pair, both, setup with
+            {
+                Sites = clearing.Scenario.Sites,
+                Boards = [new(actor.Side, depot, [], [])],
+                Terminals = [new(at.Vehicle, at.Vehicle, "radio", 4096, Addresses: [at.Vehicle, actor.Actor, depot]),
+                    new(other.Vehicle, other.Vehicle, "radio", 4096, Addresses: [other.Vehicle, other.Actor])],
+                Permissions = [new(new(actor.Actor, PermissionKind.IssueStock, depot, Scope: spare))],
+                People = [new("Мастер", actor.Side, false, true, 1, 1)],
+                WorkSites = [new("Пост", actor.Side, 1)],
+                WorkOrders = [new("Обмен", "Пост", at.Vehicle, part, WorkKind.Replace, durationUs, spare)],
+                Stock = [new(spare, depot, spare, StockKind.Module, Spare: new(spare, WorkOrder.Model(pair, part), 9))],
+                SupplyRoutes = [new(depot, at.Vehicle, true, 1, 750_000, 1_000_000)],
+                Deliveries = [new(0, actor.Actor, new("1", depot, spare, at.Vehicle))]
+            });
+            swapping.Advance(2);
+            Check.That(swapping.Fields.Work is [{ Part: "second" }] && swapping.Machines[0].Charges == 0 &&
+                swapping.Jobs is [{ Stage: WorkStage.Working }], "Both operations are paid before the exchange.");
+            swapping.Advance(1);
+            using var copy = Episode.Resume(swapping.Snapshot());
+            copy.Bind(actor.Actor, both);
+            swapping.RunToEnd();
+            copy.RunToEnd();
+            var exchange = copy.Events.Single(e => e.Kind == "work-end");
+            Check.That(copy.PartState(at.Vehicle, part) is { Serial: spare, Durability: 9 } &&
+                copy.Events.Single(e => e.Kind == "zone.start").TimeUs == 3_500_000 &&
+                copy.Machines[0].Charges == 0 && copy.Snapshot() == swapping.Snapshot(),
+                "A paid light survives an exchange and resume exactly once, with no material refunded.");
+            var result = copy.Events.Single(e => e.Kind is "work.interrupted" or "work.done");
+            Check.That(copy.Fields.ActiveSites.Count == (interrupts ? 1 : 0) &&
+                result.Kind == (interrupts ? "work.interrupted" : "work.done") &&
+                result.TimeUs == (interrupts ? exchange.TimeUs : 3_500_000) &&
+                (durationUs != 1_000_000 || exchange.TimeUs == 3_500_000),
+                "Only replacing the working tool before completion interrupts the job.");
+        }
+        Exchange("second", 500_000, true);
+        Exchange("payload", 500_000, false);
+        Exchange("second", 1_000_000, false); // 1.75 s of service at the configured fatigue and sleep debt.
 
         var unit = new BattleUnit(actor.Side, at with
         {

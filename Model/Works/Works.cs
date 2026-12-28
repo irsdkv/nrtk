@@ -3,7 +3,7 @@ using static System.FormattableString;
 namespace Nrtk;
 
 internal sealed partial class Works(Scenario scenario, Func<string, BattleUnit> unit,
-    Staff staff, Stock stock, Journal journal, Func<long> now)
+    Staff staff, Stock stock, Journal journal, Func<long> now, Action<string, string> partReplaced)
 {
     private const string ServiceJob = "Обслуживание · ";
     private readonly Dictionary<string, WorkSite> sites = scenario.WorkSites.ToDictionary(s => s.Id);

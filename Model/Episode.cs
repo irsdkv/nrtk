@@ -91,7 +91,7 @@ public sealed partial class Episode : IDisposable
             (actor, warehouse) => SameStation(warehouse, actor),
             order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
-        works = new(scenario, Unit, staff, stock, journal, () => NowUs);
+        works = new(scenario, Unit, staff, stock, journal, () => NowUs, InterruptToolWork);
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
             if (!actor.Program.External) ReferenceProgram.Validate(actor.Program, Cycle.Memory(actor.Actor));

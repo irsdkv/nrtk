@@ -43,6 +43,16 @@ public sealed partial class Episode
         }
     }
 
+    // Continuous work belongs to the removed tool. Already launched effects travel independently.
+    private void InterruptToolWork(string vehicle, string part)
+    {
+        var work = Fields.Work.SingleOrDefault(w => w.Vehicle == vehicle && w.Part == part);
+        if (work == null) return;
+        Fields.Work.Remove(work);
+        journal.Add(NowUs, "work.interrupted", vehicle,
+            $"Обработка участка «{work.Site}» прервана при замене инструмента «{part}»", work.CommandId);
+    }
+
     private void CheckWork()
     {
         for (int i = Fields.Work.Count - 1; i >= 0; i--)

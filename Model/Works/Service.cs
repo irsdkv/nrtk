@@ -50,6 +50,7 @@ internal sealed partial class Works
                 {
                     after = stock.Exchange(job.Request!.Value, before);
                     serials[Spare.OriginalSerial(w.Vehicle, w.Part)] = after.Serial;
+                    partReplaced(w.Vehicle, w.Part);
                     var equipment = u.Equipment.Capture();
                     if (equipment.RemainingUj.ContainsKey(w.Part))
                     {

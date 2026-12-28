@@ -41,15 +41,43 @@ public partial class Workshop
     private void ClockForm()
     {
         var environment = scenario.Environment;
-        var start = Entry("Начало · чч:мм:сс", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"));
+        form.AddChild(Text("Время боя", 18, Teal, true));
         var duration = Entry("Длительность, с", Seconds(scenario.DurationUs));
-        var interval = Entry("Интервал решений, с", Seconds(scenario.IntervalUs));
-        var lifetime = Entry("Срок команды, с", Seconds(scenario.CommandLifetimeUs));
-        var seed = Entry("Зерно случайности", scenario.Seed.ToString());
+        Note(scenario.Contest?.Kind switch
+        {
+            BattleKind.Elimination => "Обороне нужно сохранить хотя бы одну защищаемую машину до конца боя. Чем короче бой, тем меньше времени у атаки.",
+            BattleKind.Position or BattleKind.Endurance =>
+                $"Захват требует {scenario.Contest.CaptureSeconds} с подряд. Если сократить бой, на подход к позиции останется меньше времени.",
+            BattleKind.Flag => "Чем короче бой, тем меньше времени у атаки, чтобы забрать флаг и доставить его на свою базу.",
+            _ => "Задайте время, за которое машины должны успеть добраться до цели. 60 с = 1 мин. 259 200 с = 72 ч."
+        });
+        var start = Entry("Начало · чч:мм:сс", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"));
+        form.AddChild(Text("Освещение", 18, Teal, true));
         var day = Entry("Свет днём · 0–1", environment.DayLight.ToString());
         var night = Entry("Свет ночью · 0–1", environment.NightLight.ToString());
+        Note("День с 06:00 до 18:00. Чем меньше света, тем труднее заметить цель обычной камерой.");
+        Note("Нажмите «Применить», затем «Обзор» или «Открыть на паузе». Для отмены до применения выберите «Сбросить поля», после — «Отменить правку».");
+
+        var more = new Button { Name = "ClockDetails", ToggleMode = true, CustomMinimumSize = new(0, 36) };
+        AtlasUi.Paint(more, Pale, Teal);
+        form.AddChild(more);
+        var interval = Entry("Интервал решений, с", Seconds(scenario.IntervalUs));
+        Note("Чем короче интервал, тем чаще участники могут принимать решения.");
+        var lifetime = Entry("Срок команды, с", Seconds(scenario.CommandLifetimeUs));
+        Note("Время отсчитывается с выдачи команды. Просроченную команду машина отклонит.");
+        var seed = Entry("Зерно случайности", scenario.Seed.ToString());
+        Note("Целое число задаёт последовательность случайных значений. Для сравнения двух вариантов оставьте его прежним.");
         var grid = YesNo("Доступна электросеть", scenario.GridPowerAvailable);
-        Note("72 часа = 259 200 с. День с 06:00 до 18:00. Интервал решений общий для всех акторов. Для повторного прогона сохраните то же зерно.");
+        Note("Отметка о доступности сети сама по себе не даёт машинам питание.");
+
+        var details = form.GetChildren().Skip(more.GetIndex() + 1).Cast<Control>().ToArray();
+        void ShowDetails(bool open)
+        {
+            more.Text = (open ? "Скрыть" : "Показать") + " параметры решений, команд, случайности и электросети";
+            foreach (var row in details) row.Visible = open;
+        }
+        more.Toggled += ShowDetails;
+        ShowDetails(false);
         readPlan = () =>
         {
             if (!TimeOnly.TryParseExact(start.Text.Trim(), "HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
@@ -57,9 +85,6 @@ public partial class Workshop
             var next = scenario with
             {
                 DurationUs = Micros(duration, "Длительность"),
-                IntervalUs = Micros(interval, "Интервал решений"),
-                CommandLifetimeUs = Micros(lifetime, "Срок команды"),
-                Seed = Parse<int>(seed.Text, "Зерно случайности"),
                 GridPowerAvailable = grid.Selected == 1,
                 Environment = environment with
                 {
@@ -68,11 +93,31 @@ public partial class Workshop
                     NightLight = Parse<double>(night.Text, "Свет ночью")
                 }
             };
-            if (next.DurationUs <= 0 || next.IntervalUs <= 0 || next.CommandLifetimeUs <= 0)
-                throw new InvalidDataException("Длительность, интервал решений и срок команды должны быть положительными.");
+            if (next.DurationUs <= 0) throw new InvalidDataException("Длительность боя должна быть положительной.");
             if (next.DurationUs > long.MaxValue - next.HandoverUs)
                 throw new InvalidDataException("Сократите длительность боя. С учётом подготовки смены превышен предел модельных часов.");
             next.Environment.Validate();
+            try
+            {
+                next = next with
+                {
+                    IntervalUs = Micros(interval, "Интервал решений"),
+                    CommandLifetimeUs = Micros(lifetime, "Срок команды"),
+                    Seed = Parse<int>(seed.Text, "Зерно случайности")
+                };
+                if (next.IntervalUs <= 0 || next.CommandLifetimeUs <= 0)
+                    throw new InvalidDataException("Интервал решений и срок команды должны быть положительными.");
+            }
+            catch
+            {
+                more.ButtonPressed = true;
+                // The scroll range is updated after the hidden rows are laid out.
+                GetTree().Connect(SceneTree.SignalName.ProcessFrame, Callable.From(() =>
+                {
+                    if (IsInstanceValid(grid) && grid.IsVisibleInTree()) body.EnsureControlVisible(grid);
+                }), (uint)ConnectFlags.OneShot);
+                throw;
+            }
             UpdatePlan(next);
         };
     }

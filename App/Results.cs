@@ -17,7 +17,27 @@ public partial class Battle
     {
         if (!episode.Finished) return;
         var actor = perspectives[role];
-        ShowSheet(actor == null ? "Итоги   /   Исследователь" : $"Итоги   /   {actor.Side}   ·   {actor.Actor}");
+        ShowSheet(roles.ItemCount > 1 ? "Итоги   /   Чьи сведения" : $"Итоги   /   {roles.GetItemText(role)}");
+        if (roles.ItemCount > 1)
+        {
+            var choice = Put(new OptionButton
+            {
+                Name = "ResultRole", FitToLongestItem = false, ClipText = true,
+                TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
+            }, 318, 18, 414, 40);
+            choice.AddThemeFontOverride("font", bold);
+            choice.AddThemeFontSizeOverride("font_size", 17);
+            Paint(choice, Teal, Colors.White);
+            for (int i = 0; i < roles.ItemCount; i++) choice.AddItem(roles.GetItemText(i));
+            choice.Select(role);
+            choice.TooltipText = choice.Text;
+            choice.ItemSelected += index =>
+            {
+                RemoveSheet();
+                ChangeRole((int)index);
+                ShowResults();
+            };
+        }
         sheet!.Color = AtlasUi.Paper;
         ResultActions();
         var map = Put(CreateResultMap(), 24, 155, 535, 503);

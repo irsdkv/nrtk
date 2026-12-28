@@ -33,8 +33,7 @@ public partial class Battle
         charges == 0 ? ("Нет зарядов", " · нет зарядов") : ("Недоступна", " · нагрузка недоступна");
 
     private bool Stale(long sample, ActorView? recipient = null) =>
-        episode.NowUs - sample >= ((recipient ?? view)?.Assignment?.MaxAgeUs ??
-            episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == Selected.Vehicle)?.MaxAgeUs ?? long.MaxValue);
+        (recipient ?? view)?.Assignment is { } assignment && episode.NowUs - sample >= assignment.MaxAgeUs;
 
     private void SetupWindow()
     {

@@ -133,7 +133,7 @@ public partial class Battle
             var p = MapPoint(mark.Position);
             mapCanvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),
                 p + new Vector2(0,9), p + new Vector2(-9,0)], color);
-            Caption(p, $"{mark.Id} · в. {mark.Version} · {(old ? "архив · " : "")}{Age(mark.ObservedUs)}", color);
+            Caption(p, $"{mark.Id} · в. {mark.Version} · {(old ? "архив · " : "")}{Age(mark.ObservedUs)} назад", color);
         }
     }
 

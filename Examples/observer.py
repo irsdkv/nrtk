@@ -22,7 +22,7 @@ def decide(view, memory):
 
     marks = [view["Contact"]] + [s["LastContact"] for s in view["Streams"]]
     newest = max((m for m in marks if m), key=lambda m: m["SampleUs"], default=None)
-    if not newest or view["NowUs"] - newest["SampleUs"] > view["Assignment"]["MaxAgeUs"]:
+    if not newest or view["NowUs"] - newest["SampleUs"] >= view["Assignment"]["MaxAgeUs"]:
         return [], "Жду свежую отметку", memory
     report = {"Address": address, "Text": "Есть наблюдение", "Forwarded": newest}
     return [{"Send": report}], "Передать наблюдение", "1"

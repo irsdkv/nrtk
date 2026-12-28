@@ -11,94 +11,158 @@ internal sealed partial class PartSkin
             Airplane(frame == FrameKind.Vtol, count, style);
             return;
         }
-        bool helicopter = frame == FrameKind.Helicopter;
-        if (style == BodyStyle.Open)
+        if (frame == FrameKind.Helicopter)
         {
-            Box(dark, 0, -.29f, 0, .44f, .25f, .43f);
+            Helicopter();
+            return;
+        }
+
+        bool open = style is BodyStyle.Open or BodyStyle.Coaxial;
+        if (open)
+        {
+            Box(dark, 0, -.34f, 0, .43f, .25f, .32f);
             foreach (int s in sides)
                 foreach (int t in sides)
-                    Box(steel, s * .19f, .08f, t * .18f, .04f, .72f, .04f);
+                    Box(steel, s * .16f, .07f, t * .13f, .04f, .68f, .04f);
         }
         else
         {
-            float length = style == BodyStyle.Enclosed ? .35f : .25f;
-            Plate(paint, -.06f, .86f,
-                [new(-.24f, .12f), new(-.1f,.23f), new(.16f,.23f), new(length,.12f),
-                    new(length,-.12f), new(.16f,-.23f), new(-.1f,-.23f), new(-.24f,-.12f)]);
-            Box(dark, length, -.03f, 0, .03f, .28f, .21f);
-            Box(amber, length + .015f, .1f, 0, .012f, .097f, .19f);
+            Plate(paint, -.08f, .79f,
+                [new(-.24f,.1f), new(-.1f,.18f), new(.18f,.17f), new(.34f,.09f),
+                    new(.34f,-.09f), new(.18f,-.17f), new(-.1f,-.18f), new(-.24f,-.1f)]);
+            Box(dark, .34f, -.08f, 0, .04f, .33f, .17f);
+            if (style == BodyStyle.Dome) Drum(paint.Lightened(.22f), new(0, .32f, 0), .34f, .34f);
         }
-        Box(paint.Lightened(.12f), 0, .43f, 0, .45f, .14f, .45f);
-        if (helicopter)
-        {
-            Box(paint, -.35f, .11f, 0, .3f, .2f, .09f);
-            Box(dark, -.45f, .15f, 0, .09f, .68f, .035f);
-            Box(amber, -.45f, .46f, 0, .09f, .06f, .04f);
-            Box(paint, -.4f, .18f, 0, .1f, .06f, .37f);
-            Rotor(.045f, 0, .43f, .48f, -.48f, false);
-            return;
-        }
-        bool coaxial = style == BodyStyle.Coaxial;
-        int arms = count == 0 ? 4 : coaxial ? Math.Max(1, count / 2) : count;
-        float r = arms > 6 ? .114f : arms > 4 ? .143f : .162f;
+        Plate(paint.Lightened(.12f), .36f, .21f,
+            [new(-.23f,.12f), new(-.16f,.16f), new(.21f,.16f), new(.3f,.08f),
+                new(.3f,-.08f), new(.21f,-.16f), new(-.16f,-.16f), new(-.23f,-.12f)]);
+        Box(amber, .294f, .35f, 0, .035f, .24f, .16f);
+
+        bool paired = style == BodyStyle.Coaxial;
+        int arms = count == 0 ? 4 : paired ? Math.Max(1, count / 2) : count;
+        float radius = arms > 6 ? .13f : arms > 4 ? .15f : .18f;
+        float spread = arms == 4 ? .443f : arms == 8 ? .39f : .49f - radius;
         for (int i = 0; i < arms; i++)
         {
             float angle = (i + .5f) * Mathf.Tau / arms;
-            float spread = arms == 4 ? .466f : .49f - r;
             float x = Mathf.Cos(angle) * spread, z = Mathf.Sin(angle) * spread;
-            Beam(dark, new(0, -.15f, 0), new(x, -.06f, z), .054f, .18f);
-            Beam(paint, new(0, -.03f, 0), new(x, .06f, z), .041f, .09f);
-            Rotor(x, z, r, .32f, angle + .46f, style == BodyStyle.Enclosed);
-            if (coaxial) Rotor(x, z, r, -.38f, angle - .36f, false);
+            Beam(dark, new(0, -.15f, 0), new(x, -.02f, z), .057f, .16f);
+            Beam(paint, new(0, -.035f, 0), new(x, .085f, z), .039f, .08f);
+            Rotor(x, z, radius, .42f, angle + 1.46f, style == BodyStyle.Enclosed);
+            if (paired) Rotor(x, z, radius, -.41f, angle + .25f);
         }
     }
 
-    private void Rotor(float x, float z, float radius, float y, float angle, bool guard)
+    private void Rotor(float x, float z, float radius, float y, float angle, bool guard = false)
     {
-        var hub = new Vector3(x, y, z);
         float length = radius * Math.Min(size.X, size.Z);
-        Vector3 tip = new(length * Mathf.Cos(angle) / size.X, 0, length * Mathf.Sin(angle) / size.Z);
-        Drum(steel, new(x, y / 2, z), radius * .43f, Math.Abs(y));
-        if (guard) Drum(dark, hub, radius * 2, .067f, inner: .96f);
-        Beam(amber, hub - tip, hub + tip, radius * .13f, .042f);
-        Beam(rubber, hub - tip * .86f, hub + tip * .86f, radius * .18f, .054f);
-        Drum(trim, hub, radius * .29f, .09f);
+        var tip = new Vector2(length * Mathf.Cos(angle) / size.X, length * Mathf.Sin(angle) / size.Z);
+        if (y > 0)
+        {
+            // Brace both the full ring and the short guards from the motor below the blades.
+            Vector3 Rim(float a) => new(x + length * Mathf.Cos(a) / size.X, y - .06f, z + length * Mathf.Sin(a) / size.Z);
+            if (guard) Drum(steel, new(x, y - .06f, z), radius * 2, .058f, inner: .94f);
+            foreach (int side in sides)
+            {
+                float middle = angle + side * Mathf.Pi / 2;
+                Beam(steel, new(x, y - .18f, z), Rim(middle), radius * .067f, .034f);
+                if (guard) continue;
+                for (int i = -2; i < 2; ++i)
+                    Beam(steel, Rim(middle + i * .37f), Rim(middle + (i + 1) * .37f), radius * .061f, .028f);
+            }
+        }
+        Blades(x, z, y, tip, radius);
+    }
+
+    private void Blades(float x, float z, float y, Vector2 tip, float radius)
+    {
+        Drum(dark, new(x, y / 2, z), radius * .47f, Math.Abs(y));
+        Drum(amber, new(x, y, z), radius * .31f, .13f);
+        // A narrow root, broad swept blade and contrasting end remain distinct from the arm below.
+        foreach (int side in sides)
+        {
+            var along = tip * side;
+            var across = new Vector2(-along.Y, along.X);
+            Vector2 P(float u, float v) => new Vector2(x, z) + along * u + across * v;
+            Plate(rubber, y, .055f,
+                [P(.08f,.056f), P(.59f,.17f), P(.77f,.15f), P(.81f,-.09f), P(.38f,-.12f), P(.08f,-.056f)]);
+            Plate(amber, y, .055f, [P(.77f,.15f), P(.95f,.12f), P(.99f,-.05f), P(.81f,-.09f)]);
+        }
+    }
+
+    private void Helicopter()
+    {
+        Plate(paint, -.1f, .72f,
+            [new(-.23f,.13f), new(.04f,.26f), new(.26f,.24f), new(.45f,.11f), new(.48f,0),
+                new(.45f,-.11f), new(.26f,-.24f), new(.04f,-.26f), new(-.23f,-.13f)]);
+        Plate(dark, .19f, .23f,
+            [new(.17f,.216f), new(.28f,.208f), new(.442f,.09f), new(.46f,0),
+                new(.442f,-.09f), new(.28f,-.208f), new(.17f,-.216f)]);
+        Box(paint, -.32f, .04f, 0, .35f, .18f, .08f);
+        Box(paint, -.398f, .13f, 0, .084f, .066f, .46f);
+        Fin(0);
+        // Park the rotor diagonally to fit the narrow hull envelope.
+        Blades(.064f, 0, .43f, new(.29f, .43f), .255f);
+        Box(dark, -.437f, .25f, -.055f, .044f, .1f, .11f);
+        Beam(rubber, new(-.475f, .043f, -.105f), new(-.397f, .458f, -.105f), .03f, .027f);
+    }
+
+    private void Fin(float z)
+    {
+        Vector3 a = new(-.488f, .09f, z), b = new(-.31f, .09f, z),
+            c = new(-.416f, .48f, z), d = new(-.488f, .48f, z);
+        var w = Vector3.Back * .014f;
+        Quad(paint, a + w, b + w, c + w, d + w);
+        Quad(paint, d - w, c - w, b - w, a - w);
+        Quad(steel, b - w, c - w, c + w, b + w);
+        Quad(steel, d - w, a - w, a + w, d + w);
+        Box(amber, -.452f, .48f, z, .074f, .04f, .03f);
     }
 
     private void Airplane(bool vtol, int count, BodyStyle style)
     {
         bool delta = style == BodyStyle.FlyingWing;
         bool twin = style == BodyStyle.TwinBoom;
-        Plate(paint, -.02f, .86f, [new(-.4f,.04f), new(-.19f,.095f), new(.27f,.095f),
-            new(.44f,.048f), new(.49f,0), new(.44f,-.048f), new(.27f,-.095f),
-            new(-.19f,-.095f), new(-.4f,-.04f)]);
-        Box(paint.Lightened(.1f), 0, .45f, 0, .7f, .1f, .2f);
-        Box(dark, .39f, .22f, 0, .095f, .28f, .098f);
-        if (delta)
+        Plate(paint, -.09f, .72f,
+            [new(-.43f, .024f), new(-.05f,.076f), new(.24f,.087f), new(.4f,.059f), new(.495f,0),
+                new(.4f,-.059f), new(.24f,-.087f), new(-.05f,-.076f), new(-.43f,-.024f)]);
+        Plate(paint.Lightened(.13f), .3f, .29f,
+            [new(-.225f,.022f), new(.14f,.076f), new(.31f,.056f), new(.393f,0),
+                new(.31f,-.056f), new(.14f,-.076f), new(-.225f,-.022f)]);
+        Plate(dark, .205f, .176f,
+            [new(.32f,.065f), new(.422f,.042f), new(.48f,0), new(.422f,-.042f), new(.32f,-.065f)]);
+        if (!delta)
         {
-            Plate(paint, .04f, .22f, [new(-.36f,.5f), new(-.19f,.5f), new(.42f,0),
-                new(-.19f,-.5f), new(-.36f,-.5f)]);
-        }
-        else
-        {
-            Plate(paint, .04f, .21f, [new(-.12f,.5f), new(.06f,.5f), new(.24f,0),
-                new(.06f,-.5f), new(-.12f,-.5f)]);
-            Box(paint, -.405f, .08f, 0, .153f, .16f, twin ? .52f : .338f);
-            if (!twin) Box(paint, -.414f, .29f, 0, .13f, .42f, .024f);
+            float span = twin ? .26f : .19f;
+            Plate(paint, .08f, .12f, [new(-.49f,span), new(-.413f,span), new(-.29f,0),
+                new(-.413f,-span), new(-.49f,-span)]);
         }
         foreach (int s in sides)
         {
-            Box(amber, delta ? -.265f : -.02f, .047f, .477f * s, .162f, .244f, .025f);
+            float x = delta ? -.325f : -.065f;
+            // Each half is convex, including the swept trailing edge of a flying wing.
+            Vector2[] panel = [new(delta ? -.21f : -.14f, 0), new(x-.058f,.48f*s),
+                new(x+.05f,.48f*s), new(delta ? .46f : .255f,0)];
+            if (s < 0) Array.Reverse(panel);
+            Plate(paint, .055f, delta ? .25f : .17f, panel);
+            Box(amber, x, .055f, .489f * s, .116f, .19f, .022f);
+            Box(steel, x, .055f, .462f * s, .12f, .18f, .016f);
             if (twin)
             {
-                Box(steel, -.213f, -.08f, .197f * s, .49f, .21f, .024f);
-                Box(paint, -.41f, .23f, .197f * s, .133f, .51f, .02f);
+                Box(steel, -.206f, .012f, .197f * s, .51f, .14f, .025f);
+                Fin(.197f * s);
+            }
+            else if (!delta)
+            {
+                Beam(paint, new(-.414f, .088f, .094f * s), new(-.45f, .408f, .174f * s), .071f, .04f);
+                Box(amber, -.45f, .41f, .174f * s, .074f, .055f, .041f);
             }
             if (!vtol) continue;
-            Box(steel, .02f, .13f, s * .292f, .658f, .21f, .032f);
-            Rotor(.34f, .292f * s, .135f, .37f, s * .72f, false);
-            if (count != 3) Rotor(-.3f, .292f * s, .135f, .37f, s * 1.21f, false);
+            bool three = count == 3;
+            Box(steel, three ? .178f : .008f, .13f, s * .28f, three ? .32f : .65f, .21f, .033f);
+            Rotor(.326f, .28f * s, .157f, .42f, s * .99f);
+            if (!three) Rotor(-.307f, .28f * s, .157f, .42f, s * 1.37f);
         }
-        if (vtol && count == 3) Rotor(-.407f, 0, .124f, .44f, 1.13f, false);
+        if (vtol && count == 3) Rotor(-.362f, 0, .127f, .43f, 1.35f);
     }
 }

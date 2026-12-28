@@ -325,7 +325,11 @@ public partial class Battle : Control
     private void FinishAfterIntervention()
     {
         if (!episode.Finished) return;
-        try { Finish(); }
+        try
+        {
+            if (saveRequested) Save();
+            Finish();
+        }
         catch (Exception error) { Fail(error); }
     }
 

@@ -26,22 +26,20 @@ public partial class Battle
     {
         if (!episode.Finished) return;
         var actor = perspectives[role];
-        ShowSheet(actor != null ? "" : roles.ItemCount > 1 ? "Итоги   /   Чьи сведения" : $"Итоги   /   {roles.GetItemText(role)}");
-        if (actor != null)
-        {
-            Put(AtlasUi.Brand(() => { CloseSheet(); ShowHome(); }), 20, 11, 128, 54);
-            Put(new ColorRect { Color = new("59706a") }, 164, 25, 1, 26);
-            Put(AtlasUi.Text("Итоги боя", 20, Colors.White, true), 189, 18, 260, 40);
-        }
+        ShowSheet("");
+        Put(AtlasUi.Brand(() => { CloseSheet(); ShowHome(); }), 20, 11, 128, 54);
+        Put(new ColorRect { Color = new("59706a") }, 164, 25, 1, 26);
+        Put(AtlasUi.Text("Итоги боя", 20, Colors.White, true), 189, 18, 260, 40);
+        if (actor == null && roles.ItemCount == 1)
+            Put(AtlasUi.Text(roles.GetItemText(role), 16, Colors.White, true), 460, 18, 284, 40);
         if (roles.ItemCount > 1)
         {
             var choice = Put(new OptionButton
             {
                 Name = "ResultRole", FitToLongestItem = false, ClipText = true,
                 TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis
-            }, actor == null ? 318 : 288, actor == null ? 18 : 88, actor == null ? 414 : 243, 40);
-            if (actor == null) Paint(choice, Teal, Colors.White);
-            else AtlasUi.StyleChoice(choice);
+            }, actor == null ? 460 : 288, actor == null ? 18 : 88, actor == null ? 284 : 243, 40);
+            AtlasUi.StyleChoice(choice);
             for (int i = 0; i < roles.ItemCount; i++) choice.AddItem(roles.GetItemText(i));
             choice.Select(role);
             choice.TooltipText = $"Чьи сведения   ·   {choice.Text}";
@@ -92,7 +90,7 @@ public partial class Battle
             return;
         }
 
-        ResultActions();
+        const string slotNote = "Запись относится к месту установки. После замены там может стоять другая деталь.";
         var report = episode.ResearchResults();
         var destroyed = report.Equipment.Where(m => m.Destroyed).Select(m => m.Vehicle).ToHashSet();
         var map = PlaceMap(CreateResearchMap(mapSize, destroyed));
@@ -165,12 +163,15 @@ public partial class Battle
                         $"в зоне · {c.Problem ?? "функция доступна"}";
                     Line($"{c.Vehicle}   ·   {position}");
                     if (goal.Function != FunctionKind.Payload || !c.InArea || c.Achieved) continue;
-                    foreach (var (name, slot, hit) in episode.ResearchPayloadLosses(c.Vehicle).OrderBy(e => e.Hit.Order))
+                    var hits = episode.ResearchPayloadLosses(c.Vehicle).OrderBy(e => e.Hit.Order).ToArray();
+                    if (hits.Length == 0) continue;
+                    foreach (var (name, slot, hit) in hits)
                     {
                         string label = name == slot ? name : $"«{name}» ({slot})";
                         EventLink(hit.Order, $"Открыть №{hit.Order} ›   ·   {Seconds(hit.TimeUs)}   ·   потеря узла {label}");
                         Line("");
                     }
+                    Line(slotNote);
                 }
                 string trial = candidates.All(c => !c.Present)
                     ? "Сравните время ввода машины из резерва со сроком цели."
@@ -419,27 +420,43 @@ public partial class Battle
             }
         }
 
-        var browse = Put(new LineEdit { Name = "EventNumber", PlaceholderText = "№ события" }, 28, 157, 152, 40);
-        var box = new StyleBoxFlat { BgColor = Colors.White, BorderColor = Rule };
-        box.SetBorderWidthAll(1);
-        box.SetCornerRadiusAll(5);
-        box.SetContentMarginAll(8);
-        browse.AddThemeStyleboxOverride("normal", box);
-        browse.AddThemeColorOverride("font_color", Ink);
-        browse.AddThemeColorOverride("font_placeholder_color", Muted);
-        StyleTextSelection(browse);
-        browse.AddThemeColorOverride("caret_color", Teal);
-        var go = SheetButton("Открыть", 190, 157, 120);
-        var back = SheetButton("‹ Раньше", 321, 157, 130);
-        var next = SheetButton("Позже ›", 462, 157, 130);
-        var index = SheetButton("К подборке", 603, 157, 155);
-        var status = CaptionAt("", 772, 154, 360, 44, Muted);
-        int first = 1;
-        const int pageSize = 12;
-        void Reset()
+        var browse = Put(new LineEdit
         {
-            text.Clear();
-            text.ScrollToLine(0);
+            Name = "EventNumber", PlaceholderText = "№ события", KeepEditingOnTextSubmit = true
+        }, 28, 154, 142, 40);
+        AtlasUi.StyleField(browse);
+        var go = SheetButton("Открыть", 178, 154, 110);
+        AtlasUi.Paint(go, AtlasAction.Primary);
+        var back = SheetButton("‹ Раньше", 306, 154, 120);
+        var next = SheetButton("Позже ›", 434, 154, 120);
+        var index = SheetButton("К подборке", 562, 154, 134);
+        foreach (var button in new[] { back, next, index }) AtlasUi.Paint(button, AtlasAction.Secondary);
+        var status = Put(AtlasUi.Text("", 15, Muted, true), 712, 154, 420, 40);
+        status.HorizontalAlignment = HorizontalAlignment.Right;
+        Put(new ColorRect { Color = Rule }, 24, 143, 1112, 1);
+        Control[] journalControls = [browse, go, back, next, index, status];
+        int current = -1, first = 0;
+        const int pageSize = 12;
+        (string Label, Action Render)[] tabs = [("Цели", Goals), ("Обзор", Summary), ("Люди", Staff), ("Техника", Equipment),
+            ("Поставки", Supply), ("Работы и связь", Jobs), ("Условия", Setup), ("Журнал", Highlights)];
+        int journal = tabs.Length - 1;
+        var buttons = new Button[tabs.Length];
+        var offsets = new double[tabs.Length];
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            int tab = i;
+            buttons[i] = Put(AtlasUi.ActionButton(tabs[i].Label, () => SelectTab(tab), AtlasAction.Choice),
+                24 + i * 140, 94, 132, 42);
+        }
+        // Keep Tab order aligned with the controls on screen.
+        foreach (var control in journalControls) control.MoveToFront();
+        text.MoveToFront();
+        ResultActions();
+
+        void RememberPosition()
+        {
+            if (current >= 0 && (current != journal || first == 0))
+                offsets[current] = text.GetVScrollBar().Value;
         }
         void EventLink(int order, string label)
         {
@@ -451,13 +468,15 @@ public partial class Battle
         }
         void Highlights()
         {
-            Reset();
-            status.Text = $"В журнале {episode.Events.Count} событий";
-            next.Disabled = back.Disabled = true;
-            Title("Решения, вмешательства, работы, отказы и последствия");
-            Line("Нажмите номер события, чтобы открыть журнал. Здесь собраны первые и последние события по типам и источникам.");
-            Line("Если расчёт времени работы записан, ищите его в начале работы или при передаче другому технику.");
-            Line("Сверьте записи с одним ключом. После приёма команды машина может ждать питания, а действие — прерваться.\n");
+            first = 0;
+            status.AddThemeColorOverride("font_color", Muted);
+            browse.Clear();
+            status.Text = $"Подборка   ·   событий в журнале {episode.Events.Count}";
+            next.Disabled = back.Disabled = index.Disabled = true;
+            Title("Первые и последние события по типам и источникам");
+            Line("Нажмите номер в подборке или введите любой номер события выше.");
+            Line("Сверяйте команды по ключу. После приёма команды машина может ждать питания, а действие — прерваться.");
+            Line("Расчёт времени ищите в записи о начале работы или передаче другому технику.\n");
             foreach (var h in report.Highlights)
             {
                 EventLink(h.Order, $"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {h.Source}");
@@ -469,23 +488,44 @@ public partial class Battle
             var events = episode.Events;
             if (number < 1 || number > events.Count)
             {
-                status.Text = $"Укажите номер от 1 до {events.Count}";
+                status.Text = $"Введите номер от 1 до {events.Count}";
+                status.AddThemeColorOverride("font_color", AtlasUi.Rust);
+                browse.GrabFocus();
+                browse.SelectAll();
                 return;
             }
             first = number;
+            index.Disabled = false;
+            status.AddThemeColorOverride("font_color", Muted);
             browse.Text = first.ToString();
             int end = Math.Min(first + pageSize - 1, events.Count);
             back.Disabled = first == 1;
             next.Disabled = end == events.Count;
             status.Text = $"События {first}–{end} из {events.Count}";
-            Reset();
+            text.Clear();
             for (int i = first; i <= end; i++)
             {
                 var e = events[i - 1];
-                Title($"№{i}   ·   {Seconds(e.TimeUs)}   ·   {e.Source}" +
-                    (e.Audience != null && e.Audience != e.Source ? $" → {e.Audience}" : "") +
-                    (e.CommandId is long id ? $"   ·   ключ {id}" : ""));
+                if (i == first) text.PushBgcolor(AtlasUi.Warm);
+                text.PushFont(AtlasUi.Bold);
+                text.PushColor(i == first ? Ink : Teal);
+                text.AddText($"№{i}   ·   {Seconds(e.TimeUs)}   ·   {e.Source}" +
+                    (e.Audience != null && e.Audience != e.Source ? $" → {e.Audience}" : ""));
+                text.Pop();
+                text.Pop();
+                if (e.CommandId is long id)
+                {
+                    text.PushColor(Muted);
+                    text.AddText($"   ·   ключ {id}");
+                    text.Pop();
+                }
+                Line(i == first ? "     ·   Выбрано" : "");
                 Line(JournalDetail(e.Kind, e.Detail));
+                if (i == first)
+                {
+                    text.Pop();
+                    if (e.Kind == "effect.hit") Line(slotNote);
+                }
                 foreach (var request in RequestLines(e)) Line(request);
                 if (e.Input is { } input && e.Decision is { } decision)
                 {
@@ -507,34 +547,41 @@ public partial class Battle
                 }
                 Line("");
             }
+            text.ScrollToLine(0);
+            text.GrabFocus();
         }
-        void Find(string number) => BrowseJournal(int.TryParse(number, out int n) ? n : 0);
+        void Find(string number)
+        {
+            RememberPosition();
+            BrowseJournal(int.TryParse(number, out int n) ? n : 0);
+        }
         browse.TextSubmitted += Find;
         go.Pressed += () => Find(browse.Text);
         back.Pressed += () => BrowseJournal(Math.Max(1, first - pageSize));
         next.Pressed += () => BrowseJournal(first + pageSize);
-        index.Pressed += Highlights;
-        (string Label, Action Render)[] tabs = [("Цели", Goals), ("Обзор", Summary), ("Люди", Staff), ("Техника", Equipment),
-            ("Поставки", Supply), ("Работы и связь", Jobs), ("Условия", Setup), ("Журнал", Highlights)];
-        var buttons = new Button[tabs.Length];
-        for (int i = 0; i < tabs.Length; i++)
-        {
-            int tab = i;
-            buttons[i] = SheetButton(tabs[i].Label, 24 + i * 140, 96, 132, () => SelectTab(tab));
-        }
+        index.Pressed += () => SelectTab(journal);
         void SelectTab(int i, int? eventNumber = null)
         {
-            bool journal = i == tabs.Length - 1;
-            foreach (var c in new Control[] { browse, go, back, next, index, status }) c.Visible = journal;
+            RememberPosition();
+            current = i;
+            foreach (var c in journalControls) c.Visible = i == journal;
             map.Visible = i == 0;
-            text.Position = new(map.Visible ? 588 : 28, journal ? 219 : 155);
-            text.Size = new(map.Visible ? 546 : 1100, journal ? 444 : 508);
-            for (int n = 0; n < buttons.Length; n++) Paint(buttons[n], n == i ? Teal : new("e0ebe5"), n == i ? Colors.White : Ink);
-            Reset();
-            if (eventNumber is int number) BrowseJournal(number);
-            else tabs[i].Render();
+            text.Position = new(map.Visible ? 588 : 28, i == journal ? 211 : 155);
+            text.Size = new(map.Visible ? 546 : 1100, i == journal ? 452 : 508);
+            for (int n = 0; n < buttons.Length; n++)
+                AtlasUi.Paint(buttons[n], n == i ? AtlasAction.Selected : AtlasAction.Choice);
+            if (eventNumber is int number)
+            {
+                BrowseJournal(number);
+                return;
+            }
+            text.Clear();
+            tabs[i].Render();
+            // Wrapping changes again once the scrollbar takes its share of the width.
+            text.GetVScrollBar().SetDeferred(Godot.Range.PropertyName.Value, offsets[i]);
+            buttons[i].GrabFocus();
         }
-        text.MetaClicked += number => SelectTab(tabs.Length - 1, number.AsInt32());
+        text.MetaClicked += number => SelectTab(journal, number.AsInt32());
         SelectTab(0);
     }
 

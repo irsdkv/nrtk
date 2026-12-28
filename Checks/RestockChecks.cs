@@ -81,19 +81,41 @@ static class RestockChecks
             "A generator exchange adds no consumption. Its 1000 J of fuel count as 10 ml throughout.");
 
         const string reserve = "Резерв С";
-        using var absent = Start(setup with
+        var waitingForFuel = setup with
         {
             Vehicles = [.. setup.Vehicles.Select(v => v.Vehicle == reserve ? v with
             {
-                BuildId = "Гранит", Version = 2, Conditions = [new("generator", FuelMl: 0)]
+                BuildId = "Гранит", Version = 2, Conditions = [new("generator", FuelMl: 0), new("battery", EnergyUj: 0)]
             } : v)],
+            WorkOrders = [new("Зарядка", "Мастерская С", reserve, "battery", WorkKind.Charge, 4_000_000, reserve)],
             Deliveries = [new(0, actor, fuel with { Recipient = reserve })]
-        });
+        };
+        using var absent = Start(waitingForFuel);
         absent.Advance(13);
         Check.That(absent.Inventory.Requests is [{ Stage: StockStage.Arrived, Remaining: 30 }] &&
             absent.ResearchResults().Equipment.Single(e => e.Vehicle == reserve)
                 .Sources.Single(s => s.Id == "generator").FuelMl == 0,
             "A compatible reserve unit still outside the field cannot accept a shipment.");
+
+        using var waiting = Start(waitingForFuel with
+        {
+            Deliveries = [new(0, actor, new("Ввод", fuel.Warehouse, reserve, reserve)), .. waitingForFuel.Deliveries]
+        });
+        waiting.Advance(23);
+        Check.That(waiting.Inventory.Requests is [{ Stage: StockStage.Arrived }, { Stage: StockStage.Transit }] &&
+            waiting.Jobs is [{ Stage: WorkStage.Waiting }], "Acceptance must wait for fuel to power the charger.");
+        using var beforeFuel = Episode.Resume(waiting.Snapshot());
+        waiting.Advance(1);
+        Check.That(waiting.Inventory.Requests is [{ Stage: StockStage.Arrived }, { Remaining: 10 }] &&
+            waiting.Jobs is [{ Stage: WorkStage.Working }], "Refueling may start charging without clearing acceptance.");
+        using var afterFuel = Episode.Resume(waiting.Snapshot());
+        waiting.Advance(5);
+        beforeFuel.Advance(6);
+        afterFuel.Advance(5);
+        Check.That(waiting.Inventory.Requests is [{ Stage: StockStage.Ready }, { Remaining: 10 }] &&
+            waiting.PartState(reserve, "battery").EnergyUj > 0 &&
+            waiting.Snapshot() == beforeFuel.Snapshot() && waiting.Snapshot() == afterFuel.Snapshot(),
+            "The same machine finishes charging after a single deposit across either save boundary.");
 
         using var failed = Start(deliveries with
         {

@@ -80,7 +80,8 @@ internal sealed partial class Supply(Scenario scenario, Stock stock, Func<string
             if (item.Kind is StockKind.Light or StockKind.Fuel && request.Stage == StockStage.Arrived)
             {
                 var target = unit(o.Recipient);
-                if (!target.Present || !target.Ready)
+                // Fuel can power the charger required for acceptance.
+                if (!target.Present || item.Kind == StockKind.Light && !target.Ready)
                     stock.Wait(o.Key, "Получатель отсутствует или ещё не готов");
                 else
                 {

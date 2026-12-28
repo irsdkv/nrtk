@@ -8,7 +8,23 @@ public partial class Workshop
     // Null means first entry. An empty list is a choice, including after a tab detour.
     private List<Build>? defenseRoster;
 
-    private void ShowBudget(string name, Scenario preset, Build? selected = null)
+    // Restart reuses this scenario. A loaded save or a launch from setup has its own.
+    private Scenario? quickDefense;
+
+    internal bool IsQuickDefense(Episode played) => played.Finished && ReferenceEquals(quickDefense, played.Scenario)
+        && played.Scenario.Budget is { } budget && played.PlayerSide == budget.Side;
+
+    internal bool CanChangeDefense(Episode played) => IsQuickDefense(played) && defenseRoster != null
+        && played.Scenario.Vehicles.Where(v => v.Side == played.PlayerSide).Select(v => (v.BuildId, v.Version))
+            .SequenceEqual(defenseRoster.Select(b => (b.Id, b.Version)));
+
+    internal void ChangeDefense(Scenario original, Action results)
+    {
+        string name = PlanKinds.Single(p => p.Kind == BattleKind.Endurance).Name;
+        ShowBudget(name, original, backToResults: () => { Go(AtlasPage.Session); results(); });
+    }
+
+    private void ShowBudget(string name, Scenario preset, Build? selected = null, Action? backToResults = null)
     {
         var budget = preset.Budget!;
         var options = ContestPresets.DefenseOptions(supplied);
@@ -21,7 +37,7 @@ public partial class Workshop
         long left = budget.Limit - quote.Total;
 
         ModePage("Состав и бюджет", $"Оборона · {budget.Side}   /   Готовые сборки из парка. Цены в игровых кредитах на один бой.",
-            () => ShowMission(name, preset), "К задаче");
+            backToResults ?? (() => ShowMission(name, preset)), backToResults == null ? "К задаче" : "К итогам");
         ModeText(modes, "Машина и оснащение", 36, 165, 336, 34, 15, true, A.Muted);
         ModeText(modes, "Цена", 394, 165, 70, 34, 15, true, A.Muted);
         ModeText(modes, "Количество", 473, 165, 123, 34, 15, true, A.Muted);
@@ -33,7 +49,7 @@ public partial class Workshop
             long price = Prices.Quote(build).Total;
             string model = build.Origin!.Name;
             bool current = build == selected;
-            var row = A.Place(modes, A.ActionButton("", () => ShowBudget(name, preset, build),
+            var row = A.Place(modes, A.ActionButton("", () => ShowBudget(name, preset, build, backToResults),
                 current ? A.Teal : A.Rule, A.Ink), 24, y, 674, 85);
             row.Name = "Option" + build.Origin.SourceId;
             row.AccessibilityName = row.TooltipText = $"{Caption(build)} · из чего складывается цена";
@@ -51,7 +67,7 @@ public partial class Workshop
             {
                 if (add) roster.Add(build);
                 else roster.RemoveAt(roster.LastIndexOf(build));
-                ShowBudget(name, preset, build);
+                ShowBudget(name, preset, build, backToResults);
             }
             var minus = A.Place(modes, A.ActionButton("−", () => Change(false), A.Deep), 467, y + 22, 41, 41);
             var plus = A.Place(modes, A.ActionButton("+", () => Change(true), A.Deep), 553, y + 22, 41, 41);
@@ -101,7 +117,7 @@ public partial class Workshop
                     var button = A.Place(modes, A.ActionButton(arrow, () =>
                     {
                         (roster[index], roster[to]) = (roster[to], roster[index]);
-                        ShowBudget(name, preset, selected);
+                        ShowBudget(name, preset, selected, backToResults);
                     }, A.Deep), left, top, 39, 34);
                     button.Name = $"MoveDefense{index}{(to < index ? "Up" : "Down")}";
                     button.Disabled = to < 0 || to >= slots.Length || roster[index] == roster[to];

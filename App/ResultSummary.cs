@@ -9,8 +9,20 @@ public partial class Battle
         Put(new ColorRect { Color = Rule }, 24, 683, 1112, 1);
         Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasUi.Paper, Teal),
             24, 700, 125, 42);
-        Put(AtlasUi.Text("В подготовке видны начальные условия обеих сторон.", 15, Muted),
-            179, 700, 500, 42);
+        var note = AtlasUi.Text("В подготовке видны начальные условия обеих сторон.", 15, Muted);
+        if (workshop is { } panel && panel.CanChangeDefense(episode))
+        {
+            note.ClipText = true;
+            note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            Put(note, 179, 696, 318, 50);
+            Put(AtlasUi.ActionButton("Изменить состав", () =>
+            {
+                CloseSheet();
+                EnterWorkshop(AtlasPage.Modes);
+                panel.ChangeDefense(episode.Scenario, ShowResults);
+            }, AtlasUi.Pale, Ink), 520, 700, 172, 42).Name = "ChangeDefense";
+        }
+        else Put(note, 179, 700, 500, 42);
         Put(AtlasUi.ActionButton("Изменить подготовку", () =>
         {
             CloseSheet();

@@ -161,6 +161,7 @@ public partial class Workshop
                 return;
             }
             trusted.Clear();
+            quickDefense = plan.Contest?.Kind == BattleKind.Endurance ? next.Scenario : null;
             Started!.Invoke(next, []);
         })), x + 176, y, w - 176, 47);
         play.Name = "LaunchMission";

@@ -18,9 +18,10 @@ public sealed partial record Build(string Id, int Version, AssemblyProfile Assem
         Flight?.Validate(Drive.MaxWatts);
         Launch?.Validate(this);
         Camera.Validate();
-        ValidateSensors();
-        Radio.Validate();
         Design.Validate();
+        ValidateSensors();
+        ValidatePayloads();
+        Radio.Validate();
         if (Flight != null && Design.Parts.Any(p => Design.Towed(p.Id)))
             throw new InvalidDataException("Воздушный аппарат не может буксировать груз по земле. Перенесите груз на борт.");
         Equipment.Validate(this);
@@ -120,9 +121,9 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
             build.Validate();
             var r = build.Radio;
             long txUs = (Math.Max(r.CommandBytes, r.ReadingBytes) * 1_000_000L + r.BytesPerSecond - 1) / r.BytesPerSecond;
-            long[] times = [1_000_000, CommandLifetimeUs, build.Effect.Delivery.DelayUs,
-                build.Effect.Delivery.BusyUs, build.Effect.Impact.OutageUs, build.Effect.Impact.Zone?.DurationUs ?? 0,
-                txUs, r.LatencyUs, r.LifetimeUs];
+            long[] times = [1_000_000, CommandLifetimeUs, txUs, r.LatencyUs, r.LifetimeUs,
+                .. build.PayloadOptions().SelectMany(p => new[] { p.Effect.Delivery.DelayUs,
+                    p.Effect.Delivery.BusyUs, p.Effect.Impact.OutageUs, p.Effect.Impact.Zone?.DurationUs ?? 0 })];
             if (times.Max() > long.MaxValue - DurationUs)
                 throw new InvalidDataException("Время события выходит за пределы модельных часов.");
         }

@@ -25,8 +25,8 @@ public sealed partial record Scenario
                 if (Vehicles.FirstOrDefault(v => v.Vehicle == to) is not { } v) continue;
                 if (catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version) is not { } build)
                     continue;
-                if (item.Kind == StockKind.Light && (build.Effect.Impact.Zone is not { Light: > 0 } ||
-                    build.Assembly.Charges == 0 || build.Design.Owner(FunctionKind.Payload) == null)) continue;
+                if (item.Kind == StockKind.Light && !build.PayloadOptions().Any(p =>
+                    p.Effect.Impact.Zone is { Light: > 0 } && p.Charges > 0)) continue;
                 if (item.Kind == StockKind.Fuel && !build.Design.Parts.Any(p => p.Profile.Kind == PartKind.Generator &&
                     (p.Profile.Power ?? PowerProfile.Standard(PartKind.Generator, build.Assembly)).FuelMl >= 1)) continue;
             }

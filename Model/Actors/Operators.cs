@@ -67,6 +67,14 @@ public static class Operators
             Fresh(contact.SampleUs, view.ContactReceivedUs))
             payload = new(new Request(FunctionKind.Payload, contact.Estimate) { TargetZ = contact.AltitudeM }, "Воздействие по свежей отметке");
 
+        if (payload?.Request is { } request && self.Devices.Count(d => d.Function == FunctionKind.Payload) > 1)
+        {
+            var selected = self.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
+                d.Problem == null && d.BusyUntilUs <= view.NowUs);
+            payload = selected == null ? new(null, "Нет свободной нагрузки") :
+                payload with { Request = request with { Part = selected.Part, Load = selected.Load } };
+        }
+
         if (Flight.Decide(profile, view, payload) is { } flight) return flight;
         if (payload?.Request != null) return payload;
         if (drive)
@@ -93,6 +101,8 @@ public static class Operators
             return "Команда для другой машины";
         if (nowUs < command.IssuedUs || nowUs >= command.ExpiresUs)
             return "Команда вне срока действия";
+        if ((command.Part != null || command.Load != null) && command.Function != FunctionKind.Payload)
+            return "Выбор нагрузки требует команды устройству";
         if (command.Flight != null && command.Function != FunctionKind.Drive)
             return "Задание полёта требует команды приводу";
         if (command.Remote != null && command.Function != FunctionKind.Controller)

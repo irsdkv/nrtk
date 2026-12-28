@@ -61,7 +61,7 @@ public sealed partial record Build
         {
             Id = kit ? "Комплект выносных узлов" : "Ретранслятор",
             Version = 1, Flight = null, Launch = null, RemoteNodes = set,
-            Assembly = Assembly with { Charges = 0 },
+            Assembly = Assembly with { Charges = 0 }, Payloads = [], Sensors = [new(SensorChannel.Visual)],
             Design = new([.. parts], [.. connections], ["hull", "controller"], 13, 20)
         };
     }

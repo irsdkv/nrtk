@@ -11,7 +11,7 @@ public sealed partial class Episode
         Transport.State Transport, Delivery.State Delivery, Board.State Board, int[] FeedbackOffsets,
         string? ModelVersion = null, double GroupWaitSeconds = 0, byte[]? History = null);
     private sealed record SavedUnit(bool Present, bool Ready, Pose Pose, Point? Target, ActionResult? Result, Assignments Control,
-        string? SampleProblem, Dictionary<string, Signal> Intercepts,
+        string? SampleProblem, Dictionary<string, Dictionary<string, Signal>> Intercepts,
         SavedPart[] Parts, Connection[] Connections,
         EquipmentState Equipment, MechanicalState Mechanics, PayloadState Damage,
         double Z, Transform3 Velocity, ContactState Contact, LaunchState Launch, FlightState? Flight,
@@ -35,7 +35,7 @@ public sealed partial class Episode
                 new SavedPart(p.Id, p.Parent, p.Mount, p.Local, p.Cargo, p.Offset)).ToArray(),
             u.Design.Connections, u.Equipment.Capture(), u.Mechanics.Capture(), u.Payload.Capture(),
             u.Z, u.Velocity, u.Contact, u.Launch, u.Flight, u.Interrupted)).ToArray();
-        return new(5, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
+        return new(6, Cycle.Capture(), controls.Capture(), staff.Capture(), stock.Save(), supply.Capture(), works.Capture(),
             Scenario, Installed(), CutReturnUs, NowUs,
             random.Capture(), states, [.. effects],
             Scenario.Actors.Select(a => KnowledgeOf(a.Actor).View(NowUs)).ToArray(), [.. Results], Fields.Capture(),
@@ -46,8 +46,8 @@ public sealed partial class Episode
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
     {
-        if (saved.Format != 5 || saved.Programs == null || saved.Authority == null)
-            throw new InvalidDataException("Откройте сохранение формата 5. Для прежних форматов используйте приложение, создавшее файл.");
+        if (saved.Format != 6 || saved.Programs == null || saved.Authority == null)
+            throw new InvalidDataException("Откройте сохранение формата 6. Для прежних форматов используйте приложение, создавшее файл.");
         if (saved.ModelVersion != ModelVersion || saved.GroupWaitSeconds != GroupWaitSeconds)
             throw new InvalidDataException("Версия модели или предел ожидания группы не совпадает. Откройте бой в создавшей его версии приложения.");
         return new(saved.Catalog, saved.Scenario, saved.CutReturnUs, saved, history);
@@ -101,11 +101,17 @@ public sealed partial class Episode
             u.Target = state.Target;
             u.Result = state.Result;
             u.SampleProblem = state.SampleProblem;
-            foreach (var (source, signal) in state.Intercepts)
-                if (!terminals.Contains(source) || terminals.Endpoint(source).Side == u.Side ||
-                    signal is not { Channel: SensorChannel.Radio } || signal.SampleUs > NowUs ||
-                    signal.SampleUs < sampleUs - Second)
-                    throw new InvalidDataException("Проверьте источник, время и канал сохранённого сигнала.");
+            foreach (var (receiver, bursts) in state.Intercepts)
+            {
+                if (bursts == null || !u.Build.Sensors.Any(s => s.Channel == SensorChannel.Radio &&
+                    u.Build.SensorPart(s) == receiver))
+                    throw new InvalidDataException("Не найден приёмник сохранённого сигнала.");
+                foreach (var (source, signal) in bursts)
+                    if (!terminals.Contains(source) || terminals.Endpoint(source).Side == u.Side ||
+                        signal is not { Channel: SensorChannel.Radio } || signal.Part != receiver ||
+                        signal.SampleUs > NowUs || signal.SampleUs < sampleUs - Second)
+                        throw new InvalidDataException("Проверьте источник, время и канал сохранённого сигнала.");
+            }
             u.Intercepts = state.Intercepts;
             u.Control = state.Control;
             u.Equipment.Restore(state.Equipment);
@@ -136,7 +142,9 @@ public sealed partial class Episode
         foreach (var effect in saved.Effects)
         {
             if (effect.DueUs <= NowUs || !roster.Any(u => u.Vehicle == effect.Command.Vehicle &&
-                actors.GetValueOrDefault(effect.Command.Actor)?.Side == u.Side && u.Build.Effect == effect.Profile))
+                actors.GetValueOrDefault(effect.Command.Actor)?.Side == u.Side &&
+                effect.Command.Part != null && effect.Command.Load != null &&
+                u.Equipment.SelectPayload(effect.Command.Part, effect.Command.Load)?.Effect == effect.Profile))
                 throw new InvalidDataException("Неверный срок или источник ожидающего воздействия.");
             effects.Add(effect);
         }

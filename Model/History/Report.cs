@@ -8,7 +8,7 @@ namespace Nrtk;
 public sealed partial class Episode
 {
     // Bump when simulation rules change, independently of the archive format.
-    private const string ModelVersion = "nrtk-2";
+    private const string ModelVersion = "nrtk-3";
     private static double GroupWaitSeconds => DecisionCycle.Limit.TotalSeconds;
     public string RunDescription => Cycle.Mode == DecisionMode.Comparison
         ? FormattableString.Invariant($"модель {ModelVersion} · сравнение · порог {GroupWaitSeconds} с, ждём всех")

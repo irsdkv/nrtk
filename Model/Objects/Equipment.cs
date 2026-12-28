@@ -55,8 +55,12 @@ public sealed record PowerProfile(long CapacityUj = 0, int OutputWatts = 0, deci
 }
 
 public sealed record SourceState(string Id, decimal EnergyUj, decimal FuelMl, bool Running);
-public sealed record EquipmentState(int Charges, bool ExternalPower,
-    Dictionary<string, decimal> RemainingUj, FunctionKind[] Disabled);
+public sealed record EquipmentState(bool ExternalPower, Dictionary<string, decimal> RemainingUj,
+    FunctionKind[] Disabled, PayloadStock[] Stocks)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Charges => Stocks.Sum(s => s.Charges);
+}
 
 public sealed class Equipment
 {
@@ -74,7 +78,29 @@ public sealed class Equipment
     public AssemblyProfile Profile { get; }
     public AssemblyRuntime Assembly { get; set; }
     public Func<string, bool> Operational { get; set; } = _ => true;
-    public int Charges { get; private set; }
+    internal readonly PayloadProfile[] Options;
+    private readonly PayloadStock[] stocks;
+    public int Charges => stocks.Sum(s => s.Charges);
+
+    // Resolve the original address without considering current availability.
+    // Even an empty or detached device still participates in ambiguity checks.
+    internal PayloadProfile? SelectPayload(string? part, string? load)
+    {
+        if (part == null && Options.Length > 1) return null;
+        PayloadProfile? selected = null;
+        foreach (var option in Options)
+        {
+            if (part != null && option.Part != part || load != null && option.Effect.Load.Name != load) continue;
+            if (selected != null) return null;
+            selected = option;
+        }
+        return selected;
+    }
+
+    internal int Stock(PayloadProfile option) => build == null ? Charges : stocks[Array.IndexOf(Options, option)].Charges;
+    internal bool ExplicitLoads => build?.Payloads.Length > 0;
+    internal IEnumerable<string> Cameras => consumers.Where(id =>
+        Assembly.Design.Get(id).Profile.Functions.Contains(FunctionKind.Camera));
     public bool ExternalPower { get; private set; } = true;
     public long EnergyUj => (long)remaining.Where(p => profiles[p.Key].CapacityUj > 0 &&
         Assembly.Design.Installed(p.Key)).Sum(p => p.Value);
@@ -86,7 +112,9 @@ public sealed class Equipment
     {
         profile.Validate(fixedBattery: build == null);
         Profile = profile;
-        Charges = profile.Charges;
+        Options = build?.PayloadOptions() ?? [];
+        stocks = build == null ? [new("payload", "", profile.Charges)] :
+            [.. Options.Select(o => new PayloadStock(o.Part, o.Effect.Load.Name, o.Charges))];
         Assembly = assembly;
         this.build = build;
         profiles = assembly.Design.Parts.ToDictionary(p => p.Id, p => p.Profile.Power ??
@@ -166,10 +194,17 @@ public sealed class Equipment
         if (kind == StockKind.Light)
         {
             blocked = "Осветительное устройство недоступно";
-            if (Owner(FunctionKind.Payload) == null) return 0;
-            int accepted = Math.Min(available, Profile.Charges - Charges);
-            Charges += accepted;
-            blocked = "Нет места для осветительных средств";
+            int accepted = 0;
+            for (int i = 0; i < Options.Length && accepted < available; i++)
+            {
+                var option = Options[i];
+                if (option.Effect.Impact.Zone is not { Light: > 0 } ||
+                    Owner(FunctionKind.Payload, option.Part) == null) continue;
+                int add = Math.Min(available - accepted, option.Charges - stocks[i].Charges);
+                stocks[i] = stocks[i] with { Charges = stocks[i].Charges + add };
+                accepted += add;
+                blocked = "Нет места для осветительных средств";
+            }
             return accepted;
         }
 
@@ -195,28 +230,52 @@ public sealed class Equipment
     public void SetExternalPower(bool enabled) => ExternalPower = enabled;
     public bool Disable(FunctionKind function) => disabled.Add(function);
 
-    public EquipmentState Capture() => new(Charges, ExternalPower, new(remaining), [.. disabled]);
+    public EquipmentState Capture() => new(ExternalPower, new(remaining), [.. disabled], [.. stocks]);
+
+    internal void Initialize(EquipmentState state, Placement start)
+    {
+        var initial = state.Stocks;
+        if (start.Charges is int count)
+        {
+            if (start.PayloadCharges.Length != 0 || initial.Length > 1 || initial.Length == 0 && count != 0)
+                throw new InvalidDataException("Укажите начальный запас отдельно для каждой нагрузки.");
+            if (initial.Length == 1) initial[0] = initial[0] with { Charges = count };
+        }
+        var seen = new HashSet<int>();
+        foreach (var item in start.PayloadCharges)
+        {
+            int i = Array.FindIndex(initial, s => item != null && item.Part == s.Part && item.Load == s.Load);
+            if (i < 0 || !seen.Add(i))
+                throw new InvalidDataException("Неизвестная или повторная нагрузка в начальном запасе.");
+            initial[i] = item;
+        }
+        Restore(state);
+    }
 
     public void Restore(EquipmentState state)
     {
-        if (state.Charges < 0 || state.Charges > Profile.Charges ||
+        if (state.Stocks == null || state.Stocks.Length != stocks.Length ||
+            state.Stocks.Where((s, i) => s == null || s.Part != stocks[i].Part || s.Load != stocks[i].Load ||
+                s.Charges < 0 || s.Charges > (build == null ? Profile.Charges : Options[i].Charges)).Any() ||
             state.RemainingUj.Count != remaining.Count ||
             remaining.Keys.Any(id => !state.RemainingUj.TryGetValue(id, out var value) ||
                 value < 0 || value > profiles[id].InitialUj) || state.Disabled.Any(f => !Enum.IsDefined(f)))
             throw new InvalidDataException("Некорректные остатки или состояния оборудования.");
         foreach (var (id, value) in state.RemainingUj) remaining[id] = value;
-        Charges = state.Charges;
+        state.Stocks.CopyTo(stocks, 0);
         ExternalPower = state.ExternalPower;
         disabled.Clear();
         disabled.UnionWith(state.Disabled);
     }
 
-    private Part? Owner(FunctionKind function)
+    private Part? Owner(FunctionKind function, string? id = null)
     {
         var design = Assembly.Design;
-        var owner = design.Owner(function);
-        return owner != null && !disabled.Contains(function) && Operational(design.Root.Id) &&
-            design.Installed(owner.Id) && Operational(owner.Id) ? owner : null;
+        var owner = id == null ? design.Owner(function) : design.Get(id);
+        return owner != null && owner.Profile.Functions.Contains(function) && !disabled.Contains(function) &&
+            Operational(design.Root.Id) && Operational(owner.Id) &&
+            (function == FunctionKind.Camera ? design.SensorPosition(owner.Id) : design.Installed(owner.Id))
+            ? owner : null;
     }
 
     private PowerPath? Path(string id) => PowerPath.Find(Assembly.Design, id, profiles, Operational, Running);
@@ -234,15 +293,22 @@ public sealed class Equipment
     }
 
     // Samples and shots are discrete events. No continuous rate is inferred from their cost.
-    private bool Check(FunctionKind function, bool spend)
+    private bool Check(FunctionKind function, bool spend, string? id = null, PayloadProfile? option = null)
     {
-        if (Owner(function) is not { } part || function == FunctionKind.Payload && Charges == 0 ||
-            Path(part.Id) is not { } path)
+        int slot = -1;
+        if (function == FunctionKind.Payload)
+        {
+            option ??= SelectPayload(id, null);
+            slot = build == null ? 0 : Array.IndexOf(Options, option);
+            if (slot < 0 || stocks[slot].Charges == 0) return false;
+            id = stocks[slot].Part;
+        }
+        if (Owner(function, id) is not { } part || Path(part.Id) is not { } path)
             return false;
         long cost = function switch
         {
             FunctionKind.Camera => Profile.SampleUj,
-            FunctionKind.Payload => Profile.ShotUj,
+            FunctionKind.Payload => option?.ShotUj ?? Profile.ShotUj,
             _ => 0
         };
         decimal debit = cost / path.Efficiency;
@@ -252,7 +318,7 @@ public sealed class Equipment
         if (spend)
         {
             remaining[path.Source] -= debit;
-            if (function == FunctionKind.Payload) Charges--;
+            if (slot >= 0) stocks[slot] = stocks[slot] with { Charges = stocks[slot].Charges - 1 };
         }
         return true;
     }
@@ -260,7 +326,10 @@ public sealed class Equipment
     // Local readiness and event debits only. The episode admits work against its current
     // PowerPlan first, including shared standby loads and the drive's idle threshold.
     public bool Available(FunctionKind function) => Check(function, false);
-    public bool TrySample() => Check(FunctionKind.Camera, true);
+    internal bool Available(FunctionKind function, string id, PayloadProfile? option) => Check(function, false, id, option);
+    public bool TrySample() => Cameras.Take(2).Count() == 1 && Check(FunctionKind.Camera, true);
+    public bool TrySample(string id) => Check(FunctionKind.Camera, true, id);
+    internal bool TryFire(PayloadProfile option) => Check(FunctionKind.Payload, true, option.Part, option);
     public bool TryFire() => Check(FunctionKind.Payload, true);
 
     public PowerPlan Plan(bool transmitting, bool driving, IReadOnlyDictionary<string, double>? mechanicalWatts = null,
@@ -283,6 +352,8 @@ public sealed class Equipment
             bool traction = id == motor?.Id, tx = id == radio?.Id;
             if (!traction && !tx && demand == 0 && profile.ChargeWatts == 0) continue;
             if (!Operational(id) || Path(id) is not { } path) continue;
+            if (Assembly.Design.Get(id).Profile.Functions.Contains(FunctionKind.Camera) &&
+                !Assembly.Design.SensorPosition(id)) continue;
             if (demand > 0 && !plan.Supply(id, path, demand)) continue;
             if (tx) plan.Transmit(path, Profile.TransmitWatts);
             if (traction) plan.Drive(path, build?.Drive.MaxWatts ?? Profile.Battery.OutputWatts, build?.DriveFloorWatts ?? 0);

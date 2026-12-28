@@ -68,6 +68,9 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
         throw new ArgumentException($"Нет точки «{port}» у части «{id}».");
     }
 
+    public IEnumerable<Part> Providers(FunctionKind function) =>
+        Parts.Where(p => p.Profile.Functions.Contains(function));
+
     public Part? Owner(FunctionKind function)
     {
         foreach (var part in Parts) if (part.Profile.Functions.Contains(function)) return part;
@@ -115,7 +118,11 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
     private bool IsTow(Part p) => p.Parent != null && PortOf(p.Parent, p.Mount!).Mode == "tow";
     public bool Towed(string id) => Branch(id).Any(IsTow);
     public bool OnBoard(string id) => Branch(id).Last().Id == Root.Id && !Towed(id);
-    public bool Installed(string id) => OnBoard(id) && !Branch(id).Any(p => p.Cargo);
+    public bool InCargo(string id) => Branch(id).Any(p => p.Cargo);
+    public bool Installed(string id) => OnBoard(id) && !InCargo(id);
+
+    // A tether can keep an off-board sensor connected. Cargo never grants a function.
+    internal bool SensorPosition(string id) => !InCargo(id) && !Towed(id);
 
     [JsonIgnore]
     public double LoadKg => Parts.Where(p => !Included.Contains(p.Id) && OnBoard(p.Id)).Sum(p => p.Profile.MassKg);

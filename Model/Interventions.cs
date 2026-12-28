@@ -2,7 +2,10 @@ namespace Nrtk;
 
 public sealed record MachineInfo(Build Build, AssemblyDesign Design, bool ExternalPower,
     IReadOnlyList<SourceState> Sources, MechanicalState Mechanics, PayloadState Damage,
-    IReadOnlyDictionary<FunctionKind, string?> Unavailable, bool MechanicalWaiting);
+    IReadOnlyDictionary<FunctionKind, string?> Unavailable, bool MechanicalWaiting)
+{
+    public System.Collections.Immutable.ImmutableArray<DeviceStatus> Devices { get; init; } = [];
+}
 
 public sealed partial class Episode
 {
@@ -17,7 +20,7 @@ public sealed partial class Episode
             Scenario.Read<AssemblyDesign>(Scenario.Write(unit.Design)),
             unit.Equipment.ExternalPower, unit.Equipment.Sources, unit.Mechanics.Capture(),
             unit.Payload.Capture(), reasons, unit.Mechanics.RequiresStop &&
-                !unit.Mechanics.Requests.Keys.Any(power.HasPower));
+                !unit.Mechanics.Requests.Keys.Any(power.HasPower)) { Devices = [.. unit.Devices(power)] };
     }
 
     private void EnsureBoundary()

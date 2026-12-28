@@ -30,7 +30,7 @@ public sealed partial record Build
         return this with
         {
             Id = module.Name, Version = 1, Flight = null, Launch = null, RemoteNodes = null,
-            Assembly = Assembly with { Charges = 0 },
+            Assembly = Assembly with { Charges = 0 }, Payloads = [], Sensors = [new(SensorChannel.Visual)],
             Design = design with
             {
                 Parts = [.. design.Parts, new("suppressor", module, "hull", "deck", default)],

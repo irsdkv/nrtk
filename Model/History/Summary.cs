@@ -53,7 +53,7 @@ public sealed partial class Episode
             if ((u.Design.Owner(f) != null || f == FunctionKind.Radio && u.Build.RemoteNodes != null) &&
                 u.Unavailable(f, power) is { } reason) problems[f] = reason;
         return new(u.Vehicle, u.Side, u.Present, u.Ready, u.Payload.Destroyed(u.Design.Root.Id),
-            start.Charges ?? u.Build.Assembly.Charges, u.Equipment.Charges, energy, fuel,
+            u.InitialCharges, u.Equipment.Charges, energy, fuel,
             u.Equipment.Sources, u.Payload.Capture(), problems, u.Mechanics.Capture(), u.Control, u.Target);
     }
 

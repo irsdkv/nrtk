@@ -2,7 +2,8 @@ namespace Nrtk;
 
 public enum SiteKind { Barrier, Rubble, Net, Mine, Trap, Tripwire }
 public sealed record FieldSite(string Id, SiteKind Kind, Obstacle Body, ImpactProfile? Hazard = null);
-public sealed record FieldWork(string Site, string Vehicle, long CommandId, long DueUs);
+public sealed record FieldWork(string Site, string Vehicle, long CommandId, long DueUs,
+    string? Part = null, string? Load = null);
 public sealed record FieldState(string[] Removed, FieldWork[] Work, ActiveZone[] Zones);
 
 public sealed record VisibilityZone(long DurationUs, double Light, double Visibility)
@@ -174,7 +175,7 @@ public sealed class FieldEffects
         foreach (var work in state.Work)
         {
             if (work.DueUs <= nowUs || !sites.Any(s => s.Id == work.Site) ||
-                Work.Any(w => w.Site == work.Site || w.Vehicle == work.Vehicle))
+                Work.Any(w => w.Site == work.Site || w.Vehicle == work.Vehicle && w.Part == work.Part))
                 throw new InvalidDataException("Неверное состояние инженерных работ.");
             Work.Add(work);
         }

@@ -24,7 +24,9 @@ public sealed partial class Episode
 
     public static Episode Resume(string json)
     {
-        var saved = Scenario.Read<SavedBattle>(json);
+        SavedBattle saved;
+        try { saved = Scenario.Read<SavedBattle>(json); }
+        catch (JsonException error) { throw IncompatibleSave(error); }
         using var data = new MemoryStream(saved.History ?? throw new InvalidDataException("Нет журнала боя."));
         return OpenBattle(saved, log => log.Read(data, data.Length, saved.NowUs));
     }
@@ -57,13 +59,20 @@ public sealed partial class Episode
     {
         using var archive = ZipFile.OpenRead(path);
         SavedBattle? saved = null;
-        Read(archive, "state.json", (stream, _) =>
-            saved = JsonSerializer.Deserialize<SavedBattle>(stream, Scenario.SaveOptions));
+        try
+        {
+            Read(archive, "state.json", (stream, _) =>
+                saved = JsonSerializer.Deserialize<SavedBattle>(stream, Scenario.SaveOptions));
+        }
+        catch (JsonException error) { throw IncompatibleSave(error); }
         if (saved == null || saved.History != null)
             throw new InvalidDataException("Проверьте состояние сохранённого боя.");
         return OpenBattle(saved, log => Read(archive, "history",
             (stream, size) => log.Read(stream, size, saved.NowUs)));
     }
+
+    private static InvalidDataException IncompatibleSave(JsonException error) =>
+        new("Сохранение повреждено или несовместимо. Нужен формат 6. Откройте прежний бой в создавшей его версии приложения.", error);
 
     private static Episode OpenBattle(SavedBattle saved, Action<Journal> read)
     {

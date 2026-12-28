@@ -199,7 +199,7 @@ public partial class Battle : Control
         }
     }
 
-    private const string SaveFile = "user://battle-v5.nrtk";
+    private const string SaveFile = "user://battle-v6.nrtk";
 
     private void Save()
     {

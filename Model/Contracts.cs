@@ -17,7 +17,8 @@ public enum FunctionKind { Drive, Camera, Payload, Controller, Radio }
 
 public sealed partial record Command(long Id, string Actor, string Vehicle, FunctionKind Function,
     Point Target, long IssuedUs, long ExpiresUs);
-public sealed record ActionResult(long CommandId, bool Accepted, string Reason, long AtUs);
+public sealed record ActionResult(long CommandId, bool Accepted, string Reason, long AtUs,
+    string? Part = null, string? Load = null);
 
 public sealed partial record Telemetry(string Vehicle, long Sequence, long SampleUs, Pose Pose,
     long EnergyUj, int Charges, bool Drive, bool Camera, bool Payload,

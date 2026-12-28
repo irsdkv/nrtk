@@ -4,8 +4,8 @@ namespace Nrtk;
 
 internal sealed partial class BattleUnit
 {
-    // One burst per transmitter and interval. World identities stay in this cache.
-    public Dictionary<string, Signal> Intercepts = [];
+    // One burst per receiver, transmitter and interval. World identities stay in this cache.
+    public Dictionary<string, Dictionary<string, Signal>> Intercepts = [];
 }
 
 public sealed partial class Episode
@@ -28,15 +28,18 @@ public sealed partial class Episode
             return cover;
         }
 
-        public Obstacle[] Between(BattleUnit observer, RadioEndpoint source)
+        public Obstacle[] Between(BattleUnit observer, string receiver, BattleUnit? source, string? emitter = null)
         {
-            if (source.Unit is { } u && u.Design.OnBoard(source.Part)) return Between(observer, u);
-            // A remote node can have its own carrier in the way. Its own casing
-            // is not an extra obstacle between the antenna and the scanner.
-            var emitter = source.Unit is { } owner
-                ? Obstacle.From(source.Position, owner.Design.Get(source.Part).Profile) : null;
-            return [.. shared.Where(o => o != emitter),
-                .. units.Where(v => v != observer).SelectMany(v => v.Bodies()).Where(o => o != emitter)];
+            bool mounted = observer.Design.OnBoard(receiver);
+            bool local = source != null && (emitter == null || source.Design.OnBoard(emitter));
+            if (mounted && local) return Between(observer, source!);
+
+            // A loose antenna or camera can be hidden by its carrier, but not by its own casing.
+            var from = mounted ? null : Obstacle.From(observer.World(receiver), observer.Design.Get(receiver).Profile);
+            var to = local || source == null ? null : Obstacle.From(source.World(emitter!), source.Design.Get(emitter!).Profile);
+            return [.. shared.Where(o => o != from && o != to),
+                .. units.Where(v => (!mounted || v != observer) && (!local || v != source))
+                    .SelectMany(v => v.Bodies()).Where(o => o != from && o != to)];
         }
     }
 
@@ -44,17 +47,20 @@ public sealed partial class Episode
     {
         SensorPaths? paths = null;
         foreach (var source in active)
+        foreach (var u in units)
         {
-            foreach (var u in units)
+            if (source.Side == u.Side) continue;
+            foreach (var receiver in u.Build.Sensors)
             {
-                if (source.Side == u.Side || u.Intercepts.ContainsKey(source.Id) ||
-                    u.Build.Sensors.FirstOrDefault(s => s.Channel == SensorChannel.Radio) is not { } receiver ||
-                    source.Signature.Band != receiver.Band || u.Unavailable(FunctionKind.Camera, u.Power) != null)
-                    continue;
+                if (receiver.Channel != SensorChannel.Radio || source.Signature.Band != receiver.Band ||
+                    u.Build.SensorPart(receiver) is not { } id ||
+                    u.Intercepts.TryGetValue(id, out var signals) && signals.ContainsKey(source.Id) ||
+                    u.DeviceProblem(FunctionKind.Camera, u.Power, id) != null) continue;
                 paths ??= new(units, Fields.Obstacles);
                 if (CaptureSignal(u, receiver, source.Position, source.Signature.Radio, "Передача данных",
-                    paths.Between(u, source)) is { } signal)
-                    u.Intercepts.Add(source.Id, signal);
+                    paths.Between(u, id, source.Unit, source.Part)) is not { } signal) continue;
+                if (signals == null) u.Intercepts[id] = signals = [];
+                signals.Add(source.Id, signal);
             }
         }
     }
@@ -63,7 +69,7 @@ public sealed partial class Episode
     {
         // Admit each suite once before tracing emissions. The order of vehicles
         // must not decide whether an active device is visible in this interval.
-        var ready = new List<(BattleUnit Unit, string? Problem)>();
+        var ready = new List<(BattleUnit Unit, HashSet<string> Cameras, string? Problem)>();
         foreach (var u in units)
         {
             var power = u.Allocate();
@@ -73,13 +79,20 @@ public sealed partial class Episode
             u.SampleProblem = controller;
             if (controller != null) continue;
 
-            string? problem = u.Unavailable(FunctionKind.Camera, power);
-            if (problem == null && !u.Equipment.TrySample()) problem = "Нет питания";
-            ready.Add((u, problem));
+            var cameras = new HashSet<string>();
+            string? problem = "Устройство не установлено";
+            foreach (string id in u.Equipment.Cameras)
+            {
+                problem = u.DeviceProblem(FunctionKind.Camera, power, id);
+                if (problem != null) continue;
+                if (u.Equipment.TrySample(id)) cameras.Add(id);
+                else problem = "Нет питания";
+            }
+            ready.Add((u, cameras, cameras.Count == 0 ? problem : null));
         }
 
         var paths = new SensorPaths(units, Fields.Obstacles);
-        foreach (var (u, problem) in ready)
+        foreach (var (u, cameras, problem) in ready)
         {
             var detections = new List<Observation>();
             var signals = new List<Signal>();
@@ -100,19 +113,25 @@ public sealed partial class Episode
                 // indices survive transfer even when the device misses one.
                 foreach (var sensor in u.Build.Sensors.OrderBy(s => s.Active))
                 {
+                    if (u.Build.SensorPart(sensor) is not { } id || !cameras.Contains(id)) continue;
                     if (sensor.Channel == SensorChannel.Radio)
                     {
-                        foreach (var signal in u.Intercepts.Values) Record(sensor, signal);
-                        foreach (var (other, admission) in ready)
-                            if (admission == null && other.Side != u.Side &&
-                                other.Build.Sensors.Any(s => s.Active && s.Band == sensor.Band))
-                                Record(sensor, CaptureSignal(u, sensor, Aperture(other), 1, "Измерительное излучение",
-                                    paths.Between(u, other)));
+                        if (u.Intercepts.TryGetValue(id, out var bursts))
+                            foreach (var signal in bursts.Values) Record(sensor, signal);
+                        foreach (var (other, emitters, _) in ready)
+                        {
+                            if (other.Side == u.Side) continue;
+                            foreach (var emitter in emitters)
+                                if (other.Build.Sensors.Any(s => s.Active && s.Band == sensor.Band &&
+                                    other.Build.SensorPart(s) == emitter))
+                                    Record(sensor, CaptureSignal(u, sensor, other.World(emitter), 1, "Измерительное излучение",
+                                        paths.Between(u, id, other, emitter)));
+                        }
                         continue;
                     }
                     foreach (var target in units)
                         if (target.Side != u.Side)
-                            Record(sensor, Measure(u, sensor, target, paths.Between(u, target)));
+                            Record(sensor, Measure(u, sensor, target, paths.Between(u, id, target)));
                 }
             }
 
@@ -149,12 +168,13 @@ public sealed partial class Episode
             state.HasPayload ? state.Charges : 0, state.Drive, state.Camera, state.Payload, u.Result,
             available ? error : 0, state.HasBattery, state.HasPayload)
         {
+            Devices = [.. u.Devices(u.Allocate())],
             NavigationAvailable = available, NavigationUs = available ? NowUs : null,
             AltitudeM = altitude, Flight = state.Flight, Guidance = state.Guidance
         };
     }
 
-    private static Transform3 Aperture(BattleUnit u) => u.World(u.Design.Owner(FunctionKind.Camera)!.Id);
+    private static Transform3 Aperture(BattleUnit u, SensorProfile sensor) => u.World(u.Build.SensorPart(sensor)!);
 
     private Signal? Measure(BattleUnit observer, SensorProfile sensor, BattleUnit target, Obstacle[] cover)
     {
@@ -180,7 +200,8 @@ public sealed partial class Episode
                 level = signature.Sound;
                 break;
             case SensorChannel.Vibration:
-                if (!running || airborne || observer.Position.Z > Terrain.HeightAt(observer.Pose.Position) + 1e-4)
+                if (!running || airborne || observer.Design.OnBoard(observer.Build.SensorPart(sensor)!) &&
+                    observer.Position.Z > Terrain.HeightAt(observer.Pose.Position) + 1e-4)
                     return null;
                 type = "Движение";
                 level = signature.Vibration;
@@ -193,7 +214,7 @@ public sealed partial class Episode
         string kind, Obstacle[] cover, double height = 0, bool altitude = false)
     {
         var camera = observer.Build.Camera;
-        var origin = Aperture(observer);
+        var origin = Aperture(observer, sensor);
         Point from = new(origin.X, origin.Y), to = new(source.X, source.Y);
         double distance = double.Hypot(from.DistanceTo(to), source.Z - origin.Z);
         double raw = level * (sensor.Quality ?? camera.Quality) * (1 - distance / (sensor.RangeM ?? camera.RangeMeters));
@@ -236,6 +257,6 @@ public sealed partial class Episode
         if (sensor.Channel is SensorChannel.Visual or SensorChannel.Lidar or SensorChannel.Rangefinder)
             raw *= (1 - sky.Fog) * (1 - sky.CloudLoss(origin.Z, source.Z));
         return raw > 0 ? new(sensor.Channel, NowUs, raw, kind, source, origin,
-            sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly, altitude) : null;
+            sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly, altitude, observer.Build.SensorPart(sensor)) : null;
     }
 }

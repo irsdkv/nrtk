@@ -24,7 +24,8 @@ public sealed record Processing(double Detect = 1, double Classify = 0, double L
 }
 
 public sealed record SensorProfile(SensorChannel Channel, double? RangeM = null, double? Quality = null,
-    double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false, double Resistance = 0)
+    double? ErrorM = null, int Band = 1, Processing? Automatic = null, bool BearingOnly = false, double Resistance = 0,
+    string? Part = null)
 {
     internal bool Active => Channel is SensorChannel.Radar or SensorChannel.Rangefinder or SensorChannel.Lidar;
 }
@@ -58,9 +59,12 @@ public sealed partial record Build
 
     public void ValidateSensors()
     {
+        var cameras = Design.Providers(FunctionKind.Camera).Select(p => p.Id).ToHashSet();
         if (Sensors.Length == 0 || Sensors.Any(s => s == null || !Enum.IsDefined(s.Channel) || s.Band <= 0) ||
-            Sensors.DistinctBy(s => s.Channel).Count() != Sensors.Length)
-            throw new ArgumentException("Проверьте каналы наблюдения, их уникальность и диапазоны.");
+            Sensors.DistinctBy(s => (SensorPart(s), s.Channel)).Count() != Sensors.Length ||
+            Sensors.Any(s => s.Part != null && !cameras.Contains(s.Part) || s.Part == null && cameras.Count > 1) ||
+            cameras.Except(Sensors.Select(SensorPart)).Any())
+            throw new ArgumentException("Проверьте привязку каналов к датчикам, уникальность и диапазоны.");
         foreach (var sensor in Sensors)
         {
             new CameraProfile(sensor.RangeM ?? Camera.RangeMeters, sensor.Quality ?? Camera.Quality,
@@ -93,7 +97,7 @@ public sealed partial record Build
         return this with
         {
             Id = name, Version = 1, Flight = null, Launch = null, RemoteNodes = null,
-            Assembly = Assembly with { Charges = 0 },
+            Assembly = Assembly with { Charges = 0 }, Payloads = [],
             Design = design with { Parts = parts },
             Sensors = [new(channel, RangeM: 150, BearingOnly: channel is SensorChannel.Sound or SensorChannel.Radio,
                 Automatic: new(Classify: .9))]

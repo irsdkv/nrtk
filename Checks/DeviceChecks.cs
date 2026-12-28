@@ -1,0 +1,182 @@
+using System.Text.Json.Nodes;
+
+namespace Nrtk;
+
+static class DeviceChecks
+{
+    private sealed class Orders(params ActorAction[] orders) : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) =>
+            ValueTask.FromResult(new ProgramReply(call.Id.Cycle == 1 ? orders : [], "Выбор устройства"));
+    }
+
+    static void Reject(Action action)
+    {
+        try { action(); }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException) { return; }
+        throw new Exception("Invalid or ambiguous device configuration accepted.");
+    }
+
+    public static void Run()
+    {
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var basis = Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1);
+        var scenario = Scenario.Read<Scenario>(Read("pass.json"));
+        var actor = scenario.Actors[0] with { Local = true, CanDrive = false, Program = new("device", "1", External: true) };
+        var other = scenario.Actors[1] with { Local = true, CanDrive = false, CanUsePayload = false };
+        var at = new Placement(actor.Vehicle, "Пара", 1, new(new(40, 80), 0));
+        var setup = scenario with
+        {
+            Seed = 1, DurationUs = 6_000_000, Actors = [actor, other],
+            Vehicles = [at, new(other.Vehicle, basis.Id, 1, new(new(54, 80), 0))]
+        };
+        var design = AssemblyDesign.Standard();
+        var loose = new Part("eye", PartTemplates.Create(PartKind.Camera), null, null, new(3, 2, 1));
+        var second = new Part("second", PartTemplates.Create(PartKind.Module) with
+            { Functions = [FunctionKind.Payload] }, "hull", "deck", default);
+        Connection[] Cable(string id) =>
+        [
+            new("battery", "out", id, "in", Service.Power, false, id + "-power"),
+            new("controller", "bus", id, "bus", Service.Control, false, id + "-control"),
+            new(id, "bus", "controller", "bus", Service.Data, false, id + "-data")
+        ];
+        var light = new EffectProfile(new("Свет", 2_500_000, 3_000_000, 1), new("Свет", 1, 1),
+            new(0, 0, 2, new(2_000_000, 1, 1)));
+        var direct = light with { Load = new("Жетон", 1, 1), Impact = new(1, 0) };
+        var build = basis with
+        {
+            Id = at.BuildId, Camera = new(1e9, 1, .5, .1),
+            Design = design with
+            {
+                Parts = [.. design.Parts, loose, second],
+                Connections = [.. design.Connections, .. Cable("eye"), .. Cable("second")]
+            },
+            Sensors = [new(SensorChannel.Visual, Part: "camera"), new(SensorChannel.Visual, Part: "eye"),
+                new(SensorChannel.Radar, Part: "eye")],
+            Payloads = [new("payload", direct, 2, 13), new("payload", light, 1), new("second", light, 2, 17)]
+        };
+        build.Validate();
+        Reject(() => (build with { Sensors = [new(SensorChannel.Visual)] }).Validate());
+        Reject(() => (build with { Sensors = [.. build.Sensors, build.Sensors[0]] }).Validate());
+        Reject(() => (build with { Payloads = [] }).Validate());
+        Reject(() => (build with { Payloads = [.. build.Payloads, build.Payloads[0]] }).Validate());
+        Reject(() => (build with { Payloads = [build.Payloads[0]] }).Validate());
+        Reject(() => new BattleUnit(actor.Side, at with { Charges = 1 }, build, new Terrain()));
+        Reject(() => new BattleUnit(actor.Side, at with { PayloadCharges = [new("second", "Свет", 3)] }, build, new Terrain()));
+
+        Episode Start(Build b, Orders orders, Scenario? initial = null)
+        {
+            var e = Episode.Load(Scenario.Write(new Catalog(2, [b, basis])), Scenario.Write(initial ?? setup));
+            e.Bind(actor.Actor, orders);
+            return e;
+        }
+        using var watch = Start(build, new());
+        var view = watch.View(actor.Actor);
+        Check.That(view.Observations.Select(o => o.Part).SequenceEqual(["camera", "eye", "eye"]) &&
+            view.Self!.EnergyUj == build.Assembly.Battery.CapacityUj - 2 * build.Assembly.SampleUj,
+            "Each physical receiver pays once, even with two channels. Both visual observations keep their origin.");
+        foreach (var service in new[] { "data", "control", "power" })
+        {
+            using var cut = Start(build, new());
+            cut.CutLine(at.Vehicle, "eye-" + service);
+            cut.Advance(1);
+            Check.That(cut.View(actor.Actor).Observations is [{ Part: "camera" }] &&
+                cut.Inspect(at.Vehicle).Devices.Single(d => d.Part == "eye").Problem != null,
+                "A loose camera needs all three live services. Cutting its line must leave the other camera online.");
+        }
+        var cargo = build with { Design = build.Design.Move("eye", "hull", "spare", default, cargo: true) };
+        using var stowed = Start(cargo, new());
+        Check.That(stowed.View(actor.Actor).Observations is [{ Part: "camera" }] &&
+            stowed.Machines[0].EnergyUj == build.Assembly.Battery.CapacityUj - build.Assembly.SampleUj,
+            "A connected cargo camera cannot make a measurement.");
+
+        var radio = build with
+        {
+            Sensors = [new(SensorChannel.Radio, Part: "camera"), new(SensorChannel.Radio, Part: "eye")]
+        };
+        var empty = new Orders();
+        using var bursts = Start(radio, empty, setup with
+        {
+            IntervalUs = 500_000, Actors = [actor, other with { Local = false }]
+        });
+        bursts.Advance(.5);
+        using var continuation = Episode.Resume(bursts.Snapshot());
+        continuation.Bind(actor.Actor, empty);
+        bursts.Advance(.5);
+        continuation.Advance(.5);
+        Check.That(bursts.View(actor.Actor).Observations is [{ Part: "camera" }, { Part: "eye" }] &&
+            continuation.Snapshot() == bursts.Snapshot(),
+            "A burst is captured once per receiver and survives a checkpoint between sampling boundaries.");
+
+        ActorAction Use(string? part, string? load) => new()
+        {
+            Command = new(FunctionKind.Payload, new(51, 80)) { Part = part, Load = load }
+        };
+        var orders = new Orders(Use(null, null), Use("payload", null), Use("missing", "Свет"),
+            Use("payload", "Жетон"), Use("payload", "Свет"), Use("second", "Свет"));
+        using var battle = Start(build, orders);
+        battle.Advance(2);
+        var status = battle.Inspect(at.Vehicle).Devices.Where(d => d.Function == FunctionKind.Payload).ToArray();
+        Check.That(battle.Events.Count(e => e.Kind == "accepted") == 2 &&
+            battle.Events.Count(e => e.Kind == "refused") == 4 &&
+            status.Select(d => d.Charges).SequenceEqual([1, 1, 1]) &&
+            status.All(d => d.BusyUntilUs == 4_000_000) &&
+            watch.Machines[0].EnergyUj - battle.Machines[0].EnergyUj ==
+                2_000_000 * build.Drive.IdleWatts + 4 * build.Assembly.SampleUj + 30 &&
+            battle.View(actor.Actor).Self!.LastResult is { Accepted: true, Part: "second", Load: "Свет" },
+            "Unknown and ambiguous addresses spend nothing. One cooldown covers both loads on the first device.");
+        var saved = battle.Snapshot();
+        using var resumed = Episode.Resume(saved);
+        resumed.Bind(actor.Actor, orders);
+        var old = JsonNode.Parse(saved)!;
+        old["Format"] = 5;
+        old["Units"]![0]!["Equipment"]!.AsObject().Remove("Stocks");
+        try
+        {
+            Episode.Resume(old.ToJsonString());
+            throw new Exception("An older archive cannot resume with invented stock.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("формат 6")) { }
+        var corrupt = JsonNode.Parse(saved)!;
+        corrupt["Units"]![0]!["Equipment"]!["Stocks"]![0]!["Part"] = "second";
+        Reject(() => Episode.Resume(corrupt.ToJsonString()));
+        corrupt = JsonNode.Parse(saved)!;
+        corrupt["Effects"]![0]!["Command"]!["Part"] = "second";
+        Reject(() => Episode.Resume(corrupt.ToJsonString()));
+        battle.RunToEnd();
+        resumed.RunToEnd();
+        Check.That(resumed.Snapshot() == battle.Snapshot() && battle.Events.Count(e => e.Kind == "zone.start") == 1,
+            "A resumed delayed effect retains the chosen load. No repeated expense or second application.");
+
+        using var unavailable = Start(build, new(Use("second", "Свет")));
+        unavailable.CutLine(at.Vehicle, "second-control");
+        unavailable.Advance(2);
+        Check.That(unavailable.Machines[0] is { Payload: true, Charges: 5 } &&
+            unavailable.View(actor.Actor).Self!.LastResult is { Accepted: false, Part: "second" },
+            "Losing the selected device cannot redirect a request to the other available light.");
+        var tool = light with { Load = new("Резец", 1, 1), Impact = new(0, 0, WorkReachM: 12) };
+        var tools = build with { Payloads = [new("payload", tool, 1), new("second", tool, 1)] };
+        var work = new Orders(Use("second", "Резец"));
+        using var clearing = Start(tools, work, setup with
+        {
+            Sites = [new("wall", SiteKind.Rubble, new(new(51, 80), 1, 2))]
+        });
+        clearing.Advance(2);
+        using var interrupted = Episode.Resume(clearing.Snapshot());
+        interrupted.Bind(actor.Actor, work);
+        interrupted.CutLine(at.Vehicle, "second-control");
+        interrupted.RunToEnd();
+        clearing.RunToEnd();
+        Check.That(clearing.Fields.ActiveSites.Count == 0 && interrupted.Fields.ActiveSites.Count == 1 &&
+            interrupted.Events.Count(e => e.Kind == "work.interrupted") == 1 && interrupted.Machines[0].Charges == 1,
+            "Only the actual tool can finish paid work. Losing it cannot switch tools or refund the stock.");
+
+        var unit = new BattleUnit(actor.Side, at with
+        {
+            PayloadCharges = [new("payload", "Жетон", 0), new("second", "Свет", 1)]
+        }, build, new Terrain());
+        Check.That(unit.Equipment.Refill(StockKind.Light, 2, out _) == 1 &&
+            unit.Equipment.Capture().Stocks.Select(s => s.Charges).SequenceEqual([0, 1, 2]),
+            "Resupply is limited by matching stock capacity, independent of other empty slots.");
+    }
+}

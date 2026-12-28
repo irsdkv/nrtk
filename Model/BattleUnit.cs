@@ -10,6 +10,7 @@ internal sealed partial class BattleUnit
     public readonly Build Build;
     public readonly AssemblyRuntime Assembly;
     public readonly Equipment Equipment;
+    public readonly int InitialCharges;
     public readonly Mechanics Mechanics;
     public readonly Payload Payload;
     public bool Transmitting;
@@ -55,7 +56,8 @@ internal sealed partial class BattleUnit
         Payload = new(build.Effect, Design);
         Equipment = new(build, Assembly) { Operational = Payload.Operational };
         Mechanics = new(Assembly, Pose, terrain) { Operational = Payload.Operational };
-        if (start.Conditions.Length > 0 || start.Charges != null) Initialize(start);
+        if (start.Conditions.Length > 0 || start.Charges != null || start.PayloadCharges.Length > 0) Initialize(start);
+        InitialCharges = Equipment.Charges;
     }
 
     private void Initialize(Placement placement)
@@ -82,53 +84,78 @@ internal sealed partial class BattleUnit
             }
         }
         Payload.Restore(damage, 0);
-        Equipment.Restore(power with { Charges = placement.Charges ?? power.Charges });
+        Equipment.Initialize(power, placement);
     }
 
     public AssemblyDesign Design => Assembly.Design;
-    public bool HasPayload => Design.Owner(FunctionKind.Payload) is { } part && Design.Installed(part.Id);
+    public bool HasPayload => Equipment.Options.Any(p => Design.Installed(p.Part));
     public bool HasBattery => Design.Parts.Any(p => p.Profile.Kind == PartKind.Battery && Design.Installed(p.Id));
 
     public PowerPlan Allocate(bool? transmit = null) =>
         Equipment.Plan(transmit ?? Transmitting, driving: true, Mechanics.Requests, TerminalWatts);
 
-    private bool Online(string id, PowerPlan power) =>
-        Design.Installed(id) && Equipment.HasSupply(id, power);
+    private bool Online(string id, PowerPlan power, bool sensor = false) =>
+        (sensor ? Design.SensorPosition(id) : Design.Installed(id)) && Equipment.HasSupply(id, power);
 
     // Continuous work needs an intact control and supply path. Starting a new
     // action also requires event resources, checked separately on admission.
-    public bool Controlled(FunctionKind function, PowerPlan power) =>
-        Ready && Design.Owner(function) is { } part && Payload.Operational(Design.Root.Id) && Online(part.Id, power) &&
+    public bool Controlled(FunctionKind function, PowerPlan power, string? id = null) =>
+        Ready && (id == null ? Design.Owner(function) : Design.Get(id)) is { } part &&
+        part.Profile.Functions.Contains(function) && Payload.Operational(Design.Root.Id) && Online(part.Id, power) &&
         ControlProblem(part, power) == null;
 
-    private string? ControlProblem(Part part, PowerPlan power)
+    private string? ControlProblem(Part part, PowerPlan power, bool sensor = false)
     {
         if (Design.Owner(FunctionKind.Controller) is not { } controller ||
             !Equipment.Available(FunctionKind.Controller) || !power.Supplied(controller.Id))
             return "Контроллер недоступен";
-        return Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power))
+        return Design.Linked(controller.Id, part.Id, Service.Control, id => Online(id, power, sensor))
             ? null : "Нет канала управления";
     }
 
-    public string? Unavailable(FunctionKind function, PowerPlan power) =>
-        !Ready ? "Машина не введена в работу" :
-        function != FunctionKind.Radio ? DeviceProblem(function, power) :
-        RemoteProblem != null ? RemoteProblem(this) : RadioRates().Problem;
-
-    private string? DeviceProblem(FunctionKind function, PowerPlan power)
+    public string? Unavailable(FunctionKind function, PowerPlan power)
     {
-        if (Design.Owner(function) is not { } part || !Design.Installed(part.Id))
+        if (!Ready) return "Машина не введена в работу";
+        if (function == FunctionKind.Radio) return RemoteProblem != null ? RemoteProblem(this) : RadioRates().Problem;
+        if (function is not (FunctionKind.Camera or FunctionKind.Payload)) return DeviceProblem(function, power);
+        string? first = null;
+        foreach (var state in Devices(power, function))
+        {
+            if (state.Problem == null) return null;
+            first ??= state.Problem;
+        }
+        return first ?? "Устройство не установлено";
+    }
+
+    public IEnumerable<DeviceStatus> Devices(PowerPlan power, FunctionKind? function = null)
+    {
+        if (function is null or FunctionKind.Camera)
+            foreach (var id in Equipment.Cameras)
+                yield return new(id, FunctionKind.Camera, null, 0, 0, DeviceProblem(FunctionKind.Camera, power, id));
+        if (function is null or FunctionKind.Payload)
+            foreach (var option in Equipment.Options)
+                yield return new(option.Part, FunctionKind.Payload, option.Effect.Load.Name,
+                    Equipment.Stock(option), Payload.BusyUntil(option.Part),
+                    DeviceProblem(FunctionKind.Payload, power, option.Part, option));
+    }
+
+    public string? DeviceProblem(FunctionKind function, PowerPlan power, string? id = null, PayloadProfile? option = null)
+    {
+        if (!Ready) return "Машина не введена в работу";
+        bool sensor = function == FunctionKind.Camera;
+        if ((id == null ? Design.Owner(function) : Design.Get(id)) is not { } part ||
+            !(sensor ? Design.SensorPosition(part.Id) : Design.Installed(part.Id)))
             return "Устройство не установлено";
         if (!Payload.Operational(Design.Root.Id) || !Payload.Operational(part.Id))
             return "Устройство выведено из строя";
-        if (function == FunctionKind.Payload && Equipment.Charges == 0)
+        if (option != null && Equipment.Stock(option) == 0)
             return "Заряды закончились";
-        if (!Equipment.Available(function) || !power.Supplied(part.Id))
+        if (!Equipment.Available(function, part.Id, option) || !power.Supplied(part.Id))
             return "Нет питания";
         if (function == FunctionKind.Controller) return null;
-        if (ControlProblem(part, power) is { } problem) return problem;
+        if (ControlProblem(part, power, sensor) is { } problem) return problem;
         if (function == FunctionKind.Camera &&
-            !Design.Linked(part.Id, Design.Owner(FunctionKind.Controller)!.Id, Service.Data, id => Online(id, power)))
+            !Design.Linked(part.Id, Design.Owner(FunctionKind.Controller)!.Id, Service.Data, node => Online(node, power, sensor)))
             return "Нет канала данных камеры";
         if (function == FunctionKind.Drive && power.DriveWatts <= Build.DriveFloorWatts)
             return "Не хватает мощности";

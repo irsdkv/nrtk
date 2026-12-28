@@ -77,6 +77,7 @@ public sealed partial class Episode
             request.Target, NowUs, NowUs + Scenario.CommandLifetimeUs)
         {
             Assignment = known?.Number ?? 0,
+            Part = request.Part, Load = request.Load,
             Flight = request.Flight, TargetZ = request.TargetZ, Remote = request.Remote
         };
     }

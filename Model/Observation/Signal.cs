@@ -17,7 +17,7 @@ public sealed partial record Contact
 
 // Measurement is a local index within a single snapshot, shared by both branches.
 public sealed record Observation(SensorChannel Channel, long SampleUs, bool ByOperator, string? Type,
-    Contact? Area, int? Sector, int Measurement);
+    Contact? Area, int? Sector, int Measurement, string? Part = null);
 
 public sealed partial record ActorView
 {
@@ -50,7 +50,7 @@ public sealed partial record Reading
 }
 
 internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, string Kind,
-    Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude)
+    Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude, string? Part = null)
 {
     public static bool Succeeds(double probability, Random random) =>
         probability >= 1 || probability > 0 && random.NextDouble() < probability;
@@ -84,6 +84,6 @@ internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, 
                 };
             }
         }
-        return new(Channel, SampleUs, byOperator, type, area, sector, index);
+        return new(Channel, SampleUs, byOperator, type, area, sector, index, Part);
     }
 }

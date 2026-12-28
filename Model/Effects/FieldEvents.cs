@@ -50,10 +50,10 @@ public sealed partial class Episode
             var work = Fields.Work[i];
             var unit = units.Single(u => u.Vehicle == work.Vehicle);
             var site = Fields.ActiveSites.SingleOrDefault(s => s.Id == work.Site);
-            if (site != null && unit.Controlled(FunctionKind.Payload, unit.Allocate()) &&
-                unit.Design.Owner(FunctionKind.Payload) is { } tool &&
-                unit.World(tool.Id) is var at &&
-                Fields.InReach(site, new(at.X, at.Y), at.Z, unit.Build.Effect.Impact.WorkReachM))
+            if (site != null && unit.Equipment.SelectPayload(work.Part, work.Load) is { } tool &&
+                unit.Controlled(FunctionKind.Payload, unit.Allocate(), tool.Part) &&
+                unit.World(tool.Part) is var at &&
+                Fields.InReach(site, new(at.X, at.Y), at.Z, tool.Effect.Impact.WorkReachM))
             {
                 if (work.DueUs > NowUs) continue;
                 Fields.Remove(site);
@@ -69,8 +69,9 @@ public sealed partial class Episode
     private void ValidateWork()
     {
         foreach (var work in Fields.Work)
-            if (!units.Any(u => u.Vehicle == work.Vehicle && u.Build.Effect.Impact.WorkReachM > 0 &&
-                u.Payload.BusyUntilUs >= work.DueUs && work.DueUs - NowUs <= u.Build.Effect.Delivery.DelayUs))
+            if (!units.Any(u => u.Vehicle == work.Vehicle && work.Part != null && work.Load != null &&
+                u.Equipment.SelectPayload(work.Part, work.Load) is { } tool && tool.Effect.Impact.WorkReachM > 0 &&
+                u.Payload.BusyUntil(tool.Part) >= work.DueUs && work.DueUs - NowUs <= tool.Effect.Delivery.DelayUs))
                 throw new InvalidDataException("Не найден инструмент для сохранённых работ.");
     }
 }

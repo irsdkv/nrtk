@@ -46,8 +46,9 @@ public sealed partial record AssemblyDesign
             throw new ArgumentException("Превышена допустимая нагрузка всей платформы.");
 
         CheckConnections();
-        if (launch && Parts.SelectMany(p => p.Profile.Functions).GroupBy(f => f).Any(g => g.Count() > 1))
-            throw new ArgumentException("Выберите одну часть для исполнения каждой функции машины.");
+        if (launch && Parts.SelectMany(p => p.Profile.Functions).GroupBy(f => f)
+            .Any(g => g.Key is not (FunctionKind.Camera or FunctionKind.Payload) && g.Count() > 1))
+            throw new ArgumentException("Разрешён один контроллер, один движитель и одна основная радиостанция.");
     }
 
     private static bool Positive(double n) => double.IsFinite(n) && n > 0;

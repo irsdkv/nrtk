@@ -394,15 +394,19 @@ public sealed partial class Episode : IDisposable
             if (allowed) u.Target = command.Target == u.Pose.Position ? null : command.Target;
             u.Result = new(command.Id, allowed, allowed ? "Движение принято" : "Привод недоступен", NowUs);
         }
-        else if (u.Unavailable(FunctionKind.Payload, power) is { } problem)
+        else if (u.Equipment.SelectPayload(command.Part, command.Load) is not { } option)
+            u.Result = new(command.Id, false, "Нагрузка недоступна · укажите устройство и нагрузку", NowUs);
+        else if (u.DeviceProblem(FunctionKind.Payload, power, option.Part, option) is { } problem)
             u.Result = new(command.Id, false, $"Нагрузка недоступна · {problem}", NowUs);
         else
         {
-            var origin = u.World(u.Design.Owner(FunctionKind.Payload)!.Id);
+            var origin = u.World(option.Part);
             u.Result = u.Payload.TryApply(command, NowUs, new(origin.X, origin.Y), Terrain,
                 u.Equipment, out var pending, Fields, origin.Z);
             if (pending != null) effects.Add(pending);
         }
+        if (command.Function == FunctionKind.Payload && u.Result.Part == null)
+            u.Result = u.Result with { Part = command.Part, Load = command.Load };
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,
             command.Remote == null
                 ? Invariant($"№{Message.Number(command.Id)} {u.Result.Reason} · ({command.Target.X:0.0}, {command.Target.Y:0.0})")

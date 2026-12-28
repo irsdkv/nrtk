@@ -27,7 +27,8 @@ public sealed partial record Telemetry
         Camera == other.Camera && Payload == other.Payload && LastResult == other.LastResult &&
         ErrorM == other.ErrorM && HasBattery == other.HasBattery && HasPayload == other.HasPayload &&
         Guidance == other.Guidance && Flight == other.Flight && NavigationAvailable == other.NavigationAvailable &&
-        NavigationUs == other.NavigationUs && AltitudeM == other.AltitudeM && Control == other.Control && Nodes.SequenceEqual(other.Nodes);
+        NavigationUs == other.NavigationUs && AltitudeM == other.AltitudeM && Control == other.Control &&
+        Nodes.SequenceEqual(other.Nodes) && Devices.SequenceEqual(other.Devices);
 
     public override int GetHashCode() => HashCode.Combine(Vehicle, Sequence, SampleUs);
 }

@@ -10,7 +10,7 @@ public partial class Battle
     private ScrollContainer battleReportScroll = null!;
     private VBoxContainer battleReportList = null!;
     private readonly List<BattleNotice> battleNotices = [];
-    private readonly Dictionary<string, (VBoxContainer Root, Label Source, Label Gist, Label Age, VBoxContainer Body)> battleReportRows = [];
+    private readonly Dictionary<string, (VBoxContainer Root, Label Source, Label Gist, Label Age, VBoxContainer Body, Action Layout)> battleReportRows = [];
     private Episode? battleReportEpisode;
     private string? battleReportActor, battleReportOpen, battleReportHover;
     private int battleReportCursor, battleMailCursor, battleReportEpoch, battleReportUnread, battleReportScrollVersion;
@@ -25,20 +25,41 @@ public partial class Battle
         var layout = new VBoxContainer { Name = "BattleReports", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         host.AddChild(layout); layout.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         layout.AddThemeConstantOverride("separation", 3);
-        var header = new HBoxContainer(); layout.AddChild(header);
-        battleReportScope = AtlasUi.Text("", 12, Muted, true);
+        var header = new Control { Name = "ReportHeader", CustomMinimumSize = new(0, 20), MouseFilter = MouseFilterEnum.Ignore };
+        layout.AddChild(header);
+        battleReportScope = AtlasUi.Text("", 11, Muted, true);
         battleReportScope.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         battleReportScope.ClipText = true;
         battleReportScope.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         header.AddChild(battleReportScope);
         battleReportNew = AtlasUi.ActionButton("К новым ↑", FollowBattleFeed, AtlasAction.Link);
-        battleReportNew.AddThemeFontSizeOverride("font_size", 12);
+        battleReportNew.AddThemeFontSizeOverride("font_size", 11);
+        battleReportNew.CustomMinimumSize = new(0, 20);
         header.AddChild(battleReportNew);
         var journal = AtlasUi.ActionButton("Журнал ›", () =>
         {
             detailed = true; deskExpanded = true; ShowPage(Page.Guide); ResetFeed();
         }, AtlasAction.Link);
-        journal.AddThemeFontSizeOverride("font_size", 12); header.AddChild(journal);
+        journal.Name = "ReportJournal"; journal.AddThemeFontSizeOverride("font_size", 11);
+        journal.CustomMinimumSize = new(0, 20); header.AddChild(journal);
+        void LayoutHeader()
+        {
+            float right = Math.Max(0, header.Size.X - 8), journalWidth = journal.GetCombinedMinimumSize().X;
+            journal.Position = new(right - journalWidth, 0); journal.Size = new(journalWidth, 20);
+            float left = journal.Position.X - 8;
+            if (battleReportNew.Visible)
+            {
+                float width = battleReportNew.GetCombinedMinimumSize().X;
+                battleReportNew.Position = new(left - width, 0); battleReportNew.Size = new(width, 20);
+                left = battleReportNew.Position.X - 8;
+            }
+            battleReportScope.Position = Vector2.Zero;
+            battleReportScope.CustomMaximumSize = new(Math.Max(1, left), 20);
+            battleReportScope.Size = new(Math.Max(1, left), 20);
+        }
+        header.Resized += LayoutHeader;
+        battleReportNew.VisibilityChanged += LayoutHeader;
+        LayoutHeader();
         battleReportScroll = new ScrollContainer
         {
             Name = "BattleReportsScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -54,7 +75,7 @@ public partial class Battle
         battleReportScroll.GuiInput += UserScroll;
         battleReportScroll.GetVScrollBar().GuiInput += UserScroll;
         battleReportList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        battleReportList.AddThemeConstantOverride("separation", 4);
+        battleReportList.AddThemeConstantOverride("separation", 3);
         battleReportScroll.AddChild(battleReportList);
         battleReportEmpty = AtlasUi.Text("Полученных сообщений и докладов пока нет.", 14, Muted);
         battleReportEmpty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -201,7 +222,7 @@ public partial class Battle
         var open = AtlasUi.ActionButton("", () => { if (epoch == battleReportEpoch) ToggleBattleReport(notice.Key); }, AtlasAction.Secondary);
         open.MouseEntered += () => { if (epoch == battleReportEpoch) battleReportHover = notice.Key; };
         open.MouseExited += () => { if (epoch == battleReportEpoch && battleReportHover == notice.Key) battleReportHover = null; };
-        open.Name = "OpenReport"; open.CustomMinimumSize = new(0, 76);
+        open.Name = "OpenReport";
         open.AccessibilityName = $"{notice.Source} · {notice.Title}: {notice.Gist}";
         root.AddChild(open);
         var text = new Control { MouseFilter = MouseFilterEnum.Ignore };
@@ -214,16 +235,17 @@ public partial class Battle
             label.VerticalAlignment = VerticalAlignment.Top;
             text.AddChild(label); return label;
         }
-        var source = Caption("ReportSource", 12, Teal, true);
-        var gist = Caption("ReportGist", 15, Ink);
+        var source = Caption("ReportSource", 11, Teal, true);
+        var gist = Caption("ReportGist", 13, Ink);
         gist.AutowrapMode = TextServer.AutowrapMode.WordSmart; gist.MaxLinesVisible = 2;
         var age = Caption("ReportAge", 11, Muted);
-        var read = Caption("ReportRead", 12, Teal, true); read.Text = "Читать ›";
+        var read = Caption("ReportRead", 11, Teal, true); read.Text = "Читать ›";
         Button? reply = null;
         if (notice.Kind == BattleNoticeKind.Mail)
         {
             reply = AtlasUi.ActionButton("Ответить", () => ReplyBattleReport(notice, epoch), AtlasAction.Link);
-            reply.Name = "ReplyReport"; reply.AddThemeFontSizeOverride("font_size", 13);
+            reply.Name = "ReplyReport"; reply.AddThemeFontSizeOverride("font_size", 12);
+            reply.CustomMinimumSize = new(80, 20);
             reply.Disabled = battleReportActor == null;
             reply.TooltipText = battleReportActor == null ? "Выберите участника в «Чьи сведения»." :
                 "Подготовить ответ от выбранного участника. Ничего не отправляется; существующий черновик сохраняется.";
@@ -233,12 +255,17 @@ public partial class Battle
         {
             float width = Math.Max(1, open.Size.X - 14);
             float sourceHeight = Mathf.Ceil(source.GetThemeFont("font").GetHeight(source.GetThemeFontSize("font_size")));
-            float gistHeight = 2 * Mathf.Ceil(gist.GetThemeFont("font").GetHeight(gist.GetThemeFontSize("font_size"))) +
-                gist.GetThemeConstant("line_spacing");
+            float lineHeight = Mathf.Ceil(gist.GetThemeFont("font").GetHeight(gist.GetThemeFontSize("font_size")));
+            int spacing = gist.GetThemeConstant("line_spacing");
+            float maximum = 2 * lineHeight + spacing;
+            gist.CustomMinimumSize = Vector2.Zero;
+            gist.CustomMaximumSize = new(width, maximum);
+            gist.Size = new(width, maximum);
+            int lines = Math.Clamp(gist.GetLineCount(), 1, 2);
+            float gistHeight = lines * lineHeight + (lines - 1) * spacing;
             float footerHeight = Mathf.Ceil(age.GetThemeFont("font").GetHeight(age.GetThemeFontSize("font_size")));
-            if (reply != null) footerHeight = Math.Max(footerHeight,
-                Mathf.Ceil(reply.GetThemeFont("font").GetHeight(reply.GetThemeFontSize("font_size"))));
-            open.CustomMinimumSize = new(0, Math.Max(76, sourceHeight + gistHeight + footerHeight + 6));
+            if (reply != null) footerHeight = Math.Max(footerHeight, reply.GetCombinedMinimumSize().Y);
+            open.CustomMinimumSize = new(0, sourceHeight + gistHeight + footerHeight + 6);
             source.Position = new(7, 3); source.Size = new(Math.Max(1, width - 60), sourceHeight);
             read.Position = new(7 + Math.Max(0, width - 56), 3); read.Size = new(56, sourceHeight);
             gist.Position = new(7, 3 + sourceHeight);
@@ -257,7 +284,7 @@ public partial class Battle
         LayoutText();
         var body = new VBoxContainer { Name = "ReportText", Visible = false };
         root.AddChild(body);
-        battleReportRows.Add(notice.Key, (root, source, gist, age, body));
+        battleReportRows.Add(notice.Key, (root, source, gist, age, body, LayoutText));
     }
 
     private void UpdateBattleReportRow(BattleNotice notice)
@@ -266,7 +293,8 @@ public partial class Battle
         string destination = notice.Recipient != null && notice.Recipient != notice.Source ? $" → {notice.Recipient}" : "";
         row.Source.Text = $"{HudClock(notice.TimeUs)} · {notice.Source}{destination}";
         row.Source.TooltipText = row.Source.Text;
-        row.Gist.Text = $"{notice.Title}: {notice.Gist}";
+        string preview = $"{notice.Title}: {notice.Gist}";
+        if (row.Gist.Text != preview) { row.Gist.Text = preview; row.Layout(); }
         row.Gist.TooltipText = "Нажмите, чтобы прочитать доклад полностью";
         bool old = notice.Kind != BattleNoticeKind.Mail && notice.SampleUs is { } sample && Stale(sample);
         row.Age.Text = notice.SampleUs is { } measured ? notice.Kind == BattleNoticeKind.Mail
@@ -292,7 +320,7 @@ public partial class Battle
             AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill
         };
         text.AddThemeFontOverride("normal_font", AtlasUi.Body);
-        text.AddThemeFontSizeOverride("normal_font_size", 14); text.AddThemeColorOverride("default_color", Ink);
+        text.AddThemeFontSizeOverride("normal_font_size", 13); text.AddThemeColorOverride("default_color", Ink);
         StyleTextSelection(text); body.AddChild(text);
         text.AddText($"Получено/зафиксировано {At(notice.TimeUs)}\n");
         if (notice.MailId is { } id && view is { } actor && id <= actor.Inbox.Count)
@@ -328,6 +356,10 @@ public partial class Battle
             {
                 if (epoch == battleReportEpoch && eventOrder <= Entries.Count) OpenDeskEvent(Entries[eventOrder - 1]);
             }, AtlasAction.Link));
+        foreach (var action in actions.GetChildren().OfType<Button>())
+        {
+            action.AddThemeFontSizeOverride("font_size", 12); action.CustomMinimumSize = new(0, 20);
+        }
         body.Show();
     }
 

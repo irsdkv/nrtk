@@ -109,7 +109,10 @@ public partial class Battle : Control
     {
         var scenario = ReadPreset(preset);
         if (map != null) scenario = scenario with { Map = map };
-        if (player != null) scenario = scenario with { PlayerSide = player };
+        if (player != null) scenario = scenario with
+        {
+            PlayerSide = TeamPresentation.ResolvePlayerSide(player, scenario.Goals.Select(g => g.Side))
+        };
         if (comparison) scenario = scenario with { Mode = DecisionMode.Comparison };
         foreach (string actor in selected.Keys)
             if (!scenario.Actors.Any(a => a.Actor == actor))

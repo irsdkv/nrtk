@@ -27,7 +27,7 @@ public static partial class CompetitiveMatches
             {
                 Role = observer ? ActorRole.Observer : actor == lead ? ActorRole.Operator : ActorRole.Onboard,
                 Superior = actor == lead ? null : lead,
-                ReceivePublicObjective = !scoring && !observer,
+                ReceivePublicObjective = true,
                 Charter = duty + (approach == null ? "" : "; " + ReferenceProgram.WaypointCharter(approach, returning)),
                 Division = division,
                 Flight = build.Flight == null ? null : new(AirMode.Hover, 6, 2, LaunchAction.Vertical),

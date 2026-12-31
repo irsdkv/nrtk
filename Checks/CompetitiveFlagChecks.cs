@@ -16,6 +16,13 @@ static class CompetitiveFlagChecks
             restored.Actors.GroupBy(a => a.Side).All(g => g.Count() == 13),
             "The editable river match preserves the short exercise and names two couriers and two guards among real support teams and one finite reserve per side.");
         string builds = Scenario.Write(catalog.ForScenario(plan));
+        var editedPlan = plan with { Goals = [.. plan.Goals.Select(g => g.Side == "Север"
+            ? g with { Vehicles = ["Атлас"] } : g)] };
+        using (var edited = Episode.Load(builds, Scenario.Write(editedPlan)))
+            Check.That(edited.View("Курьер").Objective is { Vehicles.IsEmpty: true, Contest.Kind: BattleKind.Flag } &&
+                edited.View("Альфа").Objective is { Vehicles: ["Атлас"] } &&
+                edited.View("Курьер").Brief.Charter.Text == plan.Actors.Single(a => a.Actor == "Курьер").Charter,
+                "Changing the prepared eligible set retains only the authorized public mission and preserves authored instructions.");
         foreach (string side in new[] { "Север", "Юг" })
         {
             using var game = Episode.Load(builds, Scenario.Write(plan with { PlayerSide = side }));

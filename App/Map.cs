@@ -54,6 +54,7 @@ public partial class Battle
             DrawMap(view);
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
+            DrawMapActionSignals();
             DrawCaptions(mapCanvas, labels, captions);
             if (legend) DrawLegend();
         };

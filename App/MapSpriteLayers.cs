@@ -4,7 +4,7 @@ namespace Nrtk;
 
 internal sealed partial class MapSprite
 {
-    private sealed record MapLayer(string Anchor, bool Joint, HashSet<string> Parts, MapSprite Sprite);
+    private sealed record MapLayer(string Anchor, bool Joint, HashSet<string> Parts, MapSprite? Sprite);
     private MapDrawing? shapeDrawing;
     private MapSprite? mapHull;
     private MapLayer[] mapLayers = [];
@@ -41,7 +41,9 @@ internal sealed partial class MapSprite
                 anchors[node.Id] = true;
                 joint = true;
             }
-            if (!joint && mobile && payload.Parent != null) anchors[payload.Id] = false;
+            // Keep the weapon's own branch separate. A shooter may know its
+            // discharge without receiving the parent joint's actual state.
+            if ((joint || mobile) && payload.Parent != null) anchors[payload.Id] = false;
         }
         if (anchors.Count == 0) return;
         var model = new SkinModel(drawing);
@@ -69,7 +71,10 @@ internal sealed partial class MapSprite
         var layers = new List<MapLayer>();
         foreach (var (id, joint) in anchors)
         {
-            var descriptor = new MapLayer(id, joint, groups[id], null!);
+            var descriptor = new MapLayer(id, joint, groups[id], null);
+            // An empty joint still identifies motion for shape reuse, but has
+            // no pixels of its own. Other equipment stays in its existing group.
+            if (groups[id].Count == 0) { layers.Add(descriptor); continue; }
             using var frame = Render(model, groups[id], PartSkin.Pose(FrameAt(descriptor, drawing)).AffineInverse(), barrels);
             layers.Add(descriptor with { Sprite = new(frame) });
         }
@@ -126,39 +131,58 @@ internal sealed partial class MapSprite
         return first == null ? frame : MapJointPose.Adjust(drawing, frame, first, mechanisms);
     }
 
+    private static bool KnownYaw(MapDrawing drawing, string part, ReadOnlySpan<MechanismStatus> mechanisms,
+        bool currentGeometry)
+    {
+        for (var node = Part(drawing, part); node.Parent is { } parent;)
+        {
+            node = Part(drawing, parent);
+            if (node.JointAxis != JointAxis.Yaw) continue;
+            if (currentGeometry) return true;
+            foreach (var state in mechanisms)
+                if (state.Part == node.Id && state.Joint?.Axis == JointAxis.Yaw) return true;
+        }
+        return false;
+    }
+
     private static (Vector2 At, double Heading) Placement(MapLayer layer, MapDrawing drawing,
         ReadOnlySpan<MechanismStatus> mechanisms, IReadOnlyDictionary<string, double>? bearings,
-        Vector2 at, double heading, float scale)
+        Vector2 at, double heading, float scale, bool currentGeometry)
     {
         var pose = LayerPose(layer, drawing, mechanisms);
         var position = at + new Vector2((float)pose.X, (float)pose.Y).Rotated((float)heading) * scale;
         double turn = heading + pose.Yaw;
-        // A real yaw mechanism always wins over a shot-direction illustration.
-        if (!layer.Joint && bearings != null && bearings.TryGetValue(layer.Anchor, out double shot)) turn = shot;
+        // Actual current geometry or a delivered relevant yaw wins. An initial
+        // model alone supplies no mechanical state and cannot suppress a real shot.
+        if (!layer.Joint && bearings != null && bearings.TryGetValue(layer.Anchor, out double shot) &&
+            !KnownYaw(drawing, layer.Anchor, mechanisms, currentGeometry)) turn = shot;
         return (position, turn);
     }
 
     public Rect2 DrawMounted(Control canvas, Vector2 at, double heading, float scale, MapDrawing drawing,
-        ReadOnlySpan<MechanismStatus> mechanisms, IReadOnlyDictionary<string, double>? bearings, float opacity = 1)
+        ReadOnlySpan<MechanismStatus> mechanisms, IReadOnlyDictionary<string, double>? bearings, bool currentGeometry,
+        float opacity = 1)
     {
         if (mapHull == null) return Draw(canvas, at, heading, scale, opacity);
         var bounds = mapHull.Draw(canvas, at, heading, scale, opacity);
         foreach (var layer in mapLayers)
         {
-            var pose = Placement(layer, drawing, mechanisms, bearings, at, heading, scale);
+            if (layer.Sprite == null) continue;
+            var pose = Placement(layer, drawing, mechanisms, bearings, at, heading, scale, currentGeometry);
             bounds = bounds.Merge(layer.Sprite.Draw(canvas, pose.At, pose.Heading, scale, opacity));
         }
         return bounds;
     }
 
     public bool HitMounted(Vector2 cursor, Vector2 at, double heading, float scale, MapDrawing drawing,
-        ReadOnlySpan<MechanismStatus> mechanisms, IReadOnlyDictionary<string, double>? bearings)
+        ReadOnlySpan<MechanismStatus> mechanisms, IReadOnlyDictionary<string, double>? bearings, bool currentGeometry)
     {
         if (mapHull == null) return Hit(cursor, at, heading, scale);
         if (mapHull.Hit(cursor, at, heading, scale)) return true;
         foreach (var layer in mapLayers)
         {
-            var pose = Placement(layer, drawing, mechanisms, bearings, at, heading, scale);
+            if (layer.Sprite == null) continue;
+            var pose = Placement(layer, drawing, mechanisms, bearings, at, heading, scale, currentGeometry);
             if (layer.Sprite.Hit(cursor, pose.At, pose.Heading, scale)) return true;
         }
         return false;

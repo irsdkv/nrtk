@@ -57,7 +57,7 @@ internal sealed partial class MapSprite : IDisposable
         Shadow.Dispose();
         hitMask.Dispose();
         mapHull?.Dispose();
-        foreach (var layer in mapLayers) layer.Sprite.Dispose();
+        foreach (var layer in mapLayers) layer.Sprite?.Dispose();
     }
 
     public bool Hit(Vector2 cursor, Vector2 at, double heading, float pixelsPerMetre)

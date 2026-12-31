@@ -22,7 +22,8 @@ public partial class Battle
     // A missing reading has no position or equipment status. A retained reading
     // keeps its old navigation estimate even if the source can no longer update it.
     private sealed record VehicleRow(string Vehicle, string Side, string? Operator, bool Local, Point? Destination,
-        Machine? World = null, Telemetry? Sample = null, long? ReceivedUs = null, bool Access = true)
+        Machine? World = null, Telemetry? Sample = null, long? ReceivedUs = null, bool Access = true,
+        Point? AnnouncedStart = null, bool Relayed = false)
     {
         public Point? Guidance => World?.Guidance ?? Sample?.Guidance;
         public Point? Position => World?.Pose.Position ??
@@ -86,13 +87,34 @@ public partial class Battle
                     episode.Scenario.Actors.FirstOrDefault(a => a.Vehicle == machine.Vehicle)?.Actor;
                 var profile = episode.Scenario.Actors.FirstOrDefault(a => a.Actor == contact && a.Vehicle == machine.Vehicle);
                 return new VehicleRow(machine.Vehicle, machine.Side, contact, profile?.Local == true,
-                    actual.Drive.Actor == null ? null : profile?.Destination, machine);
+                    episode.Scenario.CommandModel || actual.Drive.Actor == null ? null : profile?.Destination, machine);
             }).ToArray();
             return;
         }
 
         machines = [];
         var assignment = view.Assignment!;
+        if (episode.Scenario.CommandModel)
+        {
+            view = ProjectCommandObservations(view);
+            var profiles = view.TravelProfiles.ToDictionary(p => p.Vehicle);
+            var sources = view.Feeds.Select(f => f.Source).Concat(profiles.Keys)
+                .Concat(view.CommandReports.Where(r => r.Telemetry != null && !r.Receipts.IsDefaultOrEmpty &&
+                    r.Receipts[^1].Actor == view.Actor).Select(r => r.Telemetry!.Vehicle)).Distinct();
+            roster = sources.Select(vehicle =>
+            {
+                var state = CommandMap.State(view, vehicle);
+                var feed = view.Feeds.FirstOrDefault(f => f.Source == vehicle);
+                bool own = vehicle == assignment.Vehicle;
+                string? driver = view.Controls.FirstOrDefault(c => c.Vehicle == vehicle && c.Function == FunctionKind.Drive)?.Actor;
+                return new VehicleRow(vehicle, assignment.Side, driver, own && assignment.Local, null,
+                    Sample: state?.State, ReceivedUs: state?.ReceivedUs,
+                    Access: feed?.Telemetry == true || profiles.ContainsKey(vehicle) || state != null,
+                    AnnouncedStart: profiles.GetValueOrDefault(vehicle)?.InitialPosition,
+                    Relayed: state?.Source == "command-report");
+            }).ToArray();
+            return;
+        }
         roster = view.Feeds.Select(source =>
         {
             bool own = source.Source == assignment.Vehicle;
@@ -103,6 +125,25 @@ public partial class Battle
                 Sample: own ? view.Self : peer?.State, ReceivedUs: own ? view.SelfReceivedUs : peer?.ReceivedUs,
                 Access: source.Telemetry);
         }).ToArray();
+    }
+
+    private static ActorView ProjectCommandObservations(ActorView recipient)
+    {
+        var streams = recipient.Streams;
+        foreach (var report in recipient.CommandReports.Where(r => r.Observation != null &&
+            !r.Receipts.IsDefaultOrEmpty && r.Receipts[^1].Actor == recipient.Actor))
+        {
+            var observation = report.Observation!;
+            var previous = streams.FirstOrDefault(s => s.Slice.Source == observation.Source);
+            long received = report.Receipts[^1].ReceivedUs;
+            if (previous != null && previous.Slice.Sequence >= observation.Sequence) continue;
+            bool newerContact = report.LastContact is { } contact &&
+                (previous?.LastContact == null || contact.SampleUs >= previous.LastContact.SampleUs);
+            var slice = new ReceivedSlice(observation, received, newerContact ? report.LastContact : previous?.LastContact,
+                newerContact ? received : previous?.ContactReceivedUs);
+            streams = previous == null ? streams.Add(slice) : streams.Replace(previous, slice);
+        }
+        return recipient with { Streams = streams };
     }
 
     private void SetupDesk()
@@ -405,7 +446,8 @@ public partial class Battle
             if (goal.Contest != null)
             {
                 ContestObjective(objective, goal, side.Map.DurationUs, null);
-                objective.AddText($"\nУчастники задачи · {string.Join(", ", goal.Vehicles)}");
+                objective.AddText(goal.Contest.ParticipationRule is { } actualRule ? "\n" + actualRule :
+                    $"\nУчастники задачи · {string.Join(", ", goal.Vehicles)}");
             }
             else
             {
@@ -792,6 +834,9 @@ public partial class Battle
         }
         string data = row.Sample is not { } sample ? "Нет телеметрии" :
             $"Снимок №{sample.Sequence} · {Age(sample.SampleUs)} назад" + (Stale(sample.SampleUs) ? " · устарел" : "");
+        if (row.Relayed) data += " · донесение по цепочке";
+        if (row.Sample == null && row.AnnouncedStart is { } start)
+            data = $"Исходное размещение 00:00 · {PositionText(start)}. Текущее положение неизвестно.";
         return (row.Access ? data : $"{data} · нет доступа к обновлению", false);
     }
 
@@ -936,6 +981,8 @@ public partial class Battle
             Line($"{mark}{PositionText(sample.Pose.Position)}{HeightText(sample.AltitudeM)} ±{PositionError(sample.ErrorM)} м", Ink, true);
             if (!row.CurrentFix) Line($"Последняя позиция · {Age(time)} назад", Red);
         }
+        else if (row.AnnouncedStart is { } start)
+            Line($"Исходное размещение 00:00 · {PositionText(start)}. Текущее положение неизвестно.", Muted);
         else Line("Положение неизвестно", Muted);
         var cue = row.GroundCue;
         if (cue != null)
@@ -1113,8 +1160,10 @@ public partial class Battle
         if (episode.Scenario.Contest != null)
         {
             var known = episode.ResearchSide(side).Objective;
-            Line($"{TeamPresentation.Name(side)}   ·   {ContestRole(known.Contest!)}   ·   {string.Join(", ", known.Vehicles)}", Teal, true);
+            Line($"{TeamPresentation.Name(side)}   ·   {ContestRole(known.Contest!)}" +
+                (known.Contest!.ParticipationRule == null ? $"   ·   {string.Join(", ", known.Vehicles)}" : ""), Teal, true);
             Line(ContestTask(known.Contest!));
+            if (known.Contest.ParticipationRule is { } actualRule) Line(actualRule);
             if (known.Contest!.Kind is BattleKind.Position or BattleKind.Endurance) Line(GoalCondition(known.Function));
             Line(ContestStatus(known, null));
             return;

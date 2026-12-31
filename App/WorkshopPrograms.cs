@@ -7,6 +7,11 @@ public partial class Workshop
     // Authority to execute a file belongs to the current editor session, never to a serialized plan.
     private readonly Dictionary<string, (ActorRole Role, ProgramSpec Program, string Path, string FileSha256)> trusted = [];
     private CancellationTokenSource? preflight;
+    private Action<string>? preflightStatus;
+    private Action? preflightRefresh;
+    private string terraInitialInstruction = "";
+    private PlayerInstructionDuration terraInitialDuration = PlayerInstructionDuration.UntilCancelled;
+    private DecisionMode terraMode = DecisionMode.Interactive;
 
     private void ProgramForm(ActorProfile actor)
     {
@@ -97,17 +102,75 @@ public partial class Workshop
         if (!FieldsReady()) return;
         var dialog = new ConfirmationDialog
         {
-            Title = "Командиры красных и синих · Terra medium",
-            DialogText = "Оба штаба получают свои сводки и ставят задачи через игровую связь.\n" +
-                "Операторы остаются встроенными. Назначения программ в редакторе не изменятся.\n\n" +
-                "Codex CLI отправит в модель состав, игровые сводки, сообщения и указания.\n" +
-                "Нужны вход через codex login, сеть и доступ к Terra. Расходуются лимиты аккаунта.",
-            OkButtonText = "Подключить и открыть на паузе", CancelButtonText = "Отмена"
+            Name = "TerraConsent", Title = "Автономное командование · Terra",
+            OkButtonText = "Разрешаю отправку · готовить бой", CancelButtonText = "Отмена"
         };
-        AddChild(dialog);
-        dialog.Confirmed += () => { dialog.QueueFree(); StartPlan(true); };
-        dialog.Canceled += dialog.QueueFree;
-        AtlasUi.PopupDialog(this, dialog, dialog.GetCancelButton());
+        var source = scenario;
+        var content = new VBoxContainer { CustomMinimumSize = new(600, 0) };
+        content.AddThemeConstantOverride("separation", 8);
+        void Caption(string value, bool strong = false)
+        {
+            var label = AtlasUi.Text(value, 15, Ink, strong);
+            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            label.CustomMinimumSize = new(600, 0); content.AddChild(label);
+        }
+        Caption("У каждой стороны — командир Terra high. Он сам выбирает от нуля до пяти лейтенантов Terra medium, составляет план и ведёт бой.", true);
+        Caption("Codex CLI отправит в Codex через вашу учётную запись разрешённые вводные каждой стороны: карту, состав, сводки, сообщения, указания и историю. Нужны codex login, сеть и доступ к модели; расходуются лимиты аккаунта.");
+        Caption("До готовности обеих сторон часы стоят на 00:00. Операторы и бортовые программы исполняют только выбранные поручения. Можно наблюдать весь бой без ввода.");
+        if (scenario.Contest is { } rules) Caption("Правило судейства: " + CommandScenarios.Rule(rules.Kind));
+        var mode = new OptionButton { Name = "TerraDecisionMode", CustomMinimumSize = new(0, 28) };
+        AtlasUi.StyleChoice(mode);
+        mode.AddItem("Интерактивный · бой идёт, пока командиры думают");
+        mode.AddItem("Сравнение · часы ждут всю вызванную группу");
+        mode.Select(scenario.Mode == DecisionMode.Comparison ? 1 : 0);
+        content.AddChild(mode);
+        Caption(scenario.PlayerSide == null
+            ? "Режим исследователя: доступ к обеим сторонам. Предстартовое указание можно дать в режиме игры за сторону."
+            : "Игрок · " + TeamPresentation.Name(scenario.PlayerSide) + " → командир своей стороны. Указание необязательно.", true);
+        var actions = new HBoxContainer(); content.AddChild(actions);
+        var instruction = new TextEdit { Name = "TerraInitialInstruction", WrapMode = TextEdit.LineWrappingMode.Boundary };
+        var paper = new StyleBoxFlat { BgColor = AtlasUi.White, BorderColor = AtlasUi.Edge };
+        paper.SetBorderWidthAll(1); paper.SetContentMarginAll(8); paper.SetCornerRadiusAll(4);
+        instruction.AddThemeStyleboxOverride("normal", paper);
+        instruction.AddThemeStyleboxOverride("read_only", paper);
+        instruction.AddThemeFontOverride("font", AtlasUi.Body);
+        instruction.AddThemeFontSizeOverride("font_size", 16);
+        instruction.AddThemeColorOverride("font_color", Ink);
+        instruction.AddThemeColorOverride("font_placeholder_color", Muted);
+        instruction.AddThemeColorOverride("font_readonly_color", Ink);
+        instruction.AddThemeColorOverride("caret_color", Teal);
+        instruction.CustomMinimumSize = new(600, 90);
+        instruction.PlaceholderText = "Необязательное указание командиру перед подготовкой…";
+        instruction.Text = terraInitialInstruction;
+        instruction.Editable = scenario.PlayerSide != null;
+        content.AddChild(instruction);
+        var duration = new OptionButton { Name = "TerraInitialDuration", Disabled = scenario.PlayerSide == null,
+            CustomMinimumSize = new(0, 28) };
+        AtlasUi.StyleChoice(duration);
+        duration.AddItem("Разовое · учесть при подготовке"); duration.AddItem("До отмены · сохранять в следующих решениях");
+        duration.Select((int)terraInitialDuration); content.AddChild(duration);
+        var voiceReview = new VBoxContainer(); content.AddChild(voiceReview);
+        Action? cancelVoice = null;
+        bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.Visible && ReferenceEquals(source, scenario);
+        if (scenario.PlayerSide != null)
+            cancelVoice = VoiceInput.Attach(actions, voiceReview, instruction, Current,
+                () => "Предстартовое указание · командир " + TeamNames.Genitive(source.PlayerSide!).ToLowerInvariant(),
+                activeChanged: active => { dialog.GetOkButton().Disabled = active; mode.Disabled = duration.Disabled = active; });
+        dialog.Canceled += () => cancelVoice?.Invoke();
+        dialog.Confirmed += () =>
+        {
+            cancelVoice?.Invoke();
+            if (!Current()) { Alert("План изменился. Откройте подключение заново; ничего не отправлено.", true); return; }
+            terraInitialInstruction = instruction.Text;
+            terraInitialDuration = (PlayerInstructionDuration)duration.Selected;
+            terraMode = mode.Selected == 1 ? DecisionMode.Comparison : DecisionMode.Interactive;
+            dialog.GetParent().QueueFree(); StartPlan(true);
+        };
+        var scroll = new ScrollContainer { CustomMinimumSize = new(650, 480),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        content.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.AddChild(content);
+        AtlasUi.ShowDialog(this, dialog, scroll, "ПОДКЛЮЧЕНИЕ CODEX · ЯВНОЕ СОГЛАСИЕ", closeOnConfirm: false);
     }
 
     private void StartPlan() => StartPlan(false);
@@ -129,14 +192,55 @@ public partial class Workshop
 
     private void PreparePrograms(bool terra) => CheckPrograms(async token =>
     {
-        Episode next = CreateBattle(terra);
+        Episode next;
+        try { next = CreateBattle(terra); }
+        catch (FileNotFoundException) when (terra)
+        {
+            throw new InvalidOperationException("Нужен Codex CLI 0.179.0 или новее. Установите его и выполните codex login, затем повторите подготовку. Бой не начат.");
+        }
         TerraGame? game = null;
         Dictionary<string, LocalProgram>? prepared = null;
         try
         {
             if (terra && !next.Finished)
             {
-                game = await TerraGame.Connect(next, token);
+                if (!string.IsNullOrWhiteSpace(terraInitialInstruction) && next.PlayerSide is { } side)
+                {
+                    var commander = next.Scenario.Actors.Single(a => a.Side == side && a.Role == ActorRole.Commander);
+                    next.SendPlayerMessage(commander.Actor, PlayerMessageKind.Instruction, terraInitialInstruction, terraInitialDuration);
+                }
+                ulong started = Time.GetTicksMsec();
+                var states = new Dictionary<string, (TerraProgress State, ulong Confirmed)>();
+                string Age(ulong since)
+                {
+                    ulong seconds = (Time.GetTicksMsec() - since) / 1000;
+                    return seconds < 60 ? $"{seconds} с" : $"{seconds / 60} мин {seconds % 60:00} с";
+                }
+                void RenderProgress()
+                {
+                    var visible = states.Values.Where(s => next.PlayerSide == null || s.State.Side == next.PlayerSide).ToArray();
+                    var opponent = states.Values.Where(s => next.PlayerSide != null && s.State.Side != next.PlayerSide).ToArray();
+                    preflightStatus?.Invoke("Подготовка · игровое время 00:00\nСрок размышления не ограничен.\n\n" +
+                        (visible.Length == 0 ? $"Ожидаем первого подтверждения командования · прошло {Age(started)}." :
+                            string.Join("\n\n", visible.Select(s =>
+                                $"{s.State.Actor} · Terra {s.State.Effort} · {(s.State.Ready ? "готов" : s.State.Phase)}\n" +
+                                $"Инструментов: {s.State.ToolCalls} · ошибок: {s.State.ToolErrors} · завершено ответов: {s.State.CompletedDecisions}\n" +
+                                $"Последнее подтверждение {Age(s.Confirmed)} назад · {s.State.Detail}"))) +
+                        (opponent.Length == 0 ? "" : "\n\nДругая сторона · " + (opponent.All(s => s.State.Ready) ? "готова" : "готовится")));
+                }
+                preflightRefresh = RenderProgress;
+                bool showProgress = true;
+                var progress = new Progress<TerraProgress>(state =>
+                {
+                    if (!showProgress || token.IsCancellationRequested) return;
+                    states[state.Actor] = (state, Time.GetTicksMsec());
+                    RenderProgress();
+                });
+                RenderProgress();
+                try { game = await TerraGame.Connect(next, token, progress); }
+                finally { showProgress = false; preflightRefresh = null; }
+                token.ThrowIfCancellationRequested();
+                if (!ReferenceEquals(next, game.Episode)) { next.Dispose(); next = game.Episode; }
                 TerraStarted!.Invoke(next, game);
                 return;
             }
@@ -146,11 +250,13 @@ public partial class Workshop
             trusted.Clear();
             Started!.Invoke(next, prepared);
         }
-        catch
+        catch (Exception error)
         {
             game?.Dispose();
             if (prepared != null) foreach (var program in prepared.Values) program.Dispose();
             next.Dispose();
+            if (terra && next.PlayerSide != null && error is not OperationCanceledException)
+                throw new InvalidOperationException("Подготовка командования не завершена. Проверьте codex login, сеть и доступ к Terra; затем повторите. Бой не начат.");
             throw;
         }
     });
@@ -162,11 +268,20 @@ public partial class Workshop
         setup.Hide();
         var overlay = new ColorRect { Size = Size, Color = Ink };
         AddChild(overlay);
-        var label = Text("Проверяем сценарий и программы…", 20, Colors.White, true);
-        label.Position = new(384, 314);
-        overlay.AddChild(label);
-        var cancel = Button("Отменить проверку", call.Cancel, Mint);
-        cancel.Position = new(470, 380);
+        var scroll = new ScrollContainer { Position = new(160, 140), Size = new(840, 410),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, Name = "PreparationProgress" };
+        overlay.AddChild(scroll);
+        var label = Text("Проверяем сценарий и программы…", 18, Colors.White, true);
+        label.CustomMinimumSize = new(800, 0); label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.Name = "ProgramPreparationStatus";
+        scroll.AddChild(label);
+        preflightStatus = text => { if (IsInstanceValid(label)) label.Text = text; };
+        var refresh = new Godot.Timer { WaitTime = 1, Autostart = true };
+        refresh.Timeout += () => preflightRefresh?.Invoke();
+        overlay.AddChild(refresh);
+        var cancel = Button("Отменить подготовку", call.Cancel, Mint);
+        cancel.Position = new(470, 590);
         cancel.Size = new(220, 38);
         overlay.AddChild(cancel);
         try { await operation(call.Token); }
@@ -181,6 +296,8 @@ public partial class Workshop
         finally
         {
             preflight = null;
+            preflightStatus = null;
+            preflightRefresh = null;
             if (IsInstanceValid(this) && IsInsideTree())
             {
                 overlay.QueueFree();

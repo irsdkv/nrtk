@@ -732,6 +732,7 @@ public partial class Battle
             { Launch: LaunchAction.Runway } => "Разбег",
             { Launch: LaunchAction.Guide } => "Старт с направляющей",
             { Launch: LaunchAction.Release } => "Отделение",
+            { Launch: LaunchAction.Receive } => "Приём на носитель",
             { Mode: AirMode.Hover } => "Режим висения",
             { Mode: AirMode.Wing } => "Самолётный режим",
             _ => ground == GroundOrder.Reverse ? "Задний ход" : "Движение"

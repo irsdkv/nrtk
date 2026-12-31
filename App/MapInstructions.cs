@@ -215,7 +215,7 @@ public partial class Battle
                 hudFeedback.AddText(current.Report is { Forwarded: { } estimate } note
                     ? $"Оценка из донесения «{note.Sender}» · {HudAge(estimate.SampleUs)} назад · ±{Measure(estimate.ErrorM)} м\n"
                     : "Точка на карте выбрана.\n");
-                hudFeedback.AddText($"X {RouteNumber(target.X)} · Y {RouteNumber(target.Y)} м. Проверьте черновик; он ещё не передан.");
+                hudFeedback.AddText($"{GameGrid.For(episode.Terrain).At(target)!.Address} · X {RouteNumber(target.X)} · Y {RouteNumber(target.Y)} м. Проверьте черновик; он ещё не передан.");
             }
             else hudFeedback.AddText($"Щёлкните место на карте для «{current.Vehicle}».\nУказание получит «{current.Actor.Actor}». Esc — отмена.");
             Paint(hudPrimary, current.Point == null ? AtlasUi.Pale : AtlasUi.Gold, Ink);

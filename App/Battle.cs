@@ -15,6 +15,7 @@ public partial class Battle : Control
     private Dictionary<string, LocalProgram> programs = [];
     private TerraGame? terraGame;
     private bool NeedsProgram => episode.NeedsProgram;
+    private bool CommandConnectionFailed => terraGame?.Agents.Any(a => a.Error != null) == true;
 
     public override async void _Ready()
     {
@@ -78,7 +79,11 @@ public partial class Battle : Control
                 var plan = TerraGame.Prepare(TerraGame.Preset(terra, catalog, pass, side), catalog);
                 if (comparison || DisplayServer.GetName() == "headless") plan = plan with { Mode = DecisionMode.Comparison };
                 Install(Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan)));
-                terraGame = await TerraGame.Connect(episode, lifetime.Token);
+                var connected = await TerraGame.Connect(episode, lifetime.Token,
+                    DisplayServer.GetName() == "headless"
+                        ? new TerraHeadlessProgress(text => GD.Print(text), episode.PlayerSide) : null);
+                if (!ReferenceEquals(episode, connected.Episode)) Install(connected.Episode);
+                terraGame = connected;
             }
             else if (archive == null) await StartPreset(preset ?? "pass", map, player, comparison, selected);
             else
@@ -397,6 +402,7 @@ public partial class Battle : Control
                 if (!Open(Episode.LoadSave(ProjectSettings.GlobalizePath(SaveFile)))) return;
                 ConfirmSavePosition();
                 string next = episode.Finished ? "Бой завершён. Нажмите «К итогам»." :
+                    NeedsProgram ? "Откройте «Сеанс» и подтвердите переподключение программ. Бой на паузе." :
                     $"Пауза. Нажмите «{play.Text}».";
                 Notify($"Бой загружен · {savedPosition?.Time}\n{next}");
             }

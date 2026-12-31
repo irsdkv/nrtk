@@ -16,28 +16,41 @@ public partial class Battle
         public void DrawGrid(List<Rect2> labels)
         {
             Rect2 bounds = VisibleGround;
-            int interval = Terrain.Grid;
-            while (interval * ScaleM < 75) interval *= 2;
-            while (interval > 1 && interval / 2 * ScaleM >= 75) interval /= 2;
+            var grid = GameGrid.For(Ground);
+            int detail = Math.Max(1, (int)Math.Ceiling(52 / (grid.StepM * ScaleM)));
             var line = new Color("4b5c5328");
-            for (int m = 0; m <= Ground.Width; m += interval)
+            for (int column = 0; column <= grid.Columns; column++)
             {
-                float x = At(new(m, 0)).X;
-                if (x < bounds.Position.X || x >= bounds.End.X) continue;
-                Canvas.DrawLine(new(x, bounds.Position.Y), new(x, bounds.End.Y), line);
-                var rect = new Rect2(x - 15, bounds.Position.Y + 2, 30, 17);
-                if (x < bounds.Position.X + 34 || x >= bounds.End.X - 16 || labels.Any(l => l.Intersects(rect))) continue;
-                Canvas.DrawString(AtlasUi.Body, new(x - 15, bounds.Position.Y + 15), $"{m}", HorizontalAlignment.Center, 30, 12, Ink);
+                float x = At(new(Math.Min(column * grid.StepM, Ground.Width), 0)).X;
+                if (x >= bounds.Position.X && x <= bounds.End.X)
+                    Canvas.DrawLine(new(x, bounds.Position.Y), new(x, bounds.End.Y), line);
+                if (column == grid.Columns || column % detail != 0) continue;
+                var cell = grid.Cell(column, 0);
+                float left = Math.Max(bounds.Position.X, At(new(cell.Bounds.West, 0)).X);
+                float right = Math.Min(bounds.End.X, At(new(cell.Bounds.East, 0)).X);
+                if (right - left < 25) continue;
+                float center = (left + right) / 2;
+                var rect = new Rect2(center - 14, bounds.Position.Y + 2, 28, 17);
+                if (labels.Any(l => l.Intersects(rect))) continue;
+                string letter = cell.Address.TrimEnd('1');
+                Canvas.DrawString(AtlasUi.Body, new(center - 14, bounds.Position.Y + 15), letter,
+                    HorizontalAlignment.Center, 28, 12, Ink);
                 labels.Add(rect);
             }
-            for (int m = 0; m <= Ground.Height; m += interval)
+            for (int row = 0; row <= grid.Rows; row++)
             {
-                float y = At(new(0, m)).Y;
-                if (y < bounds.Position.Y || y >= bounds.End.Y) continue;
-                Canvas.DrawLine(new(bounds.Position.X, y), new(bounds.End.X, y), line);
-                var rect = new Rect2(bounds.Position.X + 3, y - 9, 30, 18);
-                if (y < bounds.Position.Y + 22 || y >= bounds.End.Y - 8 || labels.Any(l => l.Intersects(rect))) continue;
-                Canvas.DrawString(AtlasUi.Body, new(bounds.Position.X + 5, y + 4), $"{m}", fontSize: 12, modulate: Ink);
+                float y = At(new(0, Math.Max(0, Ground.Height - row * grid.StepM))).Y;
+                if (y >= bounds.Position.Y && y <= bounds.End.Y)
+                    Canvas.DrawLine(new(bounds.Position.X, y), new(bounds.End.X, y), line);
+                if (row == grid.Rows || row % detail != 0) continue;
+                var cell = grid.Cell(0, row);
+                float top = Math.Max(bounds.Position.Y, At(new(0, cell.Bounds.North)).Y);
+                float bottom = Math.Min(bounds.End.Y, At(new(0, cell.Bounds.South)).Y);
+                if (bottom - top < 24) continue;
+                float center = (top + bottom) / 2;
+                var rect = new Rect2(bounds.Position.X + 3, center - 9, 28, 18);
+                if (labels.Any(l => l.Intersects(rect))) continue;
+                Canvas.DrawString(AtlasUi.Body, new(bounds.Position.X + 5, center + 4), $"{row + 1}", fontSize: 12, modulate: Ink);
                 labels.Add(rect);
             }
         }

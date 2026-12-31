@@ -79,7 +79,7 @@ public partial class Battle
         // Units have already registered their actual painted bounds. Reuse the
         // preview's bounded nearby-slot search without moving any world position.
         var occupied = new List<Rect2>(labels);
-        Rect2? selectedBody = TryMapUnitBounds(Selected.Vehicle, out var body) ? body.Grow(3) : null;
+        Rect2? selectedBody = roster.Length > 0 && TryMapUnitBounds(Selected.Vehicle, out var body) ? body.Grow(3) : null;
         static float Overlap(Rect2 a, Rect2 b)
         {
             var size = a.Intersection(b).Size;

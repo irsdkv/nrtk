@@ -20,10 +20,15 @@ public partial class Battle
         }
         if (NeedsProgram) return "Подключите программы";
         if (cycle.TechnicalPause) return "Техническая пауза";
+        if (CommandConnectionFailed) return "Ошибка командования · откройте «Сеанс»";
+        if (terraGame?.Busy == true)
+            return cycle.Mode == DecisionMode.Comparison ? "Ждём группу Terra · часы стоят" : "Terra принимает решения · мир продолжает работу";
         if (cycle.Waiting)
             return episode.Paused && cycle.Status.All(s => s.Ready)
                 ? "Ответы удержаны"
-                : $"Ожидание группы · {cycle.Waited.TotalSeconds:0.0} / {DecisionCycle.Limit.TotalSeconds:0} с";
+                : episode.Scenario.Actors.Any(a => TerraGame.IsTerra(a.Program))
+                    ? $"Ожидание Terra · {cycle.Waited.TotalSeconds:0.0} с · без срока"
+                    : $"Ожидание группы · {cycle.Waited.TotalSeconds:0.0} / {DecisionCycle.Limit.TotalSeconds:0} с";
         return cycle.Opened ? "Идёт цикл решений" : "Между циклами";
     }
 
@@ -51,7 +56,7 @@ public partial class Battle
             return;
         }
         if (sessionState == null || sheet != null || diagnostics != null || workshop?.Visible == true) return;
-        bool alert = !episode.Finished && (NeedsProgram || episode.Cycle.TechnicalPause);
+        bool alert = !episode.Finished && (NeedsProgram || episode.Cycle.TechnicalPause || CommandConnectionFailed);
         var mode = episode.Cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
         bool playerResult = episode.Finished && perspectives[role] != null;
         string text = playerResult ? GroupState() : $"{mode}   ·   {GroupState()}";
@@ -60,7 +65,7 @@ public partial class Battle
         sessionState.TooltipText = text;
         sessionState.Text = playerResult ? (episode.Results.Single(r => r.Side == (episode.PlayerSide ?? perspectives[role]!.Side)).Achieved
             ? "Цель достигнута" : "Цель не достигнута") :
-            alert ? "Нужно действие" : episode.Cycle.Waiting ? "Ждём решения" : "";
+            alert ? "Нужно действие" : episode.Cycle.Waiting || terraGame?.Busy == true ? "Ждём решения" : "";
         sessionState.AddThemeFontSizeOverride("font_size", playerResult ? 13 : 14);
         sessionState.AddThemeConstantOverride("line_spacing", 0);
         sessionState.AddThemeColorOverride("font_color", playerResult ? Ink : alert ? Red : Muted);
@@ -108,12 +113,18 @@ public partial class Battle
         string? selectedActor = perspectives[role]?.Actor;
         bool VisibleToUser(ActorProfile profile) => episode.PlayerSide == null || episode.PlayerSide == profile.Side;
         bool Missing(ActorProfile profile) => !episode.Finished && profile.Program.External &&
-            (profile.Program == TerraGame.Spec ? terraGame == null : !programs.ContainsKey(profile.Actor));
-        var statuses = cycle.Status;
+            (TerraGame.IsTerra(profile.Program) ? terraGame == null : !programs.ContainsKey(profile.Actor));
         bool Pending(ActorProfile profile) => cycle.TechnicalPause &&
-            statuses.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
+            cycle.Status.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
+        bool HiddenTerra(ActorProfile profile) => !VisibleToUser(profile) && TerraGame.IsTerra(profile.Program);
+        var hidden = episode.Scenario.Actors.Where(HiddenTerra).ToArray();
+        bool Reconnectable(ActorProfile profile) => terraGame != null &&
+            (HiddenTerra(profile) ? hidden.Any(a => terraGame.CanReconnect(a.Actor)) : terraGame.CanReconnect(profile.Actor));
         // A hidden slot allows reapproval of its original file or retry of a bound program.
-        var actors = episode.Scenario.Actors.Where(a => VisibleToUser(a) || Missing(a) || Pending(a)).ToArray();
+        // Command recovery groups the other side, so its lieutenant count stays private.
+        var actors = episode.Scenario.Actors.Where(a => !HiddenTerra(a) && (VisibleToUser(a) || Missing(a) || Pending(a)))
+            .Concat(hidden.Where(a => Missing(a) || Pending(a) || terraGame?.CanReconnect(a.Actor) == true)
+                .OrderByDescending(a => Pending(a) || terraGame?.CanReconnect(a.Actor) == true).Take(1)).ToArray();
         ShowSheet("Сеанс   /   Программы и восстановление");
         view = null;
         machines = [];
@@ -127,8 +138,10 @@ public partial class Battle
         CaptionAt("Состояние сеанса", 26, 102, 380, 35, Teal, 20);
         var state = CaptionAt("", 26, 145, 386, 82, Ink, 18);
         string mode = cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
-        CaptionAt($"Режим · {mode}\nОбщий срок ожидания · {DecisionCycle.Limit.TotalSeconds:0} с\n" +
-            "На пользовательской паузе время ожидания не расходуется.", 26, 231, 376, 120, Muted);
+        bool terraSession = episode.Scenario.Actors.Any(a => TerraGame.IsTerra(a.Program));
+        CaptionAt($"Режим · {mode}\n" + (terraSession
+            ? "Размышление Terra без ограничения времени.\n" + (cycle.Mode == DecisionMode.Comparison ? "Часы ждут полную группу решений." : "Принятые действия продолжаются в мире.")
+            : $"Общий срок ожидания · {DecisionCycle.Limit.TotalSeconds:0} с\nНа пользовательской паузе время ожидания не расходуется."), 26, 231, 376, 120, Muted);
         CaptionAt("Сохранение", 26, 397, 380, 34, Teal, 18);
         CaptionAt(archiveView ? "Архив открыт для просмотра. Личное сохранение не изменится."
             : saveRequested ? "Запрошено. Нужны завершение цикла и продолжение боя."
@@ -155,14 +168,19 @@ public partial class Battle
         {
             choice.AddItem(VisibleToUser(actor)
                 ? $"{actor.Actor}   /   {actor.Program.Id} · в. {actor.Program.Version}"
+                : HiddenTerra(actor) ? "Командование другой стороны · восстановление"
                 : $"Программа другой стороны {++anonymous}");
         }
-        int focus = Array.FindIndex(actors, a => Missing(a) || Pending(a));
+        int focus = Array.FindIndex(actors, a => Missing(a) || Pending(a) || Reconnectable(a));
         if (focus < 0) focus = Array.FindIndex(actors, a => a.Actor == selectedActor);
         choice.Select(Math.Max(0, focus));
         var detail = CaptionAt("", x, 209, width, 94, Ink);
         var retry = SheetButton("Повторить вызов", x, 311, 209);
-        CaptionAt("С теми же вводными и памятью. Готовые ответы других агентов сохраняются.", x + 227, 297, 437, 69, Muted);
+        retry.Name = "ProgramRetry";
+        var disconnect = SheetButton("Прервать размышление", x + 227, 311, 270);
+        disconnect.Name = "TerraDisconnect";
+        Paint(disconnect, Red, Colors.White);
+        CaptionAt("Повтор использует те же вводные и память. Готовые ответы других участников сохраняются.", x, 355, width, 36, Muted, 14);
 
         var heading = CaptionAt("Исполняемый файл агента", x, 397, width, 34, Teal, 18);
         var path = Put(new LineEdit
@@ -206,6 +224,7 @@ public partial class Battle
         var warning = CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
             x, 493, width, 84, Muted);
         var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
+        connect.Name = "ConnectProgram";
         var end = SheetButton("Завершить бой с ошибкой", 26, 532, 332, () => ConfirmProgramStop(result));
         var pathVoiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 643, width, 28);
         var pathVoice = Put(new FieldVoiceRow(pathVoiceStatus)
@@ -232,10 +251,24 @@ public partial class Battle
             checking?.Cancel();
         };
         choice.ItemSelected += _ => { path.Clear(); result.Text = ""; };
+        disconnect.Pressed += () =>
+        {
+            var actor = actors[choice.Selected];
+            if (checking != null || !VisibleToUser(actor) || terraGame?.CanDisconnect(actor.Actor) != true) return;
+            terraGame.Disconnect(actor.Actor);
+            episode.Advance(0);
+            result.Text = "Размышление прервано. Уже принятая работа в мире сохраняется. Переподключите командира" +
+                (cycle.TechnicalPause ? " и повторите вызов." : ", затем продолжите бой.");
+            updatePrograms?.Invoke();
+        };
         retry.Pressed += () =>
         {
             var actor = actors[choice.Selected];
-            if (checking == null && !Missing(actor) && cycle.Retry(actor.Actor))
+            bool retried = false;
+            if (checking == null)
+                foreach (var target in HiddenTerra(actor) ? hidden : [actor])
+                    if (!Missing(target)) retried |= cycle.Retry(target.Actor);
+            if (retried)
             {
                 result.AddThemeColorOverride("font_color", Teal);
                 result.Text = "Повторный вызов отправлен. Бой на паузе.";
@@ -245,8 +278,8 @@ public partial class Battle
         {
             if (pathVoice.Busy) return;
             var actor = actors[choice.Selected];
-            bool reconnect = actor.Program == TerraGame.Spec && terraGame != null;
-            if (checking != null || (reconnect ? !terraGame!.CanReconnect(actor.Actor) : !episode.CanBind(actor.Actor))) return;
+            bool reconnect = TerraGame.IsTerra(actor.Program) && terraGame != null;
+            if (checking != null || (reconnect ? !Reconnectable(actor) : !episode.CanBind(actor.Actor))) return;
             using var token = checking = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             result.AddThemeColorOverride("font_color", Teal);
             result.Text = "Проверяем программу и восстановление памяти…";
@@ -254,20 +287,28 @@ public partial class Battle
             LocalProgram? next = null;
             try
             {
-                if (actor.Program == TerraGame.Spec)
+                if (TerraGame.IsTerra(actor.Program))
                 {
                     if (reconnect)
                     {
-                        await terraGame!.Reconnect(actor.Actor, token.Token);
+                        foreach (var target in HiddenTerra(actor) ? hidden : [actor])
+                            if (terraGame!.CanReconnect(target.Actor)) await terraGame.Reconnect(target.Actor, token.Token);
                         if (token.IsCancellationRequested || episode.Cycle != cycle) return;
-                        result.Text = "Штаб переподключён. Повторите вызов с сохранёнными вводными.";
+                        result.Text = (HiddenTerra(actor) ? "Командование другой стороны восстановлено. " : "Командир переподключён. ") +
+                            (cycle.TechnicalPause ? "Повторите вызов с сохранёнными вводными; прежняя попытка не применяется."
+                                : "Вернитесь на карту и продолжите бой. Если незавершённый вызов остановит часы, откройте «Сеанс» и повторите его.");
                     }
                     else
                     {
                         var connected = await TerraGame.Connect(episode, token.Token);
                         if (token.IsCancellationRequested || episode.Cycle != cycle) { connected.Dispose(); return; }
+                        if (!ReferenceEquals(episode, connected.Episode))
+                        {
+                            connected.Dispose();
+                            throw new InvalidOperationException("При восстановлении должен сохраняться исходный бой. Подключение отменено.");
+                        }
                         terraGame = connected;
-                        result.Text = "Оба штаба подключены. Вернитесь на карту и продолжите бой.";
+                        result.Text = "Командиры и лейтенанты переподключены с сохранённым состоянием. Вернитесь на карту и продолжите бой.";
                     }
                     return;
                 }
@@ -290,7 +331,8 @@ public partial class Battle
             {
                 if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 result.AddThemeColorOverride("font_color", Red);
-                result.Text = VisibleToUser(actor) || actor.Program == TerraGame.Spec ? error.Message :
+                result.Text = HiddenTerra(actor) ? "Не удалось восстановить командование другой стороны. Проверьте codex login, сеть и доступ к Terra; затем повторите подключение." :
+                    VisibleToUser(actor) || TerraGame.IsTerra(actor.Program) ? error.Message :
                     "Не удалось подключить программу. Выберите исходный файл без изменений.";
             }
             finally
@@ -305,30 +347,40 @@ public partial class Battle
             state.Text = episode.Finished ? GroupState() : $"Пользовательская пауза\n{GroupState()}";
             var actor = actors[choice.Selected];
             var call = cycle.Status.FirstOrDefault(s => s.Id.Actor == actor.Actor);
-            bool pending = cycle.TechnicalPause && call is { Ready: false };
+            bool pending = HiddenTerra(actor) ? hidden.Any(Pending) : cycle.TechnicalPause && call is { Ready: false };
             bool disabled = checking != null || episode.Finished;
             end.Visible = NeedsProgram || cycle.TechnicalPause;
             end.Disabled = disabled;
             choice.Disabled = checking != null;
             retry.Disabled = disabled || !pending || Missing(actor);
-            bool terra = actor.Program == TerraGame.Spec;
-            heading.Text = terra ? "Terra medium · два штаба через Codex CLI" : "Исполняемый файл агента";
+            bool terra = TerraGame.IsTerra(actor.Program);
+            var terraAgent = terraGame?.Agents.FirstOrDefault(a => a.Actor == actor.Actor);
+            disconnect.Visible = terra && VisibleToUser(actor) &&
+                terraAgent?.Deciding == true;
+            disconnect.Disabled = disabled || terraGame?.CanDisconnect(actor.Actor) != true;
+            heading.Text = terra ? "Terra · командир high, лейтенанты medium" : "Исполняемый файл агента";
             path.Visible = browse.Visible = !terra;
             warning.Text = terra
-                ? "Сводки, состав, сообщения и указания обеих сторон отправляются в Codex раздельно. Расходуются лимиты аккаунта. Нужен вход через codex login."
+                ? "Разрешённые вводные, история, сообщения и указания командиров и лейтенантов отправляются в Codex раздельно через ваш аккаунт. Нужен codex login; расходуются лимиты. Сохранение не хранит разрешение на подключение."
                 : "Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.";
-            connect.Text = terra ? terraGame == null ? "Подключить оба штаба" : "Переподключить этот штаб"
+            connect.Text = terra ? terraGame == null ? "Разрешаю · подключить всех" :
+                HiddenTerra(actor) ? "Разрешаю · восстановить сторону" : "Разрешаю · переподключить"
                 : "Доверяю файлу · подключить";
             path.Editable = !terra && !disabled && episode.CanBind(actor.Actor);
             browse.Disabled = !path.Editable;
-            connect.Disabled = pathVoice.Busy || (terra ? disabled || (terraGame == null ? !Missing(actor) : !terraGame.CanReconnect(actor.Actor))
+            connect.Disabled = pathVoice.Busy || (terra ? disabled || (terraGame == null ? !Missing(actor) : !Reconnectable(actor))
                 : !path.Editable || string.IsNullOrWhiteSpace(path.Text));
             detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён."
-                : terra && Missing(actor) ? "Подтвердите подключение обоих штабов для продолжения."
+                : terra && Missing(actor) ? "Подтвердите отправку вводных для переподключения всех сохранённых командиров и лейтенантов. Мир, приказы и склад сохраняются."
+                : HiddenTerra(actor) ? pending || Reconnectable(actor) ? "Нужно восстановить командование другой стороны. Его состав, вводные и ответы скрыты. Повтор касается только незавершённых вызовов." :
+                    "Командование другой стороны подключено. Состав и ответы скрыты."
                 : Missing(actor) && !VisibleToUser(actor) ? "Для продолжения нужен исходный файл без изменений. Подтвердите доверие повторно."
                 : Missing(actor) ? "Для продолжения выберите доверенный файл."
+                : terra && terraAgent?.Error is { } sessionError ? $"Сеанс командира прерван · {sessionError}\nПереподключите этого участника." :
+                terra && terraAgent is { Deciding: true } agent
+                    ? $"Terra {agent.Effort} принимает решение. Срок не ограничен."
                 : call == null ? "Открытого вызова нет."
-                : terra && call.Error != null ? $"Сбой штаба · {call.Error}\nМожно переподключить только этот штаб и повторить вызов."
+                : terra && call.Error != null ? $"Сбой командира · {call.Error}\nМожно переподключить только этого участника и повторить вызов."
                 : call.Error != null ? $"Сбой программы · {(VisibleToUser(actor) ? call.Error : "ошибка вызова")}"
                 : !VisibleToUser(actor) ? (pending ? "Можно повторить вызов без замены программы." : "Программа подключена.")
                 : $"Цикл {call.Id.Cycle} · попытка {call.Id.Attempt} · " +

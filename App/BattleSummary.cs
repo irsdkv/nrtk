@@ -231,11 +231,17 @@ public partial class Battle
         hudModel.Visible = shown;
         hudEquipment.Visible = shown && known;
         hudResources.Visible = shown && known;
-        hudSource.Visible = shown && known;
+        hudSource.Visible = shown && (known || row?.AnnouncedStart != null);
         hudDetails.Visible = shown;
         if (known || row == null) return;
         var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment && b.Item.Id == row.Vehicle && b.Stored > 0);
-        if (row.Access == false) hudModel.Text = "В этом представлении новые донесения машины недоступны.";
+        if (row.AnnouncedStart is { } start)
+        {
+            hudModel.Text = $"Исходное размещение 00:00 · {PositionText(start)}";
+            hudSource.Text = "Текущее положение и состояние не подтверждены";
+            hudSource.TooltipText = hudModel.Text + "\n" + hudSource.Text;
+        }
+        else if (row.Access == false) hudModel.Text = "В этом представлении новые донесения машины недоступны.";
         else if (stored != null) hudModel.Text = "По учёту — в резерве. Сведения с поля появятся после получения донесения.";
         else hudModel.Text = $"Карту заполняют донесения для «{view?.Actor}»; положение пока неизвестно.";
         hudModel.TooltipText = hudSource.TooltipText;

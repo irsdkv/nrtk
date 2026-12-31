@@ -124,6 +124,12 @@ public partial class Battle
     private void ShowPersonalBriefing(PlayerDirective? initialDirective = null)
     {
         if (view is not { } actor || perspectives[role] is not { } profile) return;
+        if (episode.Scenario.Actors.Any(a => TerraGame.IsTerra(a.Program)))
+        {
+            var commander = episode.Scenario.Actors.FirstOrDefault(a => a.Side == profile.Side && a.Role == ActorRole.Commander);
+            if (commander != null) ShowCommunication(draft: initialDirective?.Text, recipient: commander.Actor);
+            return;
+        }
         var brief = actor.Brief;
         var program = profile.Program;
         bool writable = !episode.Finished && program.AcceptsText;

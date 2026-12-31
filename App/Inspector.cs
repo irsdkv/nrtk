@@ -213,7 +213,7 @@ public partial class Battle
             Restart();
             if (episode.Finished) return;
         }
-        if (NeedsProgram || episode.Cycle.TechnicalPause)
+        if (NeedsProgram || episode.Cycle.TechnicalPause || CommandConnectionFailed)
         {
             ShowSession();
             return;
@@ -462,12 +462,12 @@ public partial class Battle
             return;
         }
         play.TooltipText = (NeedsProgram ? "Подключить недостающие программы. Бой не запускается до готовности." :
-            episode.Cycle.TechnicalPause ? "Открыть восстановление программ. Бой остаётся на технической паузе." :
+            episode.Cycle.TechnicalPause || CommandConnectionFailed ? "Открыть восстановление программ. Для продолжения нужно переподключение." :
             !episode.Paused && episode.Cycle.Waiting ? "Ждём решения программы. Нажатие поставит бой на паузу." :
             episode.Paused ? episode.NowUs == 0 ? "Начать бой." : "Бой на паузе. Нажатие продолжит бой." :
             "Бой идёт. Нажатие поставит его на паузу.") + "\nПробел";
         play.Text = NeedsProgram ? "Подключить" :
-            episode.Cycle.TechnicalPause ? "Восстановить" : !episode.Paused ? episode.Cycle.Waiting ? "Ждём · пауза" : "Пауза" :
+            episode.Cycle.TechnicalPause || CommandConnectionFailed ? "Восстановить" : !episode.Paused ? episode.Cycle.Waiting ? "Ждём · пауза" : "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
     }
 

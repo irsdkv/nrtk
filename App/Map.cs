@@ -101,7 +101,7 @@ public partial class Battle
         zoomIn = Tool("MapZoomIn", "+", () => Magnify(1.25f, MapBounds.GetCenter()), "Приблизить · колесо вверх", 36);
         wholeMap = Tool("MapOverview", "Вся карта", ResetMap, "Показать всю карту. Перемещение — перетащите карту мышью.", 96);
         layerButton = Tool("MapLayers", "Слои", () => { layersOpen = !layersOpen; if (layersOpen) legend = false; RefreshControls(); }, "Сетка, задача, габариты и условные знаки", 76);
-        grid = Tool("MapGrid", "Сетка", () => { showGrid = !showGrid; RefreshControls(); }, "Координаты в метрах", 124);
+        grid = Tool("MapGrid", "Сетка", () => { showGrid = !showGrid; RefreshControls(); }, "A1 — юго-запад. Буквы — на восток, числа — на север. Шаг постоянный; координаты в метрах доступны при наведении.", 124);
         tasks = Tool("MapTasks", "Задача", () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты", 124);
         shapes = Tool("MapBounds", "Габариты", () => { contours = !contours; RefreshControls(); }, "Расчётные габариты вместо моделей · K", 124);
         legendButton = Tool("MapLegend", "Легенда", () => { legend = !legend; if (legend) layersOpen = false; RefreshControls(); }, "Условные знаки · Esc закрывает", 124);
@@ -374,7 +374,7 @@ public partial class Battle
             SurfaceKind.Gap => "Провал", SurfaceKind.Road => "Дорога",
             SurfaceKind.Rough => "Тяжёлый грунт", _ => "Грунт"
         };
-        string info = $"{surface}   ·   X {p.X:0.0}   Y {p.Y:0.0}   Z {ground.HeightAt(p):0.0} м";
+        string info = $"{GameGrid.For(ground).At(p)!.Address}   ·   {surface}   ·   X {p.X:0.0}   Y {p.Y:0.0}   Z {ground.HeightAt(p):0.0} м";
         var landmark = ground.Landmarks.FirstOrDefault(l => p.DistanceTo(l.Body.Center) <= l.Body.Radius);
         if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
         // Native tooltips can stay open while the simulation advances.
@@ -536,7 +536,8 @@ public partial class Battle
         {
             var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;
             var time = TimeSpan.FromSeconds(start + episode.NowUs / 1_000_000);
-            return $"{episode.Terrain.Name}   ·   {time:hh\\:mm\\:ss}";
+            string grid = showGrid ? $"   ·   клетка {GameGrid.For(episode.Terrain).StepM:0} м" : "";
+            return $"{episode.Terrain.Name}   ·   {time:hh\\:mm\\:ss}{grid}";
         }
     }
 
@@ -623,8 +624,8 @@ public partial class Battle
                     mapCanvas.DrawLine(rect.Position + new Vector2(x * 5, 15), rect.Position + new Vector2(x * 5 + 6, 2), Bronze, 1, true);
             MapText(351, top + 17, surfaces[i].Name, 15, Ink);
         }
-        MapText(42, 270, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
-        MapText(42, 292, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
+        MapText(42, 270, $"Горизонтали {Relief.Interval}/{Relief.IndexInterval} м. Сетка {GameGrid.For(episode.Terrain).StepM:0} м · A1 юго-запад, буквы →, числа ↑.", 14, Ink);
+        MapText(42, 292, "Зум · колесо, + и −; перетаскивание. X →, Y ↓. Адрес и высота при наведении.", 13, Ink);
         MapText(42, 314, "Пустой круг — план или задача. Пунктир ведёт к принятому маршруту.", 14, Ink);
         MapText(42, 336, "Фиолетовый ромб — публикация. Серая метка — архив.", 14, Ink);
         if (view == null)

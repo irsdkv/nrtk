@@ -1,21 +1,103 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Nrtk;
 
-internal sealed class TerraGame : IDisposable
+internal sealed record TerraProgress(string Phase, string Actor, string Side, string Effort, bool Ready, string Detail,
+    long NowUs = 0, long CompletedDecisions = 0, long ToolCalls = 0, long ToolErrors = 0,
+    bool Preparing = false, bool Deciding = false, bool Active = true, TerraWakeCounts? Wakes = null);
+internal sealed record TerraWakeCounts(int Mandatory = 0, int Observations = 0, int Freshness = 0,
+    int Orders = 0, int Functions = 0, int Timer = 0, int Other = 0, int Summary = 0)
 {
-    public static readonly ProgramSpec Spec = new("codex-terra", "1", External: true, InitialMemory: "{}");
-    sealed record Headquarters(ITerraSession Session, TerraCommander Program);
-    readonly Episode episode;
-    readonly Func<ITerraSession> createSession;
+    public static TerraWakeCounts For(CommandDecisionWindow? window)
+    {
+        int mandatory = 0, observations = 0, freshness = 0, orders = 0, functions = 0, timer = 0, other = 0, summary = 0;
+        foreach (var reason in window?.Reasons ?? [])
+        {
+            if (!reason.Immediate) { summary++; continue; }
+            if (reason.Mandatory) { mandatory++; continue; }
+            if (reason.Kind is "observation" or "region") observations++;
+            else if (reason.Kind is "freshness" or "periodic-data") freshness++;
+            else if (reason.Kind.StartsWith("operator-order-", StringComparison.Ordinal)) orders++;
+            else if (reason.Kind.StartsWith("function", StringComparison.Ordinal)) functions++;
+            else if (reason.Kind is "periodic-review" or "time") timer++;
+            else other++;
+        }
+        return new(mandatory, observations, freshness, orders, functions, timer, other, summary);
+    }
+}
+internal sealed record TerraAgentStatus(string Actor, string Side, string Effort, bool Ready, bool Deciding, string? Error);
+
+internal sealed partial class TerraGame : IDisposable
+{
+    public static readonly ProgramSpec Spec = new("codex-terra", "2", External: true, InitialMemory: "{}");
+    public static readonly ProgramSpec LieutenantSpec = new("codex-terra-lieutenant", "2", External: true, InitialMemory: "{}");
+    public static bool IsTerra(ProgramSpec spec) => spec.External && spec.Version == "2" &&
+        spec.Id is "codex-terra" or "codex-terra-lieutenant";
+
+    sealed class Headquarters(ActorProfile profile, ITerraSession session)
+    {
+        public ActorProfile Profile = profile;
+        public ITerraSession Session = session;
+        public Turn? Turn;
+        public ProgramReply? Completed;
+        public string? Error;
+        public bool Active = true;
+        public long CompletedDecisions, ToolCalls, ToolErrors;
+        public TerraWakeCounts Wakes = new();
+    }
+
+    sealed class Turn(string actor, bool preparing, CommandDecisionWindow? window, long playerRevision,
+        long mandatoryRevision, long preparationRevision, CancellationToken lifetime)
+    {
+        public readonly Guid Id = Guid.NewGuid();
+        public readonly string Actor = actor;
+        public readonly bool Preparing = preparing;
+        public readonly CommandDecisionWindow? Window = window;
+        public readonly CancellationTokenSource Stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+        public readonly List<ActorAction> Actions = [];
+        public readonly TaskCompletionSource<ProgramReply> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<string> Response = null!;
+        public long PlayerRevision = playerRevision, MandatoryRevision = mandatoryRevision,
+            PreparationRevision = preparationRevision;
+    }
+
+    sealed record ToolRequest(Turn Turn, string Name, JsonElement Args, TaskCompletionSource<object> Reply);
+    static readonly JsonElement ReplySchema = TerraToolJson.Schema("""
+        {"type":"object","additionalProperties":false,"required":["reason"],"properties":{"reason":{"type":"string"}}}
+        """);
+    readonly string digest;
+    readonly Func<TerraSessionConfiguration, ITerraSession> createSession;
     readonly Dictionary<string, Headquarters> headquarters = [];
+    readonly ConcurrentQueue<ToolRequest> requests = new();
+    readonly SemaphoreSlim requested = new(0);
+    readonly CancellationTokenSource lifetime = new();
+    readonly IProgress<TerraProgress>? progress;
+    readonly Action pump;
+    readonly Func<bool> busy;
+    readonly TerraToolCatalog tools = new();
+    Episode episode;
+    TerraPreparation? preparation;
     bool disposed;
 
-    TerraGame(Episode episode, Func<ITerraSession> createSession)
+    TerraGame(Episode episode, string digest, Func<TerraSessionConfiguration, ITerraSession> createSession,
+        IProgress<TerraProgress>? progress)
     {
         this.episode = episode;
+        this.digest = digest;
         this.createSession = createSession;
+        this.progress = progress;
+        pump = Pump;
+        busy = () => Busy;
     }
+
+    public Episode Episode => episode;
+    public bool Busy => !disposed && headquarters.Values.Any(h => h.Active && (h.Turn != null || h.Completed != null));
+    public TerraAgentStatus[] Agents => headquarters.Values.Where(h => h.Active).Select(h => new TerraAgentStatus(h.Profile.Actor,
+        h.Profile.Side, Effort(h.Profile), preparation?.IsReady(h.Profile.Actor) ?? true,
+        h.Turn != null, h.Error)).ToArray();
+    static string Effort(ActorProfile actor) => actor.Program.Id == LieutenantSpec.Id ? "medium" : "high";
 
     static string Digest(string executable)
     {
@@ -36,123 +118,196 @@ internal sealed class TerraGame : IDisposable
     public static Scenario Prepare(Scenario plan, Catalog catalog)
     {
         string? digest = plan.PlayerSide == null ? null : Digest(CodexSession.Executable());
-        plan = plan.ExplicitNetwork(catalog.Builds);
+        plan = CommandScenarios.Prepare(plan, catalog).ExplicitNetwork(catalog.Builds);
         var nodes = plan.Terminals.ToArray();
         var actors = plan.Actors.Select(a => a with { Program = ProgramSpec.Reference, OpponentFileSha256 = null }).ToList();
         var rights = plan.Permissions.ToList();
-        var reserves = plan.Stock.Where(s => s.Kind == StockKind.Equipment).Select(s => s.Id).ToHashSet();
         foreach (var team in plan.Actors.GroupBy(a => a.Side))
         {
             string name = $"Штаб {TeamNames.Genitive(team.Key).ToLowerInvariant()}";
             var lead = team.FirstOrDefault(a => a.Superior == null) ?? team.First();
             int index = Array.FindIndex(nodes, n => n.Addresses?.Contains(lead.Actor) == true);
             if (index < 0) throw new InvalidDataException($"Нужен терминал связи для {lead.Actor}.");
-            var hub = nodes[index];
-            nodes[index] = hub with { Addresses = [.. hub.Addresses!, name] };
-            var targets = team.Where(a => a.CanDrive && a.ReceiveMail && a.Vehicle.Length > 0).ToArray();
+            nodes[index] = nodes[index] with { Addresses = [.. nodes[index].Addresses!, name] };
+            var targets = team.Where(a => a.ReceiveMail).ToArray();
             if (targets.Length == 0) throw new InvalidDataException("Штабу нужны операторы с личными адресами.");
-            // Select an actual, initially fielded observation source. Division labels
-            // are presentation; onboard air scouts are eligible in Endurance too.
-            bool Observes(ActorProfile actor)
-            {
-                if (actor.Vehicle.Length == 0 || reserves.Contains(actor.Vehicle) ||
-                    !actor.Feeds.Any(f => f.Source == actor.Vehicle && f.Live) ||
-                    !plan.Functions.Any(f => f.Vehicle == actor.Vehicle && f.Function == FunctionKind.Camera && f.Actor == actor.Actor))
-                    return false;
-                var placement = plan.Vehicles.Single(v => v.Vehicle == actor.Vehicle);
-                var build = catalog.Get(placement.BuildId, placement.Version);
-                return build.Design.Providers(FunctionKind.Camera).Any(p => build.Design.Installed(p.Id));
-            }
-            var scout = team.Where(Observes).OrderByDescending(a => a.Role == ActorRole.Observer)
-                .ThenByDescending(a => a.Flight != null).ThenBy(a => a.CanUsePayload).FirstOrDefault();
-            if (scout != null)
-            {
-                int reporter = actors.FindIndex(a => a.Actor == scout.Actor);
-                var original = actors[reporter];
-                actors[reporter] = original with
-                {
-                    Addresses = [.. original.Addresses, new(name)],
-                    Charter = original.Charter + $"; Доложи {name}"
-                };
-            }
             actors.Add(new(team.Key, name, "", default, false, false, 15_000_000, false)
             {
                 Role = ActorRole.Commander, ReceivePublicObjective = true, Program = Spec,
                 OpponentFileSha256 = plan.PlayerSide != null && team.Key != plan.PlayerSide ? digest : null,
                 Addresses = [.. targets.Select(a => new MailAddress(a.Actor))],
-                Feeds = [.. team.Where(a => a.Vehicle.Length > 0).DistinctBy(a => a.Vehicle).Select(a => new Feed(a.Vehicle, Live: a == scout))],
-                InitialInfo = "Terra medium · задачи своим операторам через игровую связь. Машинами управляют встроенные программы."
+                Feeds = [],
+                InitialInfo = "Terra high · самостоятельная подготовка и управление стороной. Операторы исполняют только явно выданные программы."
             });
             foreach (var target in targets) rights.Add(new(new(name, PermissionKind.AssignTask, target.Actor)));
         }
-        return plan with { Actors = [.. actors], Permissions = [.. rights], Terminals = nodes };
+        plan = plan with { Actors = [.. actors], Permissions = [.. rights], Terminals = nodes };
+        foreach (string commander in plan.Actors.Where(a => IsTerra(a.Program)).Select(a => a.Actor).ToArray())
+            plan = CommandPreparation.Organize(plan, commander, []);
+        return plan;
     }
 
-    public static Task<TerraGame> Connect(Episode episode, CancellationToken token)
+    public static Task<TerraGame> Connect(Episode episode, CancellationToken token, IProgress<TerraProgress>? progress = null)
     {
         string exe = CodexSession.Executable(), digest = Digest(exe);
-        return Connect(episode, digest, () =>
+        return Connect(episode, digest, configuration =>
         {
-            if (Digest(exe) != digest)
-                throw new InvalidDataException("Версия Codex CLI изменилась. Верните исходный файл для продолжения боя.");
-            return new CodexSession(exe);
-        }, token);
+            if (Digest(exe) != digest) throw new InvalidDataException("Версия Codex CLI изменилась. Верните исходный файл для продолжения боя.");
+            return new CodexSession(exe, configuration);
+        }, token, progress);
     }
 
-    // The same lifecycle is exercised offline with deterministic sessions.
     internal static async Task<TerraGame> Connect(Episode episode, string digest,
-        Func<ITerraSession> createSession, CancellationToken token)
+        Func<TerraSessionConfiguration, ITerraSession> createSession, CancellationToken token,
+        IProgress<TerraProgress>? progress = null)
     {
-        var plan = episode.Scenario;
-        var commanders = plan.Actors.Where(a => a.Program == Spec).ToArray();
-        if (commanders.Length != 2 || commanders[0].Side == commanders[1].Side ||
-            commanders.Any(c => !episode.CanBind(c.Actor) || c.Role != ActorRole.Commander ||
-                c.OpponentFileSha256 != null && c.OpponentFileSha256 != digest))
+        var profiles = episode.Scenario.Actors.Where(a => IsTerra(a.Program)).ToArray();
+        if (!episode.Scenario.CommandModel || profiles.Length is < 2 or > 12 ||
+            profiles.Count(a => a.Program.Id == Spec.Id) != 2 || profiles.Any(a =>
+                a.Role is not (ActorRole.Commander or ActorRole.Leader) ||
+                a.OpponentFileSha256 != null && a.OpponentFileSha256 != digest))
             throw new InvalidDataException("Проверьте состав штабов и версию Codex CLI для сохранённого боя.");
-        var game = new TerraGame(episode, createSession);
+        var game = new TerraGame(episode, digest, createSession, progress);
         try
         {
-            foreach (var c in commanders)
-            {
-                var session = createSession();
-                game.headquarters.Add(c.Actor, new(session, new TerraCommander(session.Decide, digest, plan, c)));
-            }
-            await Task.WhenAll(game.headquarters.Values.Select(h => h.Session.Start(token)));
+            if (!episode.Scenario.CommandOrganizationPrepared) await game.PrepareAll(token);
+            else await game.Synchronize(episode.Scenario, token);
             token.ThrowIfCancellationRequested();
-            foreach (var (actor, h) in game.headquarters) episode.Bind(actor, h.Program);
+            foreach (var actor in game.headquarters.Keys)
+            {
+                if (!game.episode.CanBind(actor)) throw new InvalidDataException($"Штаб «{actor}» уже подключён.");
+                game.episode.Bind(actor, new TerraCommander(game, actor, digest));
+            }
+            game.episode.CommandRuntimePump = game.pump;
+            game.episode.CommandRuntimeBusy = game.busy;
             return game;
         }
         catch { game.Dispose(); throw; }
     }
 
+    TerraSessionConfiguration Configuration(ActorProfile actor) => new(actor.Actor, actor.Side, Effort(actor),
+        TerraCommander.Rules + (Effort(actor) == "high" ? "\nТы командир стороны." : "\nТы лейтенант. Личное задание и состав находятся во вводных."), tools.Tools);
+
+    async Task Synchronize(Scenario plan, CancellationToken token)
+    {
+        var profiles = plan.Actors.Where(a => IsTerra(a.Program) &&
+            (preparation != null || episode.CommandActorActive(a.Actor))).ToDictionary(a => a.Actor);
+        foreach (string actor in headquarters.Keys.Except(profiles.Keys).ToArray())
+        {
+            Close(headquarters[actor]);
+            headquarters.Remove(actor);
+        }
+        var start = new List<Task>();
+        foreach (var (actor, profile) in profiles)
+        {
+            if (headquarters.TryGetValue(actor, out var existing) && existing.Active) { existing.Profile = profile; continue; }
+            headquarters.Remove(actor);
+            var h = new Headquarters(profile, createSession(Configuration(profile)));
+            headquarters.Add(actor, h);
+            Report(h, "Подключение", false, "Открываем отдельный изолированный сеанс.");
+            start.Add(StartSession(h, token));
+        }
+        await Task.WhenAll(start);
+    }
+
+    async Task StartSession(Headquarters h, CancellationToken token)
+    {
+        await h.Session.Start(token);
+        Report(h, "Подключён", false, "Изолированный сеанс подтвердил модель и уровень рассуждения.");
+    }
+
+    async Task PrepareAll(CancellationToken token)
+    {
+        using var draft = new TerraPreparation(episode);
+        preparation = draft;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            await Synchronize(draft.Scenario, token);
+            Pump();
+            foreach (var h in headquarters.Values)
+                if (!draft.IsReady(h.Profile.Actor) && h.Turn == null)
+                    Begin(h, draft.Episode.View(h.Profile.Actor), true);
+            if (draft.AllReady && headquarters.Values.All(h => h.Turn == null)) break;
+            var responses = headquarters.Values.Where(h => h.Turn != null).Select(h => h.Turn!.Response).Cast<Task>().ToList();
+            using var wake = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var incoming = requested.WaitAsync(wake.Token);
+            responses.Add(incoming);
+            await Task.WhenAny(responses).WaitAsync(token);
+            wake.Cancel();
+            Pump();
+            if (headquarters.Values.FirstOrDefault(h => h.Error != null) is { } failed)
+                throw new IOException($"{failed.Profile.Actor}: {failed.Error}");
+        }
+        var actions = draft.Scenario.Actors.Where(a => prepared.ContainsKey(a.Actor))
+            .Select(a => new PreparedCommandActions(a.Actor, [.. prepared[a.Actor]], draft.Episode.PlayerMessageRevision(a.Actor),
+                draft.Episode.CommandMandatoryRevision(a.Actor))).ToArray();
+        episode = draft.Freeze(actions);
+        foreach (var actor in episode.Scenario.Actors)
+            if (preparedAcknowledgments.TryGetValue(actor.Actor, out var acknowledgment))
+                episode.AcknowledgePlayerMessages(actor.Actor, acknowledgment.ThroughRevision, acknowledgment.Response, acknowledgment.Blocked);
+        preparation = null;
+        foreach (var h in headquarters.Values) Report(h, "Подготовка завершена", true, "Актуальные вводные подтверждены. Часы ещё не запущены.");
+    }
+
+    void Report(Headquarters h, string phase, bool ready, string detail) => progress?.Report(new(phase,
+        h.Profile.Actor, h.Profile.Side, Effort(h.Profile), ready, detail, Current.NowUs,
+        h.CompletedDecisions, h.ToolCalls, h.ToolErrors, preparation != null, h.Active && h.Turn != null, h.Active, h.Wakes));
+
     public bool CanReconnect(string actor) => !disposed && !episode.Finished && !episode.TechnicallyStopped &&
-        headquarters.ContainsKey(actor) && episode.Cycle.TechnicalPause &&
-        episode.Cycle.Status.Any(s => s.Id.Actor == actor && !s.Ready && s.Error != null);
+        headquarters.TryGetValue(actor, out var h) && h.Active && h.Error != null;
+
+    public bool CanDisconnect(string actor) => !disposed && !episode.Finished && !episode.TechnicallyStopped &&
+        headquarters.TryGetValue(actor, out var h) && h.Active && h.Error == null;
+
+    public void Disconnect(string actor)
+    {
+        if (!CanDisconnect(actor)) throw new InvalidOperationException("Отключение этого штаба недоступно.");
+        var h = headquarters[actor];
+        long? attempt = h.Turn?.Window?.Attempt ?? h.Completed?.Actions
+            .FirstOrDefault(a => a.CommandDecisionCompleted != null)?.CommandDecisionCompleted?.Attempt;
+        if (attempt is { } number) episode.CompleteCommandDecision(actor, number, false);
+        h.Error = "Штаб отключён пользователем. Для продолжения переподключите Codex.";
+        episode.RecordCommandSessionError(actor, h.Error, disconnected: true);
+        h.Turn?.Completion.TrySetException(new IOException(h.Error));
+        Close(h);
+    }
 
     public async Task Reconnect(string actor, CancellationToken token)
     {
         if (!CanReconnect(actor)) throw new InvalidOperationException("Переподключение этого штаба недоступно.");
-        var cycle = episode.Cycle;
         var previous = headquarters[actor];
-        var next = createSession();
+        var next = createSession(Configuration(previous.Profile));
         try
         {
             await next.Start(token);
             token.ThrowIfCancellationRequested();
-            if (episode.Cycle != cycle || !CanReconnect(actor))
-                throw new OperationCanceledException("Вызов штаба уже изменился.");
-            previous.Program.Reconnect(next.Decide);
-            headquarters[actor] = new(next, previous.Program);
+            if (!CanReconnect(actor)) throw new OperationCanceledException("Вызов штаба уже изменился.");
+            Close(previous);
+            headquarters[actor] = new(previous.Profile, next) { CompletedDecisions = previous.CompletedDecisions,
+                ToolCalls = previous.ToolCalls, ToolErrors = previous.ToolErrors, Wakes = previous.Wakes };
         }
         catch { next.Dispose(); throw; }
-        previous.Session.Dispose();
+    }
+
+    static void Close(Headquarters h)
+    {
+        h.Turn?.Stop.Cancel();
+        h.Turn?.Completion.TrySetCanceled();
+        h.Session.Dispose();
+        h.Turn = null;
+        h.Completed = null;
     }
 
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
-        foreach (var h in headquarters.Values) h.Session.Dispose();
+        lifetime.Cancel();
+        if (episode.CommandRuntimePump == pump) episode.CommandRuntimePump = null;
+        if (episode.CommandRuntimeBusy == busy) episode.CommandRuntimeBusy = null;
+        foreach (var h in headquarters.Values) Close(h);
         headquarters.Clear();
+        while (requests.TryDequeue(out var request)) request.Reply.TrySetCanceled();
     }
 }

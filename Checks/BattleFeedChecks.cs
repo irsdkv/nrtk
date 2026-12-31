@@ -26,6 +26,21 @@ static class BattleFeedChecks
         Check.That(unknown.Gist.Contains("тип неизвестен") && !unknown.Gist.Contains("противник") &&
             unknown.SampleUs == 1_000_000 && unknown.TimeUs == 5_000_000,
             "A received unknown contact preserves original sample time and does not acquire an identity.");
+        var relayed = live with { Live = null, Kind = "command-report", Report = new("relayed", "observation", "Машина", 3,
+            1_000_000, [new("Оператор", 2_000_000), new("Лейтенант", 3_000_000), new("Альфа", 5_000_000)], Observation: live.Live) };
+        var relayedNotice = BattleFeedText.Event(relayed, false)!;
+        Check.That(relayedNotice.Kind == BattleNoticeKind.Observation && relayedNotice.SampleUs == 1_000_000 &&
+            relayedNotice.TimeUs == 5_000_000 && relayedNotice.Detail!.Contains("Лейтенант") &&
+            relayedNotice.Gist == unknown.Gist,
+            "A real relayed report enters the normal actor feed without refreshing its measurement or inventing a contact identity.");
+        var running = new OperatorOrderReport("Штаб", "Оператор", "move", 1, 1, OperatorOrderStage.Running,
+            1_000_000, 900_000, "Начато движение");
+        var statusEntry = Event("command-report") with { Report = new("status", "operator-order-report", "Оператор", 1,
+            1_000_000, [new("Альфа", 5_000_000)], Fact: new("operator-order-report", "Начато движение", OperatorStatus: running)) };
+        var statusNotice = BattleFeedText.Event(statusEntry, false)!;
+        Check.That(statusNotice.Kind == BattleNoticeKind.Reply && statusNotice.Gist.Contains("выполняется") &&
+            statusNotice.Gist.Contains("Завершение ещё не подтверждено") && statusNotice.SampleUs == 1_000_000,
+            "The normal command feed distinguishes a received execution update from confirmed completion.");
         var radio = BattleFeedText.Event(live with { Live = live.Live! with
             { Observations = [observation with { Channel = SensorChannel.Radio, Type = "Передача данных" }] } }, false)!;
         Check.That(radio.Gist.Contains("передатчик и сторона неизвестны"),

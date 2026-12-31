@@ -134,7 +134,7 @@ public partial class Workshop
         {
             var terra = Link("Командиры Terra…", ConfirmTerra, 558, 632, 174, 32);
             terra.Name = "PlanTerra";
-            terra.TooltipText = "Начать этот бой с двумя штабами Terra medium через Codex CLI.";
+            terra.TooltipText = "Автономные стороны: Terra high и выбранные им лейтенанты Terra medium через Codex CLI.";
             A.Paint(terra, AtlasAction.Secondary);
         }
         var mapChoice = Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 406, 632, 143, 32);

@@ -657,10 +657,24 @@ public partial class Battle
 
     private void ReserveRequests(StockView ledger, bool world, Action<string> heading, Action<string> line)
     {
-        if (!world && ledger.Balances.IsEmpty)
+        if (!world && ledger.Balances.IsEmpty && ledger.Requests.IsEmpty)
         {
             heading("Данных о заявках нет");
             line("Здесь видны только полученные сведения со склада.");
+            return;
+        }
+        if (!world && ledger.Balances.IsEmpty)
+        {
+            heading("Собственные заявки оператора");
+            line("Видны подтверждения этих заявок. Сведения об остатках и право выдачи со склада не предоставлены.");
+            foreach (var request in ledger.Requests.OrderByDescending(r => r.ChangedUs))
+            {
+                var order = request.Order;
+                heading($"\n{order.Warehouse}   ·   {order.Item} → {order.Recipient}");
+                line($"{order.Id}   ·   {request.StageLabel(null)}   ·   остаток {request.Remaining}");
+                line($"Обновлено в {At(request.ChangedUs)}");
+                if (request.Reason != null) line(request.Reason);
+            }
             return;
         }
         var balances = ledger.Balances.ToDictionary(b => b.Item.Id);
@@ -685,11 +699,11 @@ public partial class Battle
             foreach (var r in rows)
             {
                 var o = r.Order;
-                var balance = balances[o.Item];
-                line($"{o.Warehouse}   ·   {o.Item} → {o.Recipient}   ·   {r.StageLabel(balance.Item.Kind)}");
-                line($"{r.Author}   ·   {o.Id}   ·   остаток {r.Remaining} {balance.Item.Unit}");
+                var balance = balances.GetValueOrDefault(o.Item);
+                line($"{o.Warehouse}   ·   {o.Item} → {o.Recipient}   ·   {r.StageLabel(balance?.Item.Kind)}");
+                line($"{r.Author}   ·   {o.Id}   ·   остаток {r.Remaining} {balance?.Item.Unit}");
                 string time = $"Обновлено в {At(r.ChangedUs)}";
-                if (!world) time += $"   ·   отчёт: {ReportAge(balance.ObservedUs)}";
+                if (!world && balance != null) time += $"   ·   отчёт: {ReportAge(balance.ObservedUs)}";
                 else if (r.ChangedUs < episode.NowUs)
                 {
                     long elapsed = episode.NowUs - r.ChangedUs;

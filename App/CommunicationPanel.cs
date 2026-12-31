@@ -35,6 +35,11 @@ public partial class Battle
         private (string Target, string Text, string[] Actors)? receipt;
         private Label? audienceLabel;
         private (bool Available, string? Side) draftScope;
+        private PlayerMessageKind playerKind = PlayerMessageKind.Instruction;
+        private PlayerInstructionDuration playerDuration = PlayerInstructionDuration.Once;
+        private long? playerReceipt;
+        private string playerReceiptText = "";
+        private bool TerraInput => !mail && active.Scenario.Actors.Any(a => TerraGame.IsTerra(a.Program));
 
         public CommunicationPane(Battle owner, BattleCommunicationPanel panel, bool mail)
         {
@@ -83,7 +88,8 @@ public partial class Battle
             get
             {
                 var scope = Scope;
-                return scope.Available ? active.Scenario.Actors.Where(a => scope.Side == null || a.Side == scope.Side).ToArray() : [];
+                return scope.Available ? active.Scenario.Actors.Where(a =>
+                    (scope.Side == null || a.Side == scope.Side) && (!TerraInput || a.Role == ActorRole.Commander)).ToArray() : [];
             }
         }
         private bool Authorized(string id) => Allowed.Any(a => a.Actor == id);
@@ -92,7 +98,8 @@ public partial class Battle
         private MailAddress? SelectedAddress() => Addresses.FirstOrDefault(a => a.Address == address);
         public string ShortTarget => mail ? sender == null ? "выберите отправителя" : address == null ? sender + " → выберите адрес" : sender + " → " + address
             : audience.Length == 0 ? "выберите получателя" : string.Join(", ", audience);
-        public string ActionCaption => mail ? sender == null ? "Почта · выбрать отправителя" : "Почта · " + ShortTarget + " ▾" :
+        public string ActionCaption => TerraInput ? "Командир → " + ShortTarget + " ▾" :
+            mail ? sender == null ? "Почта · выбрать отправителя" : "Почта · " + ShortTarget + " ▾" :
             audience.Length == 0 ? "Указание · выбрать получателя" : "Указание → " +
             (audience.Length > 1 ? $"выбрано {audience.Length}" : ShortTarget) + " · сменить";
         public string ObservationCaption
@@ -106,7 +113,8 @@ public partial class Battle
                 return !audience.Contains(owner.view?.Actor) ? "Сведения: " + (owner.view?.Actor ?? "Исследователь") : "";
             }
         }
-        public string Target => mail ? sender == null ? "Текст письма · отправитель не выбран" :
+        public string Target => TerraInput ? Episode.PlayerMessageLabel(playerKind) + " · " + ShortTarget :
+            mail ? sender == null ? "Текст письма · отправитель не выбран" :
             $"Текст письма · от «{sender}» → «{address ?? "адрес не выбран"}»" + (SelectedAddress()?.Group == true ? " · группа; состав фиксируется при отправке" : "")
             : "Текст указания · " + (audience.Length == 0 ? "никто не выбран" : string.Join(", ", audience.Select(a => $"«{a}»")));
 
@@ -118,7 +126,8 @@ public partial class Battle
             audience = []; sender = address = null; snapshots.Clear(); bindings.Clear(); previousAddresses.Clear(); receipt = null;
             fixedAudience = null; draftProblem = null; waiting = null; submitted = audienceEdited = removalArmed = false;
             problem = lastProblem = null; page = Page.Editor;
-            string? id = owner.view?.Actor;
+            playerReceipt = null; playerReceiptText = "";
+            string? id = TerraInput ? Allowed.FirstOrDefault(a => a.Role == ActorRole.Commander)?.Actor : owner.view?.Actor;
             if (mail)
             {
                 if (id != null && Authorized(id)) SelectSender(id);
@@ -127,7 +136,7 @@ public partial class Battle
             else if (id != null && Authorized(id) && Profile(id)!.Program.AcceptsText)
             {
                 audience = [id]; Capture(id);
-                SetText(snapshots[id].Brief.Directive?.Text ?? "");
+                SetText(TerraInput ? "" : snapshots[id].Brief.Directive?.Text ?? "");
             }
             else SetText("");
             baseline = Field.Text; Field.ClearUndoHistory();
@@ -178,7 +187,9 @@ public partial class Battle
             }
             else
             {
-                if (draft != null && requested == null && owner.view?.Actor is { } actor) requested = [actor];
+                if (TerraInput && requested != null && requested.Any(id => !Allowed.Any(a => a.Actor == id)))
+                { status = "В Terra обращайтесь к командиру стороны. Выберите его явно; текст не передан."; Render(); return false; }
+                if (draft != null && requested == null && !TerraInput && owner.view?.Actor is { } actor) requested = [actor];
                 if (requested != null && (requested.Length == 0 || requested.Distinct(StringComparer.Ordinal).Count() != requested.Length ||
                     requested.Any(id => !Authorized(id) || Profile(id)?.Program.AcceptsText != true)))
                 { status = "Указание недоступно этим участникам. Выберите получателей в панели; ничего не передано."; Render(); return false; }
@@ -189,7 +200,7 @@ public partial class Battle
                 }
                 else if (submitted) NewDraft();
                 if (draft != null) { SetText(draft); baseline = ""; fixedAudience = audience.ToArray(); draftProblem = validity; }
-                else if (!Busy && requested is { Length: 1 }) { SetText(snapshots[requested[0]].Brief.Directive?.Text ?? ""); baseline = Field.Text; }
+                else if (!Busy && requested is { Length: 1 }) { SetText(TerraInput ? "" : snapshots[requested[0]].Brief.Directive?.Text ?? ""); baseline = Field.Text; }
             }
             submitted = false; removalArmed = false; page = Page.Editor;
             status = "Черновик · ещё не передан.";
@@ -256,7 +267,7 @@ public partial class Battle
             {
                 audience = audience.Where(id => Authorized(id) && Profile(id)?.Program.AcceptsText == true).ToArray();
                 foreach (string id in audience) Capture(id);
-                SetText(audience.Length == 1 ? snapshots[audience[0]].Brief.Directive?.Text ?? "" : "");
+                SetText(!TerraInput && audience.Length == 1 ? snapshots[audience[0]].Brief.Directive?.Text ?? "" : "");
             }
             draftScope = Scope;
             baseline = Field.Text; problem = null; status = "Новый черновик · ещё не передан."; page = Page.Editor; Render(); owner.Refresh();
@@ -265,6 +276,12 @@ public partial class Battle
         public void Refresh()
         {
             if (active != owner.episode) return;
+            if (TerraInput && submitted && audience.Length == 1 && playerReceipt is { } number)
+            {
+                var message = active.PlayerMessages(audience[0]).FirstOrDefault(m => m.Number == number);
+                string next = message == null ? "" : PlayerReceipt(message);
+                if (next != playerReceiptText) { playerReceiptText = next; status = next; Render(); }
+            }
             if (receipt is { } previous && previous.Actors.Any(id => !Authorized(id))) { receipt = null; Render(); }
             if (Unaddressed && draftScope != Scope)
             {
@@ -309,11 +326,12 @@ public partial class Battle
             }
             else
             {
-                if (audience.Any(id => !Authorized(id) || !snapshots.TryGetValue(id, out var saved) || !SameContext(saved, active.View(id))))
+                if (audience.Any(id => !Authorized(id) || !snapshots.TryGetValue(id, out var saved) ||
+                    !TerraInput && !SameContext(saved, active.View(id))))
                     return "Указание, задача, роль или полномочия участника изменились. Проверьте изменения перед передачей.";
                 if (fixedAudience != null && !audience.SequenceEqual(fixedAudience)) return "Этот черновик подготовлен для другого адресата. Верните выбранных участников.";
                 if (draftProblem?.Invoke() is { } routeError) return routeError;
-                if (audience.Any(id => bindings.TryGetValue(id, out var task) && task != null && !active.View(id).Brief.Tasks.Any(t => t.Id == task && t.State == TaskState.Active)))
+                if (!TerraInput && audience.Any(id => bindings.TryGetValue(id, out var task) && task != null && !active.View(id).Brief.Tasks.Any(t => t.Id == task && t.State == TaskState.Active)))
                     return "Привязанная задача больше не действует. Выберите привязку явно.";
             }
             return null;
@@ -351,7 +369,7 @@ public partial class Battle
             confirmation.Disabled = locked;
             if (submitted)
             {
-                apply.Text = mail ? "Новое письмо" : "Изменить указание";
+                apply.Text = TerraInput ? "Новое обращение" : mail ? "Новое письмо" : "Изменить указание";
                 apply.Disabled = owner.battleInputReviewActive || active != owner.episode || active.Finished || active.TechnicallyStopped;
                 return;
             }
@@ -365,6 +383,7 @@ public partial class Battle
                 : removalArmed ? "Подтвердить снятие указания" : audience.Length > 1
                     ? replaces ? $"Заменить целиком ({audience.Length})" : $"Применить выбранным ({audience.Length})"
                 : replaces ? "Заменить указание целиком" : "Дать указание";
+            if (TerraInput) apply.Text = "Передать: " + Episode.PlayerMessageLabel(playerKind).ToLowerInvariant();
             if (mail && sender == null) apply.Text = "Нужен отправитель";
             else if (mail && SelectedAddress() == null) apply.Text = "Нужен адрес";
             else if (!mail && audience.Length == 0) apply.Text = "Нужен получатель";
@@ -419,6 +438,7 @@ public partial class Battle
         }
         private void Editor()
         {
+            if (TerraInput) { TerraEditor(); return; }
             if (mail)
             {
                 if (!submitted) { confirmation.GetParent()?.RemoveChild(confirmation); content.AddChild(confirmation); confirmation.Show(); Button("Отправитель и адрес…", () => { page = Page.Senders; Render(); panel.Layout(); }); }
@@ -452,7 +472,8 @@ public partial class Battle
         }
         private void Recipients()
         {
-            Note("Отметьте только нужных участников. Неотмеченные сохранят свои указания.", AtlasUi.Muted);
+            Note(TerraInput ? "Выберите командира. Исследователь может отдельно обратиться к каждой стороне; игрок — только к своей." :
+                "Отметьте только нужных участников. Неотмеченные сохранят свои указания.", AtlasUi.Muted);
             foreach (var actor in Allowed.Where(a => a.Program.AcceptsText))
             {
                 var pick = new CheckBox { Name = "Recipient_" + actor.Actor, Text = actor.Actor + " · " + Organization.RoleName(active.View(actor.Actor).Brief.Role), ButtonPressed = audience.Contains(actor.Actor), CustomMinimumSize = new(0, 32), ClipText = true };
@@ -460,7 +481,7 @@ public partial class Battle
                 pick.Toggled += chosen =>
                 {
                     owner.CancelCommunicationVoice();
-                    audience = chosen ? audience.Append(actor.Actor).ToArray() : audience.Where(id => id != actor.Actor).ToArray();
+                    audience = chosen ? TerraInput ? [actor.Actor] : audience.Append(actor.Actor).ToArray() : audience.Where(id => id != actor.Actor).ToArray();
                     if (chosen) Capture(actor.Actor);
                     if (audience.Length == 0) draftScope = Scope;
                     audienceEdited = true; removalArmed = false;
@@ -469,6 +490,94 @@ public partial class Battle
                 };
                 content.AddChild(pick);
             }
+        }
+
+        private void TerraEditor()
+        {
+            Field.PlaceholderText = Episode.PlayerMessageLabel(playerKind) + " командиру…";
+            Note((active.PlayerSide == null ? "Исследователь" : "Игрок · " + TeamPresentation.Name(active.PlayerSide)) +
+                " → " + ShortTarget, AtlasUi.Teal, true, "PlayerCommandRecipient");
+            int standing = audience.Sum(actor => active.PlayerInstructions(actor)
+                .Count(m => m.Duration == PlayerInstructionDuration.UntilCancelled));
+            if (standing > 0) Note($"Действуют указания до отмены: {standing}. История и отмена — ниже.", AtlasUi.Muted);
+            if (!submitted)
+            {
+                var kinds = new HBoxContainer { Name = "PlayerMessageKinds" };
+                kinds.AddThemeConstantOverride("separation", 3);
+                foreach (var kind in Enum.GetValues<PlayerMessageKind>())
+                {
+                    var button = AtlasUi.ActionButton(Episode.PlayerMessageLabel(kind), () =>
+                    {
+                        owner.CancelCommunicationVoice(); playerKind = kind; Render(); panel.Layout();
+                    }, playerKind == kind ? AtlasAction.Selected : AtlasAction.Secondary);
+                    button.Name = "PlayerMessageKind_" + kind;
+                    button.AddThemeFontSizeOverride("font_size", 12);
+                    button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                    button.Disabled = owner.battleInputReviewActive;
+                    kinds.AddChild(button);
+                }
+                content.AddChild(kinds);
+                if (playerKind == PlayerMessageKind.Instruction)
+                {
+                    var duration = new OptionButton { Name = "PlayerInstructionDuration" };
+                    AtlasUi.StyleChoice(duration);
+                    duration.AddItem("Разовое · учесть в ближайшем решении");
+                    duration.AddItem("До отмены · сохранять в следующих решениях");
+                    duration.Select((int)playerDuration);
+                    duration.Disabled = owner.battleInputReviewActive;
+                    duration.ItemSelected += value => { owner.CancelCommunicationVoice(); playerDuration = (PlayerInstructionDuration)value; };
+                    content.AddChild(duration);
+                }
+                Note(playerKind == PlayerMessageKind.Instruction
+                    ? "Высший приоритет для командира. Уже отправленные поручения меняются новым сообщением по игровой связи."
+                    : "Командир ответит в следующем решении. Действующие указания сохраняются.", AtlasUi.Muted);
+            }
+            Button("Указания, ответы и отмена…", () => { page = Page.Details; Render(); panel.Layout(); }, "PlayerMessageHistory");
+            if (active.PlayerSide == null) Button("Выбрать сторону и командира…", ChooseAudience);
+            if (!submitted && Busy) Button("Новый черновик · сбросить этот текст", NewDraft);
+        }
+
+        private void TerraHistory()
+        {
+            Button("Выбрать командира…", () => { page = Page.Recipients; Render(); panel.Layout(); });
+            foreach (string actor in audience)
+            {
+                Note(actor, AtlasUi.Teal, true);
+                var messages = active.PlayerMessages(actor);
+                if (messages.Length == 0) Note("Обращений нет. Командир действует самостоятельно.", AtlasUi.Muted);
+                foreach (var message in messages.Reverse())
+                {
+                    Note(PlayerReceipt(message) + "\n«" + message.Text + "»", AtlasUi.Ink, false,
+                        "PlayerMessage_" + message.Number);
+                    if (!active.Finished && message.Kind == PlayerMessageKind.Instruction &&
+                        message.State != PlayerMessageState.Cancelled &&
+                        (message.Duration == PlayerInstructionDuration.UntilCancelled || message.State == PlayerMessageState.Pending))
+                        Button($"Отменить указание №{message.Number}", () =>
+                        {
+                            owner.CancelCommunicationVoice();
+                            try { active.CancelPlayerMessage(actor, message.Number); status = "Отмена записана. Командир пересмотрит ещё не отправленные намерения."; }
+                            catch (Exception error) when (error is ArgumentException or InvalidOperationException) { status = error.Message; }
+                            Render(); owner.Refresh();
+                        }, "CancelPlayerMessage_" + message.Number);
+                }
+            }
+            Note("Ответ командира описывает принятое им решение. Доставку, допуск и выполнение поручений подтверждают отдельные события.", AtlasUi.Muted);
+        }
+
+        private static string PlayerReceipt(PlayerMessage message)
+        {
+            string state = message.State switch
+            {
+                PlayerMessageState.Pending => "Записано · ожидает решения командира",
+                PlayerMessageState.Considered => "Учтено командиром",
+                PlayerMessageState.Blocked => "Командир сообщил о препятствии",
+                _ => "Отменено"
+            };
+            return $"{Episode.PlayerMessageLabel(message.Kind)} №{message.Number} · редакция {message.Revision}\n{state}" +
+                (message.Kind == PlayerMessageKind.Instruction && message.Duration == PlayerInstructionDuration.UntilCancelled &&
+                    message.State != PlayerMessageState.Cancelled ? " · действует до отмены" : "") +
+                (message.State == PlayerMessageState.Cancelled ? "\nОтмена записана для пересмотра командиром." :
+                    message.Response == null ? "\nПродолжите бой, чтобы получить ответ." : "\nОтвет командира: " + message.Response);
         }
         private void Senders()
         {
@@ -492,6 +601,7 @@ public partial class Battle
         }
         private void Details()
         {
+            if (TerraInput) { TerraHistory(); return; }
             Button("Выбрать участников…", () => { page = Page.Recipients; Render(); panel.Layout(); });
             foreach (string id in audience)
             {
@@ -601,6 +711,14 @@ public partial class Battle
                 {
                     try
                     {
+                        if (TerraInput)
+                        {
+                            var message = active.SendPlayerMessage(id, playerKind, Field.Text,
+                                playerKind == PlayerMessageKind.Instruction ? playerDuration : PlayerInstructionDuration.Once);
+                            playerReceipt = message.Number;
+                            playerReceiptText = PlayerReceipt(message);
+                            written++; results.Add(playerReceiptText); continue;
+                        }
                         active.SetDirective(id, removalArmed ? null : new(Field.Text, bindings.GetValueOrDefault(id)));
                         written++;
                         results.Add(removalArmed ? $"«{id}»: указание снято" : $"«{id}»: записано №{active.View(id).Brief.DirectiveRevision}");
@@ -608,7 +726,7 @@ public partial class Battle
                     catch (Exception error) when (error is ArgumentException or InvalidOperationException)
                     { results.Add($"«{id}»: не записано — {error.Message}"); }
                 }
-                status = string.Join("\n", results) + (written == 0 ? "\nНичего не записано. Проверьте результаты." :
+                status = string.Join("\n", results) + (written == 0 ? "\nНичего не записано. Проверьте результаты." : TerraInput ? "" :
                     "\nПродолжите бой. Указание попадёт в следующее решение, если останется в силе. Ответы проверьте в событиях участников; выполнение наблюдайте отдельно.");
             }
             receipt = (ShortTarget, status, mail ? [sender!] : audience.ToArray());

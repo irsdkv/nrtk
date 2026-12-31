@@ -12,6 +12,15 @@ internal sealed record BattleNotice(string Key, BattleNoticeKind Kind, long Time
 
 internal static class BattleFeedText
 {
+    internal static string OperatorStage(OperatorOrderStage stage) => stage switch
+    {
+        OperatorOrderStage.Sent => "отправлено", OperatorOrderStage.Delivered => "доставлено",
+        OperatorOrderStage.Accepted => "принято к работе", OperatorOrderStage.Rejected => "отклонено",
+        OperatorOrderStage.Running => "выполняется", OperatorOrderStage.Completed => "выполнено",
+        OperatorOrderStage.Impossible => "невыполнимо", OperatorOrderStage.Cancelled => "отменено",
+        OperatorOrderStage.Superseded => "заменено другим поручением", _ => stage.ToString()
+    };
+
     internal static string Preview(string text) => string.Join(" ", text.Split((char[]?)null,
         StringSplitOptions.RemoveEmptyEntries));
 
@@ -37,6 +46,32 @@ internal static class BattleFeedText
         BattleNotice Notice(BattleNoticeKind kind, string title, string? gist = null, long? sample = null,
             string? group = null) => new(key, kind, e.TimeUs, e.Source, title, Preview(gist ?? e.Detail),
                 sample, group, e.Order, Recipient: e.Audience);
+        if (e.Report is { } report)
+        {
+            string receipts = $"Замер {DebriefText.Clock(report.SampleUs)} · получено {DebriefText.Clock(e.TimeUs)}\n" +
+                "Цепочка: " + string.Join(" → ", report.Receipts.Select(r => $"{r.Actor} ({DebriefText.Clock(r.ReceivedUs)})"));
+            if (report.Observation is { Observations.Length: > 0 } observation)
+                return Event(e with { Report = null, Live = observation }, research) is { } notice
+                    ? notice with { Detail = receipts } : null;
+            var stage = report.Fact?.OperatorStatus?.Stage ?? report.Fact?.OperatorOrder?.Stage;
+            if (stage is { } status)
+            {
+                string id = report.Fact!.OperatorStatus?.Id ?? report.Fact.OperatorOrder!.Order.Id;
+                long revision = report.Fact.OperatorStatus?.Revision ?? report.Fact.OperatorOrder!.Order.Revision;
+                string gist = $"{id}, ред. {revision} · {OperatorStage(status)}";
+                if (status is OperatorOrderStage.Delivered or OperatorOrderStage.Accepted or OperatorOrderStage.Running)
+                    gist += ". Завершение ещё не подтверждено.";
+                return Notice(BattleNoticeKind.Reply, "Доклад по поручению", gist, report.SampleUs,
+                    "command-order/" + report.Source + "/" + id) with { Detail = gist + "\n" + receipts + "\n" + report.Fact.Detail };
+            }
+            if (report.Telemetry is { } telemetry)
+                return Notice(BattleNoticeKind.Event, "Донесение о состоянии", $"«{telemetry.Vehicle}» · получен снимок состояния.",
+                    report.SampleUs, "command-telemetry/" + telemetry.Vehicle) with { Detail = receipts };
+            if (report.Fact is { } fact)
+                return Notice(BattleNoticeKind.Event, "Доклад", fact.Detail, report.SampleUs,
+                    "command-fact/" + report.Kind + "/" + report.Source) with { Detail = fact.Detail + "\n" + receipts };
+            return null;
+        }
         if (e.Live is { Observations.Length: > 0 } slice)
         {
             var observation = slice.Observations.FirstOrDefault(o => !o.Environmental) ?? slice.Observations[0];

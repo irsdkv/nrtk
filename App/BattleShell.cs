@@ -34,6 +34,7 @@ public partial class Battle
         menu.AddSeparator();
         menu.AddItem("Программы и восстановление…", 3);
         menu.AddItem("Личный устав и задачи…", 11);
+        menu.AddItem("Журнал командования…", 12);
         menu.AddItem("Резерв · R", 4);
         menu.AddSeparator();
         menu.AddItem("Первый бой", 5);
@@ -52,6 +53,7 @@ public partial class Battle
                 case 2: Restart(); break;
                 case 3: ShowSession(); break;
                 case 11 when view != null && !battleInputReviewActive: ShowPersonalBriefing(); break;
+                case 12 when episode.Scenario.CommandModel: ShowCommandTrace(); break;
                 case 4: ShowReserve(); break;
                 case 5: Navigate(AtlasPage.Home); break;
                 case 6: Navigate(AtlasPage.Setup); break;
@@ -113,9 +115,12 @@ public partial class Battle
         var menu = battleSession.GetPopup();
         menu.SetItemDisabled(menu.GetItemIndex(10), !episode.Finished);
         int personal = menu.GetItemIndex(11);
+        menu.SetItemText(personal, episode.Scenario.CommandModel ? "Обращение к командиру…" : "Личный устав и задачи…");
         menu.SetItemDisabled(personal, view == null || battleInputReviewActive);
         menu.SetItemTooltip(personal, battleInputReviewActive ? "Завершите запись и проверку голоса." :
+            episode.Scenario.CommandModel ? "Вопрос, запрос доклада или приоритетное указание командиру своей стороны. Нижний черновик сохраняется." :
             "Постоянная инструкция и задачи участника, чьи сведения открыты. Нижний черновик сохраняется.");
+        menu.SetItemDisabled(menu.GetItemIndex(12), !episode.Scenario.CommandModel);
         battleFold.Text = battleSidebarFolded ? "Панель" : "Карта";
         battleFold.TooltipText = battleSidebarFolded ? "Показать панель боя · Esc" : "Больше карты · свернуть панель боя";
         LayoutBattleShell();

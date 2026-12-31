@@ -203,10 +203,11 @@ public partial class Battle
             current == null ? "Изменить исходную подготовку  →" : "Изменить состав обороны  →",
             primaryAction, AtlasAction.Primary), left + 16, 604, width - 32, 39)
             .Name = repeatPersonal ? "DebriefRetry" : "DebriefPrepare";
-        Put(AtlasUi.ActionButton("Сведения, события и границы вывода  ›", () =>
+        Put(AtlasUi.ActionButton(episode.Scenario.CommandModel ? "Решения, поручения и донесения  ›" : "Сведения, события и границы вывода  ›", () =>
         {
             RemoveSheet();
-            ShowResultEvidence();
+            if (episode.Scenario.CommandModel) ShowCommandTrace();
+            else ShowResultEvidence();
         }, AtlasAction.Link), left, 656, width, 32).Name = "DebriefDetails";
 
         Put(new ColorRect { Color = Rule }, 24, 695, 1112, 1);
@@ -226,6 +227,9 @@ public partial class Battle
     {
         if (goal == null && !researcher) return "Участнику не сообщены условия цели.";
         var contest = goal?.Contest;
+        if (contest?.ParticipationRule is { } actualRule) return actualRule;
+        if (episode.Scenario.CommandModel && episode.Scenario.Contest is { } commandRules)
+            return CommandScenarios.Rule(commandRules.Kind);
         var kind = contest?.Kind ?? episode.Scenario.Contest?.Kind;
         int hold = contest?.CaptureSeconds ?? episode.Scenario.Contest?.CaptureSeconds ?? 0;
         return kind switch
@@ -241,6 +245,8 @@ public partial class Battle
 
     private string DebriefSuggestion(ActorReport? report, ActorProfile? actor, DefenseResult? current, ResearchResult? research)
     {
+        if (episode.Scenario.CommandModel)
+            return "Сверьте в журнале приказ, время исполнения и момент, когда штаб узнал результат.";
         if (current != null)
             return $"Замените одну машину в пределах {current.Limit} кр. Сравните время сопротивления и потери отдельно от сметы.";
         if (report?.Objective is { } goal && actor != null)

@@ -211,7 +211,11 @@ public partial class Battle
             compact.Visible = (expanded || recording) && compact.Text.Length > 0;
             modes.Position = new(8, 56); modes.Size = new(width - 16, 28); modes.Visible = expanded;
             foreach (var button in modes.GetChildren().OfType<Button>())
+            {
+                if (button.Name == "InputMode_Directive")
+                    button.Text = owner.episode.Scenario.Actors.Any(a => TerraGame.IsTerra(a.Program)) ? "Командир" : "Указание";
                 AtlasUi.Paint(button, button.Name == "InputMode_" + mode ? AtlasAction.Selected : AtlasAction.Secondary, 4);
+            }
             foreach (var (pane, value) in new[] { (directives, BattleInputMode.Directive), (mail, BattleInputMode.Mail) })
                 pane.Layout(width, expanded, mode == value, voiceStatus);
             bool command = mode == BattleInputMode.Interface;

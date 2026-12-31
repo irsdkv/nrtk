@@ -89,7 +89,7 @@ public partial class Battle
             {
                 title = $"{mode} · {ContestNeed(goal)} · ещё {time}";
                 string clock = ContestStatus(goal, actor);
-                hint = $"{GoalCondition(goal.Function)}\n" +
+                hint = contest.ParticipationRule ?? $"{GoalCondition(goal.Function)}\n" +
                     "Учитываются машины из задания на земле, пока нужная функция доступна.\n" +
                     "В круге нужна хотя бы одна машина атаки и ни одной машины обороны.\n" +
                     "Иначе отсчёт сбрасывается. Метки на карте показывают отдельные замеры.";

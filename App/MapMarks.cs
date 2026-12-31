@@ -155,9 +155,18 @@ public partial class Battle
         }
 
         var unanchored = new List<Observation>();
+        bool announced = false;
         foreach (int index in Enumerable.Range(0, roster.Length).OrderBy(i => i == selected))
         {
             var row = roster[index];
+            if (row.Position == null && row.AnnouncedStart is { } initial && episode.Terrain.Contains(initial))
+            {
+                var at = MapPoint(initial);
+                Ring(mapCanvas, at, 9, Muted, true);
+                KeepMapUnitBounds(row.Vehicle, new Rect2(at - Vector2.One * 11, Vector2.One * 22));
+                Caption(at, $"{row.Vehicle} · исходное 00:00", Muted, index == selected ? 0 : NearbyOnly, 11);
+                announced = true;
+            }
             var reports = recipient.Streams.Where(s => s.Slice.Source == row.Vehicle)
                 .SelectMany(s => s.Slice.Observations);
             var bearings = reports.Where(o => o.Sector != null);
@@ -186,6 +195,7 @@ public partial class Battle
             }
             MarkMachine(index, sample.Pose, label, stale);
         }
+        if (announced) MapNote("Пунктирные круги — исходное размещение 00:00; нынешнее положение не подтверждено.");
         // Paint fresh reports above the archive, without combining their identities.
         foreach (var (contact, type, unclassified) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
         {

@@ -36,6 +36,8 @@ public partial class Battle
     private string GoalParticipation(VehicleRow? row, GoalBrief? goal)
     {
         if (row == null) return "Выберите машину для просмотра её роли в задаче.";
+        if (goal?.Contest?.ParticipationRule is { } actualRule)
+            return actualRule;
         if (goal?.Contest is { Kind: BattleKind.Elimination, Attacking: true })
             return (goal.Vehicles.Contains(row.Vehicle) ? $"«{row.Vehicle}» указана как получатель задачи атаки. " :
                 $"В доступном списке получателей задачи атаки «{row.Vehicle}» не указана. ") +
@@ -58,12 +60,14 @@ public partial class Battle
     private void RefreshHudGoal(VehicleRow? row)
     {
         var goal = HudGoal;
-        hudGoalTask.Text = row == null ? "Исходная задача  ›" : goal?.Vehicles.Contains(row.Vehicle) == true
+        hudGoalTask.Text = goal?.Contest?.ParticipationRule != null ? "Правило участия  ›" : row == null ? "Исходная задача  ›" : goal?.Vehicles.Contains(row.Vehicle) == true
             ? $"По задаче · {PlannedGoalRole(goal)}  ›" : goal?.Contest is { Kind: BattleKind.Elimination, Attacking: true }
                 ? "Общая цель · уничтожение  ›" : goal != null && OwnSupport(row, goal)
                 ? "По задаче · поддержка  ›" : "Роль не указана  ›";
         hudGoalTask.TooltipText = GoalParticipation(row, goal) +
-            "\nОткрыть исходную задачу. Плановая роль не подтверждает текущее положение или исправность. Адресат указания не изменится.";
+            (goal?.Contest?.ParticipationRule != null
+                ? "\nОткрыть правило судейства и доступные вводные. Последний замер не подтверждает нынешнюю исправность."
+                : "\nОткрыть исходную задачу. Плановая роль не подтверждает текущее положение или исправность. Адресат указания не изменится.");
     }
 
     private static string MissionRosterTitle(GoalBrief goal) => goal.Contest switch
@@ -79,6 +83,7 @@ public partial class Battle
 
     private static string MissionRule(GoalBrief goal)
     {
+        if (goal.Contest?.ParticipationRule is { } actualRule) return actualRule;
         if (goal.Contest is { Kind: BattleKind.Elimination })
             return "Атака побеждает при уничтожении всех защищаемых платформ обороны. Учитываются действия всего отряда атаки. " +
                 "Обороне достаточно сохранить одну из защищаемых платформ до конца боя. Отказ привода или камеры не означает уничтожение.";
@@ -134,7 +139,7 @@ public partial class Battle
             text.AddText(heading + "\n");
             text.Pop();
         }
-        Heading("Роль выбранной машины по заданию");
+        Heading(goal?.Contest?.ParticipationRule != null ? "Условия участия в цели" : "Роль выбранной машины по заданию");
         text.AddText(GoalParticipation(row, goal) + "\n\n");
         Heading(actor == null ? "Исходные вводные" : $"Исходные вводные участника «{actor.Actor}»");
         text.AddText(actor?.Brief.InitialInfo is { Length: > 0 } info ? info + "\n\n" :
@@ -144,9 +149,12 @@ public partial class Battle
             Heading("Условие цели по заданию");
             if (goal.Contest is { } contest) text.AddText(ContestTask(contest) + "\n");
             text.AddText(MissionRule(goal) + "\n\n");
-            Heading(MissionRosterTitle(goal) + " · доступный список");
-            text.AddText(goal.Vehicles.IsEmpty ? "В этих сведениях список пуст.\n" :
-                string.Join(", ", goal.Vehicles.Select(v => $"«{v}»")) + ".\n");
+            if (goal.Contest?.ParticipationRule == null)
+            {
+                Heading(MissionRosterTitle(goal) + " · доступный список");
+                text.AddText(goal.Vehicles.IsEmpty ? "В этих сведениях список пуст.\n" :
+                    string.Join(", ", goal.Vehicles.Select(v => $"«{v}»")) + ".\n");
+            }
             if (actor?.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
                 text.AddText("Это личные сведения участника; список не описывает всю технику стороны.\n");
             if (row?.HasPayload == true && (row.World?.Charges ?? row.Sample?.Charges) == 0)

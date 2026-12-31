@@ -20,12 +20,14 @@ internal static partial class AtlasUi
         ShowDialog(owner, new AcceptDialog { Title = title, OkButtonText = "Закрыть" }, body);
     }
 
-    public static void ShowDialog(Control owner, AcceptDialog dialog, Control body, string? section = null)
+    public static void ShowDialog(Control owner, AcceptDialog dialog, Control body, string? section = null,
+        bool closeOnConfirm = true)
     {
         var shade = Place(owner, new ColorRect { Color = new("102b2acc") }, 0, 0, 1160, 760);
         dialog.Borderless = true;
         dialog.Transient = true;
         dialog.Exclusive = true;
+        dialog.DialogHideOnOk = closeOnConfirm;
         shade.AddChild(dialog);
         var panel = Frame(Paper, 0);
         panel.SetContentMarginAll(28);
@@ -53,7 +55,7 @@ internal static partial class AtlasUi
             Style(focus, AtlasAction.Secondary);
         }
         dialog.Canceled += shade.QueueFree;
-        dialog.Confirmed += shade.QueueFree;
+        if (closeOnConfirm) dialog.Confirmed += shade.QueueFree;
         PopupDialog(owner, dialog, focus);
     }
 

@@ -103,6 +103,35 @@ internal static class ReferenceHints
         return bare ? $"{scope}; {draft}{phrase}" : $"{draft}{scope}; {phrase}";
     }
 
+    internal static (string Text, string Tooltip, bool Warning) Feedback(string text, Terrain terrain,
+        bool live = false, ActorRole? directiveRole = null, string empty = "В тексте нет команд.")
+    {
+        var phrases = ReferenceProgram.Preview(text, terrain, out var wait);
+        string message = phrases.Count == 0 ? empty : Summary(phrases, terrain, wait);
+        bool warning = false;
+        if (live)
+        {
+            warning = phrases.Any(p => p.Syntax != ReferenceSyntax.Command);
+            if (warning && phrases.All(p => p.Syntax == ReferenceSyntax.Text))
+                message = "Команд не распознано. Встроенная программа продолжит действовать по своим правилам.";
+            if (!warning && wait != ReferenceWait.None && directiveRole is ActorRole.Operator or ActorRole.Onboard)
+            {
+                warning = true;
+                message = wait == ReferenceWait.Always
+                    ? "«Жди» блокирует новые команды машине. Маршрут сохраняется. Для выхода добавьте «Действуй»."
+                    : "Без действующей задачи программа будет ждать. Принятый маршрут остаётся в силе.";
+            }
+        }
+        string tooltip = string.Join("\n", phrases.Select(p => p.Syntax switch
+        {
+            ReferenceSyntax.OutsideMap => $"Распознано, точка вне карты · {p.Phrase}",
+            ReferenceSyntax.Command => $"Распознано · {p.Phrase}",
+            ReferenceSyntax.Invalid => $"Ошибка формата · {p.Phrase}",
+            _ => $"Свободный текст без команды · {p.Phrase}"
+        }));
+        return (message, tooltip, warning);
+    }
+
     internal static void Bind(TextEdit editor, Label hint, Terrain terrain, bool live = false,
         ActorRole? directiveRole = null)
     {
@@ -115,30 +144,12 @@ internal static class ReferenceHints
 
         void Update()
         {
-            var phrases = ReferenceProgram.Preview(editor.Text, terrain, out var wait);
-            hint.Text = phrases.Count == 0 ? empty : Summary(phrases, terrain, wait);
-            if (live)
-            {
-                bool warning = phrases.Any(p => p.Syntax != ReferenceSyntax.Command);
-                if (warning && phrases.All(p => p.Syntax == ReferenceSyntax.Text))
-                    hint.Text = "Команд не распознано. Встроенная программа продолжит действовать по своим правилам.";
-                if (!warning && wait != ReferenceWait.None && directiveRole is ActorRole.Operator or ActorRole.Onboard)
-                {
-                    warning = true;
-                    hint.Text = wait == ReferenceWait.Always
-                        ? "«Жди» блокирует новые команды машине. Маршрут сохраняется. Для выхода добавьте «Действуй»."
-                        : "Без действующей задачи программа будет ждать. Принятый маршрут остаётся в силе.";
-                }
-                hint.AddThemeColorOverride("font_color", warning ? AtlasUi.Rust : normal);
-                hint.AddThemeFontOverride("font", warning ? AtlasUi.Bold : AtlasUi.Body);
-            }
-            hint.TooltipText = string.Join("\n", phrases.Select(p => p.Syntax switch
-            {
-                ReferenceSyntax.OutsideMap => $"Распознано, точка вне карты · {p.Phrase}",
-                ReferenceSyntax.Command => $"Распознано · {p.Phrase}",
-                ReferenceSyntax.Invalid => $"Ошибка формата · {p.Phrase}",
-                _ => $"Свободный текст без команды · {p.Phrase}"
-            }));
+            var feedback = Feedback(editor.Text, terrain, live, directiveRole, empty);
+            hint.Text = feedback.Text;
+            hint.TooltipText = feedback.Tooltip;
+            if (!live) return;
+            hint.AddThemeColorOverride("font_color", feedback.Warning ? AtlasUi.Rust : normal);
+            hint.AddThemeFontOverride("font", feedback.Warning ? AtlasUi.Bold : AtlasUi.Body);
         }
     }
 }

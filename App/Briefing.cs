@@ -123,6 +123,9 @@ public partial class Battle
             PermissionKind.Candidate, vehicle, kind));
 
     private void ShowBriefing()
+        => ShowCommunication();
+
+    private void ShowPersonalBriefing(PlayerDirective? initialDirective = null)
     {
         if (view is not { } actor || perspectives[role] is not { } profile) return;
         var brief = actor.Brief;
@@ -150,7 +153,7 @@ public partial class Battle
         var heading = CaptionAt("Временное указание", x, 100, width, 36, Ink, 26);
         heading.AddThemeFontOverride("font", AtlasUi.Display);
         var directiveTitle = CaptionAt("", x, 135, width, 26, Teal, 15);
-        var directive = Editor("Directive", 164, 80, brief.Directive?.Text ?? "");
+        var directive = Editor("Directive", 164, 80, initialDirective?.Text ?? brief.Directive?.Text ?? "");
         var tasks = brief.Tasks.Where(t => t.State == TaskState.Active).ToArray();
         var binding = Put(new OptionButton
         {
@@ -159,7 +162,8 @@ public partial class Battle
         }, x, 248, width, 36);
         binding.AddItem("Без привязки к задаче");
         foreach (var task in tasks) binding.AddItem($"{task.Id}   /   {task.Text.ReplaceLineEndings(" ")}");
-        binding.Select(1 + Array.FindIndex(tasks, t => t.Id == brief.Directive?.TaskId));
+        string? selectedTask = initialDirective == null ? brief.Directive?.TaskId : initialDirective.TaskId;
+        binding.Select(1 + Array.FindIndex(tasks, t => t.Id == selectedTask));
         Paint(binding, AtlasUi.Deep, AtlasUi.White);
 
         var status = CaptionAt("", x, 686, width, 62, Teal, 16);

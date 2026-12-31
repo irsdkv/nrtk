@@ -187,7 +187,7 @@ public partial class Workshop
             SettingsGuide();
         };
         AtlasUi.Place(editor, scroll, 0, 93, 336, 374);
-        propertyNumberVoice = AtlasUi.Place(editor, new NumericVoiceRow { Name = "PropertyNumericVoice", ReviewActive = active => apply.Disabled = active }, 0, 93, 336, 56);
+        propertyNumberVoice = AtlasUi.Place(editor, new FieldVoiceRow { Name = "PropertyNumericVoice", ReviewActive = active => apply.Disabled = active }, 0, 93, 336, 56);
         void LayoutNumericVoice()
         {
             float height = propertyNumberVoice.Visible ? Math.Max(56, propertyNumberVoice.GetCombinedMinimumSize().Y) : 0;

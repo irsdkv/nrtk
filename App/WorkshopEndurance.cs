@@ -246,7 +246,13 @@ public partial class Workshop
                 FollowFocus = true
             }, 842, 329, 294, 130);
             A.StyleDetails(descriptionScroll, "Описание выбранной сборки");
-            var description = A.Text(entry.Brief, 14, A.Ink);
+            string descriptionText = entry.Brief;
+            if (candidate.PayloadOptions().Any(p => candidate.Design.Installed(p.Part) && p.Effect.Impact.WorkReachM > 0) &&
+                plan.Map == "district-ruins-1" && plan.Sites.Contains(new("Восточный обход · завал", SiteKind.Rubble,
+                    new(new(1700, 1110), 8, 1.5))))
+                descriptionText += "\n\nУ восточного края позиции есть завал. Подъедьте к его краю и подставьте координаты свежей отметки " +
+                    "в команду «Работай X Y 0». Обычные руины не разбираются.";
+            var description = A.Text(descriptionText, 14, A.Ink);
             description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             descriptionScroll.AddChild(description);

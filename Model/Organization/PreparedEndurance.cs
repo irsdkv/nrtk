@@ -78,7 +78,7 @@ public static class PreparedEndurance
             if (build.PayloadOptions().Any(p => build.Design.Installed(p.Part) && p.Effect.Impact.WorkReachM > 0))
                 profile = profile with { InitialInfo = profile.InitialInfo +
                     " Расчистка — по указанию «Работай X Y Z». Подъезд задайте отдельно; нужен расчищаемый участок." };
-            if (scout || air) profile = profile with { Charter = profile.Charter + $"; Доложи {Lead(side)}" };
+            if ((scout || air) && actor != Lead(side)) profile = profile with { Charter = profile.Charter + $"; Доложи {Lead(side)}" };
             if (approach != null) profile = profile with
                 { Charter = profile.Charter + "; " + ReferenceProgram.WaypointCharter(approach) };
             var machine = new PreparedMachine(profile, build, new(start, side == attack ? 0 : Math.PI), scoring);

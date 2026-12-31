@@ -279,13 +279,14 @@ public partial class Battle
         if (select)
         {
             if (TryPickInstructionPoint(Coordinates(click.Position))) { AcceptEvent(); return; }
+            if (TryFrameVitalsGroup(click.Position - Origin)) { AcceptEvent(); return; }
             float distance = float.PositiveInfinity;
             int nearest = -1;
             for (int i = 0; i < roster.Length; i++)
             {
                 if (roster[i].Position is not { } p ||
-                    !MapUnitHit(roster[i], click.Position - Origin, 30)) continue;
-                float gap = click.Position.DistanceTo(Pixel(p));
+                    !MapUnitHit(roster[i], click.Position - Origin, 30) && !MapVitalsHit(roster[i], click.Position - Origin)) continue;
+                float gap = MapVitalsHit(roster[i], click.Position - Origin) ? -1 : click.Position.DistanceTo(Pixel(p));
                 if (gap < distance) (distance, nearest) = (gap, i);
             }
             if (nearest >= 0) Select(nearest);
@@ -298,9 +299,17 @@ public partial class Battle
     {
         if (legend || !HasSession || mapCanvas == null || !mapCanvas.IsVisibleInTree() ||
             !MapBounds.HasPoint(atPosition - Origin)) return "";
+        var pointer = atPosition - Origin;
+        var badge = roster.FirstOrDefault(row => MapVitalsHit(row, pointer) || ResearchDetectionHit(row.Vehicle, pointer));
+        if (badge != null) return MachineVitalsHint(badge);
+        var body = roster.Where(row => MapUnitHit(row, pointer, 18))
+            .OrderBy(row => row.Vehicle != Selected.Vehicle).FirstOrDefault();
+        string machine = body == null ? "" : MachineVitalsHint(body);
+        string group = GroupVitalsHover(pointer);
+        if (view == null && machine != "") return machine;
         Point p = Coordinates(atPosition);
         Terrain ground = episode.Terrain;
-        if (!ground.Contains(p)) return ResearchDetectionOutsideHover(atPosition - Origin);
+        if (!ground.Contains(p)) return machine != "" ? machine : group;
         string surface = ground.SurfaceAt(p) switch
         {
             SurfaceKind.Forest => "Лес", SurfaceKind.Water => "Вода",
@@ -312,16 +321,7 @@ public partial class Battle
         if (landmark != null) info += $"\n{landmark.Id}   ·   радиус {landmark.Body.Radius:0.#} м   ·   высота {landmark.Body.Height:0.#} м";
         // Native tooltips can stay open while the simulation advances.
         string details = "";
-        foreach (var row in roster)
-        {
-            if (!MapUnitHit(row, atPosition - Origin, 18) && !ResearchDetectionHit(row.Vehicle, atPosition - Origin)) continue;
-            var (label, old) = MachineLabel(row);
-            if (row.Sample is { } sample && PositionTime(sample) is { } time)
-                label = old ? $"{row.Vehicle} · архив · позиция в {MapTimestamp(time)}"
-                    : $"{label} · снимок в {MapTimestamp(sample.SampleUs)}";
-            details += $"\n{label}" + ModelHoverDetail(row) +
-                (ResearchDetectionVisible ? "\n" + ResearchDetectionMapHint(row.Vehicle) : "");
-        }
+        if (machine != "") info = machine;
         if (view == null)
         {
             foreach (var (part, label) in DetachedLabels())
@@ -345,7 +345,9 @@ public partial class Battle
             string hint = ArchiveHint(atPosition - Origin, Archive());
             if (hint != "") details += "\n" + hint;
         }
-        return info + details + OverviewHint(atPosition - Origin) + GroupResearchDetectionHover(atPosition - Origin);
+        if (group != "") return group + details;
+        if (machine == "" && details == "" && labels.Any(rect => rect.HasPoint(pointer))) return "";
+        return info + details;
     }
 
     private static string MapTimestamp(long us) => us < 60_000_000 ? Seconds(us) : AtlasUi.ElapsedClock(us);
@@ -603,15 +605,7 @@ public partial class Battle
         }
         MapText(42, 490, view == null ? "→ Выстрел   ·   ✦ Попадание   ·   ○ Промах"
             : "✦ Свой выстрел   ·   ○ Наблюдение   ·   Дуга — направление", 13, Ink);
-        ConditionMark(new(44, 511), MapCondition.Damaged, Red, Vector2.Zero);
-        MapText(60, 516, "Повреждение", 13, Ink);
-        ConditionMark(new(214, 511), MapCondition.Destroyed, Red, Vector2.Zero);
-        MapText(230, 516, "Разрушение", 13, Ink);
-        ConditionMark(new(396, 511), MapCondition.Outage, OutageBlue, Vector2.Zero);
-        MapText(412, 516, "Временный отказ", 13, Ink);
-        ConditionMark(new(44, 533), MapCondition.Unknown, ImpactOrange, Vector2.Zero);
-        MapText(60, 538, "Причина неизвестна", 13, Ink);
-        MapText(230, 538, "Нет зарядов — не повреждение", 13, Ink);
+        DrawVitalsLegend();
         mapCanvas.DrawSetTransform(Vector2.Zero);
     }
 }

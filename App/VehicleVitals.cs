@@ -50,7 +50,7 @@ internal sealed record VehicleVitals(UnitCondition Condition, bool StructureKnow
                     f.Kind == VitalsFaultKind.Damaged ? 1 : f.Kind == VitalsFaultKind.Temporary ? 2 : 3)
                 .Select(f => f.Tag + (f.Kind == VitalsFaultKind.Unavailable ? "?" : ""))
                 .Distinct().ToArray();
-            return tags.Length == 0 ? "" : tags[0] + (tags.Length > 1 ? "+" : "");
+            return tags.Length == 0 ? "" : tags[0];
         }
     }
 

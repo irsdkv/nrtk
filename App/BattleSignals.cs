@@ -99,16 +99,13 @@ internal sealed class MapSignalFeed
 public partial class Battle
 {
     private readonly MapSignalFeed mapSignals = new();
-    private readonly Dictionary<string, MachineCondition> mapConditions = [];
-    private long conditionUs = -1;
-    private Episode? conditionEpisode;
     private static readonly Color ShotGold = new("ffc654"), ImpactOrange = new("f39243"), OutageBlue = new("62ced4");
-    private enum MapCondition { Damaged, Destroyed, Outage, Unknown }
 
     private void DrawMapActionSignals()
     {
         if (view == null) DrawResearchSignals();
         else DrawReportedSignals();
+        DrawMapVitals();
     }
 
     private float SignalPhase(long since, long until) =>
@@ -214,16 +211,6 @@ public partial class Battle
         if (unlocated)
             SignalTag(new(MapBounds.Size.X / 2, MapBounds.Size.Y - 66),
                 (classified ? "Удар" : "Звук") + " · место неизвестно", ImpactOrange);
-        foreach (var row in roster)
-        {
-            if (OverviewGrouped(row.Vehicle)) continue;
-            if (row.Sample is not { } sample || !sample.NavigationAvailable || row.Position is not { } position ||
-                !MapBounds.Grow(20).HasPoint(MapPoint(position))) continue;
-            bool loss = sample.HasPayload && sample.Charges > 0 && !sample.Payload ||
-                !sample.Drive && sample.Ground is not (null or GroundOrder.Off) ||
-                !sample.Camera && sample.Devices.Any(d => d.Function == FunctionKind.Camera && d.Enabled);
-            if (loss) ConditionMark(MapPoint(position), MapCondition.Unknown, Stale(sample.SampleUs) ? Muted : ImpactOrange);
-        }
     }
 
     private void DrawResearchSignals()
@@ -272,55 +259,5 @@ public partial class Battle
             else if (action.Kind == BattleActionKind.Miss)
                 ImpactPulse(from, phase, ShotGold, true);
         }
-        if (!ReferenceEquals(conditionEpisode, episode) || conditionUs != episode.NowUs)
-        {
-            mapConditions.Clear();
-            conditionEpisode = episode;
-            conditionUs = episode.NowUs;
-        }
-        foreach (var machine in machines)
-        {
-            if (OverviewGrouped(machine.Vehicle)) continue;
-            var at = MapPoint(machine.Pose.Position);
-            if (!MapBounds.Grow(24).HasPoint(at)) continue;
-            if (!mapConditions.TryGetValue(machine.Vehicle, out var state))
-                mapConditions[machine.Vehicle] = state = episode.ResearchCondition(machine.Vehicle);
-            if (state.Destroyed) ConditionMark(at, MapCondition.Destroyed, Red);
-            else
-            {
-                if (state.DamagedParts > 0) ConditionMark(at, MapCondition.Damaged, Red);
-                if (state.OutageUntilUs > episode.NowUs)
-                    ConditionMark(at, MapCondition.Outage, OutageBlue, state.DamagedParts > 0 ? new(-18, 16) : null);
-            }
-            if (state.HullFraction is > 0 and < 1)
-            {
-                var bar = new Rect2(at + new Vector2(-14, 22), new(28, 4));
-                mapCanvas.DrawRect(bar.Grow(1.5f), AtlasUi.Ink);
-                mapCanvas.DrawRect(bar, new Color("e4d2c0"));
-                mapCanvas.DrawRect(new(bar.Position, new(28 * (float)state.HullFraction, 4)), Red);
-            }
-        }
-    }
-
-    private void ConditionMark(Vector2 at, MapCondition kind, Color tint, Vector2? offset = null)
-    {
-        var badge = at + (offset ?? new Vector2(18, 16));
-        mapCanvas.DrawCircle(badge, 9, AtlasUi.Ink, true, -1, true);
-        mapCanvas.DrawCircle(badge, 8, AtlasUi.White, true, -1, true);
-        mapCanvas.DrawArc(badge, 7.5f, 0, Mathf.Tau, 24, tint, 2, true);
-        if (kind == MapCondition.Damaged)
-        {
-            mapCanvas.DrawPolyline([badge + new Vector2(0, -5), badge + new Vector2(-1, -1),
-                badge + new Vector2(3, 1), badge + new Vector2(1, 5)], AtlasUi.Ink, 2, true);
-            mapCanvas.DrawLine(badge + new Vector2(-1, -1), badge + new Vector2(-4, 1), AtlasUi.Ink, 2, true);
-        }
-        else if (kind == MapCondition.Outage)
-        {
-            mapCanvas.DrawArc(badge, 4, 0, Mathf.Tau, 20, AtlasUi.Ink, 1.4f, true);
-            mapCanvas.DrawPolyline([badge + new Vector2(0, -3), badge, badge + new Vector2(2, 1)], AtlasUi.Ink, 1.5f, true);
-        }
-        else
-            mapCanvas.DrawString(AtlasUi.Bold, badge + new Vector2(-5, 5), kind == MapCondition.Destroyed ? "×" : "?",
-                HorizontalAlignment.Center, 10, 14, AtlasUi.Ink);
     }
 }

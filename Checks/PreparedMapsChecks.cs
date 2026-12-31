@@ -5,8 +5,8 @@ static class PreparedMapsChecks
     public static void Run()
     {
         var maps = Terrain.MapIds.Select(id => new Terrain(id)).ToArray();
-        Check.That(maps.Length == 10 && maps.DistinctBy(m => m.MapId).Count() == 10 &&
-            maps.DistinctBy(m => m.Name).Count() == 10 && maps.All(m => !string.IsNullOrWhiteSpace(m.Name)),
+        Check.That(maps.Length == 13 && maps.DistinctBy(m => m.MapId).Count() == 13 &&
+            maps.DistinctBy(m => m.Name).Count() == 13 && maps.All(m => !string.IsNullOrWhiteSpace(m.Name)),
             "Every prepared map must be identifiable in the picker and in saved scenarios.");
         foreach (var map in maps)
         {
@@ -70,6 +70,41 @@ static class PreparedMapsChecks
             "The road gives a clear route through the eastern grove. The nearby stand of trees blocks travel.");
         CheckDistrict("canal-1", "canal-ruins-1", 240, new(120, 40), new(120, 120));
         CheckDistrict("works-1", "works-ruins-1", 480, new(360, 240), new(360, 360));
+        CheckLargeLandscapes();
+    }
+
+    private static void CheckLargeLandscapes()
+    {
+        var basin = new Terrain("basin-1");
+        Check.That(basin.Width == 2400 && basin.Height == 2400 &&
+            Reaches(basin, new(200, 1200), new(800, 800)) &&
+            Reaches(basin, new(800, 800), new(1600, 800)) &&
+            Reaches(basin, new(1600, 800), new(2100, 1200)) &&
+            Reaches(basin, new(200, 1200), new(800, 1600)) &&
+            Reaches(basin, new(800, 1600), new(1600, 1600)) &&
+            Reaches(basin, new(1600, 1600), new(2100, 1200)) &&
+            !Reaches(basin, new(900, 1200), new(1300, 1200)) &&
+            basin.SurfaceAt(new(1200, 800)) == SurfaceKind.Road &&
+            basin.SurfaceAt(new(1200, 1600)) == SurfaceKind.Road,
+            "The two broad basin crossings have physically clear approaches. The river still stops a direct drive.");
+        Check.That(!basin.HasLineOfSight(new(500, 280), new(1050, 280)) &&
+            basin.HasLineOfSight(new(500, 280), new(1050, 280), 40, 40) &&
+            basin.PathLength(new(690, 300), new(970, 300), SurfaceKind.Forest) > 200,
+            "The northern wooded ridge masks a low observer while an elevated observer sees over it.");
+
+        CheckDistrict("district-1", "district-ruins-1", 2000, new(400, 280), new(400, 600));
+        foreach (string id in new[] { "district-1", "district-ruins-1" })
+        {
+            var district = new Terrain(id);
+            Check.That(Reaches(district, new(200, 1000), new(800, 1000)) &&
+                Reaches(district, new(800, 1000), new(800, 600)) &&
+                Reaches(district, new(800, 600), new(1600, 600)) &&
+                Reaches(district, new(1600, 600), new(1600, 1400)) &&
+                Reaches(district, new(1500, 1000), new(1600, 1000)) &&
+                district.CanStand(new(1000, 1000), 25) &&
+                !district.HasLineOfSight(new(880, 750), new(1020, 750)),
+                $"{id}: main streets and plazas stay accessible while the blocks provide real occlusion.");
+        }
     }
 
     private static void CheckCentralApproach(Terrain map, Scenario scenario, string catalog)
@@ -121,7 +156,7 @@ static class PreparedMapsChecks
     {
         var drive = new DriveProfile(2, 1, 40, 500, 108, 32, 30, .8, 1);
         var pose = new Pose(start, Math.Atan2(end.Y - start.Y, end.X - start.X));
-        for (int i = 0; i < 100; i++)
+        for (int i = 0; i < 1000; i++)
         {
             var step = GroundMotion.Propose(pose, end, map, drive, 500, 30_000_000);
             if (step.Blocked) return false;

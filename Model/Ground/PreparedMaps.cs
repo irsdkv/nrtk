@@ -57,6 +57,7 @@ public sealed partial class Terrain
         var town = new Map(City, "Целый город", TownHeights, Streets, Town);
         var canal = Canal();
         var works = WorksDistrict();
+        var district = BroadDistrict();
         Maps =
         [
             new(Id, "Лесостепь", Hills, Valley, Groves), town,
@@ -74,7 +75,14 @@ public sealed partial class Terrain
                 new("Завал у проходной", LandmarkKind.Rubble, new(new(120, 240), 12, 4)),
                 new("Северные ворота", LandmarkKind.Rubble, new(new(240, 120), 11, 4)),
                 new("Обвал у депо", LandmarkKind.Rubble, new(new(360, 240), 12, 4)),
-                new("Южные ворота", LandmarkKind.Rubble, new(new(240, 360), 11, 4)))
+                new("Южные ворота", LandmarkKind.Rubble, new(new(240, 360), 11, 4))),
+            RiverBasin(), district,
+            district.Damaged("district-ruins-1", "Заречье · руины", ["Северный корпус", "Управление",
+                "Западная башня", "Ратуша", "Восточная башня", "Литейный цех", "Депо", "Элеватор"],
+                new("Завал северного проезда", LandmarkKind.Rubble, new(new(400, 280), 24, 5)),
+                new("Обвал южного проезда", LandmarkKind.Rubble, new(new(1200, 1800), 24, 5)),
+                new("Обломки управления", LandmarkKind.Rubble, new(new(1420, 190), 23, 4)),
+                new("Обломки литейного цеха", LandmarkKind.Rubble, new(new(1410, 1570), 25, 5)))
         ];
         MapIds = Array.AsReadOnly(Maps.Select(m => m.Id).ToArray());
     }

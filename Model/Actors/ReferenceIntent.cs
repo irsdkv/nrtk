@@ -49,10 +49,23 @@ public sealed partial class ReferenceProgram
 internal sealed class ReferenceIntent
 {
     public PositionRole Position { get; private set; }
-    private bool explicitRoute, explicitPayload;
-    public bool PositionRoute => Position != PositionRole.None && !Wait && !explicitRoute && Task == null &&
+    private bool explicitRoute, explicitPayload, waypointActive;
+    public List<Point> Approach { get; } = [];
+    public List<Point> Return { get; } = [];
+    public bool RepeatRoute { get; private set; }
+    private string? waypointSource;
+    public bool FollowWaypoints => (Approach.Count > 0 || Return.Count > 0) && !Wait && !explicitRoute &&
+        (Task == null || waypointSource == $"task/{Task.Id}" || waypointSource == "directive") &&
+        Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
+    public bool PositionRoute => Position != PositionRole.None && !waypointActive && !Wait && !explicitRoute && Task == null &&
         Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
     public void PositionDestination(Point point) => Destination = point;
+    public void WaypointDestination(Point point)
+    {
+        Destination = point;
+        HasRoute = waypointActive = true;
+        Ground = GroundOrder.Go;
+    }
     public KnownTask? Task { get; }
     public string? Vehicle { get; private set; }
     public (string Slot, long Revision)? Order { get; private set; }
@@ -93,7 +106,7 @@ internal sealed class ReferenceIntent
             {
                 Destination = point;
                 HasRoute = true;
-                explicitRoute = true;
+                explicitRoute = waypointSource != $"task/{Task.Id}";
             }
         }
         if (brief.Directive != null)
@@ -149,7 +162,16 @@ internal sealed class ReferenceIntent
         }
 
         if (text.Length == 0) return;
-        foreach (string phrase in text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        var parts = text.Split([';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Any(p => p.StartsWith("Через точку ", StringComparison.OrdinalIgnoreCase) ||
+            p.StartsWith("Обратно через точку ", StringComparison.OrdinalIgnoreCase)))
+        {
+            Approach.Clear();
+            Return.Clear();
+            RepeatRoute = false;
+            waypointSource = slot;
+        }
+        foreach (string phrase in parts)
         {
             var syntax = ReferenceSyntax.Command;
             switch (phrase.ToLowerInvariant())
@@ -162,6 +184,7 @@ internal sealed class ReferenceIntent
                 case "оспаривай позицию": Position = PositionRole.Contest; break;
                 case "разведывай позицию": Position = PositionRole.Scout; break;
                 case "поддерживай позицию": Position = PositionRole.Support; break;
+                case "повторяй маршрут": RepeatRoute = true; break;
                 case "к отметке": Route(GroundOrder.Go, report: true); break;
                 case "остановись": Route(GroundOrder.Stop); break;
                 case "выключи привод": Route(GroundOrder.Off); break;
@@ -182,6 +205,21 @@ internal sealed class ReferenceIntent
                             Order = null;
                         }
                         Vehicle = selected;
+                    }
+                    else if ((After("Через точку ") ?? After("Обратно через точку ")) is { } waypoint)
+                    {
+                        if (waypoint.Split(' ', StringSplitOptions.RemoveEmptyEntries) is not [var x, var y] ||
+                            !Number(x, out double a) || !Number(y, out double b))
+                        {
+                            wait = ReferenceWait.Always;
+                            syntax = ReferenceSyntax.Invalid;
+                            break;
+                        }
+                        var target = new Point(a, b);
+                        (phrase.StartsWith("Обратно", StringComparison.OrdinalIgnoreCase) ? Return : Approach).Add(target);
+                        if (terrain != null && !terrain.Contains(target)) syntax = ReferenceSyntax.OutsideMap;
+                        Route(GroundOrder.Go);
+                        explicitRoute = false;
                     }
                     else if ((After("К точке ") ?? After("Задним ходом к точке ")) is { } point)
                     {

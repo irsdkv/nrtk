@@ -52,7 +52,8 @@ public sealed partial class ReferenceProgram : IActorProgram
         Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null,
         Dictionary<string, Attempt>? Peers = null, Dictionary<string, long>? Issued = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PayloadAttempt[]? Payloads = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PositionMemory? Position = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PositionMemory? Position = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WaypointMemory? Waypoints = null)
     {
         public Memory WithLast(string vehicle, bool primary, Attempt? attempt)
         {
@@ -70,7 +71,8 @@ public sealed partial class ReferenceProgram : IActorProgram
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
         var state = Scenario.Read<Memory>(memory);
         static bool Invalid(Attempt a) => a.Assignment <= 0 || a.SampleUs < 0 || a.SampleUs > a.SentUs;
-        if (state.Position is { } position && !position.Valid ||
+        if (state.Waypoints is { } waypoints && !waypoints.Valid ||
+            state.Position is { } position && !position.Valid ||
             state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
             state.Payloads?.Any(p => p == null || string.IsNullOrWhiteSpace(p.Vehicle) || string.IsNullOrWhiteSpace(p.Part) ||
                 p.Assignment <= 0 || p.SentUs < 0 || p.AcceptedUs <= p.SentUs) == true ||
@@ -101,7 +103,7 @@ public sealed partial class ReferenceProgram : IActorProgram
         string? operation = null, report = null, reason = null;
         if (!intent.Wait)
         {
-            string? position = PreparePosition(view, intent, ref memory);
+            string? position = PrepareWaypoints(view, intent, ref memory) ?? PreparePosition(view, intent, ref memory);
             if (view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
             {
                 operation = Operate(view, assignment, intent, actions, ref memory);

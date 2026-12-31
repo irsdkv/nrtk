@@ -302,6 +302,8 @@ public partial class Battle
         var pointer = atPosition - Origin;
         var badge = roster.FirstOrDefault(row => MapVitalsHit(row, pointer) || ResearchDetectionHit(row.Vehicle, pointer));
         if (badge != null) return MachineVitalsHint(badge);
+        string contact = MapContactHint(pointer);
+        if (contact != "") return contact;
         var body = roster.Where(row => MapUnitHit(row, pointer, 18))
             .OrderBy(row => row.Vehicle != Selected.Vehicle).FirstOrDefault();
         string machine = body == null ? "" : MachineVitalsHint(body);
@@ -328,25 +330,6 @@ public partial class Battle
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
                     details += $"\n{label} · {PositionText(part.Body.Center)}";
             if (details != "") info += $"\nСостояние на {MapTimestamp(episode.NowUs)}";
-        }
-        else
-        {
-            bool unknownNear = false;
-            IEnumerable<(Vector2, string)> Archive()
-            {
-                foreach (var (area, type) in KnownEstimates(view))
-                {
-                    if (!ground.Contains(area.Estimate)) continue;
-                    unknownNear |= MapPoint(area.Estimate).DistanceTo(atPosition - Origin) <= 13 &&
-                        MapGlyph.Contact(type).Medium == MapGlyph.Domain.Unknown;
-                    string source = area.Source.ReplaceLineEndings(" ");
-                    if (source.Length > 24) source = source[..23] + "…";
-                    yield return (MapPoint(area.Estimate), $"{type} · {(Stale(area.SampleUs) ? "архив · " : "")}замер в {MapTimestamp(area.SampleUs)}\n" +
-                        $"{PositionText(area.Estimate)}{HeightText(area.AltitudeM)} · ±{Measure(area.ErrorM)} м · по данным «{source}»");
-                }
-            }
-            string hint = ArchiveHint(atPosition - Origin, Archive(), limit: 3);
-            if (hint != "") details += "\n" + hint + (unknownNear ? "\n? — тип неизвестен; Z — высота замера." : "");
         }
         if (group != "") return group + details;
         if (machine == "" && details == "" && labels.Any(rect => rect.HasPoint(pointer))) return "";

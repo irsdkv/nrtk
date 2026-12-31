@@ -144,6 +144,7 @@ public partial class Battle
 
     private void DrawEstimates(ActorView recipient)
     {
+        mapContactMarks.Clear();
         bool distant = zoom < 1.45f, visibleArchive = false;
         foreach (var (contact, _) in KnownEstimates(recipient))
         {
@@ -192,6 +193,8 @@ public partial class Battle
             var tint = old ? new Color("8c978e") : Bronze;
             if (!episode.Terrain.Contains(contact.Estimate)) continue;
             var center = MapPoint(contact.Estimate);
+            float hitRadius = old ? distant ? 6 : 8 : 11.2f;
+            if (MapBounds.Grow(hitRadius).HasPoint(center)) mapContactMarks.Add((contact,type,center));
             if (old)
             {
                 float radius = distant ? 6 : 8;

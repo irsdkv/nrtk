@@ -5,13 +5,26 @@ namespace Nrtk;
 public partial class Battle
 {
     // A presentation of nearby identified teammates, never a fused observation.
-    private sealed class OverviewGroup(string side, string[] vehicles, Vector2 at)
+    private sealed class OverviewGroup(string side, string[] vehicles, Vector2 at, TeamMarker marker)
     {
         public readonly string Side = side;
         public readonly string[] Vehicles = vehicles;
         public readonly Vector2 At = at;
-        public Rect2 CountBox;
-        public bool Hit(Vector2 pointer) => pointer.DistanceTo(At) <= 17 || CountBox.HasPoint(pointer);
+        public readonly TeamMarker Marker = marker;
+        public readonly string Count = $"×{vehicles.Length}";
+        public readonly float Radius = Math.Max(16,
+            AtlasUi.Bold.GetStringSize($"×{vehicles.Length}", fontSize: 13).X / 2 + 7);
+        public bool Hit(Vector2 pointer)
+        {
+            var p = (pointer - At).Abs();
+            float r = Radius + 2; // The visible white surround belongs to the marker.
+            return Marker switch
+            {
+                TeamMarker.Circle => p.LengthSquared() <= r * r,
+                TeamMarker.Hexagon => p.Y <= .866f * r && p.X + p.Y * .57735f <= r,
+                _ => p.X + p.Y <= r
+            };
+        }
     }
 
     private readonly List<OverviewGroup> overviewGroups = [];
@@ -52,7 +65,7 @@ public partial class Battle
             if (members.Length < 2) continue;
             var center = members.Aggregate(Vector2.Zero, (sum, row) => sum + MapPoint(row.Position!.Value)) / members.Length;
             var vehicles = members.Select(row => row.Vehicle).ToArray();
-            overviewGroups.Add(new(seed.Side, vehicles, center));
+            overviewGroups.Add(new(seed.Side, vehicles, center, TeamPresentation.For(seed.Side, TeamSides).Marker));
             foreach (string vehicle in vehicles) overviewVehicles.Add(vehicle);
         }
     }
@@ -61,14 +74,12 @@ public partial class Battle
     {
         foreach (var group in overviewGroups)
         {
-            var team = TeamPresentation.For(group.Side, TeamSides);
             Color tint = TeamSymbols.Color(group.Side, TeamSides);
-            TeamSymbols.Draw(mapCanvas, group.At, 16, team.Marker, AtlasUi.White);
-            TeamSymbols.Draw(mapCanvas, group.At, 13, team.Marker, tint);
-            // The count uses the same measured placement as every map caption.
-            labels.Add(new Rect2(group.At - Vector2.One * 17, Vector2.One * 34));
-            Caption(group.At, $"×{group.Vehicles.Length}", tint, 1, 17,
-                placed: box => group.CountBox = box);
+            TeamSymbols.Draw(mapCanvas, group.At, group.Radius + 2, group.Marker, AtlasUi.White);
+            TeamSymbols.Draw(mapCanvas, group.At, group.Radius, group.Marker, tint);
+            mapCanvas.DrawString(AtlasUi.Bold, group.At + new Vector2(-group.Radius, 5), group.Count,
+                HorizontalAlignment.Center, group.Radius * 2, 13, AtlasUi.White);
+            labels.Add(new Rect2(group.At - Vector2.One * (group.Radius + 2), Vector2.One * (group.Radius + 2) * 2));
         }
     }
 

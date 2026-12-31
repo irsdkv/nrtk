@@ -58,6 +58,7 @@ public partial class Battle
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
             DrawMapActionSignals();
+            DrawResearchDetection();
             DrawInstructionPoint();
             DrawCaptions(mapCanvas, labels, captions, mapDraftCovered);
             DrawTerrainLabels();
@@ -299,7 +300,7 @@ public partial class Battle
             !MapBounds.HasPoint(atPosition - Origin)) return "";
         Point p = Coordinates(atPosition);
         Terrain ground = episode.Terrain;
-        if (!ground.Contains(p)) return "";
+        if (!ground.Contains(p)) return ResearchDetectionOutsideHover(atPosition - Origin);
         string surface = ground.SurfaceAt(p) switch
         {
             SurfaceKind.Forest => "Лес", SurfaceKind.Water => "Вода",
@@ -313,12 +314,13 @@ public partial class Battle
         string details = "";
         foreach (var row in roster)
         {
-            if (!MapUnitHit(row, atPosition - Origin, 18)) continue;
+            if (!MapUnitHit(row, atPosition - Origin, 18) && !ResearchDetectionHit(row.Vehicle, atPosition - Origin)) continue;
             var (label, old) = MachineLabel(row);
             if (row.Sample is { } sample && PositionTime(sample) is { } time)
                 label = old ? $"{row.Vehicle} · архив · позиция в {MapTimestamp(time)}"
                     : $"{label} · снимок в {MapTimestamp(sample.SampleUs)}";
-            details += $"\n{label}" + ModelHoverDetail(row);
+            details += $"\n{label}" + ModelHoverDetail(row) +
+                (ResearchDetectionVisible ? "\n" + ResearchDetectionMapHint(row.Vehicle) : "");
         }
         if (view == null)
         {
@@ -343,7 +345,7 @@ public partial class Battle
             string hint = ArchiveHint(atPosition - Origin, Archive());
             if (hint != "") details += "\n" + hint;
         }
-        return info + details + OverviewHint(atPosition - Origin);
+        return info + details + OverviewHint(atPosition - Origin) + GroupResearchDetectionHover(atPosition - Origin);
     }
 
     private static string MapTimestamp(long us) => us < 60_000_000 ? Seconds(us) : AtlasUi.ElapsedClock(us);
@@ -587,6 +589,7 @@ public partial class Battle
             MapText(42, 402, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
             MapText(42, 424, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
             MapText(42, 446, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
+            DrawResearchDetectionLegend();
         }
         else
         {

@@ -23,9 +23,13 @@ public partial class Battle
         }
         active.Paused = true;
         RefreshControls();
-        var choices = eligible.Select(a => (Label: $"{a.Actor} · {Organization.RoleName(a.Role)}", Actors: new[] { a.Actor })).ToList();
+        var choices = eligible.Select(a => (Label: $"{a.Actor} · {Organization.RoleName(a.Role)}", Actors: new[] { a.Actor }, Custom: false)).ToList();
         foreach (var side in eligible.GroupBy(a => a.Side).Where(g => g.Count() > 1))
-            choices.Add(($"Все участники {TeamPresentation.Genitive(side.Key)}", side.Select(a => a.Actor).ToArray()));
+        {
+            string[] members = side.Select(a => a.Actor).ToArray();
+            choices.Add(($"Выбрать участников {TeamPresentation.Genitive(side.Key)}…", members, true));
+            choices.Add(($"Все участники {TeamPresentation.Genitive(side.Key)}", members, false));
+        }
         string? initial = recipient ?? perspective;
         int first = Math.Max(0, choices.FindIndex(c => c.Actors.Length == 1 && c.Actors[0] == initial));
         var dialog = new ConfirmationDialog
@@ -47,7 +51,9 @@ public partial class Battle
         audience.AddThemeConstantOverride("separation", 6);
         body.AddChild(audience);
         var identity = Label("", 15, AtlasUi.Teal, true);
+        identity.Name = "CommunicationTarget";
         identity.MaxLinesVisible = 2;
+        identity.MouseFilter = MouseFilterEnum.Pass;
         body.AddChild(identity);
         var fieldActions = new HBoxContainer { Name = "CommunicationFieldActions" };
         body.AddChild(fieldActions);
@@ -115,6 +121,8 @@ public partial class Battle
         var confirm = new CheckBox { Name = "MailConfirmation", Text = "Запросить подтверждение по связи" };
         var snapshots = new Dictionary<string, ActorView>();
         var bindings = new Dictionary<string, OptionButton>();
+        var recipientChecks = new Dictionary<string, CheckBox>();
+        var selectedAudience = new HashSet<string>();
         var taskBindings = new Dictionary<string, string>();
         var chosenAddresses = new Dictionary<string, string>();
         MailAddress[] addresses = [];
@@ -128,12 +136,8 @@ public partial class Battle
         recipients.ItemSelected += _ =>
         {
             CancelCommunicationVoice();
-            routeRetargeted = fixedRecipient != null && (Targets().Length != 1 || Targets()[0] != fixedRecipient);
             DirectiveDetails();
-            status.Text = routeRetargeted
-                ? "Этот черновик подготовлен для другого участника. Верните его адресата или откройте новое указание."
-                : "Адресаты изменены. Текст сохранён; проверьте текущие указания и привязки.";
-            Validity();
+            AudienceChanged();
         };
         sender.ItemSelected += _ => { CancelCommunicationVoice(); MailAddresses(); status.Text = "Отправитель изменён. Текст письма сохранён; проверьте адрес."; Validity(); };
         address.ItemSelected += _ =>
@@ -156,7 +160,8 @@ public partial class Battle
         };
         Mode(mail, initial: true);
         AtlasUi.ShowDialog(this, dialog, body, closeOnConfirm: false);
-        AttachCommunicationVoice(fieldActions, text, () => Current() && !submitted && !routeRetargeted && text.Editable);
+        AttachCommunicationVoice(fieldActions, text, () => Current() && !submitted && (mail || !routeRetargeted) && text.Editable &&
+            (mail ? addresses.Length > 0 : Targets().Length > 0));
         text.GrabFocus();
         Validity();
 
@@ -168,8 +173,32 @@ public partial class Battle
             return label;
         }
         bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.IsInsideTree() && active == episode && view?.Actor == perspective;
-        string[] Targets() => choices.Count == 0 ? [] : choices[recipients.Selected].Actors;
+        bool CustomAudience() => choices.Count > 0 && choices[recipients.Selected].Custom;
+        string[] Candidates() => choices.Count == 0 ? [] : choices[recipients.Selected].Actors;
+        string[] Targets() => CustomAudience() ? Candidates().Where(selectedAudience.Contains).ToArray() : Candidates();
         string? Sender() => visible.Length == 0 ? null : visible[sender.Selected].Actor;
+        string TargetCaption()
+        {
+            if (mail)
+                return Sender() is not { } id ? "Текст письма · отправитель не выбран"
+                    : addresses.Length == 0 ? $"Текст письма · от «{id}» · нет разрешённого адреса"
+                    : $"Текст письма · от «{id}» → «{addresses[address.Selected].Address}»" +
+                        (addresses[address.Selected].Group ? " · группа; состав фиксируется при отправке" : "");
+            var targets = Targets();
+            return targets.Length == 0 ? "Текст указания · никто не выбран"
+                : targets.Length == 1 && !CustomAudience() ? $"Текст указания · участник «{targets[0]}»"
+                : $"Текст указания · выбрано {targets.Length}: " + string.Join(", ", targets.Select(id => $"«{id}»"));
+        }
+        void AudienceChanged()
+        {
+            routeRetargeted = fixedRecipient != null && (Targets().Length != 1 || Targets()[0] != fixedRecipient);
+            identity.Text = identity.TooltipText = TargetCaption();
+            personal.Visible = !mail && Targets().Length == 1;
+            status.Text = routeRetargeted ? "Черновик подготовлен для другого участника. Верните его адресата или откройте новое указание."
+                : Targets().Length == 0 ? "Отметьте адресатов. Текст сохранён; ничего не передано."
+                : "Адресаты изменены. Текст сохранён; проверьте указания и привязки.";
+            Validity();
+        }
         void Empty(Control parent)
         {
             foreach (var child in parent.GetChildren()) { parent.RemoveChild(child); child.QueueFree(); }
@@ -192,6 +221,7 @@ public partial class Battle
                 foreach (var (id, binding) in bindings)
                     taskBindings[id] = binding.GetItemMetadata(binding.Selected).AsString();
                 bindings.Clear();
+                recipientChecks.Clear();
             }
             mail = next;
             foreach (var choice in new Control[] { recipients, sender, address, confirm })
@@ -236,10 +266,9 @@ public partial class Battle
             Empty(details);
             snapshots.Clear();
             bindings.Clear();
-            var targets = Targets();
-            identity.Text = targets.Length == 0 ? "Нет доступных участников с поддержкой текста."
-                : "Указание получат: " + string.Join(", ", targets.Select(a => $"«{a}»"));
-            foreach (string id in targets)
+            recipientChecks.Clear();
+            identity.Text = identity.TooltipText = TargetCaption();
+            foreach (string id in Candidates())
             {
                 var actor = active.View(id);
                 snapshots[id] = actor;
@@ -247,7 +276,19 @@ public partial class Battle
                 string selectedBinding = taskBindings.GetValueOrDefault(id, current?.TaskId ?? "");
                 var card = new VBoxContainer();
                 details.AddChild(card);
-                card.AddChild(Label($"{id} · {Organization.RoleName(actor.Brief.Role)}", 15, Teal, true, 520));
+                CheckBox? pick = null;
+                if (CustomAudience())
+                {
+                    pick = new CheckBox
+                    {
+                        Name = "Recipient_" + id, Text = $"{id} · {Organization.RoleName(actor.Brief.Role)}",
+                        ButtonPressed = selectedAudience.Contains(id), CustomMinimumSize = new(520, 36), ClipText = true
+                    };
+                    AtlasUi.Paint(pick, AtlasAction.Choice, 8);
+                    card.AddChild(pick);
+                    recipientChecks[id] = pick;
+                }
+                else card.AddChild(Label($"{id} · {Organization.RoleName(actor.Brief.Role)}", 15, Teal, true, 520));
                 card.AddChild(Label(current == null ? "Действующего указания нет."
                     : $"Заменит указание №{actor.Brief.DirectiveRevision}: «{current.Text}»" +
                         (current.TaskId == null ? " · без привязки" : $" · задача «{current.TaskId}»"), 14, Ink, width: 520));
@@ -273,8 +314,21 @@ public partial class Battle
                 binding.TooltipText = "Указание к задаче снимается, когда участник узнаёт о её завершении или отмене.";
                 card.AddChild(binding);
                 bindings[id] = binding;
+                if (pick != null)
+                {
+                    binding.Disabled = !pick.ButtonPressed;
+                    pick.Toggled += chosen =>
+                    {
+                        if (submitted) return;
+                        CancelCommunicationVoice();
+                        if (chosen) selectedAudience.Add(id);
+                        else selectedAudience.Remove(id);
+                        binding.Disabled = !chosen;
+                        AudienceChanged();
+                    };
+                }
             }
-            personal.Visible = targets.Length == 1;
+            personal.Visible = Targets().Length == 1;
         }
         void MailAddresses()
         {
@@ -295,10 +349,7 @@ public partial class Battle
         }
         void MailIdentity()
         {
-            identity.Text = Sender() is not { } id ? "Нет доступного отправителя."
-                : addresses.Length == 0 ? $"У «{id}» нет известных адресов с разрешённой отправкой."
-                : $"От «{id}» → «{addresses[address.Selected].Address}»" +
-                    (addresses[address.Selected].Group ? " · состав группы определится при отправке" : "");
+            identity.Text = identity.TooltipText = TargetCaption();
         }
         void Validity()
         {
@@ -317,8 +368,9 @@ public partial class Battle
             }
             dialog.GetOkButton().Disabled = submitted || !Current() || active.Finished || active.TechnicallyStopped ||
                 string.IsNullOrWhiteSpace(text.Text) || (mail ? addresses.Length == 0 || !active.CanSave : Targets().Length == 0 || routeRetargeted);
-            if (!mail && bindings.Values.Any(b => b.IsItemDisabled(b.Selected))) dialog.GetOkButton().Disabled = true;
-            personal.Disabled = !Current() || submitted || bindings.Values.Any(b => b.IsItemDisabled(b.Selected));
+            bool invalidBinding = Targets().Any(id => bindings.TryGetValue(id, out var b) && b.IsItemDisabled(b.Selected));
+            if (!mail && invalidBinding) dialog.GetOkButton().Disabled = true;
+            personal.Disabled = !Current() || submitted || invalidBinding;
             dialog.GetOkButton().TooltipText = mail && !active.CanSave ? "Отправка доступна между циклами решений. Продолжите бой и откройте почту снова."
                 : !mail && routeRetargeted ? "Подготовленный черновик относится к другому участнику. Верните исходного адресата."
                 : string.IsNullOrWhiteSpace(text.Text) ? "Добавьте текст перед передачей." : "Передать выбранным адресатам один раз.";
@@ -332,7 +384,8 @@ public partial class Battle
             if (submitted) return;
             if (!Current()) { status.Text = "Сеанс или представление изменились. Закройте окно и проверьте адресата. Ничего не передано."; Validity(); return; }
             if (string.IsNullOrWhiteSpace(text.Text)) { status.Text = "Добавьте текст перед передачей."; return; }
-            if (routeRetargeted) { status.Text = "Верните адресата подготовленного черновика или откройте новое указание. Ничего не передано."; return; }
+            if (!mail && Targets().Length == 0) { status.Text = "Отметьте адресатов. Ничего не передано."; Validity(); return; }
+            if (!mail && routeRetargeted) { status.Text = "Верните адресата подготовленного черновика или откройте новое указание. Ничего не передано."; return; }
             if (mail)
             {
                 if (Sender() is not { } id || addresses.Length == 0) return;
@@ -387,6 +440,7 @@ public partial class Battle
             text.Editable = false;
             instructionTab.Disabled = mailTab.Disabled = recipients.Disabled = sender.Disabled = address.Disabled = confirm.Disabled = true;
             foreach (var binding in bindings.Values) binding.Disabled = true;
+            foreach (var pick in recipientChecks.Values) pick.Disabled = true;
             personal.Visible = false;
             dialog.CancelButtonText = "Закрыть";
             Validity();

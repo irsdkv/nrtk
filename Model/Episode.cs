@@ -150,7 +150,7 @@ public sealed partial class Episode : IDisposable
     public double Speed { get; set; } = 1;
 
     // Rendering contributes a budget. Neither a short frame nor a pause splits a model step.
-    public void Advance(double realSeconds, bool stopForSave = false)
+    public void Advance(double realSeconds, bool stopForSave = false, Func<bool>? yieldAfterStep = null)
     {
         if (Cycle.Waiting)
         {
@@ -171,6 +171,13 @@ public sealed partial class Episode : IDisposable
             if (Cycle.Waiting || stopForSave && CanSave)
             {
                 budgetUs = 0;
+                break;
+            }
+            if (yieldAfterStep?.Invoke() == true)
+            {
+                // Playback may fall behind its requested rate, but never skip
+                // model events or carry a long catch-up run into later frames.
+                budgetUs = Math.Min(budgetUs, MaxStepUs);
                 break;
             }
         }

@@ -78,6 +78,8 @@ static class EpisodeChecks
             framed.Results.SequenceEqual(battle.Results) && framed.Machines.SequenceEqual(battle.Machines),
             "Variable frames, speed and view reads must not change the event sequence or state.");
 
+        CheckYieldedFrames(catalog, scenario, battle);
+
         var pending = Episode.Load(catalog, scenario);
         pending.Advance(18);
         string snapshot = pending.Snapshot();
@@ -160,6 +162,43 @@ static class EpisodeChecks
             throw new InvalidOperationException("A missing heading cannot silently default to zero.");
         }
         catch (JsonException) { }
+    }
+
+    private static void CheckYieldedFrames(string catalog, string scenario, Episode baseline)
+    {
+        using var run = Episode.Load(catalog, scenario);
+        int yields = 0;
+        bool Yield() { yields++; return true; }
+        run.Advance(.04, yieldAfterStep: Yield);
+        Check.That(run.NowUs == 0 && yields == 0, "A short frame cannot split a model step to meet its work limit.");
+        run.Advance(.06, yieldAfterStep: Yield);
+        Check.That(run.NowUs == 100_000 && yields == 1, "Fractional frame time remains available at normal speed.");
+
+        long before = run.NowUs;
+        run.Speed = 8;
+        run.Advance(30, yieldAfterStep: Yield);
+        Check.That(run.NowUs > before && run.NowUs <= before + 100_000,
+            "The interface may yield only after a complete existing model step.");
+        long pausedAt = run.NowUs;
+        int pausedEvents = run.Events.Count;
+        run.Paused = true;
+        run.Advance(30, yieldAfterStep: Yield);
+        Check.That(run.NowUs == pausedAt && run.Events.Count == pausedEvents,
+            "Pause freezes a yielded frame without spending its retained fraction.");
+        run.Paused = false;
+        run.Speed = 1;
+        for (int i = 0; i < 4; i++) run.Advance(0, yieldAfterStep: Yield);
+        Check.That(run.NowUs > pausedAt && run.NowUs <= pausedAt + 100_000,
+            "Reducing speed cannot release an accumulated catch-up run.");
+
+        for (int i = 0; i < 2000 && !run.Finished; i++)
+        {
+            run.Speed = i % 2 == 0 ? 1 : 8;
+            run.Advance((i % 3 + 1) / 60.0, yieldAfterStep: Yield);
+        }
+        Check.That(run.Finished && run.Events.SequenceEqual(baseline.Events) &&
+            run.Machines.SequenceEqual(baseline.Machines) && run.Snapshot() == baseline.Snapshot(),
+            "Yielded frames at changing speeds retain every event and the exact final archive state.");
     }
 
     private static void CheckStandby(Build build, Scenario scenario)

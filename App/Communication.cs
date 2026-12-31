@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Battle
 {
     // Voice only edits this normal field. Changes of audience, binding or mode cancel its draft.
-    partial void AttachCommunicationVoice(Control actions, TextEdit text, Func<bool> current);
+    partial void AttachCommunicationVoice(Control actions, TextEdit text, Func<bool> current, Func<string> target);
     partial void CancelCommunicationVoice();
 
     private void ShowCommunication(bool mail = false, string? draft = null, string? recipient = null)
@@ -161,7 +161,7 @@ public partial class Battle
         Mode(mail, initial: true);
         AtlasUi.ShowDialog(this, dialog, body, closeOnConfirm: false);
         AttachCommunicationVoice(fieldActions, text, () => Current() && !submitted && (mail || !routeRetargeted) && text.Editable &&
-            (mail ? addresses.Length > 0 : Targets().Length > 0));
+            (mail ? addresses.Length > 0 : Targets().Length > 0), TargetCaption);
         text.GrabFocus();
         Validity();
 

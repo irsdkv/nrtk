@@ -452,6 +452,15 @@ public partial class Workshop
         directive.AccessibilityDescription = "Исходное указание выбранному участнику. Пустое поле снимает его.";
         var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
             Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
+        var source = scenario;
+        var voiceActions = Row();
+        voiceActions.Name = "InitialDirectiveVoiceActions";
+        var cancelVoice = VoiceInput.Attach(voiceActions, directive,
+            () => ReferenceEquals(source, scenario),
+            () => $"Исходное указание · участник «{a.Actor}» · техника «{a.Vehicle}» · " +
+                (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"));
+        link.ItemSelected += _ => cancelVoice();
+        directive.TextSet += MarkFields;
         if (a.Program == ProgramSpec.Reference)
             Note("Разделяйте команды переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82».");
         readPlan = () => UpdatePlan(WithActor(a with

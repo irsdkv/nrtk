@@ -86,17 +86,22 @@ public partial class Workshop
         var current = choice.Defenders[slot];
         long remaining = plan.Budget!.Limit - quote.Total;
         bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) == false;
+        SpinBox opposition = null!;
+        bool redrawPending = false, oppositionEdited = false;
         ModePage("Состав для обороны", "Выберите место слева и сборку справа. Замена меняет только выбранную платформу.",
-            retry?.Back ?? (() => ShowMission(name, plan, choice)), retry == null ? "К задаче" : "К итогам");
+            retry?.Back ?? (() =>
+            {
+                var next = WithOpposition(choice);
+                ShowMission(name, next.Prepare(pass, catalog), next);
+            }), retry == null ? "К задаче" : "К итогам");
 
         ModeText(modes, "Длительность", 24, 151, 112, 35, 14, true, A.Muted);
         var duration = A.Place(modes, new OptionButton { Name = "EnduranceDuration" }, 142, 151, 118, 36);
         A.StyleChoice(duration);
         foreach (int value in EnduranceMinutes) duration.AddItem(DurationCaption(value * 60_000_000L));
         duration.Select(Array.IndexOf(EnduranceMinutes, choice.Minutes));
-        duration.ItemSelected += i => ShowEnduranceRoster(name, choice with { Minutes = EnduranceMinutes[i] }, slot, selected, retry, duration.Name, purpose);
         ModeText(modes, "Противник · всего", 282, 151, 143, 35, 14, true, A.Muted);
-        var opposition = A.Place(modes, new SpinBox
+        opposition = A.Place(modes, new SpinBox
         {
             Name = "EnduranceOpposition", MinValue = 12, MaxValue = choice.MaximumAttackers,
             Step = 1, Value = choice.Attackers, UpdateOnTextChanged = false
@@ -109,7 +114,42 @@ public partial class Workshop
             opposition.AddThemeColorOverride(state + "_icon_modulate", A.Ink);
         foreach (string state in new[] { "up_disabled", "down_disabled" })
             opposition.AddThemeColorOverride(state + "_icon_modulate", A.Muted);
-        opposition.ValueChanged += n => ShowEnduranceRoster(name, choice with { AttackerCount = (int)n }, slot, selected, retry, opposition.Name, purpose);
+        // Keep the emitter alive until its native input handling has finished.
+        opposition.GetLineEdit().TextChanged += _ => oppositionEdited = true;
+        opposition.GetLineEdit().GuiInput += input =>
+        {
+            if (input is InputEventKey { Pressed: true } key &&
+                (key.Unicode >= 32 && !key.CtrlPressed && !key.MetaPressed ||
+                new[] { "ui_text_backspace", "ui_text_delete", "ui_cut", "ui_paste", "ui_undo", "ui_redo" }.Any(action => key.IsAction(action))))
+                oppositionEdited = true;
+        };
+        opposition.ValueChanged += _ =>
+        {
+            oppositionEdited = false;
+            choice = choice with { AttackerCount = (int)opposition.Value };
+            if (retry == null) enduranceSelection = choice;
+            else retryEndurance = choice;
+            if (redrawPending) return;
+            redrawPending = true;
+            Callable.From(() =>
+            {
+                redrawPending = false;
+                if (!IsInstanceValid(opposition) || !opposition.IsVisibleInTree()) return;
+                ShowEnduranceRoster(name, choice,
+                    slot, selected, retry, opposition.Name, purpose);
+            }).CallDeferred();
+        };
+        EnduranceSelection WithOpposition(EnduranceSelection next)
+        {
+            if (oppositionEdited)
+            {
+                opposition.Apply();
+                oppositionEdited = false;
+            }
+            return next with { AttackerCount = opposition.Value == choice.Attackers ? choice.AttackerCount : (int)opposition.Value };
+        }
+        duration.ItemSelected += i => ShowEnduranceRoster(name, WithOpposition(choice with { Minutes = EnduranceMinutes[i] }),
+            slot, selected, retry, duration.Name, purpose);
         A.Place(modes, A.ActionButton("По длительности", () => ShowEnduranceRoster(name,
             choice with { AttackerCount = null }, slot, selected, retry, purpose: purpose), AtlasAction.Link), 536, 151, 161, 36);
         ModeText(modes, $"Всего с резервом · {plan.Vehicles.Length} / 300", 730, 151, 406, 35, 15, true, A.Muted)
@@ -139,7 +179,7 @@ public partial class Workshop
         roster.Select(slot);
         roster.EnsureCurrentIsVisible();
         // A different target starts at its installed build, never an unnoticed old proposal.
-        roster.ItemSelected += i => ShowEnduranceRoster(name, choice, (int)i, retry: retry, focus: roster.Name);
+        roster.ItemSelected += i => ShowEnduranceRoster(name, WithOpposition(choice), (int)i, retry: retry, focus: roster.Name);
 
         ModeText(modes, $"Кандидат на место {slot + 1:00}", 540, 199, 290, 29, 16, true);
         var purposes = A.Place(modes, new OptionButton { Name = "EndurancePurpose" }, 837, 195, 299, 36);
@@ -148,7 +188,7 @@ public partial class Workshop
             purposes.AddItem(caption);
         purposes.Select((int)purpose.Value);
         purposes.TooltipText = "По установленному оборудованию. Фильтр не меняет состав и открытую карточку. Все подходящие машины доступны в последнем разделе.";
-        purposes.ItemSelected += i => ShowEnduranceRoster(name, choice, slot, selected, retry, purposes.Name, (EndurancePurpose)i);
+        purposes.ItemSelected += i => ShowEnduranceRoster(name, WithOpposition(choice), slot, selected, retry, purposes.Name, (EndurancePurpose)i);
         var models = A.Place(modes, new ItemList
         {
             Name = "EnduranceBuild", FixedColumnWidth = 260, SameColumnWidth = true, MaxTextLines = 2,
@@ -232,18 +272,24 @@ public partial class Workshop
                 (total > quote.Limit ? $"не хватит {total - quote.Limit:N0}" : $"остаток {quote.Limit - total:N0}");
             ModeText(candidatePanel, same ? "" : Preview(swapTotal), 540, 524, 596, 24, 15,
                 tint: swapTotal > quote.Limit ? A.Rust : A.Teal).Name = "EnduranceChangeQuote";
-            var swap = A.Place(candidatePanel, A.ActionButton("Заменить выбранную", () => ShowEnduranceRoster(name, swapped,
+            var swap = A.Place(candidatePanel, A.ActionButton("Заменить выбранную", () => ShowEnduranceRoster(name, WithOpposition(swapped),
                 slot, candidate, retry, "EnduranceBuild", purpose), AtlasAction.Secondary), 540, 552, 250, 40);
             swap.Name = "EnduranceSwap";
             swap.Disabled = same;
-            var add = A.Place(candidatePanel, A.ActionButton("+ Добавить" + (addTotal == null ? "" : $"\n{quote.Total:N0} → {addTotal:N0} кр."), () => ShowEnduranceRoster(name, added,
-                added.Defenders.Length - 1, candidate, retry, "EnduranceBuild", purpose), addTotal > quote.Limit ? AtlasAction.Danger : AtlasAction.Secondary), 800, 548, 163, 47);
+            var add = A.Place(candidatePanel, A.ActionButton("+ Добавить" + (addTotal == null ? "" : $"\n{quote.Total:N0} → {addTotal:N0} кр."), () =>
+            {
+                var next = WithOpposition(choice);
+                if (next.Defenders.Length < PreparedEndurance.MaxDefenders && next.Attackers < next.MaximumAttackers)
+                    ShowEnduranceRoster(name, next with { Defenders = added.Defenders },
+                        added.Defenders.Length - 1, candidate, retry, "EnduranceBuild", purpose);
+                else ShowEnduranceRoster(name, next, slot, selected, retry, opposition.Name, purpose);
+            }, addTotal > quote.Limit ? AtlasAction.Danger : AtlasAction.Secondary), 800, 548, 163, 47);
             add.AddThemeFontSizeOverride("font_size", 13);
             add.Name = "EnduranceAdd";
             add.Disabled = !canAdd;
             add.TooltipText = addTotal is { } total ? Preview(total) : choice.Defenders.Length == PreparedEndurance.MaxDefenders
                 ? "Все 16 мест заняты. Для замены выберите место слева." : "Достигнут предел 300 машин. Уменьшите состав противника.";
-            var remove = A.Place(candidatePanel, A.ActionButton("− Убрать" + (removeTotal == null ? "" : $"\n{quote.Total:N0} → {removeTotal:N0} кр."), () => ShowEnduranceRoster(name, removed,
+            var remove = A.Place(candidatePanel, A.ActionButton("− Убрать" + (removeTotal == null ? "" : $"\n{quote.Total:N0} → {removeTotal:N0} кр."), () => ShowEnduranceRoster(name, WithOpposition(removed),
                 Math.Min(slot, removed.Defenders.Length - 1), retry: retry, focus: "EnduranceRoster"), AtlasAction.Secondary), 973, 548, 163, 47);
             remove.AddThemeFontSizeOverride("font_size", 13);
             remove.Name = "EnduranceRemove";
@@ -269,7 +315,13 @@ public partial class Workshop
             805, 632, 331, 49, 16, true, quote.Affordable ? A.Teal : A.Rust).Name = "EnduranceBalance";
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         ModeText(modes, $"Смета на бой · {quote.Total:N0} / {quote.Limit:N0} кр.", 24, 701, 640, 47, 20, true);
-        ModeActions(name, plan, 699, 701, 437, retry?.Launched, choice, quote.Affordable);
+        ModeActions(name, plan, 699, 701, 437, retry?.Launched, choice, quote.Affordable, () =>
+        {
+            if (!IsInstanceValid(opposition) || !opposition.IsVisibleInTree()) return (null, null, false);
+            var next = WithOpposition(choice);
+            var current = next.Estimate(pass, catalog);
+            return (current.Plan, next, current.Quote.Affordable);
+        });
         foreach (var button in modes.GetChildren().OfType<Button>())
             if (button.Disabled) button.FocusMode = FocusModeEnum.None;
         if (focus != null && modes.FindChild(focus, false, false) is Control target)

@@ -247,27 +247,30 @@ public partial class Workshop
     }
 
     private void ModeActions(string name, Scenario? plan, int x, int y, int w, Action<Episode>? launched = null,
-        EnduranceSelection? endurance = null, bool canLaunch = true)
+        EnduranceSelection? endurance = null, bool canLaunch = true,
+        Func<(Scenario? Plan, EnduranceSelection? Selection, bool Affordable)>? prepareEndurance = null)
     {
         var edit = A.Place(modes, A.ActionButton("В подготовку", () =>
         {
-            if (plan == null) return;
+            var current = prepareEndurance == null ? (Plan: plan, Selection: endurance, Affordable: canLaunch) : prepareEndurance();
+            if (current.Plan == null) return;
             Go(AtlasPage.Setup);
             if (!setup.Visible || !FieldsReady()) return;
-            LoadPlan(new(name, plan));
+            LoadPlan(new(name, current.Plan));
         }, AtlasAction.Secondary), x, y, 165, 47);
         edit.Name = "EditMission";
         edit.TooltipText = "Изменить этот сценарий. Прежний план можно вернуть кнопкой «Отменить правку».";
         var play = A.Place(modes, A.ActionButton("Открыть на паузе   →", () => ConfirmStart(() =>
         {
-            if (plan == null) return;
             // A canceled or rebuilt roster no longer owns the launch callback.
             if (!IsInstanceValid(edit) || !edit.IsVisibleInTree()) return;
+            var current = prepareEndurance == null ? (Plan: plan, Selection: endurance, Affordable: canLaunch) : prepareEndurance();
+            if (current.Plan == null || !current.Affordable) return;
             var catalog = MatchCatalog;
             Episode next;
             try
             {
-                next = Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan), cutReturnUs);
+                next = Episode.Load(Scenario.Write(catalog.ForScenario(current.Plan)), Scenario.Write(current.Plan), cutReturnUs);
             }
             catch (Exception error)
             {
@@ -275,9 +278,9 @@ public partial class Workshop
                 return;
             }
             trusted.Clear();
-            quickDefense = plan.Contest?.Kind == BattleKind.Endurance ? next.Scenario : null;
-            quickDefenseCatalog = quickDefense == null ? null : catalog.ForScenario(plan);
-            quickEndurance = endurance;
+            quickDefense = current.Plan.Contest?.Kind == BattleKind.Endurance ? next.Scenario : null;
+            quickDefenseCatalog = quickDefense == null ? null : catalog.ForScenario(current.Plan);
+            quickEndurance = current.Selection;
             Started!.Invoke(next, []);
             launched?.Invoke(next);
         }), AtlasAction.Primary), x + 176, y, w - 176, 47);

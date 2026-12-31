@@ -9,6 +9,35 @@ public partial class Battle
         Point? Point = null, InboxItem? Report = null, bool InComposer = false);
     private RouteChoice? routeChoice;
     private Button routeAlternative = null!;
+    private readonly List<Rect2> mapDraftCovered = [];
+    private (float Scale, Vector2 Offset, Vector2 Size) mapDraftTransform;
+
+    // Use the currently drawn map, not another participant's retained label geometry.
+    private bool CanPrepareMapDraft => routeChoice == null && !deskExpanded && sheet == null &&
+        diagnostics == null && !legend && !layersOpen && view?.Map != null && roster.Length > 0 &&
+        CanHudRoute(Selected) && ReferenceEquals(pickEpisode, episode) && pickActor == view.Actor &&
+        mapDraftTransform == (ScaleM, offset, mapCanvas.Size) &&
+        !FindChildren("*", "Window", true, false).OfType<Window>().Any(window => window.Visible);
+
+    private bool TryPrepareMapDraft(Vector2 cursor)
+    {
+        if (!CanPrepareMapDraft) return false;
+        var point = Coordinates(cursor);
+        if (!episode.Terrain.Contains(point)) return false;
+        var local = cursor - Origin;
+        if (mapDraftCovered.Any(box => box.HasPoint(local)) || mapNotes.Any(note => note.Box.HasPoint(local)) ||
+            HasOverviewGroups && overviewGroups.Any(group => group.Hit(local))) return false;
+        bool Near(Point mark) => episode.Terrain.Contains(mark) && MapPoint(mark).DistanceTo(local) <= 13;
+        // Protect symbols, not uncertainty areas or the public objective circle.
+        if (KnownEstimates(view!).Any(mark => Near(mark.Area.Estimate)) ||
+            view!.Marks.Any(mark => Near(mark.Mark.Position))) return false;
+        if (showTask && (roster.Any(row => row.Guidance is { } route && Near(route) ||
+                row.Destination is { } destination && Near(destination)) ||
+            view.Brief.Tasks.Any(task => task is { State: TaskState.Active, Destination: { } destination } && Near(destination)) ||
+            view.Objective is { } goal && KnownZones(goal).Any(zone => zone.Flag && Near(zone.Center)))) return false;
+        ArmRouteChoice();
+        return TryPickInstructionPoint(point);
+    }
 
     private void SetupMapInstructions()
     {

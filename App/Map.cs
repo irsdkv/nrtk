@@ -58,7 +58,7 @@ public partial class Battle
             else DrawEstimates(view);
             DrawMapActionSignals();
             DrawInstructionPoint();
-            DrawCaptions(mapCanvas, labels, captions);
+            DrawCaptions(mapCanvas, labels, captions, mapDraftCovered);
             DrawTerrainLabels();
             DrawMapForeground();
             if (legend) DrawLegend();
@@ -287,7 +287,7 @@ public partial class Battle
                 if (gap < distance) (distance, nearest) = (gap, i);
             }
             if (nearest >= 0) Select(nearest);
-            else TryFrameOverviewGroup(click.Position - Origin);
+            else if (!TryFrameOverviewGroup(click.Position - Origin)) TryPrepareMapDraft(click.Position);
         }
         AcceptEvent();
     }
@@ -420,11 +420,15 @@ public partial class Battle
         labels.Clear();
         captions.Clear();
         mapNotes.Clear();
+        mapDraftCovered.Clear();
+        mapDraftTransform = (ScaleM, offset, mapCanvas.Size);
         labels.Add(MapHeadingBounds);
         labels.Add(new Rect2(8, 8, 84, layersOpen ? 182 : 40));
         labels.Add(new Rect2(MapBounds.Size.X - 48, 8, 40, 52));
         labels.Add(new Rect2(8, MapBounds.Size.Y - 48, 270, 42));
         labels.Add(new Rect2(MapBounds.Size.X - 184, MapBounds.Size.Y - 48, 176, 42));
+        mapDraftCovered.AddRange(labels);
+        if (CanPrepareMapDraft) MapNote("Щёлкните свободное место: черновик пути");
         mapCanvas.DrawRect(MapBounds, new Color("e9e3cf"));
         Vector2 groundSize = new Vector2((float)ground.Width, (float)ground.Height) * ScaleM;
         mapCanvas.DrawTextureRect(relief.Texture, new Rect2(-offset, groundSize), false);

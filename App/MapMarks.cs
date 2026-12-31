@@ -363,7 +363,8 @@ public partial class Battle
         captions.Add(new(point, text, color, priority, inset, shortText));
     }
 
-    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions)
+    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions,
+        List<Rect2>? covered = null)
     {
         var bounds = new Rect2(Vector2.One * 8, mapCanvas.Size - Vector2.One * 16);
         var font = AtlasUi.Bold;
@@ -443,6 +444,7 @@ public partial class Battle
         // Draw leaders before plates, so they never paint over a label.
         foreach (var (box, text, color, fontSize, strong) in placed)
         {
+            covered?.Add(box);
             mapCanvas.DrawRect(box, strong ? color : new Color("fffdf1ed"));
             if (!strong)
             {

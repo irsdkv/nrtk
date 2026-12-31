@@ -12,6 +12,12 @@ static class PreparedEnduranceChecks
         var roster = PreparedEndurance.DefaultDefenders(catalog);
         var plan = PreparedEndurance.Create(pass, catalog, "Юг", roster);
         var quote = Prices.Quote(plan, catalog, "Юг");
+        var material = plan.Stock.Single(i => i.Kind == StockKind.Consumable);
+        Check.That(quote.Total == 4316 && material.Quantity == roster.Length &&
+            plan.WorkOrders.Where(w => w.Kind == WorkKind.Repair).All(w => w.Item == material.Id) &&
+            plan.WorkOrders.Any(w => w.Kind == WorkKind.Repair && w.Part == "payload") &&
+            plan.WorkOrders.Any(w => w.Kind == WorkKind.Repair && w.Vehicle == "Оборона · связь"),
+            "The same ten paid materials and unchanged complete quote support actual component choices, including purchased support machines.");
         Check.That(plan.DurationUs == 3_600 * second && plan.IntervalUs == second &&
             plan.Contest is { Kind: BattleKind.Endurance, CaptureSeconds: 45 } &&
             quote is { Affordable: true, Limit: PreparedEndurance.BudgetLimit } &&
@@ -87,8 +93,10 @@ static class PreparedEnduranceChecks
             ? v with { Conditions = [new(roster[0].Design.Root.Id, Durability: 0)] } : v)] };
         using var recovery = Episode.Load(Scenario.Write(catalog.ForScenario(noLead)), Scenario.Write(noLead));
         recovery.Advance(2);
-        var material = noLead.Stock.First(i => i.Kind == StockKind.Consumable);
-        var order = new StockOrder("Ремонт по запросу связи", material.Warehouse, material.Id, selected[0]);
+        var rootWork = noLead.WorkOrders.Single(w => w.Vehicle == selected[0] &&
+            w.Part == roster[0].Design.Root.Id && w.Kind == WorkKind.Repair);
+        var order = new StockOrder("Ремонт по запросу связи", material.Warehouse, material.Id, selected[0])
+            { WorkId = rootWork.Id };
         Check.That(recovery.RequestStock("Оборона · старший", order) != null &&
             recovery.RequestStock("Оборона · связь · борт", order) == null,
             "A destroyed local fighting lead cannot issue commands; the separately authorized surviving communications actor can request purchased support.");
@@ -96,6 +104,42 @@ static class PreparedEnduranceChecks
         Check.That(recovery.Inventory.Requests.Any(r => r.Order.Id == order.Id &&
                 r.Author == "Оборона · связь · борт" && r.Stage == StockStage.Preparing),
             "The warehouse actually authorizes and prepares that finite material request through the ordinary service path.");
+
+        // A short service fixture isolates the repair effect from ordinary shooting
+        // and depletion. Product delivery/work durations remain unchanged above.
+        var battery = roster[0].Design.Parts.First(p => p.Profile.Kind == PartKind.Battery);
+        var batteryWork = plan.WorkOrders.Single(w => w.Vehicle == selected[0] &&
+            w.Part == battery.Id && w.Kind == WorkKind.Repair);
+        var service = plan with
+        {
+            Actors = [.. plan.Actors.Select(a => a with { Charter = "Жди" })], Deliveries = [],
+            Vehicles = [.. plan.Vehicles.Select(v => v.Vehicle == selected[0] ? v with
+                { Conditions = [new(battery.Id, Durability: 0, EnergyUj: 0)] } : v)],
+            Stock = [.. plan.Stock.Select(i => i == material ? i with { Quantity = 1 } : i)],
+            SupplyRoutes = [.. plan.SupplyRoutes.Select(r => r with { PreparationUs = second, TransportUs = second })],
+            WorkOrders = [.. plan.WorkOrders.Select(w => w with { DurationUs = second })]
+        };
+        using var repair = Episode.Load(Scenario.Write(catalog.ForScenario(service)), Scenario.Write(service));
+        var before = repair.PartState(selected[0], battery.Id);
+        int charges = repair.Machines.Single(m => m.Vehicle == selected[0]).Charges;
+        Reject(() => Episode.Load(Scenario.Write(catalog.ForScenario(service)), Scenario.Write(service with
+        {
+            Deliveries = [new(second, "Оборона · связь · борт", order with { WorkId = null })]
+        })), "Выберите работу");
+        Check.That(repair.RequestStock("Оборона · связь · борт", order with
+            { Id = "Батарея · ремонт", WorkId = batteryWork.Id }) == null, "A surviving authorized actor submits the selected fitted-component repair.");
+        repair.Advance(5);
+        var after = repair.PartState(selected[0], battery.Id);
+        Check.That(after.Durability == battery.Profile.Resistance.Durability && after.Serial == before.Serial &&
+            after.EnergyUj == 0 && repair.Machines.Single(m => m.Vehicle == selected[0]).Charges == charges &&
+            repair.Jobs is [{ Stage: WorkStage.Completed }] &&
+            repair.Inventory.Balances.Single(b => b.Item.Id == material.Id).Free == 0,
+            "One real material repairs the selected component without creating energy, ammunition or another serial.");
+        Check.That(repair.RequestStock("Оборона · связь · борт", order with
+            { Id = "Материал исчерпан", WorkId = rootWork.Id }) == null, "A later request still uses ordinary warehouse validation.");
+        repair.Advance(2);
+        Check.That(repair.Inventory.Requests.Length == 1 && repair.Jobs.Length == 1,
+            "Depleted material cannot start another repair.");
     }
 
     private static void Reject(Action action, string reason)

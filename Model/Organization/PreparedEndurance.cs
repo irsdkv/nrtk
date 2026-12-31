@@ -152,22 +152,36 @@ public static class PreparedEndurance
                 "Резерв атаки", Scope: PreparedRotation.Scope)));
         plan = plan with { Permissions = [.. plan.Permissions, .. reserveGrants] };
         return AddService(plan, defense, Lead(defense), "Оборона · связь",
-            [.. machines.Take(defenders.Length)]);
+            [.. machines.Take(defenders.Length)],
+            [.. machines.Where(m => m.Operator.Side == defense).Skip(defenders.Length)]);
     }
 
     private static Scenario AddService(Scenario plan, string side, string author,
-        string workshop, PreparedMachine[] defenders)
+        string workshop, PreparedMachine[] defenders, PreparedMachine[] support)
     {
         const string warehouse = "Резерв обороны";
-        var stock = new List<StockItem>();
+        const string materials = "Материалы для ремонта";
+        // The same purchased quantity may be spent on the fitted component that
+        // needs work. Repairs retain that component's serial, energy and charges.
+        var stock = new List<StockItem>
+        {
+            new(materials, warehouse, ServiceScope, StockKind.Consumable, defenders.Length)
+        };
         var work = new List<WorkOrder>();
         var routes = new List<SupplyRoute>();
+        foreach (var machine in defenders.Concat(support))
+        {
+            string vehicle = machine.Operator.Vehicle;
+            foreach (var part in machine.Build.Design.Parts.Where(p =>
+                machine.Build.Design.Installed(p.Id) && WorkOrder.MountAllows(machine.Build, p, WorkKind.Repair)))
+                work.Add(new($"Ремонт {vehicle} / {part.Id}", workshop, vehicle, part.Id,
+                    WorkKind.Repair, 180 * Second, materials));
+            if (!plan.SupplyRoutes.Any(r => r.Warehouse == warehouse && r.Recipient == vehicle))
+                routes.Add(new(warehouse, vehicle, true, 1, 15 * Second, 45 * Second));
+        }
         foreach (var machine in defenders)
         {
             string vehicle = machine.Operator.Vehicle;
-            string kit = vehicle + " · ремонт";
-            stock.Add(new(kit, warehouse, ServiceScope, StockKind.Consumable));
-            work.Add(new(kit, workshop, vehicle, machine.Build.Design.Root.Id, WorkKind.Repair, 180 * Second, kit));
             var battery = machine.Build.Design.Parts.FirstOrDefault(p => p.Profile.Kind == PartKind.Battery &&
                 WorkOrder.MountAllows(machine.Build, p, WorkKind.Replace));
             if (battery != null)
@@ -178,7 +192,6 @@ public static class PreparedEndurance
                     WorkOrder.Model(machine.Build, battery.Id), battery.Profile.Resistance.Durability, power.InitialUj)));
                 work.Add(new(spare, workshop, vehicle, battery.Id, WorkKind.Replace, 45 * Second, spare));
             }
-            routes.Add(new(warehouse, vehicle, true, 1, 15 * Second, 45 * Second));
         }
         return plan with
         {

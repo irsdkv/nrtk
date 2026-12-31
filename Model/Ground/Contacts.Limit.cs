@@ -55,11 +55,13 @@ internal static partial class Contacts
         var starts = new Transform3[bodies.Count];
         var ends = new Transform3[bodies.Count];
         var moving = new bool[bodies.Count];
+        var travel = new double[bodies.Count];
         for (int i = 0; i < bodies.Count; i++)
         {
             starts[i] = bodies[i].At(0);
             ends[i] = bodies[i].At(1);
             moving[i] = bodies[i].Moves;
+            travel[i] = double.Hypot(ends[i].X - starts[i].X, ends[i].Y - starts[i].Y);
         }
         for (int i = 0; i < bodies.Count; i++)
         {
@@ -93,8 +95,7 @@ internal static partial class Contacts
                 var other = b.Unit;
                 if (u == other || !moving[i] && !moving[j]) continue;
                 var from = starts[j];
-                var to = ends[j];
-                double range = reach + b.Radius + b.Error + double.Hypot(to.X - from.X, to.Y - from.Y);
+                double range = reach + b.Radius + b.Error + travel[j];
                 if (Math.Abs(from.X - start.X) > range || Math.Abs(from.Y - start.Y) > range) continue;
                 TestPair(a, b, start, from);
             }

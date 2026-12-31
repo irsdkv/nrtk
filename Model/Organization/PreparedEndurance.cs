@@ -61,17 +61,23 @@ public static class PreparedEndurance
             bool air = build.Flight != null;
             bool armed = build.PayloadOptions().Any(p => p.Charges > 0 && p.Effect.Impact.DamagePerEnergy > 0);
             bool scout = !armed && scoring;
-            var profile = new ActorProfile(side, actor, name, target, true, armed, 15 * Second, true)
+            bool payload = build.Design.Providers(FunctionKind.Payload).Any(p => build.Design.Installed(p.Id));
+            var profile = new ActorProfile(side, actor, name, target, true, payload, 15 * Second, true)
             {
                 Role = ActorRole.Onboard, Human = false, Superior = actor == Lead(side) ? null : Lead(side),
                 Division = air ? "Воздушная разведка" : armed ? "Поддержка позиции" : "Наблюдение и связь",
                 Charter = charter ?? (scout ? "Разведывай позицию" : armed ? "Поддерживай позицию" : "Без воздействия"),
                 InitialInfo = side == defense
-                    ? "Не отдайте позицию; сохраните хотя бы одну выбранную наземную платформу. Резерв поддержки её не заменяет. «Без воздействия» бережёт заряды, «Воздействуй» снова разрешает огонь. Для ремонта выберите узел и потратьте материал; заряды он не пополняет."
+                    ? "Не отдайте позицию; сохраните хотя бы одну выбранную наземную платформу. Резерв поддержки её не заменяет. «Без воздействия» бережёт заряды, «Воздействуй» разрешает применение нагрузки. Для ремонта выберите узел и потратьте материал; заряды он не пополняет."
                     : "Захватите позицию или уничтожьте все защищаемые платформы. Резерв конечен, прибытие может задержать занятая точка.",
                 Flight = air ? new(AirMode.Hover, 5, 1, LaunchAction.Vertical) : null,
                 CruiseAltitudeM = air ? 14 : 0
             };
+            // Installed utility tools are assigned, but need an explicit use order.
+            if (payload && !armed) profile = profile with { Charter = profile.Charter + "; Без воздействия" };
+            if (build.PayloadOptions().Any(p => build.Design.Installed(p.Part) && p.Effect.Impact.WorkReachM > 0))
+                profile = profile with { InitialInfo = profile.InitialInfo +
+                    " Расчистка — по указанию «Работай X Y Z». Подъезд задайте отдельно; нужен расчищаемый участок." };
             if (scout || air) profile = profile with { Charter = profile.Charter + $"; Доложи {Lead(side)}" };
             if (approach != null) profile = profile with
                 { Charter = profile.Charter + "; " + ReferenceProgram.WaypointCharter(approach) };

@@ -16,6 +16,7 @@
     <Compile Include="../App/EnduranceCatalogEntry.cs" Link="Presentation/EnduranceCatalogEntry.cs" />
     <Compile Include="../App/VehicleVitals.cs" Link="Presentation/VehicleVitals.cs" />
     <Compile Include="../App/VitalsWords.cs" Link="Presentation/VitalsWords.cs" />
+    <Compile Include="../App/VitalsBadge.cs" Link="Presentation/VitalsBadge.cs" />
     <Compile Include="../App/MatchRoster.cs" Link="Presentation/MatchRoster.cs" />
     <Compile Include="../App/BattleFeedText.cs" Link="Presentation/BattleFeedText.cs" />
     <Compile Include="../App/BattleFeedTeams.cs" Link="Presentation/BattleFeedTeams.cs" />

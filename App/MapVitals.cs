@@ -94,53 +94,65 @@ public partial class Battle
             var reading = Vitals(row);
             bool old = reading.Stale || row.Sample != null && !row.CurrentFix;
             bool detailed = zoom >= 1.45f && !old;
-            string tag = old ? "арх" : VitalsWords.Compact(reading.ShortFault, CurrentVitalsDrawing(row));
-            float stock = ResourceWidth(reading.AmmoShort, reading.EnergyShort);
-            float width = detailed ? Math.Max(26, Math.Max(stock, tag.Length == 0 ? 26 : 20 + TextWidth(tag))) : 26;
+            var badge = old ? null : VitalsBadge.From(reading, CurrentVitalsDrawing(row));
+            string tag = old ? "арх" : "";
+            float core = badge != null ? 36 : tag.Length > 0 ? 20 + TextWidth(tag) : 26;
+            float width = detailed ? Math.Max(core, ResourceWidth(reading.AmmoShort, reading.EnergyShort)) : core;
             detailed &= width <= 60;
             int warnings = old ? 0 : (reading.EmptyAmmo ? 1 : 0) + (reading.EmptyEnergy ? 1 : 0);
-            if (!detailed)
-            {
-                if (warnings > 0) tag = "";
-                width = warnings > 0 ? 20 + warnings * 17 : Math.Min(60, Math.Max(26, tag.Length == 0 ? 26 : 20 + TextWidth(tag)));
-            }
-            float band = tag.Length > 0 || warnings > 0 || !PlainVitalsRail(reading) ? 10 : 4;
-            float height = detailed ? band + 12 : band;
+            bool warningRow = !detailed && badge != null && warnings > 0;
+            if (!detailed) width = Math.Max(core, warnings > 0 ? badge != null ? warnings * 17 : 20 + warnings * 17 : 0);
+            float band = badge != null ? 14 : tag.Length > 0 || warnings > 0 || !PlainVitalsRail(reading) ? 10 : 4;
+            float height = band + (detailed ? 12 : warningRow ? 10 : 0);
             Rect2? pick = row.Position is { } position ? new Rect2(MapPoint(position) - Vector2.One * 22, Vector2.One * 44) : null;
             if (!TryVitalsSpace(body, new(width, height), out var rect, pick, !detailed))
             {
                 detailed = false;
-                float compactWidth = old ? 20 + TextWidth("арх") : warnings > 0 ? 20 + warnings * 17 : 26;
-                tag = old ? "арх" : "";
-                band = tag.Length > 0 || warnings > 0 || !PlainVitalsRail(reading) ? 10 : 4;
-                if (!TryVitalsSpace(body, new(compactWidth, band), out rect, pick, true)) continue;
+                warningRow = badge != null && warnings > 0;
+                width = Math.Max(core, warnings > 0 ? badge != null ? warnings * 17 : 20 + warnings * 17 : 0);
+                if (!TryVitalsSpace(body, new(width, band + (warningRow ? 10 : 0)), out rect, pick, true)) continue;
             }
             var rail = new Rect2(rect.Position + new Vector2(0, (band - 4) / 2),
-                new(tag.Length == 0 && (detailed || warnings == 0) ? rect.Size.X : 16, 4));
-            DrawVitalsRail(rail, reading, old);
-            if (tag.Length > 0) IndicatorText(rect.Position + new Vector2(20, 8), tag, old ? Muted : Ink, 10);
+                new(badge == null && tag.Length == 0 && (detailed || warnings == 0) ? rect.Size.X : 16, 4));
+            DrawVitalsRail(rail, reading, old, badge == null);
+            if (badge is { } sign) DrawFaultBadge(rect.Position + new Vector2(28, band / 2), sign);
+            if (tag.Length > 0) IndicatorText(rect.Position + new Vector2(20, 8), tag, Muted, 10);
             if (detailed) DrawResources(rect.Position + new Vector2(1, band + 10), reading);
-            else if (!old) DrawDepletion(rect.Position + new Vector2(20, 8), reading.EmptyAmmo, reading.EmptyEnergy);
+            else if (!old) DrawDepletion(rect.Position + (warningRow ? new Vector2(1, band + 8) : new Vector2(20, 8)),
+                reading.EmptyAmmo, reading.EmptyEnergy);
             labels.Add(rect.Grow(1));
             mapVitalsRects[row.Vehicle] = rect;
         }
         if (!HasOverviewGroups) return;
         foreach (var group in overviewGroups)
         {
-            var known = roster.Where(r => group.Vehicles.Contains(r.Vehicle)).Select(Vitals).ToArray();
+            var rows = roster.Where(r => group.Vehicles.Contains(r.Vehicle)).ToArray();
+            var known = rows.Select(Vitals).ToArray();
             if (known.Length == 0) continue;
-            // One group cue means at least one known member has this condition.
-            // It never totals unlike loads or invents a shared battery capacity.
+            // The fraction counts actual members with this exact displayed fault,
+            // including a member whose other fault won its individual badge.
+            var badge = rows.Select(r => VitalsBadge.From(Vitals(r), CurrentVitalsDrawing(r)))
+                .Where(b => b != null).OrderBy(b => b!.Value.Priority).FirstOrDefault();
+            int count = badge is { } shown ? rows.Count(r => shown.Matches(Vitals(r), CurrentVitalsDrawing(r))) : 0;
+            string fraction = badge != null ? $"{count}/{known.Length}" : "";
             var worst = known.OrderBy(v => v.Condition == UnitCondition.Lost ? 0 :
                 v.Condition == UnitCondition.Damaged ? 1 : v.Temporary ? 2 : v.Unavailable ? 3 :
                 v.Condition == UnitCondition.Unknown ? 4 : 5).First();
             var body = new Rect2(group.At - Vector2.One * (group.Radius + 2), Vector2.One * (group.Radius + 2) * 2);
             bool ammo = known.Any(v => v.EmptyAmmo), energy = known.Any(v => v.EmptyEnergy);
             int warnings = (ammo ? 1 : 0) + (energy ? 1 : 0);
-            float band = warnings > 0 || !PlainVitalsRail(worst) ? 10 : 4;
-            if (!TryVitalsSpace(body, new(warnings > 0 ? 20 + warnings * 17 : 26, band), out var rect, sides: true)) continue;
-            DrawVitalsRail(new(rect.Position + new Vector2(0, (band - 4) / 2), new(warnings > 0 ? 16 : 26, 4)), worst, false);
-            DrawDepletion(rect.Position + new Vector2(20, 8), ammo, energy, true);
+            float band = badge != null ? 14 : warnings > 0 || !PlainVitalsRail(worst) ? 10 : 4;
+            float width = badge != null ? 40 + TextWidth(fraction) : warnings > 0 ? 20 + warnings * 17 : 26;
+            bool warningRow = badge != null && warnings > 0;
+            if (!TryVitalsSpace(body, new(width, band + (warningRow ? 10 : 0)), out var rect, sides: true)) continue;
+            DrawVitalsRail(new(rect.Position + new Vector2(0, (band - 4) / 2), new(badge != null || warnings > 0 ? 16 : 26, 4)),
+                worst, false, badge == null);
+            if (badge is { } sign)
+            {
+                DrawFaultBadge(rect.Position + new Vector2(28, band / 2), sign);
+                IndicatorText(rect.Position + new Vector2(40, 10), fraction, Ink, 10);
+            }
+            DrawDepletion(rect.Position + (warningRow ? new Vector2(1, band + 8) : new Vector2(20, 8)), ammo, energy, true);
             labels.Add(rect.Grow(1));
             groupVitalsRects[group] = rect;
         }
@@ -232,7 +244,7 @@ public partial class Battle
         mapCanvas.DrawPolyline(points, tint, width, true);
     }
 
-    private void DrawVitalsRail(Rect2 rail, VehicleVitals reading, bool old)
+    private void DrawVitalsRail(Rect2 rail, VehicleVitals reading, bool old, bool statusMark = true)
     {
         Color tint = old ? Muted : reading.Condition is UnitCondition.Damaged or UnitCondition.Lost ? Red :
             reading.Temporary ? OutageBlue : reading.Unavailable ? ImpactOrange :
@@ -243,7 +255,7 @@ public partial class Battle
             for (float x = 0; x < rail.Size.X; x += 6)
                 mapCanvas.DrawRect(new(rail.Position + new Vector2(x, 0), new(Math.Min(3, rail.Size.X - x), rail.Size.Y)), tint);
         else mapCanvas.DrawRect(rail, tint);
-        if (PlainVitalsRail(reading)) return;
+        if (PlainVitalsRail(reading) || !statusMark) return;
         var at = rail.GetCenter();
         mapCanvas.DrawCircle(at, 4, new Color(AtlasUi.White, .92f), true, -1, true);
         if (reading.Condition == UnitCondition.Lost)
@@ -261,6 +273,13 @@ public partial class Battle
         }
         else if (unknown || reading.Unavailable)
             IndicatorText(at + new Vector2(-3, 4), reading.Unavailable ? "!" : "?", tint, 10);
+    }
+
+    private void DrawFaultBadge(Vector2 at, VitalsBadge badge)
+    {
+        Color tint = badge.Part == VitalsPart.Vehicle || badge.Kind is VitalsFaultKind.Damaged or VitalsFaultKind.Destroyed ? Red :
+            badge.Kind == VitalsFaultKind.Temporary ? OutageBlue : ImpactOrange;
+        MapFaultGlyph.Draw(mapCanvas, at, badge, tint);
     }
 
     private static float ResourceTextWidth(string text) => AtlasUi.Bold.GetStringSize(text, fontSize: 11).X;
@@ -317,21 +336,23 @@ public partial class Battle
                 fault is { } kind ? [new("", "", kind)] : []);
         DrawVitalsRail(new(42, 501, 22, 4), Sign(UnitCondition.Intact), false);
         MapText(71, 507, "Целая", 13, Ink);
-        DrawVitalsRail(new(144, 501, 22, 4), Sign(UnitCondition.Damaged), false);
+        DrawFaultBadge(new(155, 504), new(VitalsPart.Gun, VitalsFaultKind.Damaged));
         MapText(173, 507, "Повреждена", 13, Ink);
-        DrawVitalsRail(new(285, 501, 22, 4), Sign(UnitCondition.Lost), false);
+        DrawFaultBadge(new(296, 504), new(VitalsPart.Vehicle, VitalsFaultKind.Destroyed));
         MapText(314, 507, "Выведена", 13, Ink);
-        DrawVitalsRail(new(407, 501, 22, 4), Sign(UnitCondition.Intact, VitalsFaultKind.Temporary), false);
+        DrawFaultBadge(new(418, 504), new(VitalsPart.Drive, VitalsFaultKind.Temporary));
         MapText(436, 507, "Временный отказ", 13, Ink);
         DrawVitalsRail(new(42, 519, 22, 4), Sign(UnitCondition.Unknown), false);
         MapText(71, 525, "Нет данных", 13, Ink);
-        DrawVitalsRail(new(186, 519, 22, 4), Sign(UnitCondition.Unknown, VitalsFaultKind.Unavailable), false);
+        DrawFaultBadge(new(197, 522), new(VitalsPart.Module, VitalsFaultKind.Unavailable));
         MapText(215, 525, "Недоступно", 13, Ink);
-        MapText(356, 525, "арх — старый снимок", 13, Ink);
+        DrawFaultBadge(new(337, 522), new(VitalsPart.Hull, VitalsFaultKind.Destroyed));
+        MapText(351, 525, "Узел разрушен", 13, Ink);
+        MapText(458, 525, "арх — прошлое", 13, Ink);
         StockIcon(new(42, 532), Ink, false);
         MapText(55, 542, "Запас нагрузки", 13, Ink);
         BatteryIcon(new(194, 533), Ink, false, true);
         MapText(208, 542, "Вт·ч · к = тысяча", 13, Ink);
-        MapText(365, 542, "0 зарядов ≠ повреждение", 13, Ink);
+        MapText(365, 542, "0 ≠ урон · группа: таких/всего", 13, Ink);
     }
 }

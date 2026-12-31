@@ -55,6 +55,33 @@ static class VehicleVitalsChecks
             damaged.Condition == UnitCondition.Damaged && !damaged.Temporary && damaged.ShortFault == "ход" &&
             VehicleVitals.Research(machine, state with { Destroyed = true }, drawing, 0).Condition == UnitCondition.Lost,
             "Whole-machine loss, physical subsystem damage and a recoverable failure have different presentations.");
+        var gunDamage = intact with { Condition = UnitCondition.Damaged,
+            Faults = [new("нагрузка", "", VitalsFaultKind.Damaged)] };
+        var gunBadge = VitalsBadge.From(gunDamage, weapon);
+        Check.That(gunBadge is { Part: VitalsPart.Gun, Kind: VitalsFaultKind.Damaged } &&
+            VitalsBadge.From(gunDamage with { Ammo = 0 }, weapon) == gunBadge &&
+            VitalsBadge.From(gunDamage, null)?.Part == VitalsPart.Module &&
+            VitalsBadge.From(gunDamage, utility)?.Part == VitalsPart.Module &&
+            VitalsBadge.From(gunDamage, weapon with { Parts = [.. weapon.Parts.Select(p =>
+                p.Functions.Contains(FunctionKind.Payload) ? p with { PayloadKinds = MapPayloadKind.None } : p)] })?.Part == VitalsPart.Module,
+            "Damage keeps its actual severity despite empty stock; only a proven current gun gets a barrel symbol.");
+        Check.That(VitalsBadge.From(empty, null) == null && VitalsBadge.From(absent, null) == null &&
+            VitalsBadge.From(unknown, null) == null &&
+            VitalsBadge.From(empty with { EnergyUj = 0 }, null) == null &&
+            VitalsBadge.From(unavailable, null) == null &&
+            VitalsBadge.From(unavailable with { Stale = false }, null) is { Part: VitalsPart.Drive, Kind: VitalsFaultKind.Unavailable },
+            "Empty/depleted stock, drive-off, absent equipment, unknown and stale data never invent a current destroyed-machine badge.");
+        var loss = gunDamage with { Condition = UnitCondition.Lost };
+        Check.That(VitalsBadge.From(loss, weapon) is { Part: VitalsPart.Vehicle } &&
+            VitalsBadge.From(loss with { Stale = true }, weapon) == null &&
+            VitalsBadge.From(loss with { StructureKnown = false }, null)?.Part != VitalsPart.Vehicle &&
+            VitalsBadge.From(VehicleVitals.Reported(destroyed, sample.SampleUs, 1), null)?.Part == VitalsPart.Node,
+            "Known hull loss wins over component failures; old or delivered node destruction does not become whole-machine loss.");
+        var multiple = gunDamage with { Faults = [.. gunDamage.Faults, new("ход", "", VitalsFaultKind.Unavailable)] };
+        Check.That(VitalsBadge.From(multiple, weapon)?.Part == VitalsPart.Drive && gunBadge!.Value.Matches(multiple, weapon) &&
+            !gunBadge.Value.Matches(intact, weapon) && VitalsBadge.From(intact, weapon) == null &&
+            VitalsBadge.From(outage, drawing)?.Kind == VitalsFaultKind.Temporary,
+            "Group matching counts the actual fault even behind a stronger cue; repairs and expiry leave no retained badge.");
         Check.That(run.Snapshot() == before, "Reading compact condition and resources must not alter an archive or model decisions.");
     }
 }

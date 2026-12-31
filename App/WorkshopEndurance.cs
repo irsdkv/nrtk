@@ -78,6 +78,10 @@ public partial class Workshop
         A.StyleField(opposition.GetLineEdit());
         opposition.AddThemeColorOverride("up_icon_modulate", A.Ink);
         opposition.AddThemeColorOverride("down_icon_modulate", A.Ink);
+        foreach (string state in new[] { "up_hover", "up_pressed", "down_hover", "down_pressed" })
+            opposition.AddThemeColorOverride(state + "_icon_modulate", A.Ink);
+        foreach (string state in new[] { "up_disabled", "down_disabled" })
+            opposition.AddThemeColorOverride(state + "_icon_modulate", A.Muted);
         opposition.ValueChanged += n => ShowEnduranceRoster(name, choice with { AttackerCount = (int)n }, slot, selected, retry, opposition.Name);
         A.Place(modes, A.ActionButton("По длительности", () => ShowEnduranceRoster(name,
             choice with { AttackerCount = null }, slot, selected, retry), AtlasAction.Link), 536, 151, 161, 36);

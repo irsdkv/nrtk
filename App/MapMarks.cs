@@ -190,7 +190,7 @@ public partial class Battle
             Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
                 tint, old ? ArchivedEstimate : 0);
         }
-        if (visibleArchive) MapNote("Архивные оценки · возраст и источник — при наведении");
+        if (visibleArchive) MapNote("Архивные оценки · время замера и источник — при наведении");
 
         var unanchored = new List<Observation>();
         foreach (int index in Enumerable.Range(0, roster.Length).OrderBy(i => i == selected))

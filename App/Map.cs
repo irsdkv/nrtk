@@ -315,8 +315,8 @@ public partial class Battle
             if (!MapUnitHit(row, atPosition - Origin, 18)) continue;
             var (label, old) = MachineLabel(row);
             if (row.Sample is { } sample && PositionTime(sample) is { } time)
-                label = old ? $"{row.Vehicle} · архив · позиция в {Seconds(time)}"
-                    : $"{label} · снимок в {Seconds(sample.SampleUs)}";
+                label = old ? $"{row.Vehicle} · архив · позиция в {MapTimestamp(time)}"
+                    : $"{label} · снимок в {MapTimestamp(sample.SampleUs)}";
             details += $"\n{label}" + ModelHoverDetail(row);
         }
         if (view == null)
@@ -324,7 +324,7 @@ public partial class Battle
             foreach (var (part, label) in DetachedLabels())
                 if (p.DistanceTo(part.Body.Center) <= Math.Max(part.Body.Radius, 10 / ScaleM))
                     details += $"\n{label} · {PositionText(part.Body.Center)}";
-            if (details != "") info += $"\nСостояние на {Seconds(episode.NowUs)}";
+            if (details != "") info += $"\nСостояние на {MapTimestamp(episode.NowUs)}";
         }
         else
         {
@@ -335,7 +335,7 @@ public partial class Battle
                     if (!Stale(area.SampleUs) || !ground.Contains(area.Estimate)) continue;
                     string source = area.Source.ReplaceLineEndings(" ");
                     if (source.Length > 24) source = source[..23] + "…";
-                    yield return (MapPoint(area.Estimate), $"{type} · архив · замер в {Seconds(area.SampleUs)}\n" +
+                    yield return (MapPoint(area.Estimate), $"{type} · архив · замер в {MapTimestamp(area.SampleUs)}\n" +
                         $"{PositionText(area.Estimate)}{HeightText(area.AltitudeM)} · ±{Measure(area.ErrorM)} м · по данным «{source}»");
                 }
             }
@@ -344,6 +344,8 @@ public partial class Battle
         }
         return info + details + OverviewHint(atPosition - Origin);
     }
+
+    private static string MapTimestamp(long us) => us < 60_000_000 ? Seconds(us) : AtlasUi.ElapsedClock(us);
 
     private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false)
     {

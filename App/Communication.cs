@@ -194,33 +194,36 @@ public partial class Battle
             if (!IsInsideTree()) return;
             float width = owner.battleInputHost.Size.X;
             bool expanded = owner.battleInputExpanded && !owner.battleSidebarFolded;
-            bool review = owner.battleInputReviewActive;
+            bool recording = owner.battleInputReviewActive;
+            bool voiceStatus = owner.battleVoiceReviewHost.GetChildren().OfType<Control>().Any(child => child.Visible);
             destination.Position = new(92, 4); destination.Size = new(Math.Max(200, width - 100), 26);
             destination.Text = mode == BattleInputMode.Interface ? "Интерфейс · открыть команды" : Pane.ActionCaption;
             destination.TooltipText = (mode == BattleInputMode.Interface ? "Открыть команды интерфейса\n" + owner.BattleInterfaceInputTarget() : "Сменить получателя или отправителя и адрес\n" + Pane.Target);
-            destination.Disabled = review;
+            destination.Disabled = recording;
             compact.Position = new(92, 35); compact.Size = new(Math.Max(200, width - 100), 18);
-            compact.Text = handoffProblem.Length > 0 ? handoffProblem : review ? "Запись и проверка" :
+            compact.Text = handoffProblem.Length > 0 ? handoffProblem : recording ? "Голосовой ввод" :
                 mode == BattleInputMode.Interface ? "Сведения: " + (owner.interfaceActor ?? "Исследователь") +
                     (owner.interfaceVehicle == null ? "" : " · " + owner.interfaceVehicle) : Pane.ObservationCaption;
-            compact.TooltipText = mode == BattleInputMode.Interface && handoffProblem.Length == 0 && !review ? owner.BattleInterfaceInputTarget() : compact.Text;
+            compact.TooltipText = mode == BattleInputMode.Interface && handoffProblem.Length == 0 && !recording ? owner.BattleInterfaceInputTarget() : compact.Text;
             compact.AddThemeColorOverride("font_color", handoffProblem.Length > 0 ? AtlasUi.Rust : AtlasUi.Ink);
-            compact.Visible = (expanded || review) && compact.Text.Length > 0;
-            modes.Position = new(8, 56); modes.Size = new(width - 16, 28); modes.Visible = expanded && !review;
+            compact.Visible = (expanded || recording) && compact.Text.Length > 0;
+            modes.Position = new(8, 56); modes.Size = new(width - 16, 28); modes.Visible = expanded;
             foreach (var button in modes.GetChildren().OfType<Button>())
                 AtlasUi.Paint(button, button.Name == "InputMode_" + mode ? AtlasAction.Selected : AtlasAction.Secondary, 4);
             foreach (var (pane, value) in new[] { (directives, BattleInputMode.Directive), (mail, BattleInputMode.Mail) })
-                pane.Layout(width, expanded, !review && mode == value);
-            bool command = mode == BattleInputMode.Interface && !review;
+                pane.Layout(width, expanded, mode == value, voiceStatus);
+            bool command = mode == BattleInputMode.Interface;
             commands.Visible = command;
             commands.Position = expanded ? new(8, 88) : new(92, 34);
             commands.Size = expanded ? new(width - 16, ExpandedFieldHeight(commands)) : new(Math.Max(200, width - 100), 30);
             FitField(commands, expanded);
-            commandBody.Visible = command && expanded;
+            commandBody.Visible = command && expanded && !voiceStatus;
             commandBody.Position = new(8, 92 + ExpandedFieldHeight(commands)); commandBody.Size = new(width - 16, 166 - ExpandedFieldHeight(commands));
             commandSubmit.Visible = command && expanded;
             commandSubmit.Position = new(8, 262); commandSubmit.Size = new(width - 16, 32);
-            owner.battleVoiceReviewHost.Visible = review && expanded;
+            owner.battleVoiceReviewHost.Position = new(8, 92 + ExpandedFieldHeight(Field));
+            owner.battleVoiceReviewHost.Size = new(width - 16, 166 - ExpandedFieldHeight(Field));
+            owner.battleVoiceReviewHost.Visible = voiceStatus && expanded;
         }
 
         public static Label Copy(string text, int size, Color color, bool bold = false)

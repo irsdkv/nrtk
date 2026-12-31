@@ -39,39 +39,35 @@ static class VoiceDraftChecks
                 "Late recognition after a field edit is discarded and audio cleared");
         }
 
-        foreach (bool replace in new[] { false, true })
-        {
-            using var draft = Create(new Capture(), (_, _) => Task.FromResult("Распознанный текст"));
-            await draft.StartAsync();
-            await draft.FinishAsync();
-            Check.That(draft.State == VoiceDraftState.Review && draft.Transcript == "Распознанный текст", "Transcript becomes an editable preview");
-            Check.That(draft.TryInsert("Исправленный текст", replace, true, "Участник А", "Старый текст", out string result),
-                "Explicit insertion accepts edited preview");
-            Check.That(result == (replace ? "Исправленный текст" : "Старый текст\nИсправленный текст"),
-                "Append preserves the complete draft; replacement requires its explicit choice");
-            Check.That(!draft.TryInsert("Дубликат", replace, true, "Участник А", "Старый текст", out _), "An accepted preview cannot apply twice");
-        }
-
-        using (var draft = Create(new Capture(), (_, _) => Task.FromResult("двадцать")))
+        using (var draft = Create(new Capture(), (_, _) => Task.FromResult("Распознанный текст")))
         {
             await draft.StartAsync();
             await draft.FinishAsync();
-            Check.That(!draft.TryInsert("20\n30", false, true, "Участник А", "Старый текст", out string kept, singleLine: true) &&
-                kept == "Старый текст" && draft.State == VoiceDraftState.Review, "Scalar multiline preview stays editable without changing the field");
-            Check.That(draft.TryInsert("20", false, true, "Участник А", "Старый текст", out string value, singleLine: true) &&
-                value == "20", "Explicit scalar insertion replaces instead of appending to its old value");
-            Check.That(draft.Transcript == "двадцать", "A correction never changes the raw recognized transcript");
+            Check.That(draft.State == VoiceDraftState.Recognized && draft.Transcript == "Распознанный текст",
+                "Finished recognition supplies one immutable result for the actual field");
+            draft.Dispose();
+            Check.That(!draft.Validate(true, "Участник А", "Старый текст"), "Consumed recognition cannot write again");
         }
 
         using (var draft = Create(new Capture(), (_, _) => Task.FromResult("")))
         {
             await draft.StartAsync();
             await draft.FinishAsync();
-            Check.That(!draft.TryInsert(" ", false, true, "Участник А", "Старый текст", out string unchanged) && unchanged == "Старый текст",
-                "Unrecognized or blank speech cannot erase a draft");
-            Check.That(draft.Message.Contains("не распознана"), "Empty speech has a Russian recovery message");
-            Check.That(!draft.Validate(false, "Участник А", "Старый текст"), "Scene/role invalidation cancels the review");
+            Check.That(draft.Transcript.Length == 0 && draft.Message.Contains("не распознана"),
+                "Empty speech supplies no replacement and has a Russian recovery message");
+            Check.That(!draft.Validate(false, "Участник А", "Старый текст"), "Scene/role invalidation cancels the result");
         }
+
+        Check.That(VoiceText.Separate(" новая фраза ", "Начало", "конец") == " новая фраза ",
+            "Caret insertion separates new words from both unchanged surrounding words");
+        Check.That(VoiceText.Separate("новая фраза.", "Начало ", ", конец") == "новая фраза.",
+            "Existing whitespace and closing punctuation need no extra spaces");
+        Check.That(VoiceText.Separate("текст", "«", "»") == "текст" &&
+            VoiceText.Separate("слово", "строка\n", "\nконец") == "слово",
+            "Quotes and line boundaries retain natural separation");
+        Check.That(VoiceText.Before("А😀Б", 2) == "А😀" && VoiceText.After("А😀Б", 2) == "Б" &&
+            VoiceText.Length("А😀Б") == 3, "Native Unicode column conversion preserves surrogate pairs");
+        Check.That(VoiceText.SingleLine("один\r\nдва") == "один два", "Single-line dictation uses spaces for line boundaries");
 
         var limited = new Capture { LimitReached = true, Elapsed = TimeSpan.FromMinutes(2) };
         using (var draft = Create(limited, (_, _) => Task.FromResult("Фрагмент")))
@@ -87,8 +83,7 @@ static class VoiceDraftChecks
         {
             await draft.StartAsync();
             Check.That(!draft.Busy && draft.Message.Contains("вручную") && denied.Disposed, "Denied capture leaves manual recovery usable");
-            Check.That(draft.TryInsert("Введено вручную", false, true, "Участник А", "Старый текст", out string text) &&
-                text == "Старый текст\nВведено вручную", "Manual preview insertion preserves the old draft after failure");
+
         }
 
         using (var draft = Create(new Capture(), (_, _) => throw new InvalidOperationException("internal details")))

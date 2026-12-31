@@ -470,8 +470,8 @@ public partial class Workshop
             () => ReferenceEquals(source, scenario),
             () => $"Исходное указание · участник «{a.Actor}» · техника «{a.Vehicle}» · " +
                 (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"),
-            suggest: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
-            reviewActive: active =>
+            normalize: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
+            activeChanged: active =>
             {
                 reviewing = active;
                 submit.Disabled = active;

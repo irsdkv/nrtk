@@ -306,14 +306,14 @@ public partial class Battle
             Render();
         }
 
-        public void Layout(float width, bool expanded, bool visible)
+        public void Layout(float width, bool expanded, bool visible, bool voiceStatus = false)
         {
             bool editor = page == Page.Editor;
             Field.Visible = visible && (!expanded || editor);
             Field.Position = expanded ? new(8, 88) : new(92, 34);
             Field.Size = expanded ? new(width - 16, BattleCommunicationPanel.ExpandedFieldHeight(Field)) : new(Math.Max(200, width - 100), 30);
             BattleCommunicationPanel.FitField(Field, expanded);
-            body.Visible = visible && expanded;
+            body.Visible = visible && expanded && !voiceStatus;
             body.Position = expanded ? new(8, editor ? 92 + BattleCommunicationPanel.ExpandedFieldHeight(Field) : 88) : new(8, 56);
             body.Size = new(width - 16, editor ? 166 - BattleCommunicationPanel.ExpandedFieldHeight(Field) : 170);
             apply.Visible = visible && expanded;

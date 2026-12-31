@@ -1,6 +1,6 @@
 namespace Nrtk;
 
-internal enum VoiceDraftState { Ready, Starting, Recording, Recognizing, Review, Cancelled }
+internal enum VoiceDraftState { Ready, Starting, Recording, Recognizing, Recognized, Cancelled }
 
 // A transcript belongs to one unchanged field and audience, never to the next editor.
 internal sealed class VoiceDraft(VoiceSession session, string target, string originalText) : IDisposable
@@ -9,7 +9,7 @@ internal sealed class VoiceDraft(VoiceSession session, string target, string ori
     public string OriginalText { get; } = originalText;
     public VoiceDraftState State { get; private set; }
     public string Transcript { get; private set; } = "";
-    public string Message { get; private set; } = "Микрофон выключен. Начните запись или введите текст ниже.";
+    public string Message { get; private set; } = "Микрофон выключен. Начните запись или введите текст в поле.";
     public bool Busy => State is VoiceDraftState.Starting or VoiceDraftState.Recording or VoiceDraftState.Recognizing;
     public TimeSpan Elapsed => session.Elapsed;
     public bool LimitReached => session.LimitReached;
@@ -33,7 +33,7 @@ internal sealed class VoiceDraft(VoiceSession session, string target, string ori
             await session.StartAsync();
             if (turn != revision) return;
             State = VoiceDraftState.Recording;
-            Message = "Идёт запись. Нажмите «Остановить»; предел — 02:00.";
+            Message = "Идёт запись. Нажмите «Стоп»; предел — 02:00.";
         }
         catch (Exception error) { Failed(turn, error); }
     }
@@ -51,8 +51,8 @@ internal sealed class VoiceDraft(VoiceSession session, string target, string ori
             string text = await session.FinishAsync();
             if (turn != revision) return;
             Transcript = text;
-            State = VoiceDraftState.Review;
-            Message = string.IsNullOrWhiteSpace(text) ? "Речь не распознана. Повторите запись или введите текст ниже."
+            State = VoiceDraftState.Recognized;
+            Message = string.IsNullOrWhiteSpace(text) ? "Речь не распознана. Повторите запись или введите текст в поле."
                 : limited ? "Запись остановлена на 02:00. Проверьте и исправьте текст."
                 : "Микрофон выключен. Проверьте и исправьте текст.";
         }
@@ -66,18 +66,6 @@ internal sealed class VoiceDraft(VoiceSession session, string target, string ori
         State = VoiceDraftState.Ready;
         Message = error is VoiceException ? error.Message
             : "Не удалось выполнить голосовой ввод. Повторите запись или введите текст вручную.";
-    }
-
-    public bool TryInsert(string preview, bool replace, bool current, string target, string text, out string result,
-        bool singleLine = false)
-    {
-        result = text;
-        if (!Validate(current, target, text) || Busy || string.IsNullOrWhiteSpace(preview)) return false;
-        if (singleLine && preview.IndexOfAny(['\r', '\n']) >= 0) return false;
-        result = singleLine || replace || OriginalText.Length == 0 ? preview
-            : OriginalText + (OriginalText.EndsWith('\n') ? "" : "\n") + preview;
-        Dispose();
-        return true;
     }
 
     public void Dispose()

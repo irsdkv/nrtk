@@ -17,6 +17,8 @@ public partial class Battle
         }
         cancelCommunicationVoice = VoiceInput.Attach(battleVoiceMicHost, battleVoiceReviewHost,
             field, current, target, suggest, reveal, reviewActive, canPrepare);
+        foreach (var status in battleVoiceReviewHost.GetChildren().OfType<Control>())
+            status.VisibilityChanged += () => battleCommunication?.Layout();
     }
 
     private void CancelCommunicationVoice() => cancelCommunicationVoice?.Invoke();

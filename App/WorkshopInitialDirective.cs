@@ -168,9 +168,8 @@ public partial class Workshop
             (bindings[binding?.Selected ?? 0] is { } task ? $"задача «{task}»" : "без привязки к задаче");
         cancelVoice = VoiceInput.Attach(actions, voiceReview, field, Current, Target,
             actor.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
-            reviewActive: active =>
+            activeChanged: active =>
             {
-                editBody.Visible = !active;
                 dialog.GetOkButton().Disabled = active;
             });
         if (binding != null) binding.ItemSelected += _ => cancelVoice();

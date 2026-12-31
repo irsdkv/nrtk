@@ -94,11 +94,11 @@ internal partial class NumericVoiceRow : VBoxContainer
                 _ => RussianVoice.SuggestNumber
             };
             cancel = VoiceInput.Attach(actions, review, field, current, () => target, suggest,
-                reviewActive: active =>
+                activeChanged: active =>
                 {
                     example.Visible = !active;
                     ReviewActive?.Invoke(active);
-                });
+                }, replaceValue: true);
         }
     }
 

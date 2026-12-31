@@ -4,45 +4,36 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    // Both live and static maps use square, clipped canvases. The offset is in screen pixels.
+    // Canvas-local metres share one scale on both axes. The offset is in screen pixels.
     private readonly record struct MapPlane(Control Canvas, Terrain Ground, float ScaleM, Vector2 Offset)
     {
         public Vector2 At(Point p) => new Vector2((float)p.X, (float)p.Y) * ScaleM - Offset;
 
         public void DrawGrid(List<Rect2> labels)
         {
-            float size = Canvas.Size.X;
+            Vector2 size = Canvas.Size;
             int interval = Terrain.Grid;
-            while (interval * ScaleM < 55) interval *= 2;
-            var line = new Color("4b5c533b");
+            while (interval * ScaleM < 75) interval *= 2;
+            var line = new Color("4b5c5328");
             for (int m = 0; m <= Ground.Width; m += interval)
             {
-                var at = At(new(m, m));
-                if (at.X >= 0 && at.X < size)
-                {
-                    Canvas.DrawLine(new(at.X, 0), new(at.X, size), line);
-                    if (at.X > 33 && at.X < size - 14)
-                    {
-                        var rect = new Rect2(at.X - 13, 2, 26, 17);
-                        if (!labels.Any(l => l.Intersects(rect)))
-                        {
-                            Canvas.DrawString(AtlasUi.Body, new(at.X - 13, 15), $"{m}",
-                                HorizontalAlignment.Center, 26, 12, Ink);
-                            labels.Add(rect);
-                        }
-                    }
-                }
-                if (at.Y >= 0 && at.Y < size)
-                {
-                    Canvas.DrawLine(new(0, at.Y), new(size, at.Y), line);
-                    if (at.Y > 20 && at.Y < size - 8)
-                    {
-                        var rect = new Rect2(3, at.Y - 9, 26, 18);
-                        if (labels.Any(l => l.Intersects(rect))) continue;
-                        Canvas.DrawString(AtlasUi.Body, new(5, at.Y + 4), $"{m}", fontSize: 12, modulate: Ink);
-                        labels.Add(rect);
-                    }
-                }
+                float x = At(new(m, 0)).X;
+                if (x < 0 || x >= size.X) continue;
+                Canvas.DrawLine(new(x, 0), new(x, size.Y), line);
+                var rect = new Rect2(x - 15, 2, 30, 17);
+                if (x < 34 || x >= size.X - 16 || labels.Any(l => l.Intersects(rect))) continue;
+                Canvas.DrawString(AtlasUi.Body, new(x - 15, 15), $"{m}", HorizontalAlignment.Center, 30, 12, Ink);
+                labels.Add(rect);
+            }
+            for (int m = 0; m <= Ground.Height; m += interval)
+            {
+                float y = At(new(0, m)).Y;
+                if (y < 0 || y >= size.Y) continue;
+                Canvas.DrawLine(new(0, y), new(size.X, y), line);
+                var rect = new Rect2(3, y - 9, 30, 18);
+                if (y < 22 || y >= size.Y - 8 || labels.Any(l => l.Intersects(rect))) continue;
+                Canvas.DrawString(AtlasUi.Body, new(5, y + 4), $"{m}", fontSize: 12, modulate: Ink);
+                labels.Add(rect);
             }
         }
 
@@ -63,21 +54,21 @@ public partial class Battle
         public void Region(Point center, double radius, Color color)
         {
             if (radius <= 0) return;
-            float size = Canvas.Size.X;
+            Vector2 size = Canvas.Size;
             // The canvas clips ordinary disks. Keep very large or distant estimates
             // in double precision until they intersect the visible rectangle.
-            if (Ground.Contains(center) && radius * ScaleM <= size * 2)
+            if (Ground.Contains(center) && radius * ScaleM <= Math.Max(size.X, size.Y) * 2)
             {
                 Canvas.DrawCircle(At(center), (float)radius * ScaleM, color, true, -1, true);
                 return;
             }
-            for (int y = 0; y < size; y++)
+            for (int y = 0; y < size.Y; y++)
             {
                 double dy = ((y + .5 + Offset.Y) / ScaleM - center.Y) / radius;
                 if (Math.Abs(dy) >= 1) continue;
                 double span = radius * Math.Sqrt(1 - dy * dy);
                 double left = Math.Max(0, (center.X - span) * ScaleM - Offset.X);
-                double right = Math.Min(size, (center.X + span) * ScaleM - Offset.X);
+                double right = Math.Min(size.X, (center.X + span) * ScaleM - Offset.X);
                 if (right > left) Canvas.DrawLine(new((float)left, y + .5f), new((float)right, y + .5f), color, 1);
             }
         }

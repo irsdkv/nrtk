@@ -4,17 +4,23 @@ namespace Nrtk;
 
 public partial class Battle
 {
+    // Relief labels keep a nominal raster space; the live viewport can be rectangular.
     private const int MapSize = 600;
-    private static readonly Vector2 Origin = new(20, 142);
-    private static readonly Rect2 MapBounds = new(Vector2.Zero, Vector2.One * MapSize);
     private static readonly Color Bronze = new("794b0a"), Parchment = new("f3eedc");
     private Relief relief = null!;
-    private Control mapCanvas = null!, mapTools = null!;
-    private bool showGrid = true, showTask = true, contours, legend;
+    private Control mapCanvas = null!, mapTools = null!, mapFrame = null!;
+    private bool showGrid, showTask = true, contours, legend, layersOpen;
     private Button grid = null!, tasks = null!, shapes = null!, legendButton = null!;
-    private float zoom = 1;
-    private Vector2 offset;
-    private float ScaleM => zoom * MapSize / (float)episode.Terrain.Width;
+    private Button zoomOut = null!, zoomIn = null!, wholeMap = null!, layerButton = null!, reserveMap = null!;
+    private float zoom = 1, targetZoom = 1;
+    private Vector2 offset, targetOffset;
+    private Vector2? mapPress;
+    private bool mapDragged, initialCamera;
+    private Vector2 Origin => mapFrame.Position;
+    private Rect2 MapBounds => new(Vector2.Zero, mapCanvas.Size);
+    private float BaseScale => Math.Min(mapCanvas.Size.X / (float)episode.Terrain.Width,
+        mapCanvas.Size.Y / (float)episode.Terrain.Height);
+    private float ScaleM => zoom * BaseScale;
     private MapPlane Plane => new(mapCanvas, episode.Terrain, ScaleM, offset);
     private Vector2 MapPoint(Point p) => Plane.At(p);
     private Vector2 Pixel(Point p) => Origin + MapPoint(p);
@@ -24,14 +30,23 @@ public partial class Battle
         return new(local.X, local.Y);
     }
 
+    private sealed partial class BattleMapCanvas : Control
+    {
+        public Action<double>? Advance { get; init; }
+        public override void _Process(double delta) => Advance?.Invoke(delta);
+    }
+
     private void MapControls()
     {
-        var frame = AtlasUi.Place(this, new Control
+        mapFrame = AtlasUi.Place(this, new Control
         {
             Name = "BattleMap", MouseFilter = MouseFilterEnum.Ignore, ClipContents = true
-        }, (int)Origin.X, (int)Origin.Y, MapSize, MapSize);
-        MoveChild(frame, 0); // Keep notifications above the map.
-        mapCanvas = AtlasUi.Place(frame, new Control { MouseFilter = MouseFilterEnum.Ignore }, 0, 0, MapSize, MapSize);
+        }, 20, 142, MapSize, MapSize);
+        MoveChild(mapFrame, 0); // Keep notifications above the map.
+        mapCanvas = AtlasUi.Place(mapFrame, new BattleMapCanvas
+        {
+            MouseFilter = MouseFilterEnum.Ignore, Advance = AdvanceMapCamera
+        }, 0, 0, MapSize, MapSize);
         mapCanvas.Draw += () =>
         {
             if (!HasSession || sheet != null) return;
@@ -41,106 +56,217 @@ public partial class Battle
             DrawCaptions(mapCanvas, labels, captions);
             if (legend) DrawLegend();
         };
-        mapTools = AtlasUi.Place(this, new Control { Name = "MapTools", MouseFilter = MouseFilterEnum.Ignore },
-            (int)Origin.X + MapSize, (int)Origin.Y, 102, MapSize);
-        mapTools.Draw += DrawMapTools;
-        Button Tool(string text, int y, Action action, string help, int x = 9, int width = 86)
+        mapTools = AtlasUi.Place(mapFrame, new Control
         {
-            var button = AtlasUi.Place(mapTools, AtlasUi.ActionButton(text, action, AtlasUi.Pale, Ink), x, y, width, 34);
+            Name = "MapTools", MouseFilter = MouseFilterEnum.Ignore
+        }, 0, 0, MapSize, MapSize);
+        mapTools.Draw += DrawMapTools;
+        Button Tool(string name, string text, Action action, string help, int width = 84)
+        {
+            var button = AtlasUi.Place(mapTools, AtlasUi.ActionButton(text, action, AtlasUi.White, Ink), 0, 0, width, 32);
+            button.Name = name;
+            button.AddThemeFontSizeOverride("font_size", 13);
             button.TooltipText = help;
             return button;
         }
-        Tool("−", 174, () => Magnify(.8f, MapBounds.GetCenter()), "Отдалить · колесо вниз", 9, 40);
-        Tool("+", 174, () => Magnify(1.25f, MapBounds.GetCenter()), "Приблизить · колесо вверх", 55, 40);
-        Tool("Целиком", 215, ResetMap, "Показать всю карту. Перемещение — перетащите карту мышью.");
-        grid = Tool("Сетка", 306, () => { showGrid = !showGrid; RefreshControls(); }, "Координаты в метрах");
-        tasks = Tool("Задача", 347, () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты");
-        shapes = Tool("Контуры", 388, () => { contours = !contours; RefreshControls(); },
-            "Расчётные габариты вместо значков · K");
-        legendButton = Tool("Легенда", 457, () => { legend = !legend; RefreshControls(); }, "Условные знаки · Esc закрывает");
-        var reserve = Tool("Резерв", 558, ShowReserve, "Запасы, заявки, поставки и работы · Пауза · R");
-        AtlasUi.Paint(reserve, AtlasUi.Deep, AtlasUi.White);
+        zoomOut = Tool("MapZoomOut", "−", () => Magnify(.8f, MapBounds.GetCenter()), "Отдалить · колесо вниз", 36);
+        zoomIn = Tool("MapZoomIn", "+", () => Magnify(1.25f, MapBounds.GetCenter()), "Приблизить · колесо вверх", 36);
+        wholeMap = Tool("MapOverview", "Вся карта", ResetMap, "Показать всю карту. Перемещение — перетащите карту мышью.", 96);
+        layerButton = Tool("MapLayers", "Слои", () => { layersOpen = !layersOpen; RefreshLayers(); }, "Сетка, задача, габариты и условные знаки", 76);
+        grid = Tool("MapGrid", "Сетка", () => { showGrid = !showGrid; RefreshControls(); }, "Координаты в метрах", 124);
+        tasks = Tool("MapTasks", "Задача", () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты", 124);
+        shapes = Tool("MapBounds", "Габариты", () => { contours = !contours; RefreshControls(); }, "Расчётные габариты вместо моделей · K", 124);
+        legendButton = Tool("MapLegend", "Легенда", () => { legend = !legend; RefreshControls(); }, "Условные знаки · Esc закрывает", 124);
+        reserveMap = Tool("MapReserve", "Резерв", ShowReserve, "Запасы, заявки, поставки и работы · Пауза · R", 82);
+        LayoutMapTools();
+    }
+
+    private void SetMapRect(Rect2 rect)
+    {
+        Vector2 center = (MapBounds.GetCenter() + offset) / ScaleM;
+        mapFrame.Position = rect.Position;
+        mapFrame.Size = mapCanvas.Size = mapTools.Size = rect.Size;
+        offset = ClampMapOffset(center * ScaleM - MapBounds.GetCenter(), zoom);
+        targetZoom = zoom;
+        targetOffset = offset;
+        LayoutMapTools();
+        mapCanvas.QueueRedraw();
+    }
+
+    private void LayoutMapTools()
+    {
+        float width = mapCanvas.Size.X, height = mapCanvas.Size.Y;
+        zoomOut.Position = new(width - 180, height - 44);
+        wholeMap.Position = new(width - 142, height - 44);
+        zoomIn.Position = new(width - 44, height - 44);
+        layerButton.Position = new(12, 12);
+        grid.Position = new(12, 50);
+        tasks.Position = new(12, 84);
+        shapes.Position = new(12, 118);
+        legendButton.Position = new(12, 152);
+        reserveMap.Position = new(12, height - 44);
+        mapTools.QueueRedraw();
+    }
+
+    private static double ScaleDistance(float scale)
+    {
+        double unit = Math.Pow(10, Math.Floor(Math.Log10(90 / scale)));
+        return new[] { 5d, 2, 1 }.Select(n => n * unit).First(n => n * scale <= 90);
     }
 
     private void DrawMapTools()
     {
-        void Center(string text, int y, int size, bool strong = false) =>
-            mapTools.DrawString(strong ? AtlasUi.Bold : AtlasUi.Body, new(2, y), text,
-                HorizontalAlignment.Center, 100, size, Ink);
-        mapTools.DrawRect(new Rect2(0, 0, 102, 600), AtlasUi.Paper);
-        Center("С", 23, 16, true);
-        mapTools.DrawColoredPolygon([new(52, 31), new(41, 66), new(52, 58), new(63, 66)], Ink);
-        mapTools.DrawColoredPolygon([new(52, 39), new(52, 55), new(59, 61)], AtlasUi.Paper);
-        int distance = new[] { 80, 50, 40, 20, 10, 5 }.First(d => d * ScaleM <= 82);
-        float width = distance * ScaleM;
-        mapTools.DrawRect(new Rect2(52 - width / 2, 83, width, 6), Ink);
-        mapTools.DrawRect(new Rect2(52, 84, width / 2 - 1, 4), Colors.White);
-        Center($"{distance} м", 107, 14, true);
-        Center("Горизонтали", 135, 13);
-        Center($"через {Relief.Interval} м", 152, 13);
-        Center("СЛОИ", 293, 12, true);
-        Center($"{zoom:0.##}×", 268, 13);
-        Center("Запасы", 541, 13);
+        if (!HasSession) return;
+        float width = mapCanvas.Size.X, height = mapCanvas.Size.Y;
+        var north = new Vector2(width - 28, 31);
+        mapTools.DrawString(AtlasUi.Bold, north + new Vector2(-5, -11), "С", fontSize: 12, modulate: Ink);
+        mapTools.DrawColoredPolygon([north + new Vector2(0,-6), north + new Vector2(-8,20),
+            north + new Vector2(0,14), north + new Vector2(8,20)], Ink);
+        mapTools.DrawColoredPolygon([north + new Vector2(0,0), north + new Vector2(0,12), north + new Vector2(5,16)], AtlasUi.Paper);
+        double distance = ScaleDistance(ScaleM);
+        float bar = (float)distance * ScaleM;
+        var box = new Rect2(106, height - 42, bar + 71, 28);
+        mapTools.DrawRect(box, new Color("fffdf4ed"));
+        mapTools.DrawRect(new Rect2(115, height - 28, bar, 5), Ink);
+        mapTools.DrawRect(new Rect2(115 + bar / 2, height - 27, bar / 2 - 1, 3), Colors.White);
+        mapTools.DrawString(AtlasUi.Body, new(122 + bar, height - 23), $"{distance:0.##} м", fontSize: 12, modulate: Ink);
+        if (layersOpen)
+        {
+            mapTools.DrawRect(new Rect2(8, 46, 132, 142), AtlasUi.Paper);
+            mapTools.DrawRect(new Rect2(8, 46, 132, 142), Rule, false);
+        }
     }
 
     private void RefreshLayers()
     {
         static void Toggle(Button button, bool active) =>
-            AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.Pale, active ? AtlasUi.White : Ink);
+            AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.White, active ? AtlasUi.White : Ink);
         Toggle(grid, showGrid);
         Toggle(tasks, showTask);
-        shapes.Visible = view == null;
+        grid.Visible = tasks.Visible = legendButton.Visible = layersOpen;
+        shapes.Visible = layersOpen && view == null;
         Toggle(shapes, contours);
         Toggle(legendButton, legend);
+        Toggle(layerButton, layersOpen);
+        mapTools.QueueRedraw();
     }
 
-    private void ResetMap() => Magnify(0, Vector2.Zero);
+    private Vector2 ClampMapOffset(Vector2 value, float magnification)
+    {
+        Vector2 extent = new Vector2((float)episode.Terrain.Width, (float)episode.Terrain.Height) * BaseScale * magnification;
+        static float Axis(float at, float content, float viewport) => content <= viewport
+            ? (content - viewport) / 2 : Math.Clamp(at, 0, content - viewport);
+        return new(Axis(value.X, extent.X, mapCanvas.Size.X), Axis(value.Y, extent.Y, mapCanvas.Size.Y));
+    }
+
+    private void ResetMap()
+    {
+        initialCamera = true;
+        targetZoom = 1;
+        targetOffset = ClampMapOffset(Vector2.Zero, targetZoom);
+        mapPress = null;
+    }
+
+    private void FrameKnownBattle()
+    {
+        // The roster and goal already obey the selected perspective's knowledge boundary.
+        var points = roster.Select(r => r.Position).OfType<Point>().Where(episode.Terrain.Contains).ToList();
+        var zones = view == null ? WorldZones(episode) : view.Objective is { } goal ? KnownZones(goal) : [];
+        foreach (var zone in zones)
+        {
+            points.Add(new(Math.Max(0, zone.Center.X - zone.Radius), Math.Max(0, zone.Center.Y - zone.Radius)));
+            points.Add(new(Math.Min(episode.Terrain.Width, zone.Center.X + zone.Radius),
+                Math.Min(episode.Terrain.Height, zone.Center.Y + zone.Radius)));
+        }
+        initialCamera = true;
+        if (points.Count == 0) return;
+        double minX = points.Min(p => p.X), maxX = points.Max(p => p.X);
+        double minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
+        double margin = Math.Max(12, Math.Max(maxX - minX, maxY - minY) * .16);
+        float fit = Math.Min(mapCanvas.Size.X / (float)(maxX - minX + margin * 2),
+            mapCanvas.Size.Y / (float)(maxY - minY + margin * 2));
+        zoom = targetZoom = Math.Clamp(fit / BaseScale, 1, 2.5f);
+        offset = targetOffset = ClampMapOffset(new Vector2((float)((minX + maxX) / 2),
+            (float)((minY + maxY) / 2)) * ScaleM - MapBounds.GetCenter(), zoom);
+    }
+
+    private void AdvanceMapCamera(double delta)
+    {
+        if (!HasSession || !mapCanvas.IsVisibleInTree()) return;
+        if (!initialCamera) FrameKnownBattle();
+        if (Math.Abs(zoom - targetZoom) < .0001f && offset.DistanceSquaredTo(targetOffset) < .01f) return;
+        float amount = 1 - MathF.Exp(-20 * (float)delta);
+        zoom = Mathf.Lerp(zoom, targetZoom, amount);
+        offset = ClampMapOffset(offset.Lerp(targetOffset, amount), zoom);
+        if (Math.Abs(zoom - targetZoom) < .0001f && offset.DistanceSquaredTo(targetOffset) < .01f)
+            (zoom, offset) = (targetZoom, targetOffset);
+        mapCanvas.QueueRedraw();
+        mapTools.QueueRedraw();
+    }
 
     private void Magnify(float factor, Vector2 anchor)
     {
-        float next = Mathf.Clamp(zoom * factor, 1, 4);
-        offset = (anchor + offset) * (next / zoom) - anchor;
-        zoom = next;
-        Pan(Vector2.Zero);
-        mapTools.QueueRedraw();
+        float next = Mathf.Clamp(targetZoom * factor, 1, 16);
+        targetOffset = ClampMapOffset((anchor + targetOffset) * (next / targetZoom) - anchor, next);
+        targetZoom = next;
+        initialCamera = true;
     }
 
     private void Pan(Vector2 delta)
     {
-        offset = (offset - delta).Clamp(Vector2.Zero, Vector2.One * (MapSize * (zoom - 1)));
+        offset = ClampMapOffset(offset - delta, zoom);
+        targetZoom = zoom;
+        targetOffset = offset;
         mapCanvas.QueueRedraw();
+        mapTools.QueueRedraw();
     }
 
     private void MapInput(InputEvent input)
     {
         if (!HasSession || !mapCanvas.IsVisibleInTree()) return;
-        if (input is InputEventMouseMotion motion && zoom > 1 &&
-            (motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Middle)) != 0 &&
-            MapBounds.HasPoint(motion.Position - Origin))
+        if (input is InputEventMouseMotion motion && mapPress is { } pressed &&
+            (motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Middle)) != 0)
         {
-            Pan(motion.Relative);
+            if (!mapDragged && motion.Position.DistanceTo(pressed) >= 6) mapDragged = true;
+            if (mapDragged) Pan(motion.Relative);
             AcceptEvent();
             return;
         }
-        if (input is not InputEventMouseButton { Pressed: true } click || !MapBounds.HasPoint(click.Position - Origin)) return;
-        if (click.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+        if (input is not InputEventMouseButton click) return;
+        bool inside = MapBounds.HasPoint(click.Position - Origin);
+        if (click.Pressed && inside && click.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
             Magnify(click.ButtonIndex == MouseButton.WheelUp ? 1.25f : .8f, click.Position - Origin);
             AcceptEvent();
             return;
         }
-        if (click.ButtonIndex != MouseButton.Left) return;
-        if (GetViewport().GuiGetFocusOwner() is RichTextLabel text) text.ReleaseFocus();
-        float distance = 30;
-        int nearest = -1;
-        for (int i = 0; i < roster.Length; i++)
+        if (click.ButtonIndex is not (MouseButton.Left or MouseButton.Middle)) return;
+        if (click.Pressed)
         {
-            if (roster[i].Position is not { } p || !episode.Terrain.Contains(p) ||
-                !MapBounds.Grow(22).HasPoint(MapPoint(p))) continue;
-            float gap = click.Position.DistanceTo(Pixel(p));
-            if (gap < distance) (distance, nearest) = (gap, i);
+            if (!inside) return;
+            mapPress = click.Position;
+            mapDragged = false;
+            if (GetViewport().GuiGetFocusOwner() is RichTextLabel text) text.ReleaseFocus();
+            AcceptEvent();
+            return;
         }
-        if (nearest >= 0) Select(nearest);
+        if (mapPress == null) return;
+        bool select = inside && !mapDragged && click.ButtonIndex == MouseButton.Left;
+        mapPress = null;
+        if (select)
+        {
+            float distance = 30;
+            int nearest = -1;
+            for (int i = 0; i < roster.Length; i++)
+            {
+                if (roster[i].Position is not { } p || !episode.Terrain.Contains(p) ||
+                    !MapBounds.Grow(22).HasPoint(MapPoint(p))) continue;
+                float gap = click.Position.DistanceTo(Pixel(p));
+                if (gap < distance) (distance, nearest) = (gap, i);
+            }
+            if (nearest >= 0) Select(nearest);
+        }
+        AcceptEvent();
     }
 
     public override string _GetTooltip(Vector2 atPosition)
@@ -266,7 +392,13 @@ public partial class Battle
         var ground = episode.Terrain;
         labels.Clear();
         captions.Clear();
-        mapCanvas.DrawTextureRect(relief.Texture, new Rect2(-offset, Vector2.One * (MapSize * zoom)), false);
+        labels.Add(new Rect2(8, 8, 84, layersOpen ? 182 : 40));
+        labels.Add(new Rect2(MapBounds.Size.X - 48, 8, 40, 52));
+        labels.Add(new Rect2(8, MapBounds.Size.Y - 48, 270, 42));
+        labels.Add(new Rect2(MapBounds.Size.X - 184, MapBounds.Size.Y - 48, 176, 42));
+        mapCanvas.DrawRect(MapBounds, new Color("e9e3cf"));
+        Vector2 groundSize = new Vector2((float)ground.Width, (float)ground.Height) * ScaleM;
+        mapCanvas.DrawTextureRect(relief.Texture, new Rect2(-offset, groundSize), false);
         mapCanvas.DrawRect(MapBounds, new Color("898571"), false);
         foreach (var row in roster)
             if (row.Position is { } position && ground.Contains(position))
@@ -286,8 +418,8 @@ public partial class Battle
         var time = TimeSpan.FromSeconds(start + episode.NowUs / 1_000_000);
         string heading = $"{ground.Name}   ·   {time:hh\\:mm\\:ss}";
         float width = AtlasUi.Bold.GetStringSize(heading, fontSize: 14).X + 22;
-        var box = new Rect2(34, 26, width, 32);
-        if (labels.Any(rect => rect.Intersects(box))) box.Position = new(MapSize - width - 12, 26);
+        var box = new Rect2(98, 12, width, 32);
+        if (labels.Any(rect => rect.Intersects(box))) box.Position = new(MapBounds.Size.X - width - 12, 26);
         if (!labels.Any(rect => rect.Intersects(box)))
         {
             mapCanvas.DrawRect(box, AtlasUi.Deep);
@@ -303,7 +435,7 @@ public partial class Battle
         }
         foreach (var (pixel, height) in zoom >= 2 ? relief.DetailLabels : relief.Labels)
         {
-            Vector2 at = pixel * zoom - offset;
+            Vector2 at = pixel * ((float)ground.Width / MapSize) * ScaleM - offset;
             var space = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
             if (!MapBounds.Encloses(space) || labels.Any(l => l.Intersects(space))) continue;
             mapCanvas.DrawCircle(at, height > 9 ? 10 : 8, Parchment);
@@ -313,11 +445,11 @@ public partial class Battle
         foreach (float x in new[] { .25f, .75f })
         foreach (float y in new[] { .15f, .85f })
         {
-            var at = new Vector2(x, y) * MapSize;
+            var at = new Vector2(x, y) * MapBounds.Size;
             Point p = Coordinates(Origin + at);
             var space = new Rect2(at - new Vector2(3, 10), new Vector2(42, 20));
             if (labels.Any(l => l.Intersects(space)) ||
-                ground.Obstacles.Any(o => o.Center.DistanceTo(p) < o.Radius + 38 / ScaleM)) continue;
+                !ground.Contains(p) || ground.Obstacles.Any(o => o.Center.DistanceTo(p) < o.Radius + 38 / ScaleM)) continue;
             mapCanvas.DrawCircle(at, 2, Ink);
             MapText(at.X + 5, at.Y + 4, $"{ground.HeightAt(p):0.0}", 13, Ink, true);
             labels.Add(space);
@@ -353,10 +485,10 @@ public partial class Battle
 
     private void MapNote(string text)
     {
-        int size = AtlasUi.Body.GetStringSize(text, fontSize: 13).X > MapSize - 62 ? 11 : 13;
-        var rect = new Rect2(34, MapSize - 36, AtlasUi.Body.GetStringSize(text, fontSize: size).X + 18, 25);
+        int size = AtlasUi.Body.GetStringSize(text, fontSize: 13).X > MapBounds.Size.X - 62 ? 11 : 13;
+        var rect = new Rect2(34, MapBounds.Size.Y - 80, AtlasUi.Body.GetStringSize(text, fontSize: size).X + 18, 25);
         for (int i = 0; i < 5 && labels.Any(l => l.Intersects(rect)); i++)
-            rect.Position = new(i % 2 == 0 ? MapSize - rect.Size.X - 10 : 34, MapSize - 36 - (i + 1) / 2 * 28);
+            rect.Position = new(i % 2 == 0 ? MapBounds.Size.X - rect.Size.X - 10 : 34, MapBounds.Size.Y - 80 - (i + 1) / 2 * 28);
         mapCanvas.DrawRect(rect, new Color("fffdf4eb"));
         MapText(rect.Position.X + 9, rect.Position.Y + 17, text, size, Ink);
         labels.Add(rect);
@@ -365,6 +497,8 @@ public partial class Battle
     private void DrawLegend()
     {
         mapCanvas.DrawRect(MapBounds, new Color("1b302f52"));
+        float scale = Math.Min(MapBounds.Size.X / 600, MapBounds.Size.Y / 600);
+        mapCanvas.DrawSetTransform((MapBounds.Size - Vector2.One * 600 * scale) / 2, 0, Vector2.One * scale);
         var card = new Rect2(22, 55, 556, 490);
         mapCanvas.DrawRect(card, AtlasUi.White);
         mapCanvas.DrawRect(card, AtlasUi.Rule, false);
@@ -410,5 +544,6 @@ public partial class Battle
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
                 MapText(42, 533, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
         }
+        mapCanvas.DrawSetTransform(Vector2.Zero);
     }
 }

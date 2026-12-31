@@ -56,6 +56,7 @@ public partial class Battle
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
             DrawMapActionSignals();
+            DrawInstructionPoint();
             DrawCaptions(mapCanvas, labels, captions);
             DrawTerrainLabels();
             DrawMapForeground();
@@ -274,6 +275,7 @@ public partial class Battle
         mapPress = null;
         if (select)
         {
+            if (TryPickInstructionPoint(Coordinates(click.Position))) { AcceptEvent(); return; }
             float distance = 30;
             int nearest = -1;
             for (int i = 0; i < roster.Length; i++)

@@ -8,7 +8,8 @@ public partial class Battle
     partial void AttachCommunicationVoice(Control actions, TextEdit text, Func<bool> current, Func<string> target);
     partial void CancelCommunicationVoice();
 
-    private void ShowCommunication(bool mail = false, string? draft = null, string? recipient = null)
+    private void ShowCommunication(bool mail = false, string? draft = null, string? recipient = null,
+        Func<string?>? draftProblem = null)
     {
         if (episode == null) return;
         var active = episode;
@@ -368,6 +369,12 @@ public partial class Battle
             }
             dialog.GetOkButton().Disabled = submitted || !Current() || active.Finished || active.TechnicallyStopped ||
                 string.IsNullOrWhiteSpace(text.Text) || (mail ? addresses.Length == 0 || !active.CanSave : Targets().Length == 0 || routeRetargeted);
+            string? contextProblem = !mail && !submitted ? draftProblem?.Invoke() : null;
+            if (contextProblem != null)
+            {
+                dialog.GetOkButton().Disabled = true;
+                status.Text = contextProblem + " Черновик сохранён; ничего не передано.";
+            }
             bool invalidBinding = Targets().Any(id => bindings.TryGetValue(id, out var b) && b.IsItemDisabled(b.Selected));
             if (!mail && invalidBinding) dialog.GetOkButton().Disabled = true;
             personal.Disabled = !Current() || submitted || invalidBinding;
@@ -383,6 +390,12 @@ public partial class Battle
             CancelCommunicationVoice();
             if (submitted) return;
             if (!Current()) { status.Text = "Сеанс или представление изменились. Закройте окно и проверьте адресата. Ничего не передано."; Validity(); return; }
+            if (!mail && draftProblem?.Invoke() is { } problem)
+            {
+                status.Text = problem + " Черновик сохранён; ничего не передано.";
+                Validity();
+                return;
+            }
             if (string.IsNullOrWhiteSpace(text.Text)) { status.Text = "Добавьте текст перед передачей."; return; }
             if (!mail && Targets().Length == 0) { status.Text = "Отметьте адресатов. Ничего не передано."; Validity(); return; }
             if (!mail && routeRetargeted) { status.Text = "Верните адресата подготовленного черновика или откройте новое указание. Ничего не передано."; return; }

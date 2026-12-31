@@ -73,6 +73,7 @@ public partial class Battle
         hudPrimary.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         Paint(hudPrimary, Teal, AtlasUi.White);
         TreeExiting += () => hudPortrait.Texture?.Dispose();
+        SetupMapInstructions();
     }
 
     private void LayoutHudSummary()
@@ -171,6 +172,7 @@ public partial class Battle
         hudFeedback.Clear();
         hudFeedback.TooltipText = "";
         WriteHudFeedback(row);
+        UpdateRouteChoice();
     }
 
     private bool CanHudRoute(VehicleRow? row) => !episode.Finished && view != null && row is
@@ -223,6 +225,13 @@ public partial class Battle
     private void RunHudPrimary()
     {
         if (episode.Finished) ShowResults();
+        else if (routeChoice is { Point: not null }) OpenRouteDraft();
+        else if (routeChoice != null) { CancelRouteChoice(); RefreshControls(); }
+        else if (roster.Length > 0 && CanHudRoute(Selected))
+        {
+            if (FreshHudReport() is { Forwarded: { } mark } && episode.Terrain.Contains(mark.Estimate)) ChooseReportRoute();
+            else ArmRouteChoice();
+        }
         else if (view != null) ShowBriefing();
         else if (roster.Length > 0) ShowNodes();
         else ShowSession();

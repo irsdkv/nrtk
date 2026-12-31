@@ -44,9 +44,9 @@ public partial class Battle
         });
         deskMore.Name = "DeskMore";
         Paint(deskMore, AtlasUi.Pale, Ink);
-        participantMessages = MakeButton("Сообщения участника…", 832, 660, 312, 34, () => ShowPage(Page.Messages));
+        participantMessages = MakeButton("Почта и указания…", 832, 660, 312, 34, OpenGeneralCommunication);
         participantMessages.Name = "ParticipantMessages";
-        participantMessages.TooltipText = "Полученная почта, донесения и опубликованные сведения выбранного участника";
+        participantMessages.TooltipText = "Почта внутри игры и обычные указания игрока. Полученные сообщения — в сведениях и журнале.";
         Paint(participantMessages, AtlasUi.White, Ink);
         deskClose = MakeButton("К машине  ‹", 832, 143, 312, 32, CloseDesk);
         deskClose.Name = "CloseDesk";

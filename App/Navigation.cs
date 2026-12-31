@@ -33,7 +33,8 @@ public partial class Battle
         {
             home = new FirstBattle();
             AddChild(home);
-            home.Build(Navigate, () => ConfirmReplacement(StartFirst), LoadBattle);
+            var opening = PreparedBattles.Grove(ReadPreset("pass"), FieldCatalog.Extend(Scenario.Read<Catalog>(catalogJson)), null);
+            home.Build(Navigate, () => PrepareFirst(), () => PrepareFirst(exercise: true), LoadBattle, opening);
         }
         ShowPageOnly(home);
         var session = SessionReturn;
@@ -52,16 +53,16 @@ public partial class Battle
         else home.ShowSave(null, savedPosition?.Detail);
     }
 
-    private void StartFirst()
+    private void PrepareFirst(bool exercise = false)
     {
         try
         {
-            var first = ReadPreset("pass") with { PlayerSide = home!.Side };
-            Open(Episode.Load(catalogJson, Scenario.Write(first)));
+            EnterWorkshop(AtlasPage.Setup);
+            if (workshop?.Visible == true) workshop.PrepareOpening(home!.Side, exercise);
         }
         catch (Exception error)
         {
-            ExplainNavigation($"Не удалось начать бой. {LocalFile.Explain(error)}");
+            ExplainNavigation($"Не удалось открыть подготовку. {LocalFile.Explain(error)}");
         }
     }
 

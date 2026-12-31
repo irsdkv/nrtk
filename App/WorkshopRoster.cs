@@ -154,16 +154,19 @@ public partial class Workshop
             DrawOverview();
         };
         var vehicles = scenario.Vehicles.Where(v => v.Side == Side).ToArray();
+        int reserve = vehicles.Count(InReserve);
+        var counts = CaptionAt($"На старте {vehicles.Length - reserve} · в резерве {reserve}", 780, 339, 340, 19, 12);
+        counts.Name = "RosterDeployment";
         (FieldDomain? Kind, string Name)[] groups =
         [
-            (null, "Все"), (FieldDomain.Ground, "Наземные"), (FieldDomain.Air, "Воздух"), (FieldDomain.Device, "Устройства")
+            (null, "Всего"), (FieldDomain.Ground, "Наземные"), (FieldDomain.Air, "Воздух"), (FieldDomain.Device, "Устройства")
         ];
         for (int i = 0; i < groups.Length; i++)
         {
             var group = groups[i];
             int count = vehicles.Count(v => group.Kind == null || PreparationKind(v) == group.Kind);
             var button = Link($"{group.Name}\n{count}", () => ShowPreparationRoster(group.Kind),
-                780 + i * 87, 350, 83, 34);
+                780 + i * 87, 359, 83, 34);
             button.Name = "RosterGroup" + i;
             button.AddThemeFontSizeOverride("font_size", 12);
             button.Disabled = count == 0;
@@ -189,24 +192,28 @@ public partial class Workshop
     private void SelectedMachine(Placement current)
     {
         var build = PinnedBuild(current);
-        var name = CaptionAt(current.Vehicle, 780, 398, 340, 31, 25);
+        var name = CaptionAt(current.Vehicle + (InReserve(current) ? " · резерв" : ""), 780, 398, 340, 31, 25);
         name.Name = "SelectedVehicle";
         name.AddThemeFontOverride("font", A.Display);
         name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         if (build != null)
         {
             A.Place(planOverview, MachinePortrait.Create(build), 780, 434, 106, 84);
-            var version = CaptionAt($"{ModelName(build) ?? build.Id} · версия {build.Version}", 897, 433, 223, 43, 16, true);
+            string buildName = build.Origin is { } origin && build.Id == origin.BuildId ? origin.Name : build.Id;
+            var version = CaptionAt($"{buildName} · версия {build.Version}", 897, 433, 223, 43, 16, true);
             version.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             version.MaxLinesVisible = 2;
             version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             version.TooltipText = AssignmentCaption(build);
             var duties = InitialDuties(current);
-            var control = CaptionAt(duties.Summary, 897, 477, 223, 38, 13);
+            var controllers = scenario.Functions.Where(f => f.Vehicle == current.Vehicle && f.Actor != null)
+                .Select(f => f.Actor).Distinct().ToArray();
+            string controller = controllers.Length == 1 ? $"Управляет · {controllers[0]}" : duties.Summary;
+            var control = CaptionAt(controller, 897, 477, 223, 38, 13);
             control.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             control.MaxLinesVisible = 2;
             control.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            control.TooltipText = duties.Hint ?? duties.Summary;
+            control.TooltipText = duties.Summary + "\n" + duties.Hint;
             var assessment = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
             var (caption, color) = PreparationEligibility(current, build, assessment);
             var goal = CaptionAt(caption, 780, 523, 340, 40, 14, true);

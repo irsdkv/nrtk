@@ -58,7 +58,9 @@ public partial class Workshop
         else
             text.AddText($"Захват — {rules.CaptureSeconds} с подряд в круге {Area(defense)}, без защитников." +
                 (rules.Kind == BattleKind.Endurance ? " Атака также побеждает, уничтожив все выбранные платформы обороны." : "") + "\n");
-        text.AddText("Если атака не успеет до конца боя, победит оборона.\n");
+        if (rules.Kind is BattleKind.Position or BattleKind.Endurance)
+            text.AddText("Отсчёт сбрасывается, если подходящая машина обороны входит в круг или в нём не остаётся подходящей машины атаки.\n");
+        text.AddText($"Если атака не успеет за {DurationCaption(scenario.DurationUs)}, победят {TeamPresentation.Name(defense.Side)}.\n");
         foreach (var goal in scenario.Goals)
         {
             text.PushColor(SideColor(goal.Side));

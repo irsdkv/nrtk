@@ -12,19 +12,27 @@ internal partial class FirstBattle : Control
     private Label objective = null!, explanation = null!, note = null!, map = null!;
     private Entry first = null!, second = null!, file = null!;
     private AtlasReturn? sessionReturn;
+    private Scenario opening = null!;
     public string? Side { get; private set; }
 
-    public void Build(Action<AtlasPage> go, Action start, Action load)
+    public void Build(Action<AtlasPage> go, Action start, Action exercise, Action load, Scenario plan)
     {
+        opening = plan;
         Name = "FirstBattle";
         Size = new(1160, 760);
         Place(this, new ColorRect { Color = Paper }, 0, 0, 1160, 760);
         map = Text("", 14, new("d0ded2"));
         Place(this, Header(AtlasPage.Home, go, null, map), 0, 0, 1160, 64);
         Place(this, Art("hero"), 0, 64, 1160, 534);
-        Place(this, Text("ЛЕСОСТЕПЬ    /    НАЗЕМНЫЙ БОЙ    /    60 С", 14, Deep, true), 43, 94, 440, 34);
-        Place(this, Heading("Первый бой", 56), 43, 122, 440, 76);
-        objective = Paragraph(this, 43, 208, 440, 90, 18, Ink);
+        Place(this, Text($"КОМАНДНЫЙ БОЙ    /    ДО {plan.DurationUs / 60_000_000} МИН", 14, Deep, true), 43, 94, 440, 34);
+        Place(this, Heading("Три рощи", 56), 43, 122, 440, 76);
+        objective = Paragraph(this, 43, 208, 440, 78, 18, Ink);
+        objective.Name = "HomeObjective";
+        int OnField(string team) => plan.Vehicles.Count(v => v.Side == team && !plan.Stock.Any(s => s.Kind == StockKind.Equipment && s.Id == v.Vehicle));
+        int Reserve(string team) => plan.Vehicles.Count(v => v.Side == team && plan.Stock.Any(s => s.Kind == StockKind.Equipment && s.Id == v.Vehicle));
+        string roster = $"На старте {OnField(TeamKeys[0])} на {OnField(TeamKeys[1])} · в резерве " +
+            (Reserve(TeamKeys[0]) == Reserve(TeamKeys[1]) ? $"ещё по {Reserve(TeamKeys[0])}" : $"{Reserve(TeamKeys[0])} и {Reserve(TeamKeys[1])}");
+        Place(this, Text(roster, 15, Deep, true), 43, 290, 440, 25).Name = "HomeRoster";
         Place(this, new ColorRect { Color = Rule }, 43, 317, 440, 1);
         Place(this, Text("За кого вы играете?", 17, Ink, true), 43, 328, 440, 34);
         var group = new ButtonGroup();
@@ -46,11 +54,16 @@ internal partial class FirstBattle : Control
         launch.AddThemeFontSizeOverride("font_size", 17);
         launch.Alignment = HorizontalAlignment.Left;
         Place(launch, Text("→", 24, White), 398, 0, 32, 50);
-        note = Paragraph(this, 43, 552, 460, 42, 15, Muted);
+        note = Paragraph(this, 43, 550, 460, 23, 14, Muted);
         note.AddThemeConstantOverride("line_spacing", 1);
         note.MouseFilter = MouseFilterEnum.Pass;
         note.ClipText = true;
         note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var shortExercise = Place(this, ActionButton("Короткое упражнение · 1 мин   →", exercise, AtlasAction.Link), 43, 574, 440, 23);
+        shortExercise.Name = "ShortExercise";
+        shortExercise.Alignment = HorizontalAlignment.Left;
+        shortExercise.AddThemeFontSizeOverride("font_size", 14);
+        shortExercise.TooltipText = "Отдельное упражнение с «Атласом» и «Вегой». Движение, орудие и заряд для цели.";
 
         Place(this, new ColorRect { Color = Rule }, 0, 598, 1160, 1);
         for (int i = 0; i < 2; i++)
@@ -115,13 +128,17 @@ internal partial class FirstBattle : Control
                 roles[i].AccessibilityDescription = roles[i].TooltipText;
             }
         }
+        int hold = opening.Contest!.CaptureSeconds;
+        long minutes = opening.DurationUs / 60_000_000;
         objective.Text = Side == null
-            ? "К концу боя каждой стороне нужна машина в зоне цели с исправным орудием (нагрузкой), питанием, управлением и хотя бы одним зарядом."
-            : $"К концу боя {(index == 0 ? "«Атлас» должен" : "«Вега» должна")} быть в зоне цели. Нужны питание, управление, исправное орудие (нагрузка) и хотя бы один заряд.";
+            ? $"Красные захватывают рощу за {hold} с подряд. Синие выигрывают, если к концу {minutes} мин захват не завершён."
+            : Side == opening.EndWhen
+                ? $"Займите круг наземной машиной. Удерживайте его {hold} секунд подряд без защитников."
+                : $"Не дайте Красным удержать круг {hold} секунд подряд. Если время выйдет, вы победите.";
         explanation.Text = Side == null
-            ? "Вы видите обе стороны. Выберите оператора, чтобы изучить его решения и доступные ему сведения."
-            : $"Оператор «{(index == 0 ? "Альфа" : "Бета")}» сам ведёт машину в зону и может потратить все 4 заряда. С указанием «Без воздействия» он едет по плану, но не стреляет.";
-        launch.Text = "    " + (Side == null ? "Наблюдать за новым боем" : $"Новый бой за {TeamPresentation.Genitive(Side)}");
+            ? "Вы видите обе стороны. Выберите участника, чтобы изучить его решения и доступные ему сведения."
+            : "Выберите путь для разведчика. Его доклады помогут решить, куда вести отряд.";
+        launch.Text = "    " + (Side == null ? "Подготовить наблюдение" : $"Подготовить бой за {TeamPresentation.Genitive(Side)}");
         Explain("");
     }
 
@@ -162,10 +179,8 @@ internal partial class FirstBattle : Control
 
     public void Explain(string message)
     {
-        note.Text = message.Length > 0 ? message : Side == null
-            ? "Бой откроется на паузе. Для старта нажмите пробел."
-            : "Бой откроется на паузе. Можно дать указание до старта.";
-        note.TooltipText = message.Length > 0 ? message : "Снимок — данные о машине на момент замера. Здесь нагрузка — орудие.";
+        note.Text = message.Length > 0 ? message : "Сначала подготовка. Бой откроется на паузе.";
+        note.TooltipText = message.Length > 0 ? message : "В подготовке можно изменить технику и указания. Текущий бой сохранится до подтверждения запуска нового.";
         note.AddThemeColorOverride("font_color", message.Length > 0 ? Rust : Muted);
     }
 }

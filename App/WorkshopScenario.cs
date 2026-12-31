@@ -8,7 +8,7 @@ public partial class Workshop
     private static readonly string[] Maps = [.. Terrain.MapIds];
     private static readonly (string Id, string Name, string Purpose)[] Presets =
     [
-        ("pass", "Наземный бой", "Движение и нагрузка"),
+        ("pass", "Упражнение · Атлас", "1 мин · движение и орудие"),
         ("mixed", "Земля и воздух", "Полёт и наблюдение"),
         ("communications", "Связь и обмен", "Радиосеть и помехи"),
         ("command", "Командование", "Передача управления · Красные"),

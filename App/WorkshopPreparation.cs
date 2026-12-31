@@ -5,6 +5,14 @@ namespace Nrtk;
 
 public partial class Workshop
 {
+    internal void PrepareOpening(string? player, bool exercise)
+    {
+        if (!FieldsReady()) return;
+        if (exercise) LoadPreset(0, Terrain.Id, player);
+        else LoadPlan(new(PreparedBattles.GroveTitle,
+            PreparedBattles.Grove(Battle.ReadPreset("pass"), new(supplied.Format, ReadyBuilds), player)));
+    }
+
     private static string DurationCaption(long us)
     {
         long hours = us / 3_600_000_000;
@@ -42,7 +50,9 @@ public partial class Workshop
         else
         {
             var team = scenario.PlayerSide ?? Side;
-            var actor = scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText &&
+            var scout = scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText && a.Division == "Разведка" &&
+                scenario.Vehicles.Any(v => v.Vehicle == a.Vehicle && !InReserve(v) && PreparationKind(v) == FieldDomain.Ground));
+            var actor = scout ?? scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText &&
                 scenario.Vehicles.Any(v => v.Vehicle == a.Vehicle && PreparationKind(v) == FieldDomain.Air))
                 ?? scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText);
             if (scenario.PlayerSide == null)
@@ -53,10 +63,11 @@ public partial class Workshop
             }
             else if (actor != null)
             {
-                bool scout = scenario.Vehicles.Any(v => v.Vehicle == actor.Vehicle && PreparationKind(v) == FieldDomain.Air);
-                text = scout ? $"Можно дать участнику «{actor.Actor}» указание для «{actor.Vehicle}». Это необязательно."
+                bool recon = actor == scout || scenario.Vehicles.Any(v => v.Vehicle == actor.Vehicle && PreparationKind(v) == FieldDomain.Air);
+                text = scout != null ? "Сначала проверьте путь к позиции. Разведчику можно задать другой подход."
+                    : recon ? $"Можно дать участнику «{actor.Actor}» указание для машины «{actor.Vehicle}». Это необязательно."
                     : $"Можно дать участнику «{actor.Actor}» исходное указание. Это необязательно.";
-                action = $"Указание · {actor.Actor}  →";
+                action = scout != null ? "Маршрут разведчика…" : $"Указание · {actor.Actor}  →";
                 open = () => ShowInitialDirective(actor);
             }
             else
@@ -71,6 +82,8 @@ public partial class Workshop
         hint.AddThemeColorOverride("font_color", repair ? A.Rust : A.Muted);
         var button = Link(action, open, 832, 124, 304, 27);
         button.Name = "PlanFirstAction";
+        if (scenario.PlayerSide != null && !repair)
+            button.TooltipText = text + "\nАдресат и его машина будут показаны до редактирования.";
         button.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(button, AtlasAction.Link);
     }
@@ -133,8 +146,8 @@ public partial class Workshop
         return scenario.Contest?.Kind switch
         {
             BattleKind.Position => attack
-                ? $"Займите позицию и удержите её {scenario.Contest.CaptureSeconds} с без защитников."
-                : $"Не дайте соперникам удержать позицию {scenario.Contest.CaptureSeconds} с подряд.",
+                ? $"Захватите позицию на {scenario.Contest.CaptureSeconds} с подряд без защитников."
+                : $"Удержите позицию. Не дайте завершить захват за {scenario.Contest.CaptureSeconds} с подряд.",
             BattleKind.Endurance => attack
                 ? $"Займите позицию на {scenario.Contest.CaptureSeconds} с или уничтожьте все цели обороны."
                 : "Сохраните хотя бы одну защищаемую машину и не отдайте позицию.",
@@ -275,25 +288,36 @@ public partial class Workshop
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(list);
-        foreach (var vehicle in vehicles)
+        foreach (var group in vehicles.GroupBy(InReserve).OrderBy(g => g.Key))
         {
-            var build = PinnedBuild(vehicle);
-            string duties = InitialDuties(vehicle).Summary;
-            var button = Act("", () =>
+            list.AddChild(A.Text(group.Key ? $"Резерв · {group.Count()}" : $"На старте · {group.Count()}", 15, A.Ink, true));
+            if (group.Key)
             {
-                ClosePreparationDialog(dialog);
-                ChooseVehicle(vehicle);
-            });
-            A.Paint(button, vehicle.Vehicle == placementId ? AtlasAction.Selected : AtlasAction.Choice);
-            button.Name = "Machine" + Array.IndexOf(scenario.Vehicles, vehicle);
-            button.CustomMinimumSize = new(625, 66);
-            button.AccessibilityName = button.TooltipText = vehicle.Vehicle + " · " + duties;
-            list.AddChild(button);
-            if (build != null) A.Place(button, MachinePortrait.Create(build), 8, 5, 68, 56);
-            A.Place(button, A.Text(vehicle.Vehicle, 17, A.Ink, true), 88, 6, 515, 24);
-            var description = A.Place(button, A.Text(duties, 13, A.Muted), 88, 32, 515, 24);
-            description.ClipText = true;
-            description.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                var explanation = A.Text("Это отдельные машины. Прибытие зависит от подготовки, пути и свободного входа.", 13, A.Muted);
+                explanation.CustomMinimumSize = new(625, 0);
+                explanation.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                list.AddChild(explanation);
+            }
+            foreach (var vehicle in group)
+            {
+                var build = PinnedBuild(vehicle);
+                string duties = InitialDuties(vehicle).Summary;
+                var button = Act("", () =>
+                {
+                    ClosePreparationDialog(dialog);
+                    ChooseVehicle(vehicle);
+                });
+                A.Paint(button, vehicle.Vehicle == placementId ? AtlasAction.Selected : AtlasAction.Choice);
+                button.Name = "Machine" + Array.IndexOf(scenario.Vehicles, vehicle);
+                button.CustomMinimumSize = new(625, 66);
+                button.AccessibilityName = button.TooltipText = vehicle.Vehicle + " · " + duties;
+                list.AddChild(button);
+                if (build != null) A.Place(button, MachinePortrait.Create(build), 8, 5, 68, 56);
+                A.Place(button, A.Text(vehicle.Vehicle, 17, A.Ink, true), 88, 6, 515, 24);
+                var description = A.Place(button, A.Text(duties, 13, A.Muted), 88, 32, 515, 24);
+                description.ClipText = true;
+                description.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            }
         }
         A.ShowDialog(this, dialog, scroll, "ПЛАН РАЗВЁРТЫВАНИЯ");
     }

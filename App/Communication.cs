@@ -54,7 +54,7 @@ public partial class Battle
         {
             Name = "Communication", Title = "Указание и почта", CancelButtonText = "Отмена"
         };
-        var body = new VBoxContainer { CustomMinimumSize = new(548, 0) };
+        var body = new VBoxContainer { CustomMinimumSize = new(700, 0) };
         body.AddThemeConstantOverride("separation", 6);
         var tabs = new HBoxContainer();
         tabs.AddThemeConstantOverride("separation", 8);
@@ -70,20 +70,27 @@ public partial class Battle
         var audience = new VBoxContainer();
         audience.AddThemeConstantOverride("separation", 6);
         body.AddChild(audience);
-        var identity = Label("", 15, AtlasUi.Teal, true, 520);
-        identity.Name = "CommunicationTarget";
-        identity.MouseFilter = MouseFilterEnum.Pass;
-        identity.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var identityScroll = new ScrollContainer
+        var audienceSummary = Label("", 15, AtlasUi.Teal, true, 680);
+        audienceSummary.Name = "CommunicationAudienceSummary";
+        audienceSummary.AutowrapMode = TextServer.AutowrapMode.Off;
+        audienceSummary.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        body.AddChild(audienceSummary);
+        var contents = new ScrollContainer
         {
-            Name = "CommunicationAudience", CustomMinimumSize = new(548, 48),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+            Name = "CommunicationContents", CustomMinimumSize = new(700, 300),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
         };
-        identityScroll.AddChild(identity);
-        body.AddChild(identityScroll);
-        AtlasUi.StyleDetails(identityScroll, "Выбранные получатели");
+        var form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        form.AddThemeConstantOverride("separation", 6);
+        contents.AddChild(form);
+        body.AddChild(contents);
+        AtlasUi.StyleDetails(contents, "Текст, текущие указания и результат передачи");
+        var identity = Label("", 15, AtlasUi.Teal, true, 680);
+        identity.Name = "CommunicationTarget";
+        identity.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        form.AddChild(identity);
         var fieldActions = new HBoxContainer { Name = "CommunicationFieldActions" };
-        body.AddChild(fieldActions);
+        form.AddChild(fieldActions);
         var fieldLabel = Label("Текст указания", 15, Ink, true);
         fieldLabel.CustomMinimumSize = new(400, 0);
         fieldLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -107,24 +114,17 @@ public partial class Battle
         text.AddThemeFontOverride("font", AtlasUi.Body);
         text.AddThemeFontSizeOverride("font_size", 17);
         StyleTextSelection(text);
-        body.AddChild(text);
+        form.AddChild(text);
         var feedback = Label("", 14, Muted);
         feedback.Name = "CommunicationFeedback";
         feedback.MaxLinesVisible = 3;
         feedback.MouseFilter = MouseFilterEnum.Pass;
-        body.AddChild(feedback);
-        var detailScroll = new ScrollContainer
-        {
-            Name = "RecipientDetails", CustomMinimumSize = new(548, 132),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
-        var details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        form.AddChild(feedback);
+        var details = new VBoxContainer { Name = "RecipientDetails", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         details.AddThemeConstantOverride("separation", 9);
-        detailScroll.AddChild(details);
-        body.AddChild(detailScroll);
-        AtlasUi.StyleDetails(detailScroll, "Текущие указания и привязки участников");
+        form.AddChild(details);
         var meaning = Label("", 14, Muted);
-        body.AddChild(meaning);
+        form.AddChild(meaning);
         var boundary = AtlasUi.ActionButton("К моменту отправки", () => { }, AtlasAction.Secondary);
         boundary.Name = "MailBoundary";
         boundary.CustomMinimumSize = new(0, 38);
@@ -132,13 +132,8 @@ public partial class Battle
         var status = Label("Черновик · ещё не передан.", 15, Teal, true, 520);
         status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         status.Name = "CommunicationStatus";
-        var statusScroll = new ScrollContainer
-        {
-            CustomMinimumSize = new(548, 54), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
-        statusScroll.AddChild(status);
-        body.AddChild(statusScroll);
-        AtlasUi.StyleDetails(statusScroll, "Результат передачи каждому участнику");
+        form.AddChild(status);
+        form.MoveChild(status, 1);
         var personal = AtlasUi.ActionButton("Устав и задачи…", () => { }, AtlasAction.Link);
         personal.Name = "PersonalBriefing";
         personal.CustomMinimumSize = new(0, 40);
@@ -156,7 +151,8 @@ public partial class Battle
         foreach (var actor in visible) sender.AddItem($"{actor.Actor} · {Organization.RoleName(actor.Role)}");
         if (visible.Length > 0) sender.Select(Math.Max(0, Array.FindIndex(visible, a => a.Actor == perspective)));
         var address = new OptionButton { Name = "MailAddress", FitToLongestItem = false, ClipText = true };
-        var confirm = new CheckBox { Name = "MailConfirmation", Text = "Запросить подтверждение по связи" };
+        var confirm = new CheckBox { Name = "MailConfirmation", Text = "Запросить подтверждение по связи", CustomMinimumSize = new(0, 36) };
+        AtlasUi.Paint(confirm, AtlasAction.Choice, 8);
         var snapshots = new Dictionary<string, ActorView>();
         var bindings = new Dictionary<string, OptionButton>();
         var effects = new Dictionary<string, Label>();
@@ -206,6 +202,7 @@ public partial class Battle
             value => !mail && Targets().Length > 0 && Targets().All(id =>
                 eligible.First(actor => actor.Actor == id).Program == ProgramSpec.Reference)
                 ? RussianVoice.SuggestCommand(value) : null);
+        dialog.SizeChanged += () => dialog.Position = ((Vector2I)GetViewportRect().Size - dialog.Size) / 2;
         text.GrabFocus();
         Validity();
 
@@ -248,7 +245,13 @@ public partial class Battle
         void ShowIdentity()
         {
             var targets = Targets();
-            identityScroll.Visible = mail || targets.Length != 1 || CustomAudience();
+            identity.Visible = mail || targets.Length != 1 || CustomAudience();
+            audienceSummary.Visible = identity.Visible;
+            audienceSummary.Text = mail ? Sender() is { } from && SelectedAddress() is { } to
+                    ? $"От «{from}» → «{to.Address}»" : "Выберите отправителя и разрешённый адрес."
+                : targets.Length == 0 ? "Никто не выбран. Отметьте получателей ниже."
+                : $"Выбрано {targets.Length}: " + string.Join(", ", targets.Select(id => $"«{id}»"));
+            audienceSummary.TooltipText = TargetCaption();
             identity.Text = mail ? Sender() is not { } id ? "Отправитель не выбран."
                     : SelectedAddress() is not { } target ? $"От «{id}» · выберите разрешённый адрес."
                     : $"От «{id}» → «{target.Address}»" + (target.Group ? " · группа; состав фиксируется при отправке" : "")
@@ -260,7 +263,7 @@ public partial class Battle
         {
             foreach (var child in parent.GetChildren()) { parent.RemoveChild(child); child.QueueFree(); }
         }
-        void AddChoice(string label, OptionButton choice, Control? parent = null, int width = 548)
+        void AddChoice(string label, OptionButton choice, Control? parent = null, int width = 700)
         {
             parent ??= audience;
             parent.AddChild(Label(label, 14, Ink, true, width));
@@ -283,7 +286,7 @@ public partial class Battle
                 recipientChecks.Clear();
             }
             mail = next;
-            detailScroll.CustomMinimumSize = new(548, mail ? 100 : 132);
+            contents.ScrollVertical = 0;
             foreach (var choice in new Control[] { recipients, sender, address, confirm })
                 if (choice.GetParent() != null) choice.GetParent().RemoveChild(choice);
             Empty(audience);
@@ -301,8 +304,8 @@ public partial class Battle
                 row.AddChild(from);
                 row.AddChild(to);
                 audience.AddChild(row);
-                AddChoice("Отправитель внутри игры", sender, from, 268);
-                AddChoice("Кому письмо", address, to, 268);
+                AddChoice("Отправитель внутри игры", sender, from, 344);
+                AddChoice("Кому письмо", address, to, 344);
                 MailAddresses();
                 meaning.Text = "Письмо идёт по игровой связи. Отправка не означает доставку или исполнение; отсутствие ответа не означает отказ. Указание игрока не меняется.";
             }
@@ -467,6 +470,7 @@ public partial class Battle
             RefreshControls();
             CheckMailBoundary();
             Validity();
+            ShowStatus();
         }
         void CheckMailBoundary()
         {
@@ -508,7 +512,12 @@ public partial class Battle
                 : (changed ? "Вводные или полномочия отправителя изменились. " : "Бой на паузе. ") +
                     $"Проверьте отправителя «{retained.Sender}», адрес «{retained.Address}» и текст. Нажмите «Отправить письмо»; пока ничего не отправлено.";
             Validity();
+            ShowStatus();
         }
+        void ShowStatus() => Callable.From(() =>
+        {
+            if (Current()) contents.EnsureControlVisible(status);
+        }).CallDeferred();
         void Validity()
         {
             if (!GodotObject.IsInstanceValid(dialog)) return;
@@ -628,10 +637,10 @@ public partial class Battle
                     }
                 }
                 string next = written == 0 ? "Указания не записаны. Проверьте результаты ниже."
-                    : active.Paused ? "Закройте окно и продолжите бой. Указание войдёт в следующее новое решение, если останется в силе."
-                    : "Указание доступно следующему новому решению, если останется в силе.";
-                status.Text = next + "\n" + string.Join("\n", results) +
-                    "\nВ событиях участника проверьте получение этой редакции и ответ программы. Выполнение наблюдайте отдельно.";
+                    : active.Paused ? "Закройте окно и продолжите бой. Указание попадёт в следующее решение, если останется в силе."
+                    : "Указание попадёт в следующее решение, если останется в силе.";
+                status.Text = next + (targets.Length > 1 || written == 0 ? "\n" + string.Join("\n", results) : "") +
+                    (written > 0 ? " Ответ проверьте в событиях участника; выполнение наблюдайте отдельно." : "");
             }
             submitted = true;
             Refresh();
@@ -641,9 +650,9 @@ public partial class Battle
             foreach (var pick in recipientChecks.Values) pick.Disabled = true;
             personal.Visible = false;
             meaning.Hide();
-            statusScroll.CustomMinimumSize = new(548, 96);
             dialog.CancelButtonText = "Закрыть";
             Validity();
+            ShowStatus();
         }
         void Personal()
         {

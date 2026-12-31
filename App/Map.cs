@@ -408,6 +408,7 @@ public partial class Battle
         mapCanvas.DrawRect(MapBounds, new Color("e9e3cf"));
         Vector2 groundSize = new Vector2((float)ground.Width, (float)ground.Height) * ScaleM;
         mapCanvas.DrawTextureRect(relief.Texture, new Rect2(-offset, groundSize), false);
+        Relief.DrawDetail(mapCanvas, ground, ScaleM, offset);
         mapCanvas.DrawRect(MapBounds, new Color("898571"), false);
         foreach (var row in roster)
             if (row.Position is { } position && ground.Contains(position))

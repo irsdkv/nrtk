@@ -3,7 +3,7 @@ using Godot;
 namespace Nrtk;
 
 // Only the ten immutable terrain plans are shared. Never cache a session overlay here.
-internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Height)> DetailLabels)
+internal sealed partial record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Height)> DetailLabels)
 {
     public const int Interval = 1, IndexInterval = 5;
 
@@ -19,7 +19,7 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
         return result;
     }
 
-    private const int Resolution = 768;
+    private const int Resolution = 1024;
     private static readonly Dictionary<string, Relief> maps = [];
     private static readonly Dictionary<LandmarkKind, ImageTexture> signs = [];
 
@@ -89,7 +89,7 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
 
         var pixels = new byte[n * n * 4];
         var grain = new Random(132);
-        const int grainSize = 6, stride = n / grainSize + 1;
+        const int grainSize = 6, stride = n / grainSize + 2;
         var brush = new Random(531);
         var dye = new float[stride * stride];
         for (int i = 0; i < dye.Length; i++) dye[i] = brush.NextSingle() - .5f;
@@ -101,10 +101,10 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
         }
 
         List<(Vector2 Pixel, int Height)> candidates = [];
-        Color low = new("efe4c2"), high = new("d8c695"), contour = new("996332");
-        Color grove = new("a9bc8d"), pine = new("3d6748"), gravel = new("b28a54");
-        Color water = new("82bcb9"), bank = new("437679"), gap = new("63554a");
-        Color road = new("fff8da"), verge = new("9d8257");
+        Color low = new("eee6c7"), high = new("d9cda7"), contour = new("98794d");
+        Color grove = new("b6c29b"), pine = new("57775a"), gravel = new("b09c76");
+        Color water = new("8fbab5"), bank = new("618c88"), gap = new("746553");
+        Color road = new("f8f1d6"), verge = new("ad9a72");
         for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
         {
@@ -118,24 +118,26 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
             bool major = level % IndexInterval == 0;
             float line = level == 0 || slope < 1e-6f ? 0 :
                 Math.Clamp((major ? 1.65f : 1.05f) - Math.Abs(h - level) / slope, 0, 1);
-            float shade = (dx + dy) / (float)step * .12f;
-            float noise = (grain.NextSingle() - .5f) * .033f;
-            var tint = low.Lerp(high, h / 12);
+            float shade = (dx + dy) / (float)step * .035f;
+            float noise = (grain.NextSingle() - .5f) * .014f;
+            var tint = low.Lerp(high, h / 14);
+            tint = tint.Lightened((Wash(x, y, 36) + .45f * Wash(x, y, 18)) * .035f);
             var surface = surfaces[i];
             bool edge = x > 0 && surfaces[i - 1] != surface || x < n - 1 && surfaces[i + 1] != surface ||
                 y > 0 && surfaces[i - n] != surface || y < n - 1 && surfaces[i + n] != surface;
-            float strength = major ? .69f : .41f;
+            float strength = major ? .46f : .24f;
             switch (surface)
             {
                 case SurfaceKind.Forest:
                     float shadeOfGreen = Wash(x, y, 24) + .55f * Wash(x, y, grainSize);
-                    tint = tint.Lerp(grove, .9f).Lerp(pine, .16f + .32f * shadeOfGreen);
+                    tint = tint.Lerp(grove, .88f).Lerp(pine, .07f + .15f * shadeOfGreen);
                     tint = tint.Lerp(low, Margin(surfaces, x, y) * (.32f - .39f * shadeOfGreen));
-                    if (edge && (x + y) % 6 < 3) tint = pine;
+                    if (edge && (x + y) % 10 < 4) tint = tint.Lerp(pine, .58f);
                     strength *= .68f;
                     break;
                 case SurfaceKind.Rough:
-                    tint = tint.Lerp(gravel, (x + y) % 11 == 0 ? .54f : .23f);
+                    tint = tint.Lerp(gravel, .19f + .1f * Wash(x, y, 24));
+                    if ((x + y) % 17 == 0) tint = tint.Lerp(gravel, .14f);
                     break;
                 case SurfaceKind.Road:
                     tint = edge ? verge : road;
@@ -149,7 +151,7 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
                     float coast = Margin(surfaces, x, y);
                     tint = tint.Lerp(low, coast * (.32f - .4f * current));
                     if (edge) tint = bank;
-                    else if ((y + (int)(ripple * 4)) % 8 == 0 && current > .09f) tint = tint.Lightened(.32f);
+                    else if ((y + (int)(ripple * 4)) % 13 == 0 && current > .09f) tint = tint.Lightened(.17f);
                     strength *= .27f;
                     shade *= .4f;
                     break;
@@ -172,21 +174,20 @@ internal sealed record Relief(ImageTexture Texture, List<(Vector2 Pixel, int Hei
         labels.AddRange(Spaced(candidates.OrderByDescending(l => l.Height % IndexInterval == 0)
             .ThenByDescending(l => l.Height), 94));
 
-        // Small, scattered conifers are the forest fill, not individual obstacles.
-        for (int y = 0; y < n; y += 14)
-        for (int x = 0; x < n; x += 14)
+        // Light crown texture describes forest cover; only the larger dark-rimmed
+        // landmark crowns below are solid individual obstacles.
+        for (int y = 8; y < n - 8; y += 19)
+        for (int x = 8; x < n - 8; x += 19)
         {
-            int cx = x + grain.Next(2, 14), cy = y + grain.Next(5, 17);
-            if (grain.Next(5) == 0) continue;
-            int height = grain.Next(5, 11);
-            float tone = grain.NextSingle() * .13f;
-            for (int j = 0; j <= height; j++)
-            for (int k = -2; k <= 2; k++)
+            int cx = x + grain.Next(-8, 9), cy = y + grain.Next(-8, 9);
+            int r = grain.Next(2, 5);
+            for (int v = -r; v <= r; v++)
+            for (int u = -r; u <= r; u++)
             {
-                int u = cx + k, v = cy - 5 + j;
-                if (u >= n || v >= n || Math.Abs(k) > (j >= height - 1 ? 0 : (j + 1) / 3)) continue;
-                int i = v * n + u;
-                if (surfaces[i] == SurfaceKind.Forest) Paint(pixels, i, pine, tone + (k < 0 ? .10f : .01f));
+                if (u * u + v * v > r * r || cx + u < 0 || cx + u >= n || cy + v < 0 || cy + v >= n) continue;
+                int i = (cy + v) * n + cx + u;
+                if (surfaces[i] != SurfaceKind.Forest) continue;
+                Paint(pixels, i, grove.Lerp(pine, .20f + .08f * (u + v) / r), 0);
             }
         }
         foreach (var landmark in ground.Landmarks)

@@ -80,7 +80,7 @@ internal static partial class Flight
     }
 
     // Called only after identity and freshness checks. The operator has no terrain or world reference.
-    public static Decision? Decide(ActorProfile actor, ActorView view, Decision? payload)
+    public static Decision? Decide(ActorProfile actor, ActorView view, Decision? payload, bool survey = false)
     {
         var self = view.Self!;
         if (self.Flight is not { } status) return null;
@@ -104,7 +104,7 @@ internal static partial class Flight
         bool vertical = plan.Launch == LaunchAction.Vertical;
         var mode = vertical && remaining <= 4 * plan.Speed ? AirMode.Hover : plan.Mode;
         double climb = Math.Clamp(actor.CruiseAltitudeM - altitude, -Math.Abs(plan.Climb), Math.Abs(plan.Climb));
-        bool approach = mode == AirMode.Hover ? remaining <= 1 :
+        bool approach = mode == AirMode.Hover ? !survey && remaining <= 1 :
             !vertical && remaining <= plan.Speed * (Math.Max(0, altitude) + 2);
         double speed = mode == AirMode.Hover ? Math.Min(plan.Speed, remaining) : plan.Speed;
         // The accepted route keeps running while another function uses this decision.

@@ -177,7 +177,8 @@ public sealed partial class ReferenceProgram : IActorProgram
             return use.AcceptedUs is long at && view.NowUs - use.SentUs >= device.BusyUntilUs - at;
         }
         var decision = Operators.Decide(profile, view, intent.UsePayload && intent.Work != null, intent.Device, intent.Ground,
-            pending == null || profile.FieldTarget != null ? null : Ready);
+            pending == null || profile.FieldTarget != null ? null : Ready,
+            intent.PositionRoute && memory.Position?.Survey is { Returning: false });
         if (decision.Briefing is { } note)
         {
             actions.Add(new() { Send = new(note.Address, note.Text, Confirm: true) });

@@ -6,13 +6,20 @@ internal enum PositionRole { None, Contest, Scout, Support }
 
 public sealed partial class ReferenceProgram
 {
+    private sealed record SurveyMemory(Point Home, long EnergyUj, long SampleUs, bool Holding = false,
+        bool Returning = false)
+    {
+        [JsonIgnore] public bool Valid => double.IsFinite(Home.X + Home.Y) && EnergyUj >= 0 && SampleUs >= 0;
+    }
+
     // Only the opt-in program remembers its route progress. World state remains in the simulation.
     private sealed record PositionMemory(PositionRole Role, Point Sector, int Leg, Point Target,
-        double BestM, long ProgressUs, long SampleUs, Report? Relayed = null, bool Detour = false)
+        double BestM, long ProgressUs, long SampleUs, Report? Relayed = null, bool Detour = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SurveyMemory? Survey = null)
     {
         [JsonIgnore] public bool Valid => Enum.IsDefined(Role) && Role != PositionRole.None && Leg >= 0 &&
             double.IsFinite(Sector.X + Sector.Y + Target.X + Target.Y + BestM) && BestM >= 0 &&
-            ProgressUs >= 0 && SampleUs >= 0;
+            ProgressUs >= 0 && SampleUs >= 0 && (Survey == null || Survey.Valid);
     }
 
     private static bool PositionFresh(ActorView view, long sample, long? received) =>
@@ -37,6 +44,8 @@ public sealed partial class ReferenceProgram
 
     private static string? PreparePosition(ActorView view, ReferenceIntent intent, ref Memory memory)
     {
+        if (intent.PositionRoute && intent.Position == PositionRole.Scout && view.Settings?.Flight != null)
+            return PrepareSurvey(view, intent, ref memory);
         if (!intent.PositionRoute || view.Objective is not { Contest.Kind: BattleKind.Position } objective ||
             view.Brief.Role is not (ActorRole.Operator or ActorRole.Onboard) || view.Settings?.Flight != null)
             return null;
@@ -116,6 +125,71 @@ public sealed partial class ReferenceProgram
         else if (state.Detour) purpose = "Позиция · проверяю другой подход к кругу";
         state = state with { Leg = leg, SampleUs = self.SampleUs };
         memory = memory with { Position = state };
+        intent.PositionDestination(target);
+        return purpose;
+    }
+
+    private static string? PrepareSurvey(ActorView view, ReferenceIntent intent, ref Memory memory)
+    {
+        var self = view.Self;
+        if (view.Brief.Role is not (ActorRole.Operator or ActorRole.Onboard) ||
+            view.Settings?.Flight is not { Mode: AirMode.Hover } plan)
+            return null;
+        if (self?.Flight == null || !PositionFresh(view, self.SampleUs, view.SelfReceivedUs) ||
+            !self.NavigationAvailable || self.AltitudeM == null)
+            return "Воздушная разведка · ожидаю сведения о полёте";
+        if (self.Flight.Landed || self.Flight.Mode == null && self.Flight.Outcome != null || !self.Drive)
+            return "Воздушная разведка · полёт завершён или недоступен";
+
+        var sector = view.Assignment!.Destination;
+        var state = memory.Position;
+        if (state?.Survey == null || state.Sector != sector)
+            state = new(PositionRole.Scout, sector, 0, sector, self.Pose.Position.DistanceTo(sector),
+                view.NowUs, self.SampleUs, Survey: new(self.Pose.Position, self.EnergyUj, self.SampleUs));
+        var survey = state.Survey!;
+        // Estimate only from this aircraft's delivered energy samples. No capacity or world lookup.
+        bool returning = survey.Returning || !self.Camera;
+        if (self.SampleUs > survey.SampleUs && self.EnergyUj < survey.EnergyUj)
+        {
+            double draw = (survey.EnergyUj - self.EnergyUj) * 1e6 / (self.SampleUs - survey.SampleUs);
+            double returnSeconds = self.Pose.Position.DistanceTo(survey.Home) / Math.Max(1, plan.Speed) +
+                Math.Max(0, self.AltitudeM.Value) / Math.Max(1, Math.Abs(plan.Climb)) +
+                view.Assignment.MaxAgeUs / 1e6;
+            returning |= self.EnergyUj <= draw * returnSeconds;
+        }
+
+        int leg = state.Leg;
+        double arrival = Math.Max(2, plan.Speed * view.DecisionIntervalUs / 1e6 + self.ErrorM);
+        bool useful = view.Contact is { Environmental: false } contact &&
+            PositionFresh(view, contact.SampleUs, view.ContactReceivedUs);
+        string purpose;
+        Point target;
+        if (returning)
+        {
+            target = survey.Home;
+            purpose = self.Camera ? "Воздушная разведка · запас на возвращение, иду на посадку"
+                : "Воздушная разведка · наблюдение недоступно, возвращаюсь";
+        }
+        else if (useful)
+        {
+            target = survey.Holding ? state.Target : self.Pose.Position;
+            purpose = "Воздушная разведка · сохраняю обзор и передаю наблюдения";
+        }
+        else
+        {
+            bool reached = self.Pose.Position.DistanceTo(state.Target) <= arrival;
+            if (survey.Holding || reached) leg++;
+            double radius = Math.Max(8, sector.DistanceTo(survey.Home) / 4);
+            double heading = Math.Atan2(sector.Y - survey.Home.Y, sector.X - survey.Home.X) +
+                (leg - 1) * Math.PI / 2;
+            target = leg == 0 ? sector : new(sector.X + radius * Math.Cos(heading),
+                sector.Y + radius * Math.Sin(heading));
+            purpose = leg == 0 ? "Воздушная разведка · выхожу к своему участку"
+                : "Воздушная разведка · отметок нет, проверяю соседний обзор";
+        }
+        survey = survey with { EnergyUj = self.EnergyUj, SampleUs = self.SampleUs,
+            Holding = useful && !returning, Returning = returning };
+        memory = memory with { Position = state with { Target = target, Leg = leg, Survey = survey } };
         intent.PositionDestination(target);
         return purpose;
     }

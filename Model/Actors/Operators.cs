@@ -25,9 +25,9 @@ public static class Operators
         Decide(profile, view, workOnly, null);
 
     internal static Decision Decide(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder = null, Func<DeviceStatus, bool>? ready = null)
+        GroundOrder? groundOrder = null, Func<DeviceStatus, bool>? ready = null, bool survey = false)
     {
-        var decision = Choose(profile, view, workOnly, device, groundOrder, ready);
+        var decision = Choose(profile, view, workOnly, device, groundOrder, ready, survey);
         if (view.NowUs == 0 && profile.Actor == view.Actor && profile.Briefing is { } note &&
             view.Addresses.Any(a => a.Address == note.Address && a.CanSend))
             decision = decision with { Briefing = note };
@@ -35,7 +35,7 @@ public static class Operators
     }
 
     private static Decision Choose(ActorProfile profile, ActorView view, bool workOnly, Request? device,
-        GroundOrder? groundOrder, Func<DeviceStatus, bool>? ready)
+        GroundOrder? groundOrder, Func<DeviceStatus, bool>? ready, bool survey)
     {
         bool Fresh(long sampleUs, long? receivedUs) =>
             sampleUs <= receivedUs && receivedUs <= view.NowUs && view.NowUs - sampleUs < profile.MaxAgeUs;
@@ -156,7 +156,7 @@ public static class Operators
             else payload = new(null, "Нет свободной нагрузки для воздействия");
         }
 
-        if (Flight.Decide(profile, view, payload) is { } flight && flight.Request?.Function != FunctionKind.Payload)
+        if (Flight.Decide(profile, view, payload, survey) is { } flight && flight.Request?.Function != FunctionKind.Payload)
             return flight;
         // Waiting on the sole implicit device must not turn an action into a new drive command.
         if (payload?.Request is { Part: null } && profile.FieldTarget == null &&

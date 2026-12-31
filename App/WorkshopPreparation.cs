@@ -127,17 +127,17 @@ public partial class Workshop
         geography.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(geography, AtlasAction.Link);
         if (current != null) PreparationDestination(current, map);
-        var scenarios = Link("Сценарии и сохранения  ›", ShowPreparationScenarios, 36, 632, 259, 32);
+        var scenarios = Link("Сценарии и сохранения  ›", ShowPreparationScenarios, 36, 632, 209, 32);
         scenarios.Name = "PlanScenarios";
         A.Paint(scenarios, AtlasAction.Secondary);
         if (scenario.Contest != null && scenario.Actors.All(a => a.Role != ActorRole.Commander))
         {
-            var terra = Link("Командиры Terra…", ConfirmTerra, 305, 632, 239, 32);
+            var terra = Link("Командиры Terra…", ConfirmTerra, 558, 632, 174, 32);
             terra.Name = "PlanTerra";
             terra.TooltipText = "Начать этот бой с двумя штабами Terra medium через Codex CLI.";
             A.Paint(terra, AtlasAction.Secondary);
         }
-        var mapChoice = Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 554, 632, 178, 32);
+        var mapChoice = Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 406, 632, 143, 32);
         mapChoice.Name = "PlanTime";
         A.Paint(mapChoice, AtlasAction.Secondary);
     }

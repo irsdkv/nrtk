@@ -107,8 +107,7 @@ public partial class Workshop
         AddChild(dialog);
         dialog.Confirmed += () => { dialog.QueueFree(); StartPlan(true); };
         dialog.Canceled += dialog.QueueFree;
-        dialog.PopupCentered();
-        AtlasUi.KeepDialogFocus(this, dialog, dialog.GetCancelButton());
+        AtlasUi.PopupDialog(this, dialog, dialog.GetCancelButton());
     }
 
     private void StartPlan() => StartPlan(false);

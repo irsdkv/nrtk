@@ -208,7 +208,7 @@ public partial class Workshop
             CaptionAt("В этом составе пока нет техники", 780, 410, 340, 48, 17, true);
             Link("Добавить машину  ›", () => ShowPlanDetails(0, 3), 780, 475, 340, 40);
         }
-        var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 306, 632, 236, 32);
+        var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 254, 632, 143, 32);
         settings.Name = "PlanSettings";
         A.Paint(settings, AtlasAction.Secondary);
         if (focusMachine) planOverview.GetNodeOrNull<Button>("OverviewVersion")?.CallDeferred(Control.MethodName.GrabFocus);

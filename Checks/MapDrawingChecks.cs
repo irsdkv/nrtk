@@ -8,6 +8,7 @@ static class MapDrawingChecks
         var scenario = Scenario.Read<Scenario>(Read("pass.json"));
         var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
         var basis = catalog.Get("Гранит", 1);
+        CheckEquipmentKinds(basis, catalog);
         var root = basis.Design.Root;
         var build = basis with
         {
@@ -68,5 +69,34 @@ static class MapDrawingChecks
             throw new Exception("A player read another side's initial visual information.");
         }
         catch (InvalidOperationException) { }
+    }
+
+    private static void CheckEquipmentKinds(Build basis, Catalog catalog)
+    {
+        Build Field(string id) => FieldCatalog.Create(FieldCatalog.All.First(p => p.SourceId == id));
+        foreach (var build in FieldCatalog.All.Select(FieldCatalog.Create).Concat(catalog.Builds))
+            Check.That(MapDrawing.From(build).Id == build.Id,
+                "Every prepared catalog build uses the same pure visual projection.");
+        Check.That(MapDrawing.From(basis).PayloadKinds == MapPayloadKind.Point &&
+            MapDrawing.From(Field("air-vt40")).PayloadKinds == (MapPayloadKind.SingleUse | MapPayloadKind.Point) &&
+            MapDrawing.From(Field("air-vampire")).PayloadKinds == (MapPayloadKind.Drop | MapPayloadKind.Area) &&
+            MapDrawing.From(FieldCatalog.Create(FieldCatalog.All.First(p => p.Kit == KitKind.Engineer))).PayloadKinds == MapPayloadKind.Clearance &&
+            MapDrawing.From(catalog.Get("Свет", 1)).PayloadKinds == MapPayloadKind.Light,
+            "Typed presentation distinguishes ordinary fire, a consumed aircraft, a dropped item, clearance and light without resource claims.");
+        var light = catalog.Get("Свет", 1);
+        var screen = light with { Effect = light.Effect with { Impact = light.Effect.Impact with
+            { Zone = new(8_000_000, 0, .3) } } };
+        Check.That(MapDrawing.From(screen).PayloadKinds == MapPayloadKind.Obscurant,
+            "An edited effect changes the visual role without inheriting the original source or appearance.");
+        var cargo = basis with { Design = basis.Design with { Parts = [.. basis.Design.Parts.Select(p =>
+            p.Profile.Functions.Any(f => f is FunctionKind.Payload or FunctionKind.Camera)
+                ? p with { Cargo = true } : p)] } };
+        Check.That(MapDrawing.From(cargo).PayloadKinds == MapPayloadKind.None && MapDrawing.From(cargo).Channels.Length == 0 &&
+            MapDrawing.From(Field("sensor-pitbull-101")).Channels.Length == 0,
+            "Carried tools and a pure jammer's legacy dummy channel never become installed weapons or observation sources.");
+        var looseCamera = basis with { Design = basis.Design with { Parts = [.. basis.Design.Parts.Select(p =>
+            p.Profile.Functions.Contains(FunctionKind.Camera) ? p with { Parent = null, Mount = null } : p)] } };
+        Check.That(MapDrawing.From(looseCamera).Channels.Contains(SensorChannel.Visual),
+            "A legitimate loose sensor position remains visible under the same positional rule as sampling.");
     }
 }

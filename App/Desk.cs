@@ -206,6 +206,11 @@ public partial class Battle
 
     private void UpdatePage()
     {
+        if (!deskExpanded && page == Page.Guide && hudPrimary != null)
+        {
+            RefreshHudSummary();
+            return;
+        }
         if (page == Page.Event) return;
         if (page == Page.List)
         {
@@ -249,6 +254,8 @@ public partial class Battle
 
     private void UpdateObjective()
     {
+        hudObjectiveProgress = null;
+        if (UpdateHudObjective()) return;
         if (view?.Objective is { Contest: not null } known)
         {
             ContestObjective(objective, known, view.Map!.DurationUs, view.Actor);

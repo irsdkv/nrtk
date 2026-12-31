@@ -29,8 +29,8 @@ public partial class Battle
         objective.Position = new(846, 148);
         objective.Size = new(284, 114);
         objective.AddThemeFontSizeOverride("normal_font_size", 14);
-        units.Position = new(832, 300);
-        units.Size = new(312, 38);
+        units.Position = new(924, 300);
+        units.Size = new(220, 34);
         notice.Position = new(32, 574);
         notice.Size = new(760, 64);
         sessionState.Position = new(832, 734);
@@ -67,6 +67,7 @@ public partial class Battle
         allMachines.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         Paint(allMachines, AtlasUi.Deep, AtlasUi.White);
         BuildTeamStrip();
+        SetupHudSummary();
     }
 
     private void CloseDesk()
@@ -106,14 +107,17 @@ public partial class Battle
         for (int i = 0; i < teamButtons.Count; i++)
         {
             var row = roster[i];
-            string state = !row.Access ? "Нет новых данных" : row.Sample is { } sample
-                ? Stale(sample.SampleUs) ? "Данные устарели" : $"Замер {Age(sample.SampleUs)} назад"
-                : row.World != null ? row.DriveStatus : "Ждём донесение";
+            var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment &&
+                b.Item.Id == row.Vehicle && b.Stored > 0 && b.ObservedUs >= (row.Sample?.SampleUs ?? 0));
+            string state = stored != null ? "Резерв · по учёту" : !row.Access ? "Нет новых данных" : row.Sample is { } sample
+                ? Stale(sample.SampleUs) ? "Данные устарели" : $"Замер {HudAge(sample.SampleUs)} назад"
+                : row.World != null ? MovementSummary(row) : "Ждём донесение";
             teamButtons[i].Text = $"{row.Vehicle}\n{state}";
             teamButtons[i].TooltipText = $"{row.Vehicle} · {TeamPresentation.Name(row.Side)}\n{state}\nВыбрать для просмотра · ← / →";
             Paint(teamButtons[i], i == selected ? AtlasUi.Sage : AtlasUi.White, Ink);
         }
         allMachines.Text = $"Вся техника\n{roster.Length}  ›";
+        allMachines.TooltipText = "Техника, доступная для просмотра. Включает резерв и машины без полученных снимков; это не число машин на поле.";
     }
 
     private void LayoutBattleDesk()
@@ -141,11 +145,11 @@ public partial class Battle
         tabs[4].Text = "Метки";
         panel.Position = new(832, deskExpanded ? showingEvent ? 251 : 265 : 354);
         panel.Size = new(312, deskExpanded ? summaryPage ? 218 : 435 : 244);
-        panel.Visible = page != Page.List;
+        panel.Visible = deskExpanded && page != Page.List;
         nodes.Position = instructions.Position = new(832, 610);
         nodes.Size = instructions.Size = new(312, 42);
-        nodes.Visible &= !deskExpanded;
-        instructions.Visible &= !deskExpanded;
+        nodes.Visible = instructions.Visible = false;
+        LayoutHudSummary();
         states.Visible = scroll.Visible = deskExpanded && page == Page.List;
         states.Position = new(832, 265);
         states.Size = new(312, 34);
@@ -190,8 +194,7 @@ public partial class Battle
         string status = episode.Finished ? "Бой завершён" : NeedsProgram || episode.Cycle.TechnicalPause ? "Тех. пауза" :
             episode.Paused ? "На паузе" : episode.Cycle.Waiting ? "Ждём решения" : "Идёт бой";
         DrawString(AtlasUi.Display, new(16, 105), status, fontSize: 23, modulate: Ink);
-        string clock = ShowElapsedClock ? $"{ElapsedClock} / {AtlasUi.ElapsedClock(BattleDurationUs)}" :
-            $"{episode.NowUs / 1e6:0.0} / {BattleDurationUs / 1e6:0.###} с";
+        string clock = $"{HudClock(episode.NowUs)} / {HudClock(BattleDurationUs)}";
         Text(16, 122, clock, 13, Muted);
         DrawRect(new Rect2(16, 129, 190, 3), AtlasUi.Pale);
         DrawRect(new Rect2(16, 129, 190f * episode.NowUs / BattleDurationUs, 3), AtlasUi.Gold);
@@ -201,6 +204,14 @@ public partial class Battle
             DrawRect(new Rect2(832, 135, 312, 132), AtlasUi.Warm);
             DrawRect(new Rect2(832, 135, 3, 132), AtlasUi.Gold);
             Text(832, 288, "СМОТРИМ · МАШИНА", 12, Muted, true);
+            if (hudObjectiveProgress is { } progress)
+            {
+                DrawRect(new Rect2(846, 251, 284, 4), new Color("d6cda9"));
+                DrawRect(new Rect2(846, 251, 284 * progress, 4), hudObjectiveAttack ? Teal : Red);
+            }
+            DrawLine(new(832, 378), new(1144, 378), Rule);
+            DrawLine(new(832, 425), new(1144, 425), Rule);
+            DrawRect(new Rect2(832, 453, 312, 43), AtlasUi.Pale);
         }
         else
         {

@@ -407,6 +407,7 @@ public partial class Battle
         UpdateSession();
         DeskControls();
         RefreshTeamStrip();
+        RefreshHudSummary();
         filter.Text = detailed ? "Кратко" : "Все записи";
         filter.TooltipText = detailed ? "Вернуться к сводке событий" :
             "Полный журнал открывается с конца.\nНажмите на событие, чтобы открыть запись.\n" +

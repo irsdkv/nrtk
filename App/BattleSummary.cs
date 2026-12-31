@@ -112,7 +112,7 @@ public partial class Battle
             return "В зоне цели";
         return (row.World?.Ground ?? row.Sample?.Ground) switch
         {
-            GroundOrder.Go => "Вперёд", GroundOrder.Reverse => "Назад", GroundOrder.Stop => "Стоп",
+            GroundOrder.Go => "Режим вперёд", GroundOrder.Reverse => "Режим назад", GroundOrder.Stop => "Режим стоп",
             _ when (row.World?.Flight ?? row.Sample?.Flight) is { Landed: true } => "На земле",
             _ when (row.World?.Flight ?? row.Sample?.Flight) != null => "Режим полёта",
             _ => "Доступно"

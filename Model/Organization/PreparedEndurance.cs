@@ -47,7 +47,7 @@ public static class PreparedEndurance
         if (playerSide != null && playerSide != attack && playerSide != defense)
             throw new InvalidDataException("Выберите одну из сторон боя.");
         string Lead(string side) => side == attack ? "Атака · старший" : "Оборона · старший";
-        var center = new Point(460, 320);
+        var center = new Point(1600, 1000);
         var machines = new List<PreparedMachine>();
         var attackDispatches = new List<ReserveDispatch>();
         var defenseDispatches = new List<ReserveDispatch>();
@@ -65,7 +65,7 @@ public static class PreparedEndurance
                 Division = air ? "Воздушная разведка" : armed ? "Поддержка позиции" : "Наблюдение и связь",
                 Charter = charter ?? (scout ? "Разведывай позицию" : armed ? "Поддерживай позицию" : "Без воздействия"),
                 InitialInfo = side == defense
-                    ? "Не отдайте позицию. Все выбранные наземные машины — защищаемые платформы; уничтожение последней завершит бой. Резерв поддержки не заменяет их."
+                    ? "Не отдайте позицию; сохраните хотя бы одну выбранную наземную платформу. Резерв поддержки её не заменяет. «Без воздействия» бережёт заряды, «Воздействуй» снова разрешает огонь. Для ремонта выберите узел и потратьте материал; заряды он не пополняет."
                     : "Захватите позицию или уничтожьте все защищаемые платформы. Резерв конечен, прибытие может задержать занятая точка.",
                 Flight = air ? new(AirMode.Hover, 5, 1, LaunchAction.Vertical) : null,
                 CruiseAltitudeM = air ? 14 : 0
@@ -78,17 +78,21 @@ public static class PreparedEndurance
 
         for (int i = 0; i < defenders.Length; i++)
         {
-            double lane = (i - (defenders.Length - 1) / 2d) * 4;
-            Add(defense, $"Оборона {i + 1:00}", defenders[i], new(550 + i % 2 * 12, 320 + lane),
-                new(475, 320 + lane), actorName: i == 0 ? Lead(defense) : null,
+            double lane = (i - (defenders.Length - 1) / 2d) * Math.Min(22, 220d / (defenders.Length - 1));
+            double angle = -1.3 + i * 2.6 / (defenders.Length - 1);
+            Add(defense, $"Оборона {i + 1:00}", defenders[i], new(1800 + (i + 1) % 2 * 25, 1000 + lane),
+                new(center.X + 70 * Math.Cos(angle), center.Y + 70 * Math.Sin(angle)),
+                actorName: i == 0 ? Lead(defense) : null,
                 charter: i == 0 ? "Оспаривай позицию" : null);
         }
 
         for (int i = 0; i < attackers - 2; i++)
         {
             bool initial = i < 10;
-            int laneIndex = initial ? i : (i - 10) % 8;
-            double y = 320 + (laneIndex - (initial ? 4.5 : 3.5)) * 5;
+            // Two existing cross-district roads lead to separate public arrival
+            // sectors. The ordinary position duty then turns towards the circle.
+            int lane = i / 2 % 5;
+            double y = i % 2 == 0 ? 600 : 1400;
             Build build = (i % 6) switch
             {
                 0 => Pick(catalog, "Кремень Вышка"),
@@ -96,7 +100,8 @@ public static class PreparedEndurance
                 _ => Pick(catalog, "Кварц Башня")
             };
             var machine = Add(attack, $"Атака {i + 1:000}", build,
-                new(initial ? 260 - i % 2 * 15 : 40, y), new(445, y),
+                new(initial ? 200 - (i + 1) % 3 * 15 : 100, y + (lane - 2) * 8),
+                new(1500 + lane * 50, y),
                 actorName: i == 0 ? Lead(attack) : null,
                 charter: i == 0 ? "Оспаривай позицию" : null);
             if (!initial)
@@ -112,22 +117,22 @@ public static class PreparedEndurance
         {
             bool attacking = side == attack;
             string label = attacking ? "Атака" : "Оборона";
-            Add(side, label + " · связь", relay, new(attacking ? 220 : 590, 320),
-                new(attacking ? 360 : 530, 320), false);
-            Add(side, label + " · воздушный обзор", airScout, new(attacking ? 240 : 570, 275),
-                new(attacking ? 420 : 495, 300), false, "Разведывай позицию");
+            Add(side, label + " · связь", relay, new(attacking ? 400 : 1900, 1000),
+                new(attacking ? 800 : 1880, 1000), false);
+            Add(side, label + " · воздушный обзор", airScout, new(attacking ? 300 : 1900, attacking ? 1000 : 900),
+                new(attacking ? 1350 : 1680, attacking ? 1000 : 900), false, "Разведывай позицию");
         }
         for (int i = 0; i < 4; i++)
         {
             var machine = Add(defense, $"Оборона · поддержка {i + 1}",
                 Pick(catalog, i % 2 == 0 ? "Кварц Клин" : "Оникс Двойка"),
-                new(610, 296 + i * 16), new(485, 296 + i * 16), false);
+                new(1960, 970 + i * 20), new(1720, 940 + i * 40), false);
             defenseDispatches.Add(new(machine.Operator.Vehicle, (i + 1) * minutes * Minute / 5));
         }
 
         // Each side also fields its purchased observation and communication machines.
-        var basis = new Scenario(1, "grove-1", pass.Seed, minutes * Minute, Second, 5 * Second, [], [],
-            [new(attack, center, 36, FunctionKind.Drive), new(defense, center, 36, FunctionKind.Drive)])
+        var basis = new Scenario(1, "district-ruins-1", pass.Seed, minutes * Minute, Second, 5 * Second, [], [],
+            [new(attack, center, 120, FunctionKind.Drive), new(defense, center, 120, FunctionKind.Drive)])
         {
             PlayerSide = playerSide, EndWhen = attack, Contest = new(BattleKind.Endurance, 45),
             Budget = new(defense, BudgetLimit), Environment = pass.Environment

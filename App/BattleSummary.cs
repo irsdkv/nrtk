@@ -358,9 +358,10 @@ public partial class Battle
         else ShowSession();
     }
 
-    private bool UpdateHudObjective()
+    // Text shared by the compact HUD and the expanded progress page. Caller has a contest.
+    private (string Title, string Detail) HudObjectiveText(GoalBrief goal)
     {
-        if (HudGoal is not { Contest: { } contest } goal) return false;
+        var contest = goal.Contest!;
         string title = contest.Kind switch
         {
             BattleKind.Position => contest.Attacking ? "Захватите позицию" : "Не дайте захватить позицию",
@@ -377,8 +378,6 @@ public partial class Battle
         }
         else if (contest.Kind is BattleKind.Position or BattleKind.Endurance)
         {
-            hudObjectiveAttack = contest.Attacking;
-            hudObjectiveProgress = Math.Clamp((float)(contest.Progress.HeldUs / 1_000_000d / contest.CaptureSeconds), 0, 1);
             string count = $"{contest.Progress.HeldUs / 100_000 / 10m:0.#} / {contest.CaptureSeconds} с подряд";
             var notice = episode.CaptureHistory(view?.Actor).LastOrDefault();
             string state = notice?.Stage == CaptureStage.Started ? contest.Attacking ? "Захват идёт" : "Соперник захватывает" :
@@ -389,13 +388,24 @@ public partial class Battle
                 FunctionKind.Payload => "с готовым оснащением и зарядом", FunctionKind.Controller => "с рабочим контроллером",
                 _ => "с доступной связью"
             };
-            string scorer = goal.Vehicles.Length == 1 ? $"«{goal.Vehicles[0]}»" : "Машина из задания";
-            string rule = goal.Vehicles.Length == 0 ? "В сведениях этого участника нет зачётных машин. См. исходную задачу." :
-                contest.Attacking ? $"{scorer} {requirement} в круге, без соперников." :
-                    $"{scorer} {requirement} в круге сбрасывает захват.";
+            string rule = contest.Attacking
+                ? $"В круге нужна машина захвата {requirement}. Защитники прерывают захват."
+                : $"Машина защиты {requirement} в круге прерывает захват.";
             detail = $"{state} · {count}\n{rule}";
         }
         else detail = ContestTask(contest) + "\n" + ContestStatus(goal, view?.Actor);
+        return (title, detail);
+    }
+
+    private bool UpdateHudObjective()
+    {
+        if (HudGoal is not { Contest: { } contest } goal) return false;
+        var (title, detail) = HudObjectiveText(goal);
+        if (contest.Kind is BattleKind.Position or BattleKind.Endurance && !episode.Finished)
+        {
+            hudObjectiveAttack = contest.Attacking;
+            hudObjectiveProgress = Math.Clamp((float)(contest.Progress.HeldUs / 1_000_000d / contest.CaptureSeconds), 0, 1);
+        }
         objective.Clear();
         objective.PushFont(AtlasUi.Bold);
         objective.PushFontSize(18);
@@ -403,11 +413,10 @@ public partial class Battle
         objective.Pop();
         objective.Pop();
         objective.AddText(detail);
-        objective.TooltipText = $"{TeamPresentation.Name(goal.Side)} · {ContestRole(contest)}\n{ContestTask(contest)}\n{GoalCondition(goal.Function)}\n{ContestStatus(goal, view?.Actor)}";
+        objective.TooltipText = $"{TeamPresentation.Name(goal.Side)} · {ContestRole(contest)}\n{ContestTask(contest)}\n{MissionRule(goal)}\n{ContestStatus(goal, view?.Actor)}";
         if (contest.Kind is BattleKind.Position or BattleKind.Endurance)
-            objective.TooltipText += "\nВ зачёте: " + (goal.Vehicles.Length == 0 ? "в сведениях участника не перечислены" : string.Join(", ", goal.Vehicles)) +
-                "\nВ круге нужна подходящая машина атаки и ни одной машины обороны. Иначе отсчёт сбрасывается. " +
-                "Для обороны нулевой отсчёт — желаемый результат; её задача не допустить захвата до конца боя.";
+            objective.TooltipText += "\nЛичная роль и доступный список — в «По задаче». " +
+                "Сигнал судьи не называет причину сброса или машины в круге.";
         return true;
     }
 }

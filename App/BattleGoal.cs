@@ -26,20 +26,31 @@ public partial class Battle
         { Kind: BattleKind.Position, Attacking: false } => "защита",
         { Kind: BattleKind.Flag, Attacking: true } => "доставка флага",
         { Kind: BattleKind.Flag, Attacking: false } => "защита флага",
-        { Kind: BattleKind.Elimination, Attacking: true } => "уничтожение",
-        { Kind: BattleKind.Elimination, Attacking: false } => "сохранение",
-        { Kind: BattleKind.Endurance, Attacking: true } => "захват или бой",
-        { Kind: BattleKind.Endurance, Attacking: false } => "оборона",
+        { Kind: BattleKind.Elimination, Attacking: true } => "задача атаки",
+        { Kind: BattleKind.Elimination, Attacking: false } => "цель обороны",
+        { Kind: BattleKind.Endurance, Attacking: true } => "захват",
+        { Kind: BattleKind.Endurance, Attacking: false } => "цель обороны",
         _ => "выполнение цели"
     };
 
     private string GoalParticipation(VehicleRow? row, GoalBrief? goal)
     {
         if (row == null) return "Выберите машину для просмотра её роли в задаче.";
+        if (goal?.Contest is { Kind: BattleKind.Elimination, Attacking: true })
+            return (goal.Vehicles.Contains(row.Vehicle) ? $"«{row.Vehicle}» указана как получатель задачи атаки. " :
+                $"В доступном списке получателей задачи атаки «{row.Vehicle}» не указана. ") +
+                "Уничтожение защищаемых целей учитывается независимо от того, какая машина атаки его выполнила.";
         if (goal?.Vehicles.Contains(row.Vehicle) == true)
-            return $"«{row.Vehicle}» указана в доступном задании для выполнения цели: {PlannedGoalRole(goal)}.";
+            return $"«{row.Vehicle}» указана в доступном задании: {PlannedGoalRole(goal)}.";
         if (goal != null && OwnSupport(row, goal))
-            return $"По исходному заданию «{row.Vehicle}» обеспечивает поддержку. Эта машина не даёт зачёт цели.";
+            return $"По исходному заданию «{row.Vehicle}» обеспечивает поддержку. " + (goal.Contest switch
+            {
+                { Kind: BattleKind.Endurance, Attacking: true } => "Она не захватывает круг, но её действия могут помочь уничтожению целей обороны.",
+                { Kind: BattleKind.Endurance or BattleKind.Elimination, Attacking: false } => "Она не входит в список защищаемых целей и может прикрывать их.",
+                { Kind: BattleKind.Flag, Attacking: true } => "Она не назначена для доставки флага.",
+                { Kind: BattleKind.Flag, Attacking: false } => "Она не назначена для возврата флага.",
+                _ => "Она не входит в группу машин для выполнения цели."
+            });
         string source = view == null ? "В сведениях выбранной стороны" : "В сведениях этого участника";
         return $"{source} роль машины «{row.Vehicle}» в зачёте цели не указана. Это не означает, что она не участвует.";
     }
@@ -48,10 +59,44 @@ public partial class Battle
     {
         var goal = HudGoal;
         hudGoalTask.Text = row == null ? "Исходная задача  ›" : goal?.Vehicles.Contains(row.Vehicle) == true
-            ? $"По задаче · {PlannedGoalRole(goal)}  ›" : goal != null && OwnSupport(row, goal)
+            ? $"По задаче · {PlannedGoalRole(goal)}  ›" : goal?.Contest is { Kind: BattleKind.Elimination, Attacking: true }
+                ? "Общая цель · уничтожение  ›" : goal != null && OwnSupport(row, goal)
                 ? "По задаче · поддержка  ›" : "Роль не указана  ›";
         hudGoalTask.TooltipText = GoalParticipation(row, goal) +
             "\nОткрыть исходную задачу. Плановая роль не подтверждает текущее положение или исправность. Адресат указания не изменится.";
+    }
+
+    private static string MissionRosterTitle(GoalBrief goal) => goal.Contest switch
+    {
+        { Kind: BattleKind.Elimination, Attacking: true } => "Получатели задачи атаки",
+        { Kind: BattleKind.Elimination or BattleKind.Endurance, Attacking: false } => "Защищаемые платформы",
+        { Kind: BattleKind.Flag, Attacking: true } => "Машины для доставки флага",
+        { Kind: BattleKind.Flag, Attacking: false } => "Машины для возврата флага",
+        { Kind: BattleKind.Position or BattleKind.Endurance, Attacking: true } => "Машины для захвата",
+        { Kind: BattleKind.Position, Attacking: false } => "Машины для срыва захвата",
+        _ => "Машины для цели"
+    };
+
+    private static string MissionRule(GoalBrief goal)
+    {
+        if (goal.Contest is { Kind: BattleKind.Elimination })
+            return "Атака побеждает при уничтожении всех защищаемых платформ обороны. Учитываются действия всего отряда атаки. " +
+                "Обороне достаточно сохранить одну из защищаемых платформ до конца боя. Отказ привода или камеры не означает уничтожение.";
+        string rule = GoalCondition(goal.Function);
+        if (goal.Contest is { Kind: BattleKind.Position or BattleKind.Endurance })
+            rule += " Учитываются назначенные машины на земле. Отсчёт сбрасывается, если в круге нет подходящей машины захвата " +
+                "или присутствует подходящая машина защиты. Сигнал судьи не сообщает, какое условие нарушено и кто находится в круге.";
+        if (goal.Contest is { Kind: BattleKind.Endurance })
+            rule += " Для победы атака может также уничтожить все защищаемые платформы; здесь учитываются действия всего отряда. " +
+                "Обороне нужно сохранить хотя бы одну защищаемую платформу и не допустить захвата.";
+        if (goal.Function == FunctionKind.Drive)
+            rule += goal.Contest?.Kind switch
+            {
+                BattleKind.Position or BattleKind.Endurance => " Заряды орудия для захвата и срыва захвата не требуются.",
+                BattleKind.Flag => " Заряды орудия для действий с флагом не требуются.",
+                _ => " Заряды орудия для этого условия по приводу не требуются."
+            };
+        return rule;
     }
 
     private void ShowInitialTask()
@@ -98,13 +143,14 @@ public partial class Battle
         {
             Heading("Условие цели по заданию");
             if (goal.Contest is { } contest) text.AddText(ContestTask(contest) + "\n");
-            text.AddText(GoalCondition(goal.Function) + "\n");
-            text.AddText(goal.Vehicles.IsEmpty ? "В доступном списке зачётные машины не перечислены.\n" :
-                "Зачётные машины в доступном списке: " + string.Join(", ", goal.Vehicles.Select(v => $"«{v}»")) + ".\n");
+            text.AddText(MissionRule(goal) + "\n\n");
+            Heading(MissionRosterTitle(goal) + " · доступный список");
+            text.AddText(goal.Vehicles.IsEmpty ? "В этих сведениях список пуст.\n" :
+                string.Join(", ", goal.Vehicles.Select(v => $"«{v}»")) + ".\n");
             if (actor?.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
                 text.AddText("Это личные сведения участника; список не описывает всю технику стороны.\n");
-            if (goal.Function == FunctionKind.Drive)
-                text.AddText("Для этой цели требуется рабочий привод; отсутствие зарядов само по себе не исключает машину из зачёта.\n");
+            if (row?.HasPayload == true && (row.World?.Charges ?? row.Sample?.Charges) == 0)
+                text.AddText("Боезапас орудий в ходе боя не пополняется. Зарядка батареи и ремонт его не восстанавливают.\n");
             text.AddText("\n");
         }
         Heading("План, показания и указания — разные сведения");

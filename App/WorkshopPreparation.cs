@@ -54,7 +54,7 @@ public partial class Workshop
             else if (actor != null)
             {
                 bool scout = scenario.Vehicles.Any(v => v.Vehicle == actor.Vehicle && PreparationKind(v) == FieldDomain.Air);
-                text = scout ? $"Можно изменить путь разведчика «{actor.Vehicle}» перед выходом."
+                text = scout ? $"Можно дать участнику «{actor.Actor}» указание для «{actor.Vehicle}». Это необязательно."
                     : $"Можно дать участнику «{actor.Actor}» исходное указание. Это необязательно.";
                 action = $"Указание · {actor.Actor}  →";
                 open = () => ShowInitialDirective(actor);
@@ -302,16 +302,6 @@ public partial class Workshop
     {
         showActors = true;
         ShowPlanDetails(1, actor: scenario.Actors.FirstOrDefault(a => a.Side == Side));
-    }
-
-    private void ShowInitialDirective(ActorProfile actor)
-    {
-        ShowPlanDetails(3, actor: actor);
-        if (form.FindChild("InitialDirective", true, false) is TextEdit field)
-        {
-            field.CallDeferred(Control.MethodName.GrabFocus);
-            body.CallDeferred(ScrollContainer.MethodName.EnsureControlVisible, field);
-        }
     }
 
     private void ChoosePreparationEquipment(Placement vehicle)

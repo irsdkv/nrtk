@@ -63,6 +63,13 @@ internal static partial class Contacts
             moving[i] = bodies[i].Moves;
             travel[i] = double.Hypot(ends[i].X - starts[i].X, ends[i].Y - starts[i].Y);
         }
+        var nextMoving = new int[bodies.Count];
+        int next = bodies.Count;
+        for (int i = bodies.Count - 1; i >= 0; i--)
+        {
+            nextMoving[i] = next;
+            if (moving[i]) next = i;
+        }
         for (int i = 0; i < bodies.Count; i++)
         {
             var a = bodies[i];
@@ -89,7 +96,8 @@ internal static partial class Contacts
                 foreach (var solid in obstacles) Test(solid);
             }
 
-            for (int j = i + 1; j < bodies.Count; j++)
+            for (int j = moving[i] ? i + 1 : nextMoving[i]; j < bodies.Count;
+                j = moving[i] ? j + 1 : nextMoving[j])
             {
                 var b = bodies[j];
                 var other = b.Unit;

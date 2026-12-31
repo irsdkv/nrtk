@@ -68,7 +68,20 @@ public partial class Workshop
             ?? scenario.Vehicles.FirstOrDefault(v => v.Side == Side);
         placementId = current?.Vehicle;
 
-        PreparationStep(current, missing, disconnected);
+        bool? affordable = null;
+        string? budgetProblem = null;
+        if (scenario.Budget is { } budget)
+        {
+            _ = PreviewCost(() =>
+            {
+                var quote = PlanQuote(scenario, budget.Side);
+                affordable = quote.Affordable;
+                if (!quote.Affordable)
+                    budgetProblem = $"«{TeamPresentation.Name(budget.Side)}» · {PlanTotal(quote)} кр. Уменьшите состав или запас.";
+                return PlanTotal(quote);
+            });
+        }
+        PreparationStep(current, missing, disconnected, budgetProblem);
         PreparationMap(current);
         PreparationGoal();
         PreparationRole();
@@ -79,9 +92,10 @@ public partial class Workshop
         launch.Name = "LaunchPlan";
         launch.AddThemeFontSizeOverride("font_size", 16);
         A.Paint(launch, AtlasAction.Primary);
-        launch.Disabled = missing != null || disconnected != null;
+        launch.Disabled = missing != null || disconnected != null || affordable == false;
         launch.TooltipText = missing != null ? "Сначала выберите доступную сборку для «" + missing.Vehicle + "»."
             : disconnected != null ? "Сначала подключите программу участника «" + disconnected.Actor + "»."
+            : budgetProblem != null ? budgetProblem
             : "Проверить сценарий и программы. Бой откроется на паузе.";
         if (restore != null && planOverview.GetNodeOrNull<Button>(restore) is { Disabled: false } target)
             target.CallDeferred(Control.MethodName.GrabFocus);

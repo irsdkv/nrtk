@@ -29,13 +29,13 @@ public partial class Workshop
         build.Flight != null ? FieldDomain.Air : build.Design.Owner(FunctionKind.Drive) != null
             ? FieldDomain.Ground : FieldDomain.Device;
 
-    private void PreparationStep(Placement? current, Placement? missing, ActorProfile? disconnected)
+    private void PreparationStep(Placement? current, Placement? missing, ActorProfile? disconnected, string? budgetProblem)
     {
         string text;
         string action;
         Action open;
         string? audience = null;
-        bool repair = missing != null || disconnected != null;
+        bool repair = missing != null || disconnected != null || budgetProblem != null;
         if (missing != null)
         {
             text = $"«{missing.Vehicle}» · нет сборки «{missing.BuildId}» в. {missing.Version}.";
@@ -47,6 +47,17 @@ public partial class Workshop
             text = $"Для участника «{disconnected.Actor}» ещё не подключена программа.";
             action = "Подключить программу  →";
             open = () => ShowPlanDetails(7, actor: disconnected);
+        }
+        else if (budgetProblem != null)
+        {
+            text = budgetProblem;
+            action = "Исправить состав…";
+            open = () =>
+            {
+                if (!FieldsReady()) return;
+                SelectSide(scenario.Budget!.Side);
+                ShowPlanDetails(0, 3);
+            };
         }
         else
         {

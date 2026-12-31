@@ -51,6 +51,23 @@ public partial class Workshop
         A.Paint(button, quote?.Affordable == true ? AtlasAction.Secondary : AtlasAction.Danger);
     }
 
+    private void RefreshEditorBudget()
+    {
+        editorLaunch.Disabled = false;
+        editorLaunch.TooltipText = "";
+        if (!planEditor.Visible || scenario.Budget is not { } budget) return;
+        _ = PreviewCost(() =>
+        {
+            var quote = PlanQuote(scenario, budget.Side);
+            if (quote.Affordable) return "";
+            editorLaunch.Disabled = true;
+            string message = $"«{TeamPresentation.Name(budget.Side)}» · {PlanTotal(quote)}. Уменьшите состав или запас и примените правки.";
+            editorLaunch.TooltipText = message;
+            if (status.Text.Length == 0 || status.Text == PlanCheckMessage) Alert(message, true);
+            return "";
+        });
+    }
+
     private void ShowPlanCosts()
     {
         var dialog = new AcceptDialog { Title = "Состав и бюджет · кредиты на один бой", OkButtonText = "Закрыть" };

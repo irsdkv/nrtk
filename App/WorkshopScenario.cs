@@ -18,6 +18,7 @@ public partial class Workshop
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v2", PlansFile = "scenarios-v2";
+    private const string PlanCheckMessage = "Проверьте состав и цели сторон. Бой откроется на паузе после проверки сценария.";
     // An edit keeps its source. Only opening another plan records the source to restore.
     private readonly Stack<(Plan Plan, (string? SavedName, int Preset)? Source,
         string? ApprovedActor, (string Side, string? Vehicle)? Focus)> undo = new();
@@ -29,7 +30,7 @@ public partial class Workshop
     private ColorRect planOverview = null!;
     private VBoxContainer form = null!, menu = null!;
     private ScrollContainer body = null!;
-    private Button back = null!, openPlan = null!;
+    private Button back = null!, openPlan = null!, editorLaunch = null!;
     private Label editorRole = null!;
     private OptionButton plans = null!;
     private Plan[] savedPlans = [];
@@ -64,10 +65,12 @@ public partial class Workshop
         Put(new ColorRect { Color = new("59706a") }, 168, 20, 1, 24);
         editorRole = Put(A.Text("", 16, A.White), 192, 0, 730, 64);
         editorRole.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var launch = Put(Act("Открыть бой на паузе", StartPlan), 942, 12, 194, 40);
-        A.Paint(launch, A.White, A.Ink);
-        launch.AddThemeFontOverride("font", A.Bold);
-        launch.AddThemeFontSizeOverride("font_size", 15);
+        editorLaunch = Put(Act("Открыть бой на паузе", StartPlan), 942, 12, 194, 40);
+        editorLaunch.Name = "EditorLaunchPlan";
+        A.Paint(editorLaunch, A.White, A.Ink);
+        editorLaunch.AddThemeFontOverride("font", A.Bold);
+        editorLaunch.AddThemeFontSizeOverride("font_size", 15);
+        editorLaunch.AddThemeColorOverride("font_disabled_color", A.Muted);
 
         Put(new ColorRect { Color = A.Paper }, 0, 64, 1160, 696);
         Put(A.Heading("Все настройки"), 24, 71, 307, 44);
@@ -218,7 +221,7 @@ public partial class Workshop
         currentSource = (savedIndex < 0 ? null : plan.Name, presetIndex);
         SelectPlanSource(savedIndex);
         RefreshPlan();
-        Alert("Проверьте состав и цели сторон. Бой откроется на паузе после проверки сценария.");
+        Alert(PlanCheckMessage);
     }
 
     private void SelectPlanSource(int savedIndex)
@@ -389,6 +392,7 @@ public partial class Workshop
         planName.Size = planEditor.Visible ? new(245, 36) : new(562, 44);
         if (planEditor.Visible) ShowSection();
         else DrawOverview();
+        RefreshEditorBudget();
     }
 
     private void VersionList()

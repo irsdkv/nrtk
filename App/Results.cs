@@ -325,7 +325,7 @@ public partial class Battle
                     designs[order.Vehicle] = design = episode.Inspect(order.Vehicle).Design;
                 return PartName(design, order.Part);
             }
-            Title($"Обслуживание   ·   {jobs.Length}     /     Финиш в {Moment(episode.NowUs)}");
+            Title($"Обслуживание   ·   записей на финише {jobs.Length}     /     {Moment(episode.NowUs)}");
             foreach (var j in jobs.OrderBy(j => j.Stage))
             {
                 var w = j.Order;
@@ -338,6 +338,7 @@ public partial class Battle
                 };
                 string side = scenario.WorkSites.Single(s => s.Id == w.Site).Side;
                 Title($"\n{side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {WorkPart(w)}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
+                if (j.Request is { } key) Line($"Заявка · {key.Warehouse} / {key.Id}");
                 string finish = j.Stage switch
                 {
                     WorkStage.Working => "по плану до",
@@ -365,7 +366,8 @@ public partial class Battle
                 Line(elapsed);
                 if (j.HandoverUntilUs is long until)
                     Line($"{j.PreviousWorker} → {j.Worker} · передача до {Moment(until)}");
-                else if (j.Worker != null) Line($"Исполнитель · {j.Worker}");
+                else if (j.Worker != null)
+                    Line(j.Stage == WorkStage.Cancelled ? $"Назначен на момент отмены · {j.Worker}" : $"Исполнитель · {j.Worker}");
                 else if (j.RequestedWorker != null) Line($"Запрошен техник · {j.RequestedWorker}");
                 Line($"Базовая длительность · {Hours(w.DurationUs)}" +
                     (j.Stage is WorkStage.Waiting or WorkStage.Working ? $"   ·   осталось базовой работы · {Hours(j.RemainingUs)}" : ""));
@@ -454,7 +456,8 @@ public partial class Battle
                 string side = string.IsNullOrEmpty(m.Side) ? "" : $"{m.Side}   /   ";
                 string transit = m.DueUs is long due ? $"   ·   следующий узел по расчёту в {Moment(due)}" : "";
                 Line($"{side}{m.Stage}   ·   {m.Sender} №{Message.Number(m.Id)} → {string.Join(", ", m.Recipients)}" +
-                    $"{transit}   ·   срок истекает в {Moment(m.DeadlineUs)}");
+                    $"{transit}   ·   срок истекает в {Moment(m.DeadlineUs)}" +
+                    (m.DueUs >= m.DeadlineUs ? "   ·   По расчёту не успеет к сроку" : ""));
             }
         }
         void Setup()

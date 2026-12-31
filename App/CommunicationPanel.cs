@@ -34,6 +34,7 @@ public partial class Battle
         private string? lastProblem;
         private (string Target, string Text, string[] Actors)? receipt;
         private Label? audienceLabel;
+        private (bool Available, string? Side) draftScope;
 
         public CommunicationPane(Battle owner, BattleCommunicationPanel panel, bool mail)
         {
@@ -62,20 +63,25 @@ public partial class Battle
             !submitted && Field.Text != baseline || problem != null && Field.Text.Length > 0;
         public bool SupportsReference => !mail && audience.Length > 0 && audience.All(id => Profile(id)?.Program == ProgramSpec.Reference);
         public bool CurrentForVoice => active == owner.episode && !submitted && waiting == null && !removalArmed &&
-            Field.Editable && ContextProblem() == null && (mail ? SenderAllowed && SelectedAddress() != null : audience.Length > 0);
+            Field.Editable && Scope.Available && (!Unaddressed || Scope == draftScope) && ContextProblem() == null;
         private ActorProfile? Profile(string id) => active.Scenario.Actors.FirstOrDefault(a => a.Actor == id);
+        private bool Unaddressed => mail ? sender == null : audience.Length == 0;
+        private (bool Available, string? Side) Scope
+        {
+            get
+            {
+                if (active.PlayerSide is { } side) return (true, side);
+                if (owner.view == null) return (true, null);
+                var perspective = Profile(owner.view.Actor);
+                return (perspective != null, perspective?.Side);
+            }
+        }
         private ActorProfile[] Allowed
         {
             get
             {
-                string? side = active.PlayerSide;
-                if (side == null && owner.view != null)
-                {
-                    var perspective = active.Scenario.Actors.FirstOrDefault(a => a.Actor == owner.view.Actor);
-                    if (perspective == null) return [];
-                    side = perspective.Side;
-                }
-                return active.Scenario.Actors.Where(a => side == null || a.Side == side).ToArray();
+                var scope = Scope;
+                return scope.Available ? active.Scenario.Actors.Where(a => scope.Side == null || a.Side == scope.Side).ToArray() : [];
             }
         }
         private bool Authorized(string id) => Allowed.Any(a => a.Actor == id);
@@ -84,8 +90,9 @@ public partial class Battle
         private MailAddress? SelectedAddress() => Addresses.FirstOrDefault(a => a.Address == address);
         public string ShortTarget => mail ? sender == null ? "выберите отправителя" : address == null ? sender + " → выберите адрес" : sender + " → " + address
             : audience.Length == 0 ? "выберите получателя" : string.Join(", ", audience);
-        public string ActionCaption => mail ? "Почта · " + ShortTarget + " ▾" :
-            "Указание → " + (audience.Length > 1 ? $"выбрано {audience.Length}" : ShortTarget) + " · сменить";
+        public string ActionCaption => mail ? sender == null ? "Почта · выбрать отправителя" : "Почта · " + ShortTarget + " ▾" :
+            audience.Length == 0 ? "Указание · выбрать получателя" : "Указание → " +
+            (audience.Length > 1 ? $"выбрано {audience.Length}" : ShortTarget) + " · сменить";
         public string ObservationCaption
         {
             get
@@ -105,6 +112,7 @@ public partial class Battle
         {
             CancelBoundary();
             active = owner.episode;
+            draftScope = Scope;
             audience = []; sender = address = null; snapshots.Clear(); bindings.Clear(); previousAddresses.Clear(); receipt = null;
             fixedAudience = null; draftProblem = null; waiting = null; submitted = audienceEdited = removalArmed = false;
             problem = lastProblem = null; page = Page.Editor;
@@ -248,6 +256,7 @@ public partial class Battle
                 foreach (string id in audience) Capture(id);
                 SetText(audience.Length == 1 ? snapshots[audience[0]].Brief.Directive?.Text ?? "" : "");
             }
+            draftScope = Scope;
             baseline = Field.Text; problem = null; status = "Новый черновик · ещё не передан."; page = Page.Editor; Render(); owner.Refresh();
         }
 
@@ -255,13 +264,23 @@ public partial class Battle
         {
             if (active != owner.episode) return;
             if (receipt is { } previous && previous.Actors.Any(id => !Authorized(id))) { receipt = null; Render(); }
+            if (Unaddressed && draftScope != Scope)
+            {
+                owner.CancelCommunicationVoice(); CancelBoundary();
+                SetText(""); Field.ClearUndoHistory(); baseline = "";
+                snapshots.Clear(); bindings.Clear(); previousAddresses.Clear(); senderSnapshot = null;
+                fixedAudience = null; draftProblem = null; submitted = audienceEdited = removalArmed = false;
+                draftScope = Scope; problem = lastProblem = null;
+                status = "Сведения изменились. Черновик без адресата очищен. Выберите адресата явно.";
+                page = Page.Editor; Render();
+            }
             bool restricted = mail ? sender != null && !Authorized(sender) : audience.Any(id => !Authorized(id));
             if (restricted)
             {
                 owner.CancelCommunicationVoice(); CancelBoundary();
                 SetText(""); Field.ClearUndoHistory(); baseline = ""; audience = []; sender = address = null; senderSnapshot = null;
                 snapshots.Clear(); bindings.Clear(); fixedAudience = null; draftProblem = null; receipt = null;
-                submitted = audienceEdited = removalArmed = false;
+                submitted = audienceEdited = removalArmed = false; draftScope = Scope;
                 status = "Доступ к прежнему адресату изменился. Его текст и сведения скрыты. Выберите доступного участника.";
                 page = mail ? Page.Senders : Page.Recipients; Render();
             }
@@ -342,6 +361,9 @@ public partial class Battle
             apply.Text = mail ? waiting != null ? "Пауза сейчас" : prepare ? "К моменту отправки" : "Отправить письмо"
                 : removalArmed ? "Подтвердить снятие указания" : audience.Length > 1 ? $"Применить выбранным ({audience.Length})"
                 : audience.Any(id => snapshots.TryGetValue(id, out var a) && a.Brief.Directive != null) ? "Заменить указание целиком" : "Дать указание";
+            if (mail && sender == null) apply.Text = "Нужен отправитель";
+            else if (mail && SelectedAddress() == null) apply.Text = "Нужен адрес";
+            else if (!mail && audience.Length == 0) apply.Text = "Нужен получатель";
         }
         private void PrimaryAction()
         {
@@ -432,6 +454,7 @@ public partial class Battle
                     owner.CancelCommunicationVoice();
                     audience = chosen ? audience.Append(actor.Actor).ToArray() : audience.Where(id => id != actor.Actor).ToArray();
                     if (chosen) Capture(actor.Actor);
+                    if (audience.Length == 0) draftScope = Scope;
                     audienceEdited = true; removalArmed = false;
                     status = "Адресаты изменены. Текст сохранён; проверьте замену и привязки.";
                     Render(); panel.Layout();

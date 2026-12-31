@@ -42,5 +42,22 @@ static class ObjectiveChecks
             { Goals = [north with { Vehicles = ["Глаз"] }, command.Goals[1]] }));
         Check.That(other.View("Альфа").Objective == null && other.View("Борт").Objective == null,
             "An unrelated assignment cannot reveal another machine's goal.");
+        var authorized = command with
+        {
+            Actors = [.. command.Actors.Select(a => a.Actor == "Альфа" ? a with { ReceivePublicObjective = true } : a)],
+            Goals = [north with { Vehicles = ["Глаз"] }, command.Goals[1]]
+        };
+        var edited = authorized with { Actors = [.. authorized.Actors.Select(a => a with { Division = "Копия" })] };
+        var roundTrip = Scenario.Read<Scenario>(Scenario.Write(edited));
+        Check.That(roundTrip.Actors.Single(a => a.Actor == "Альфа").ReceivePublicObjective &&
+            !Scenario.Write(command).Contains("ReceivePublicObjective"),
+            "Preparation edits and copies preserve the explicit optional brief grant; older plans omit it.");
+        using var publicBrief = Episode.Load(catalog, Scenario.Write(roundTrip));
+        publicBrief.Advance(2);
+        using var publicResume = Episode.Resume(publicBrief.Snapshot());
+        Check.That(publicBrief.View("Альфа").Objective is { Side: "Север", Vehicles.IsEmpty: true } &&
+            publicResume.View("Альфа") == publicBrief.View("Альфа") &&
+            publicResume.Scenario.Goals[0].Vehicles is ["Глаз"],
+            "A public brief has no candidate roster and survives a save without changing referee admission.");
     }
 }

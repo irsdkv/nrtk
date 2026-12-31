@@ -49,6 +49,7 @@ public sealed partial class ReferenceProgram
 internal sealed class ReferenceIntent
 {
     public PositionRole Position { get; private set; }
+    public MissionRole Mission { get; private set; }
     private bool explicitRoute, explicitPayload, waypointActive;
     public List<Point> Approach { get; } = [];
     public List<Point> Return { get; } = [];
@@ -58,6 +59,8 @@ internal sealed class ReferenceIntent
         (Task == null || waypointSource == $"task/{Task.Id}" || waypointSource == "directive") &&
         Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
     public bool PositionRoute => Position != PositionRole.None && !waypointActive && !Wait && !explicitRoute && Task == null &&
+        Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
+    public bool MissionRoute => Mission != MissionRole.None && !Wait && !explicitRoute && Task == null &&
         Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
     public void PositionDestination(Point point) => Destination = point;
     public void WaypointDestination(Point point)
@@ -93,7 +96,8 @@ internal sealed class ReferenceIntent
         {
             { Kind: BattleKind.Flag, Carrying: true, Home: { } home } => home,
             { Kind: BattleKind.Flag, Progress.DroppedAt: { } point }
-                when brief.Role is ActorRole.Operator or ActorRole.Onboard => point,
+                when brief.Role is ActorRole.Operator or ActorRole.Onboard &&
+                    view.Objective.Vehicles.Contains(assignment.Vehicle) => point,
             _ => assignment.Destination
         };
         Task = ReferenceProgram.SelectTask(brief);
@@ -184,6 +188,9 @@ internal sealed class ReferenceIntent
                 case "оспаривай позицию": Position = PositionRole.Contest; break;
                 case "разведывай позицию": Position = PositionRole.Scout; break;
                 case "поддерживай позицию": Position = PositionRole.Support; break;
+                case "доставляй флаг": Mission = MissionRole.Courier; break;
+                case "сопровождай флаг": Mission = MissionRole.Escort; break;
+                case "перехватывай флаг": Mission = MissionRole.Interceptor; break;
                 case "повторяй маршрут": RepeatRoute = true; break;
                 case "к отметке": Route(GroundOrder.Go, report: true); break;
                 case "остановись": Route(GroundOrder.Stop); break;

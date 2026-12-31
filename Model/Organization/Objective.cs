@@ -3,6 +3,13 @@ using System.Collections.Immutable;
 
 namespace Nrtk;
 
+public sealed partial record ActorProfile
+{
+    // Preparation grants public mission information, never candidacy or a private carrier location.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReceivePublicObjective { get; init; }
+}
+
 // MapId identifies a version of the prepared geography. The time of day is
 // derived from the frozen decision time, without disclosing weather changes.
 public sealed record MapBrief(string MapId, int StartSecond, long DurationUs)
@@ -37,6 +44,7 @@ public sealed record GoalBrief(string Side, Point Center, double RadiusM, Functi
         ActorRole.Commander => this,
         ActorRole.Operator or ActorRole.Onboard when Vehicles.Contains(actor.Vehicle) =>
             this with { Vehicles = [actor.Vehicle] },
+        ActorRole.Operator or ActorRole.Onboard when actor.ReceivePublicObjective => this with { Vehicles = [] },
         _ => null
     };
 }

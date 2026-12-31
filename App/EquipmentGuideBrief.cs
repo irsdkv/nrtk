@@ -55,8 +55,6 @@ internal static partial class EquipmentGuide
         string? suppression = drawing.Parts.Any(p => p.Installed && p.Suppression) ? BriefSuppression(equipment) : null;
         if (unavailable != null) text.Add(unavailable);
         if (suppression != null) text.Add(suppression);
-        else if (unavailable == null && kinds != MapPayloadKind.None && !Has(MapPayloadKind.SingleUse | MapPayloadKind.Drop))
-            text.Add("Запас зарядов расходуется при применении.");
         else if (unavailable == null && kinds == MapPayloadKind.None && sensors.Length > 0 && !cradle &&
             !drawing.Parts.Any(p => p.Cargo && (OnBoard(drawing, p) || p.Towed)) && drawing.RemoteParts.Length == 0 &&
             !sensors.Any(s => s.Channel is SensorChannel.Radio or SensorChannel.Sound or SensorChannel.Vibration))

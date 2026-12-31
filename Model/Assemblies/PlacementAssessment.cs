@@ -1,7 +1,7 @@
 namespace Nrtk;
 
-// Local preview only. Collision, network, supply and the other participants are
-// checked together by Episode.Load when the player opens the battle.
+// Local preview includes affected service bindings. Collision, network and the
+// complete plan are checked by Episode.Load when the player opens the battle.
 public sealed record PlacementAssessment(Scenario? Result, string? Rejection, string[] Warnings)
 {
     public string? GoalHint { get; init; }
@@ -117,9 +117,14 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
 
             if (replacement != target)
             {
+                section = "План обслуживания";
+                var previous = plan;
+                if (ready.FirstOrDefault(b => b.Id == target.BuildId && b.Version == target.Version) is { } pinned)
+                    plan = PreparedEndurance.RebindService(plan, target, pinned, build, warnings);
                 var vehicles = plan.Vehicles.ToArray();
                 vehicles[index] = replacement;
                 plan = plan with { Vehicles = vehicles };
+                ValidateServiceChange(previous, plan, target.Vehicle, new(2, ready));
             }
             string Status(FunctionKind function, string label) => required == function ? "" :
                 $"{label} {(unit.Unavailable(function, power) == null ? "+" : "−")}   ";
@@ -138,6 +143,30 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
                 ? " В «Сеть связи» проверьте каналы и снимите несовместимые терминалы перед заменой." : "";
             return new(null, $"{section} · {error.Message}" + hint, []);
         }
+    }
+
+    private static void ValidateServiceChange(Scenario before, Scenario after, string vehicle, Catalog catalog)
+    {
+        var oldStock = before.Stock.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.ToArray());
+        var newStock = after.Stock.GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.ToArray());
+        var changed = oldStock.Keys.Concat(newStock.Keys).Where(id =>
+            !(oldStock.GetValueOrDefault(id) ?? []).SequenceEqual(newStock.GetValueOrDefault(id) ?? [])).ToHashSet();
+        bool Affected(WorkOrder w) => w.Vehicle == vehicle || w.Item != null && changed.Contains(w.Item) ||
+            w.Kind == WorkKind.RepairStock && changed.Contains(w.Part);
+        foreach (var work in after.WorkOrders.Where(Affected))
+        {
+            if (after.WorkOrders.Count(w => w.Id == work.Id) != 1)
+                throw new InvalidDataException($"Название работы «{work.Id}» повторяется.");
+            Works.ValidateOrder(after, catalog, work);
+        }
+        foreach (var item in after.Stock.Where(i => i.Kind == StockKind.Equipment && i.Id == vehicle))
+            Works.ValidateIntake(after, catalog, item);
+        var jobs = before.WorkOrders.Where(Affected).Select(w => w.Id)
+            .Concat(after.WorkOrders.Where(Affected).Select(w => w.Id)).ToHashSet();
+        foreach (var delivery in after.Deliveries.Where(d => d.Order.Recipient == vehicle ||
+            changed.Contains(d.Order.Item) || d.Order.WorkId != null && jobs.Contains(d.Order.WorkId)))
+            if (Supply.Check(after, delivery.Order, catalog) is { } problem)
+                throw new InvalidDataException($"Заявка «{delivery.Order.Id}» · {problem}. Проверьте снабжение перед заменой сборки.");
     }
 
     private static string FunctionName(FunctionKind function) => function switch

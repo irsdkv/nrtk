@@ -8,6 +8,8 @@ public static class PreparedEndurance
     private const long Second = 1_000_000, Minute = 60 * Second;
     private const int SupportMachines = 6, InitialAttackers = 12;
     private const string ServiceScope = "обслуживание";
+    private const string ServiceWarehouse = "Резерв обороны", ServiceWorkshop = "Оборона · связь",
+        RepairMaterials = "Материалы для ремонта";
 
     public static Build[] DefaultDefenders(Catalog catalog) =>
     [
@@ -178,50 +180,105 @@ public static class PreparedEndurance
     private static Scenario AddService(Scenario plan, string side, string author,
         string workshop, PreparedMachine[] defenders, PreparedMachine[] support)
     {
-        const string warehouse = "Резерв обороны";
-        const string materials = "Материалы для ремонта";
         // The same purchased quantity may be spent on the fitted component that
         // needs work. Repairs retain that component's serial, energy and charges.
         var stock = new List<StockItem>
         {
-            new(materials, warehouse, ServiceScope, StockKind.Consumable, defenders.Length)
+            new(RepairMaterials, ServiceWarehouse, ServiceScope, StockKind.Consumable, defenders.Length)
         };
         var work = new List<WorkOrder>();
+        var replacements = new List<WorkOrder>();
         var routes = new List<SupplyRoute>();
         foreach (var machine in defenders.Concat(support))
         {
             string vehicle = machine.Operator.Vehicle;
-            foreach (var part in machine.Build.Design.Parts.Where(p =>
-                machine.Build.Design.Installed(p.Id) && WorkOrder.MountAllows(machine.Build, p, WorkKind.Repair)))
-                work.Add(new($"Ремонт {vehicle} / {part.Id}", workshop, vehicle, part.Id,
-                    WorkKind.Repair, 180 * Second, materials));
-            if (!plan.SupplyRoutes.Any(r => r.Warehouse == warehouse && r.Recipient == vehicle))
-                routes.Add(new(warehouse, vehicle, true, 1, 15 * Second, 45 * Second));
-        }
-        foreach (var machine in defenders)
-        {
-            string vehicle = machine.Operator.Vehicle;
-            var battery = machine.Build.Design.Parts.FirstOrDefault(p => p.Profile.Kind == PartKind.Battery &&
-                WorkOrder.MountAllows(machine.Build, p, WorkKind.Replace));
-            if (battery != null)
-            {
-                string spare = vehicle + " · батарея";
-                var power = battery.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, machine.Build.Assembly);
-                stock.Add(new(spare, warehouse, ServiceScope, StockKind.Battery, Spare: new(spare,
-                    WorkOrder.Model(machine.Build, battery.Id), battery.Profile.Resistance.Durability, power.InitialUj)));
-                work.Add(new(spare, workshop, vehicle, battery.Id, WorkKind.Replace, 45 * Second, spare));
-            }
+            var service = ServiceFor(machine.Build, vehicle, workshop, defenders.Contains(machine));
+            stock.AddRange(service.Stock);
+            work.AddRange(service.Work.Where(w => w.Kind == WorkKind.Repair));
+            replacements.AddRange(service.Work.Where(w => w.Kind == WorkKind.Replace));
+            if (!plan.SupplyRoutes.Any(r => r.Warehouse == ServiceWarehouse && r.Recipient == vehicle))
+                routes.Add(new(ServiceWarehouse, vehicle, true, 1, 15 * Second, 45 * Second));
         }
         return plan with
         {
             Permissions = [.. plan.Permissions,
-                new(new(author, PermissionKind.IssueStock, warehouse, Scope: ServiceScope)),
-                new(new("Оборона · связь · борт", PermissionKind.IssueStock, warehouse, Scope: ServiceScope))],
+                new(new(author, PermissionKind.IssueStock, ServiceWarehouse, Scope: ServiceScope)),
+                new(new("Оборона · связь · борт", PermissionKind.IssueStock, ServiceWarehouse, Scope: ServiceScope))],
             Stock = [.. plan.Stock, .. stock], SupplyRoutes = [.. plan.SupplyRoutes, .. routes],
-            WorkSites = [new(workshop, side, 2, workshop, 10 * Second)], WorkOrders = [.. work],
+            WorkSites = [new(workshop, side, 2, workshop, 10 * Second)], WorkOrders = [.. work, .. replacements],
             People = [new("Техник обороны 1", side, false, true, 0, 0, workshop),
                 new("Техник обороны 2", side, false, true, 0, 0, workshop)]
         };
+    }
+
+    private static (StockItem[] Stock, WorkOrder[] Work) ServiceFor(Build build, string vehicle,
+        string workshop, bool spareBattery)
+    {
+        var stock = new List<StockItem>();
+        var work = build.Design.Parts.Where(p => build.Design.Installed(p.Id) &&
+            WorkOrder.MountAllows(build, p, WorkKind.Repair)).Select(p =>
+                new WorkOrder($"Ремонт {vehicle} / {p.Id}", workshop, vehicle, p.Id,
+                    WorkKind.Repair, 180 * Second, RepairMaterials)).ToList();
+        if (spareBattery)
+        {
+            var battery = build.Design.Parts.FirstOrDefault(p => p.Profile.Kind == PartKind.Battery &&
+                WorkOrder.MountAllows(build, p, WorkKind.Replace));
+            if (battery != null)
+            {
+                string spare = vehicle + " · батарея";
+                var power = battery.Profile.Power ?? PowerProfile.Standard(PartKind.Battery, build.Assembly);
+                stock.Add(new(spare, ServiceWarehouse, ServiceScope, StockKind.Battery, Spare: new(spare,
+                    WorkOrder.Model(build, battery.Id), battery.Profile.Resistance.Durability, power.InitialUj)));
+                work.Add(new(spare, workshop, vehicle, battery.Id, WorkKind.Replace, 45 * Second, spare));
+            }
+        }
+        return ([.. stock], [.. work]);
+    }
+
+    // Preparation offers a revised standard service package, never a reset of
+    // authored work. Full row equality and the prepared roster delimit the offer.
+    internal static Scenario RebindService(Scenario plan, Placement target, Build before, Build after,
+        List<string> warnings)
+    {
+        if (plan.Contest?.Kind != BattleKind.Endurance || plan.Goals.Length != 2) return plan;
+        var goal = plan.DefendedGoal;
+        if (plan.Budget?.Side != goal.Side ||
+            goal.Vehicles is not { Length: >= MinDefenders and <= MaxDefenders } protectedVehicles)
+            return plan;
+        string[] selected = [.. Enumerable.Range(1, protectedVehicles.Length).Select(i => $"Оборона {i:00}")];
+        string[] reserves = [.. Enumerable.Range(1, 4).Select(i => $"Оборона · поддержка {i}")];
+        if (!protectedVehicles.SequenceEqual(selected) ||
+            !plan.Vehicles.Where(v => v.Side == goal.Side).Select(v => v.Vehicle).ToHashSet()
+                .SetEquals([.. selected, .. reserves, ServiceWorkshop, "Оборона · воздушный обзор"]) ||
+            !plan.Vehicles.Any(v => v.Vehicle == target.Vehicle && v.Side == goal.Side) ||
+            !reserves.All(v => plan.Stock.Contains(new(v, ServiceWarehouse, PreparedRotation.Scope, StockKind.Equipment))) ||
+            !plan.WorkSites.Any(s => s.Id == ServiceWorkshop && s.Side == goal.Side && s.Vehicle == ServiceWorkshop) ||
+            !plan.Boards.Any(b => b.Address == ServiceWarehouse && b.Side == goal.Side) ||
+            !plan.Stock.Any(s => s.Id == RepairMaterials && s.Warehouse == ServiceWarehouse &&
+                s.Scope == ServiceScope && s.Kind == StockKind.Consumable))
+            return plan;
+
+        bool spare = selected.Contains(target.Vehicle);
+        var old = ServiceFor(before, target.Vehicle, ServiceWorkshop, spare);
+        var next = ServiceFor(after, target.Vehicle, ServiceWorkshop, spare);
+        bool complete = old.Stock.All(plan.Stock.Contains) && old.Work.All(plan.WorkOrders.Contains);
+        var stock = plan.Stock.SelectMany(s => old.Stock.Contains(s)
+            ? next.Stock.Where(n => n.Id == s.Id) : [s]).ToList();
+        var work = plan.WorkOrders.SelectMany(w => old.Work.Contains(w)
+            ? next.Work.Where(n => n.Id == w.Id) : [w]).ToList();
+        // A new fitted component gets the standard option only when the old
+        // package was intact. An omitted or edited option stays authored.
+        if (complete)
+        {
+            stock.AddRange(next.Stock.Where(n => !stock.Any(s => s.Id == n.Id)));
+            work.AddRange(next.Work.Where(n => !work.Any(w => w.Id == n.Id)));
+        }
+        if (stock.SequenceEqual(plan.Stock) && work.SequenceEqual(plan.WorkOrders)) return plan;
+        int repairs = work.Count(w => w.Vehicle == target.Vehicle && w.Kind == WorkKind.Repair);
+        string battery = next.Stock.Any(s => stock.Contains(s)) ? "сменная батарея подобрана к сборке" :
+            "сменная батарея не добавлена";
+        warnings.Add($"Обслуживание «{target.Vehicle}»: {battery}, ремонтных работ {repairs}. Изменения стандартного запаса и работ включены в полную смету назначения.");
+        return plan with { Stock = [.. stock], WorkOrders = [.. work] };
     }
 
     // The purchased mobile relay carries inter-machine traffic; its loss has a real consequence.

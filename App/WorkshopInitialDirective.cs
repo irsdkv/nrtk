@@ -5,10 +5,11 @@ namespace Nrtk;
 
 public partial class Workshop
 {
-    private void ShowInitialDirective(ActorProfile actor)
+    private void ShowInitialDirective(ActorProfile actor, bool chooseApproach = false)
     {
         if (!FieldsReady() || !actor.Program.AcceptsText) return;
         var plan = scenario;
+        Action? cancelVoice = null;
         var dialog = new ConfirmationDialog
         {
             Name = "InitialDirectiveDialog", Title = "Исходное указание",
@@ -29,7 +30,7 @@ public partial class Workshop
         Caption(actor.Vehicle == "" ? "Основная машина не назначена." : $"Основная машина · «{actor.Vehicle}»");
         if (placementId is { } selected && selected != actor.Vehicle)
             Caption($"На обзоре выбрана машина «{selected}». Указание получит «{actor.Actor}».", 14, color: A.Muted);
-        Caption("Текст войдёт в исходный план. Пустое поле снимает указание.", 14, color: A.Muted);
+        Caption("Изменится только исходное указание. Устав и доклады сохранятся.", 14, color: A.Muted);
 
         var actions = new HBoxContainer { Name = "InitialDirectiveVoiceActions" };
         var fieldCaption = A.Text("Текст указания", 15, A.Ink, true);
@@ -54,6 +55,20 @@ public partial class Workshop
         field.AddThemeColorOverride("selection_color", Mint);
         field.AddThemeColorOverride("font_selected_color", A.Ink);
         content.AddChild(field);
+        field.ClearUndoHistory();
+        void ChangeDraft(string text)
+        {
+            cancelVoice?.Invoke();
+            field.BeginComplexOperation();
+            field.SelectAll();
+            field.InsertTextAtCaret(text);
+            field.EndComplexOperation();
+            field.GrabFocus();
+        }
+
+        bool drives = actor.Program == ProgramSpec.Reference && actor.Role is ActorRole.Operator or ActorRole.Onboard &&
+            plan.Functions.Any(f => f.Vehicle == actor.Vehicle && f.Function == FunctionKind.Drive && f.Actor == actor.Actor);
+        bool mapPick = chooseApproach && drives && ReferenceHints.CanName(actor.Vehicle);
 
         if (actor.Program == ProgramSpec.Reference)
         {
@@ -65,7 +80,9 @@ public partial class Workshop
             void Feedback()
             {
                 var hint = ReferenceHints.Feedback(field.Text, terrain, live: true, directiveRole: actor.Role,
-                    empty: "Указание будет снято. Устав и задачи сохранятся.");
+                    empty: actor.Directive == null
+                        ? "Без дополнительного указания участник действует по исходному поручению."
+                        : "Исходное указание будет снято. Устав и задачи сохранятся.");
                 feedback.Text = hint.Text;
                 feedback.TooltipText = hint.Text + "\n" + hint.Tooltip;
                 feedback.AddThemeColorOverride("font_color", hint.Warning ? A.Rust : A.Muted);
@@ -73,15 +90,12 @@ public partial class Workshop
             field.TextChanged += Feedback;
             field.TextSet += Feedback;
             Feedback();
-            bool drives = actor.Role is ActorRole.Operator or ActorRole.Onboard &&
-                plan.Functions.Any(f => f.Vehicle == actor.Vehicle && f.Function == FunctionKind.Drive && f.Actor == actor.Actor);
-            if (drives)
+            if (drives && !mapPick)
             {
                 string route = FormattableString.Invariant($"К точке {actor.Destination.X:0.######} {actor.Destination.Y:0.######}");
                 var example = A.ActionButton("Добавить маршрут из плана", () =>
                 {
-                    field.Text = string.IsNullOrWhiteSpace(field.Text) ? route : field.Text.TrimEnd() + "\n" + route;
-                    field.GrabFocus();
+                    ChangeDraft(field.Text.Length == 0 ? route : field.Text + "\n" + route);
                     field.SetCaretLine(field.GetLineCount() - 1);
                 }, AtlasAction.Link);
                 example.Name = "InitialDirectiveExample";
@@ -91,6 +105,32 @@ public partial class Workshop
             }
         }
         else Caption("Текст прочитает подключённая программа участника.", 14, color: A.Muted);
+
+        var edits = new HBoxContainer();
+        edits.AddThemeConstantOverride("separation", 10);
+        var clear = A.ActionButton("Очистить указание", () => ChangeDraft(""), AtlasAction.Secondary);
+        clear.Name = "InitialDirectiveClear";
+        clear.TooltipText = "После «Применить» исходное указание будет снято. Устав и задачи сохранятся.";
+        var undoText = A.ActionButton("Шаг назад", () => { cancelVoice?.Invoke(); field.Undo(); field.GrabFocus(); }, AtlasAction.Link);
+        undoText.Name = "InitialDirectiveUndo";
+        undoText.TooltipText = "Отменить последнюю правку текста. План изменится только после «Применить».";
+        undoText.AddThemeColorOverride("font_disabled_color", A.Muted);
+        foreach (var button in new[] { clear, undoText })
+        {
+            button.CustomMinimumSize = new(0, 34);
+            edits.AddChild(button);
+        }
+        clear.CustomMinimumSize = new(166, 34);
+        void EditState()
+        {
+            if (!GodotObject.IsInstanceValid(field) || !GodotObject.IsInstanceValid(undoText)) return;
+            clear.Disabled = field.Text.Length == 0;
+            undoText.Disabled = !field.HasUndo();
+        }
+        field.TextChanged += () => Callable.From(EditState).CallDeferred();
+        field.TextSet += () => Callable.From(EditState).CallDeferred();
+        EditState();
+        content.AddChild(edits);
 
         string?[] bindings = [null, .. actor.InitialTasks.Select(t => t.Id)];
         if (actor.Directive?.TaskId is { } bound && !bindings.Contains(bound)) bindings = [.. bindings, bound];
@@ -119,8 +159,15 @@ public partial class Workshop
         status.CustomMinimumSize = new(560, 24);
         bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.Visible && setup.IsVisibleInTree() && !planEditor.Visible &&
             ReferenceEquals(scenario, plan);
+        string Target() => $"Исходное указание · участник «{actor.Actor}» · машина «{actor.Vehicle}» · " +
+            (bindings[binding?.Selected ?? 0] is { } task ? $"задача «{task}»" : "без привязки к задаче");
+        cancelVoice = VoiceInput.Attach(actions, field, Current, Target,
+            actor.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null);
+        if (binding != null) binding.ItemSelected += _ => cancelVoice();
+        dialog.Canceled += cancelVoice;
         dialog.Confirmed += () =>
         {
+            cancelVoice();
             if (!Current())
             {
                 status.Text = "План изменился. Закройте окно и выберите участника заново. Текст не применён.";
@@ -136,7 +183,16 @@ public partial class Workshop
                 });
             ClosePreparationDialog(dialog);
         };
-        A.ShowDialog(this, dialog, content, "ПОДГОТОВКА · НЕОБЯЗАТЕЛЬНО", closeOnConfirm: false);
+        Control body = content;
+        if (mapPick)
+        {
+            var columns = new HBoxContainer();
+            columns.AddThemeConstantOverride("separation", 20);
+            columns.AddChild(InitialDirectiveMap(actor, plan, field, ChangeDraft, Current));
+            columns.AddChild(content);
+            body = columns;
+        }
+        A.ShowDialog(this, dialog, body, "ПОДГОТОВКА · НЕОБЯЗАТЕЛЬНО", closeOnConfirm: false);
         field.CallDeferred(Control.MethodName.GrabFocus);
     }
 }

@@ -34,6 +34,7 @@ public partial class Workshop
         string text;
         string action;
         Action open;
+        string? audience = null;
         bool repair = missing != null || disconnected != null;
         if (missing != null)
         {
@@ -65,10 +66,11 @@ public partial class Workshop
             {
                 bool recon = actor == scout || scenario.Vehicles.Any(v => v.Vehicle == actor.Vehicle && PreparationKind(v) == FieldDomain.Air);
                 text = scout != null ? "Сначала проверьте путь к позиции. Разведчику можно задать другой подход."
-                    : recon ? $"Можно дать участнику «{actor.Actor}» указание для машины «{actor.Vehicle}». Это необязательно."
-                    : $"Можно дать участнику «{actor.Actor}» исходное указание. Это необязательно.";
+                    : recon ? "Можно изменить исходный маршрут разведчика. Это необязательно."
+                    : "Можно дать участнику команды исходное указание. Это необязательно.";
                 action = scout != null ? "Маршрут разведчика…" : $"Указание · {actor.Actor}  →";
-                open = () => ShowInitialDirective(actor);
+                audience = $"Участник «{actor.Actor}» · машина «{actor.Vehicle}»";
+                open = () => ShowInitialDirective(actor, chooseApproach: scout != null);
             }
             else
             {
@@ -82,8 +84,9 @@ public partial class Workshop
         hint.AddThemeColorOverride("font_color", repair ? A.Rust : A.Muted);
         var button = Link(action, open, 832, 124, 304, 27);
         button.Name = "PlanFirstAction";
+        button.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         if (scenario.PlayerSide != null && !repair)
-            button.TooltipText = text + "\nАдресат и его машина будут показаны до редактирования.";
+            button.TooltipText = audience + "\n" + text;
         button.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(button, AtlasAction.Link);
     }

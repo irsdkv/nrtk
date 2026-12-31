@@ -60,14 +60,35 @@ static class BattlePresentationChecks
         Check.That(BattlePresentation.ConfirmedRelease(before, after) is { TimeUs: 500_000, SampleUs: 1_000_000 } &&
             BattlePresentation.ConfirmedRelease(before, after with { Charges = 3, Devices = before.Devices }) == null &&
             BattlePresentation.ConfirmedRelease(before, after with { LastResult = after.LastResult with { Accepted = false } }) == null &&
-            BattlePresentation.ConfirmedRelease(before, after with { LastResult = after.LastResult with { AtUs = 0 } }) == null &&
             BattlePresentation.ConfirmedRelease(before, after with { NavigationAvailable = false }) == null,
             "Only new delivered acceptance plus actual spent ammo confirms a shot at an available reported source pose.");
+        var boundary = after with { LastResult = after.LastResult with { AtUs = 0 } };
+        Check.That(BattlePresentation.ConfirmedRelease(before, boundary) is { TimeUs: 0 } &&
+            BattlePresentation.ConfirmedRelease(before, boundary with { Devices = before.Devices }) == null,
+            "A newly observed acceptance at the before-sample instant needs actual same-device consumption, including time zero.");
+        var seen = before with { LastResult = boundary.LastResult };
+        Check.That(BattlePresentation.ConfirmedRelease(seen, boundary) == null &&
+            BattlePresentation.ConfirmedRelease(seen, boundary with
+                { LastResult = boundary.LastResult with { Reason = "Retained result", Part = "payload" } }) == null &&
+            BattlePresentation.ConfirmedRelease(seen, boundary with
+                { Sequence = 3, SampleUs = 2_000_000, Devices = [boundary.Devices[0] with { Charges = 1 }] }) == null,
+            "An already accepted command is not a second shot when retained into another sample or followed by further stock changes.");
+        var later = before with { SampleUs = 250_000 };
+        Check.That(BattlePresentation.ConfirmedRelease(later, boundary) == null &&
+            BattlePresentation.ConfirmedRelease(before, after with
+                { LastResult = after.LastResult with { AtUs = after.SampleUs + 1 } }) == null,
+            "Results outside the closed pair of sample times provide no release evidence.");
         foreach (var mode in new[] { DeliveryMode.Drop, DeliveryMode.SingleUse })
             Check.That(BattlePresentation.ConfirmedRelease(before, after with
             {
                 Devices = [after.Devices[0] with { Use = new(mode, 100, 1, 2) }]
-            }) == null, "Conditional preparation never masquerades as an actual release.");
+            }) == null && BattlePresentation.ConfirmedRelease(before, boundary with
+            {
+                Devices = [boundary.Devices[0] with { Use = new(mode, 100, 1, 2) }]
+            }) == null, "Conditional preparation never masquerades as an actual release, including an equal-time acceptance.");
+        Check.That(BattlePresentation.ConfirmedRelease(before, boundary with
+            { Devices = [boundary.Devices[0] with { WorkReachM = 2 }] }) == null,
+            "An equal-time engineering cycle is not a shot.");
     }
 
     private static void FirstMatch()

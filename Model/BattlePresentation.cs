@@ -31,8 +31,12 @@ public static class BattlePresentation
     {
         if (before.Vehicle != after.Vehicle || after.Sequence <= before.Sequence ||
             after.LastResult is not { Accepted: true, Part: { } part, Load: { } load } result ||
-            result.AtUs <= before.SampleUs || result.AtUs > after.SampleUs ||
+            result.AtUs < before.SampleUs || result.AtUs > after.SampleUs ||
             !after.NavigationAvailable) return null;
+        // Sampling and immediate acceptance can share an instant. The accepted
+        // command must still be new; later consumption cannot replay its result.
+        if (before.LastResult is { Accepted: true } seen &&
+            seen.CommandId == result.CommandId && seen.AtUs == result.AtUs) return null;
         var current = after.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&
             d.Part == part && d.Load == load);
         var previous = before.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload &&

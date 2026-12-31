@@ -69,6 +69,12 @@ def prepare():
         library = work / "target/aarch64-apple-darwin/release/libtinyasr.dylib"
         subprocess.run(["codesign", "--force", "--sign", "-", str(library)], check=True)
         shutil.copyfile(library, DATA / library.name)
+        capture = DATA / "libnrtk_capture.dylib"
+        subprocess.run(["clang", "-dynamiclib", "-fobjc-arc", "-fblocks", "-O2", "-arch", "arm64",
+                        "-mmacosx-version-min=11.0", "-framework", "Foundation", "-framework", "AVFoundation",
+                        "-framework", "AVFAudio", "-Wl,-install_name,@rpath/libnrtk_capture.dylib",
+                        str(HERE / "MacCapture.m"), "-o", str(capture)], check=True)
+        subprocess.run(["codesign", "--force", "--sign", "-", str(capture)], check=True)
     for license in (HERE / "licenses").iterdir():
         shutil.copyfile(license, DATA / license.name)
     print(f"Voice assets prepared: {DATA}")
@@ -82,7 +88,7 @@ def package(bundle):
     native, models = contents / "Frameworks", contents / "Resources/Voice"
     native.mkdir(exist_ok=True)
     models.mkdir(parents=True, exist_ok=True)
-    libraries = ["libtinyasr.dylib"]
+    libraries = ["libtinyasr.dylib", "libnrtk_capture.dylib"]
     for name in libraries:
         if not (DATA / name).is_file():
             raise RuntimeError("Native voice library missing. Run python3 Voice/prepare.py first.")

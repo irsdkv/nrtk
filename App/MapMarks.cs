@@ -359,14 +359,20 @@ public partial class Battle
             var (at, fullText, color, priority, inset, shortText, onPlaced) = caption;
             bool strong = priority >= 3;
             int fontSize = strong ? 14 : 12;
-            string text = !strong && shortText != null ? shortText : fullText;
+            float fullWidth = Math.Clamp(font.GetStringSize(fullText, fontSize: fontSize).X + 16, 44, 258);
+            float fullHeight = Math.Max(22, font.GetMultilineStringSize(fullText, HorizontalAlignment.Center,
+                fullWidth - 14, fontSize, 3, wrap).Y + 5);
+            bool closeNeighbor = strong && captions.Any(other => other != caption && other.ShortText != null &&
+                Math.Abs(other.At.X - at.X) < fullWidth / 2 + 24 &&
+                Math.Abs(other.At.Y - at.Y) < Math.Max(inset ?? 17, 13) + fullHeight + 24);
+            string text = shortText != null && (!strong || closeNeighbor) ? shortText : fullText;
             bool nearby = priority == NearbyOnly || priority == ArchivedEstimate &&
                 labeledArchives.Any(p => p.At.DistanceTo(at) < 90) &&
                 captions.Count(c => c.Priority == ArchivedEstimate && c.At.DistanceTo(at) < 90) >= 3;
             bool found = false;
             // A selected long model name may use the concise label when the
             // surrounding units leave no room. Full detail stays in its tooltip/card.
-            foreach (string candidate in strong && shortText != null ? new[] { text, shortText } : new[] { text })
+            foreach (string candidate in strong && shortText != null && text != shortText ? new[] { text, shortText } : new[] { text })
             {
                 float limit = strong ? 258 : 210;
                 float width = Math.Clamp(font.GetStringSize(candidate, fontSize: fontSize).X + 16, 44, limit);

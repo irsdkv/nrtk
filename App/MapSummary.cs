@@ -79,7 +79,7 @@ public partial class Battle
         if (recipient.Objective is { } goal)
             foreach (var zone in KnownZones(goal)) yield return zone;
         foreach (var entry in recipient.Marks) yield return Publication(entry.Mark, recipient.NowUs, lifetime);
-        foreach (var (area, type) in KnownEstimates(recipient))
+        foreach (var (area, type, _) in KnownEstimates(recipient))
         {
             long age = recipient.NowUs - area.SampleUs;
             bool old = age >= lifetime;

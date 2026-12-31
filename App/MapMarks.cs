@@ -121,7 +121,7 @@ public partial class Battle
         }
     }
 
-    private static IEnumerable<(Contact Area, string Type)> KnownEstimates(ActorView recipient)
+    private static IEnumerable<(Contact Area, string Type, bool Unclassified)> KnownEstimates(ActorView recipient)
     {
         // Retained estimates may predate the latest portion of a sensor stream.
         var observations = recipient.Streams.SelectMany(s => s.Slice.Observations);
@@ -131,6 +131,7 @@ public partial class Battle
         foreach (var contact in areas.Distinct())
         {
             string? type = observations.FirstOrDefault(o => o.Area == contact && o.Type != null)?.Type;
+            bool unclassified = type == null && !contact.Environmental;
             if (!contact.Environmental && recipient.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
             {
                 // Only these classifications come from a direct measurement of the other side's unit.
@@ -138,7 +139,7 @@ public partial class Battle
                 if (type is "Наземная платформа" or "Воздушная платформа" or "Станция") type += " противника";
                 type ??= "Контакт · тип неизвестен";
             }
-            yield return (contact, type ?? (contact.Environmental ? "Среда" : "Оценка"));
+            yield return (contact, type ?? (contact.Environmental ? "Среда" : "Оценка"), unclassified);
         }
     }
 
@@ -146,7 +147,7 @@ public partial class Battle
     {
         mapContactMarks.Clear();
         bool distant = zoom < 1.45f, visibleArchive = false;
-        foreach (var (contact, _) in KnownEstimates(recipient))
+        foreach (var (contact, _, _) in KnownEstimates(recipient))
         {
             bool old = Stale(contact.SampleUs);
             var tint = old ? new Color("8c978e") : Bronze;
@@ -186,7 +187,7 @@ public partial class Battle
             MarkMachine(index, sample.Pose, label, stale);
         }
         // Paint fresh reports above the archive, without combining their identities.
-        foreach (var (contact, type) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
+        foreach (var (contact, type, unclassified) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
         {
             bool old = Stale(contact.SampleUs);
             // Opaque light ink cannot accumulate into a dark band where old rings meet.
@@ -212,7 +213,8 @@ public partial class Battle
                 labels.Add(MapGlyph.Contact(type).Draw(mapCanvas, center, 20, tint, null));
             }
             Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
-                tint, old ? ArchivedEstimate : 0);
+                tint, old ? ArchivedEstimate : 0,
+                shortText: old && unclassified ? $"архив · {Age(contact.SampleUs)}" : null);
         }
         if (visibleArchive) MapNote("Архивные оценки · время замера и источник — при наведении");
 
@@ -331,8 +333,7 @@ public partial class Battle
             TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
             TextServer.LineBreakFlag.TrimEndEdgeSpaces;
         List<(Rect2 Box, string Text, Color Color, int Size, bool Strong)> placed = [];
-        List<(Vector2 At, Rect2 Box)> labeledArchives = [];
-        List<Vector2> unlabeledArchives = [];
+        List<(Vector2 At, string Text)> labeledArchives = [];
         foreach (var caption in captions.OrderByDescending(c => c.Priority))
         {
             var (at, fullText, color, priority, inset, shortText) = caption;
@@ -345,6 +346,8 @@ public partial class Battle
                 Math.Abs(other.At.X - at.X) < fullWidth / 2 + 24 &&
                 Math.Abs(other.At.Y - at.Y) < Math.Max(inset ?? 17, 13) + fullHeight + 24);
             string text = shortText != null && (!strong || closeNeighbor) ? shortText : fullText;
+            if (priority == ArchivedEstimate && shortText != null &&
+                labeledArchives.Any(p => p.Text == text && p.At.DistanceTo(at) < 90)) continue;
             bool nearby = priority == NearbyOnly || priority == ArchivedEstimate &&
                 labeledArchives.Any(p => p.At.DistanceTo(at) < 90) &&
                 captions.Count(c => c.Priority == ArchivedEstimate && c.At.DistanceTo(at) < 90) >= 3;
@@ -372,7 +375,7 @@ public partial class Battle
                     var edge = new Vector2(Math.Clamp(at.X, box.Position.X + 5, box.End.X - 5),
                         below ? box.Position.Y : box.End.Y);
                     if (nearby && at.DistanceTo(edge) > clearance + 54) continue;
-                    if (priority == ArchivedEstimate) labeledArchives.Add((at, box));
+                    if (priority == ArchivedEstimate) labeledArchives.Add((at, text));
                     labels.Add(box.Grow(3));
                     if (dy > clearance + 3 || Math.Abs(edge.X - at.X) > 12 || priority <= 0)
                     {
@@ -385,20 +388,6 @@ public partial class Battle
                 }
                 if (found) break;
             }
-            if (priority == ArchivedEstimate && !found) unlabeledArchives.Add(at);
-        }
-        foreach (var (at, box) in labeledArchives)
-        {
-            if (!unlabeledArchives.Any(p => p.DistanceTo(at) < 90)) continue;
-            const string hint = "Наведите курсор на отметки";
-            float width = font.GetStringSize(hint, fontSize: 12).X + 16;
-            float x = Math.Clamp(box.GetCenter().X - width / 2, bounds.Position.X, bounds.End.X - width);
-            bool below = box.Position.Y > at.Y;
-            var area = new Rect2(x, below ? box.End.Y + 4 : box.Position.Y - 26, width, 22);
-            if (!bounds.Encloses(area) || labels.Any(r => r.Intersects(area))) continue;
-            labels.Add(area);
-            placed.Add((area, hint, AtlasUi.Deep, 12, false));
-            break;
         }
         // Draw leaders before plates, so they never paint over a label.
         foreach (var (box, text, color, fontSize, strong) in placed)

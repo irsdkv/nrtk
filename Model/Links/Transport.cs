@@ -100,6 +100,13 @@ internal sealed partial class Transport
     }
     public double SentBytes => releasedBytes + active.Sum(Progress);
 
+    public (bool Queued, bool Sending) SenderMailState(string sender, long id)
+    {
+        bool Own(Batch b) => b.Hop == 0 && b.Message.Id == id && b.Message.Sender == sender &&
+            (b.Message.Body.Text != null || b.Message.Body.Forwarded != null);
+        return (waiting.Any(Own), active.Any(a => Own(a.Batch)));
+    }
+
     private TransportLink Edge(Batch batch) => links[batch.Copies[0].Path[batch.Hop]];
     private long After(long us) => NowUs > long.MaxValue - us ? long.MaxValue : NowUs + us;
     private double Progress(Active a) => Math.Min(a.Batch.Message.Bytes, a.PriorBytes + (NowUs - a.SinceUs) * a.Rate / 1e6);

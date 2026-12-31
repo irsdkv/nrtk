@@ -287,14 +287,7 @@ public sealed partial class Episode
     }
 
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
-    {
-        EnsureBoundary();
-        if (!actors.TryGetValue(sender, out var source) || !Ready(source)) return null;
-        if (forwarded != null && !View(sender).Knows(forwarded)) return null;
-        long? id = delivery.SendMail(sender, address, text, forwarded, confirm);
-        SettleManualAction(sender, id != null);
-        return id == null ? null : Message.Number(id.Value);
-    }
+        => SubmitManualMail(sender, address, text, forwarded, confirm).Number;
 
     public bool EditMark(string actor, BoardEdit edit)
     {

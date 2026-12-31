@@ -64,9 +64,13 @@ static class DeliveryChecks
             delivery.Restore(Scenario.Read<Delivery.State>(Scenario.Write(delivery.Capture())));
         }
 
+        var admission = delivery.SubmitMail("a", "team", "report", confirm: true);
+        long number = Message.Number(admission.Number!.Value);
         Check.That(delivery.SendMail("a", "b", "unknown") == null && delivery.SendMail("a", "c", "denied") == null &&
-            delivery.SendMail("a", "team", "report", confirm: true) != null &&
+            admission.Accepted && !admission.Partial &&
             delivery.SendMail("a", "team", "full", confirm: true) == null, "Known addresses, send rights and pending limit differ.");
+        Check.That(delivery.SenderMailEvidence("a", number) == new MailEvidence(true, false, false, false),
+            "Admission shows the sender's queue, without claiming a remote delivery.");
         scenario.Groups[0].Members[1] = "a";
         Until(1_000_000);
         Check.That(transport.SentBytes == 512 && delivery.Capture().Waiting.Single().Message.Recipients.SequenceEqual(["b", "c"]),
@@ -75,6 +79,8 @@ static class DeliveryChecks
         Until(3_000_000);
         Check.That(inbox.SequenceEqual(["b"]) && transport.SentBytes == 1088 &&
             !journal.For("a").Any(e => e.Kind == "ack"), "A lost ack costs bytes but reveals no delivery.");
+        Check.That(delivery.SenderMailEvidence("a", number) is { DeliveredLocally: false, Acknowledged: false },
+            "An undelivered ACK cannot expose a remote inbox through sender evidence.");
         loseAck = false;
         Until(5_000_000);
         Resume();
@@ -85,6 +91,8 @@ static class DeliveryChecks
         Check.That(inbox.SequenceEqual(["b"]) && transport.SentBytes == 2176 &&
             delivery.Capture().Received.Single().ConfirmedUs == 7_125_000 && delivery.NextUs == long.MaxValue,
             "Two transmissions and two acks, one inbox entry, late confirmation without a new wait.");
+        Check.That(delivery.SenderMailEvidence("a", number) == new MailEvidence(false, false, false, true),
+            "Only the actual returned acknowledgement changes sender evidence, including a late ACK.");
 
         // Both routes now work. Only the unconfirmed address may retry after a revocation during flight.
         scenario.Groups[0].Members[1] = "c";
@@ -140,6 +148,8 @@ static class DeliveryChecks
         Check.That(id != null && inbox.SequenceEqual(blocked ? [] : ["b"]) &&
             d.Capture().Waiting.Single().RetryAt.Keys.SequenceEqual(["remote"]),
             "Only the remote group member needs a queue slot and acknowledgement.");
+        Check.That(d.SenderMailEvidence("a", Message.Number(id!.Value)) == new MailEvidence(true, false, !blocked, false),
+            "A shared-device handoff and a remote queue are separate from a returned acknowledgement.");
         scenario.Groups[0].Members[1] = "a";
         t.Start();
         t.Advance(500_000, d.Completed);
@@ -215,9 +225,13 @@ static class DeliveryChecks
         d.Advance();
         Check.That(rejected == null && d.NextUs == long.MaxValue && t.NextUs == long.MaxValue,
             "Freeing a full queue before the retry interval must not revive a rejected request.");
-        Check.That(d.SendMail("a", "team", "partial", confirm: true) != null &&
+        var partial = d.SubmitMail("a", "team", "partial", confirm: true);
+        Check.That(partial is { Accepted: true, Partial: true } &&
             d.Capture().Waiting.Single().RetryAt.Keys.SequenceEqual(["b"]),
             "Only the initially admitted group copy may wait for acknowledgement or retry.");
+        string visible = Scenario.Write(partial) + Scenario.Write(d.SenderMailEvidence("a", Message.Number(partial.Number!.Value)));
+        Check.That(!visible.Contains("\"b\"") && !visible.Contains("\"c\""),
+            "Partial admission evidence must not disclose a group roster.");
     }
 
     private static string VisibleTraffic(Scenario scenario, bool extra)

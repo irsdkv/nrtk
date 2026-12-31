@@ -74,11 +74,14 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         latestStock.TryGetValue(actor, out long latest) && latest == operationId;
 
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
+        => SubmitMail(sender, address, text, forwarded, confirm).Number;
+
+    public MailSubmission SubmitMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
     {
         if (!actors.TryGetValue(sender, out var actor) ||
             !actor.Addresses.Any(a => a.Address == address && a.CanSend) ||
             string.IsNullOrWhiteSpace(text) && forwarded == null)
-            return null;
+            return new(null);
         ImmutableArray<string> recipients = groups.TryGetValue(address, out var group) ? [.. group.Members] : [address];
         return Submit(sender, recipients, new(Text: text, Forwarded: forwarded), profile.MessageBytes,
             profile.LifetimeUs, confirm, null, false);
@@ -86,7 +89,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public long? Send(string sender, string recipient, MessageContent body, int bytes, long lifetimeUs,
         bool confirm = false, string? replaceKey = null, bool local = false) =>
-        Submit(sender, [recipient], body, bytes, lifetimeUs, confirm, replaceKey, local);
+        Submit(sender, [recipient], body, bytes, lifetimeUs, confirm, replaceKey, local).Number;
 
     private bool OnSameVehicle(string sender, string recipient) =>
         actors.TryGetValue(sender, out var a) && a.Local &&
@@ -98,7 +101,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
     private bool NeedsAck(Message message, string recipient) =>
         message.RetryUs != null && Remote(message.Sender, recipient);
 
-    private long? Submit(string sender, ImmutableArray<string> recipients, MessageContent body,
+    private MailSubmission Submit(string sender, ImmutableArray<string> recipients, MessageContent body,
         int bytes, long lifetimeUs, bool confirm, string? replaceKey, bool local)
     {
         long now = nowUs();
@@ -108,7 +111,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             command.Id != reserved || command.Id >> 32 != slots[sender]))
         {
             journal.Add(now, "conflict", sender, "Неверный номер или адрес команды", command.Id, sender);
-            return null;
+            return new(null);
         }
         long id = body.Command?.Id ?? Allocate(body.Ack == null ? slots[sender] : 0);
         reserved = 0;
@@ -124,7 +127,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         else if (body.Handover != null || body.PermissionChange != null)
             journal.Add(now, "control-request", sender,
                 $"Распоряжение №{Message.Number(id)} → {recipients.Single()}", id, sender);
-        bool hasLocal = false;
+        int localAdmitted = 0;
         if (remote.Length < recipients.Length)
         {
             if (body.Command != null)
@@ -132,22 +135,36 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             foreach (string address in recipients)
                 if (local || OnSameVehicle(sender, address) || station?.Invoke(sender, address) == TerminalState.Ready)
                 {
-                    hasLocal = true;
+                    localAdmitted++;
                     Receive(message, address);
                 }
-            if (remote.IsEmpty) return hasLocal ? id : null;
+            if (remote.IsEmpty) return new(localAdmitted > 0 ? id : null, localAdmitted > 0 && localAdmitted < recipients.Length);
         }
         if (confirm && waiting.Values.Count(w => w.Message.Sender == sender && w.Message.DeadlineUs > now) >= profile.MaxPending)
         {
             journal.Add(now, "overflow", sender, "Достигнут предел ожиданий подтверждения", body.Command?.Id, sender);
-            return hasLocal ? id : null;
+            return new(localAdmitted > 0 ? id : null, localAdmitted > 0);
         }
         // A source waiting for a route owns queue space. An overflow owns neither space nor a retry.
         var accepted = Transmit(message, 1, remote);
-        if (accepted.Length == 0) return hasLocal ? id : null;
+        if (accepted.Length == 0) return new(localAdmitted > 0 ? id : null, localAdmitted > 0);
         if (confirm)
             waiting.Add(id, new(message, 1, accepted.ToDictionary(a => a, _ => long.MaxValue)));
-        return id;
+        return new(id, accepted.Length + localAdmitted < recipients.Length);
+    }
+
+    public MailEvidence SenderMailEvidence(string sender, long number)
+    {
+        if (!slots.TryGetValue(sender, out int slot) || number <= 0 || number > uint.MaxValue)
+            return new(false, false, false, false);
+        long id = ((long)slot << 32) | number;
+        var local = transport.SenderMailState(sender, id);
+        var receipts = received.GetValueOrDefault(id) ?? [];
+        bool mail = receipts.Length > 0 && receipts[0].Message.Sender == sender &&
+            (receipts[0].Message.Body.Text != null || receipts[0].Message.Body.Forwarded != null);
+        return new(local.Queued, local.Sending,
+            mail && receipts.Any(r => !Remote(sender, r.Recipient)),
+            mail && receipts.Any(r => r.ConfirmedUs != null));
     }
 
     private string[] Transmit(Message message, int attempt, IEnumerable<string> addresses)

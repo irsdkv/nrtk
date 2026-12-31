@@ -57,7 +57,7 @@ public partial class Battle
     private readonly MapModelCache mapModels = new();
 
     private readonly record struct ModelPick(MapSprite Sprite, Vector2 At, double Heading,
-        float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms, IReadOnlyDictionary<string, double>? Bearings, bool CurrentGeometry);
+        float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms, IReadOnlyDictionary<string, double>? Bearings, bool CurrentGeometry, Rect2 BodyBounds, Color Tint);
     private readonly Dictionary<string, ModelPick> modelPicks = [];
     private readonly Dictionary<string, Rect2> mapUnitBounds = [];
     private Episode? pickEpisode;
@@ -109,6 +109,48 @@ public partial class Battle
         return MapBounds.Grow(22).HasPoint(point) && point.DistanceTo(pointer) <= radius;
     }
 
+    private Vector2 ModelTeamPin(string vehicle, Rect2 body)
+    {
+        const float radius = 5, gap = 2;
+        float edge = radius + gap;
+        var center = body.GetCenter();
+        ReadOnlySpan<Vector2> edges = [new(center.X, body.Position.Y - edge),
+            new(body.End.X + edge, center.Y), new(center.X, body.End.Y + edge),
+            new(body.Position.X - edge, center.Y)];
+        Vector2 best = edges[0];
+        float bestScore = float.PositiveInfinity;
+        foreach (var at in edges)
+        {
+            var pin = new Rect2(at - Vector2.One * radius, Vector2.One * radius * 2);
+            float score = (pin.Area - pin.Intersection(MapBounds).Area) * 2;
+            foreach (var (other, pick) in modelPicks)
+                if (other != vehicle) score += pin.Intersection(pick.BodyBounds).Area;
+            if (score >= bestScore) continue;
+            (best, bestScore) = (at, score);
+            if (score == 0) break;
+        }
+        return best;
+    }
+
+    private void DrawModelTeamPins()
+    {
+        // Overview has no model picks. Reuse this frame's body rectangles only;
+        // no pin state survives the frame or changes any world position.
+        if (modelPicks.Count == 0) return;
+        foreach (var row in roster)
+        {
+            if (!modelPicks.TryGetValue(row.Vehicle, out var pick)) continue;
+            var at = ModelTeamPin(row.Vehicle, pick.BodyBounds);
+            TeamSymbols.Draw(mapCanvas, at, 5, pick.Marker, AtlasUi.White);
+            TeamSymbols.Draw(mapCanvas, at, 4, pick.Marker, pick.Tint);
+            // The familiar 20px hit target remains larger than the visible pin.
+            modelPicks[row.Vehicle] = pick with { Badge = at };
+            var bounds = new Rect2(at - Vector2.One * 5, Vector2.One * 10);
+            KeepMapUnitBounds(row.Vehicle, bounds);
+            labels.Add(bounds.Grow(2));
+        }
+    }
+
     private MapDrawing? ModelDrawing(VehicleRow row) => view is { } actor
         ? episode.KnownMapDrawing(actor.Actor, row.Vehicle)
         : episode.PlayerSide == null ? episode.ResearchMapDrawing(row.Vehicle) : null;
@@ -149,14 +191,9 @@ public partial class Battle
         bounds = sprite.DrawMounted(mapCanvas, point, pose.Heading, pixelsPerMetre, drawing,
             mechanisms.AsSpan(), bearings, view == null, stale ? .58f : 1);
 
-        // The team sign sits outside the paint. It stays north-up while the hull
-        // turns, so circle/hexagon identity cannot be confused with a component.
-        var badge = bounds.Position + new Vector2(3, 3);
+        // Place the small team pin after all visible model bodies are known.
         var marker = TeamPresentation.For(row.Side, TeamSides).Marker;
-        TeamSymbols.Draw(mapCanvas, badge, 10, marker, AtlasUi.White);
-        TeamSymbols.Draw(mapCanvas, badge, 8.5f, marker, tint);
-        bounds = bounds.Merge(new Rect2(badge - Vector2.One * 10, Vector2.One * 20));
-        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker, drawing, mechanisms, bearings, view == null);
+        var bodyBounds = bounds;
 
         float nose = sprite.BoundsMetres.End.X * pixelsPerMetre + 5;
         mapCanvas.DrawSetTransform(point, (float)pose.Heading);
@@ -165,13 +202,21 @@ public partial class Battle
         mapCanvas.DrawSetTransform(Vector2.Zero);
         if (index == selected || stale)
         {
-            float radius = Math.Max(22, Math.Max(bounds.Size.X, bounds.Size.Y) / 2 + 5);
+            // Keep the established selection halo independent of the smaller pin.
+            var halo = bounds.Merge(new Rect2(bounds.Position - Vector2.One * 7, Vector2.One * 20));
+            float radius = Math.Max(22, Math.Max(halo.Size.X, halo.Size.Y) / 2 + 5);
             Ring(mapCanvas, point, radius, tint, stale);
             bounds = bounds.Merge(new Rect2(point - Vector2.One * radius, Vector2.One * radius * 2));
         }
         var envelope = bounds;
         foreach (var corner in new Vector2[] { new(nose - 1,-4),new(nose + 8,0),new(nose - 1,4) })
-            envelope = envelope.Expand(point + corner.Rotated((float)pose.Heading));
+        {
+            var at = point + corner.Rotated((float)pose.Heading);
+            envelope = envelope.Expand(at);
+            bodyBounds = bodyBounds.Expand(at);
+        }
+        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, default, marker,
+            drawing, mechanisms, bearings, view == null, bodyBounds, tint);
         KeepMapUnitBounds(row.Vehicle, envelope);
         labels.Add(bounds);
         string name = drawing.Id.StartsWith("Парк · ", StringComparison.Ordinal) ? drawing.Id[7..] : drawing.Id;

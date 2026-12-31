@@ -57,6 +57,7 @@ public partial class Battle
             DrawMapOverview();
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
+            DrawModelTeamPins();
             DrawMapActionSignals();
             DrawResearchDetection();
             DrawInstructionPoint();

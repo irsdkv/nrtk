@@ -102,5 +102,48 @@ static class EquipmentGuideChecks
                 EquipmentGuide.Changes(supplied.Get("Гранит", 1), flyer).Contains("ход по земле"),
             "A camera-less or unpowered-camera aircraft keeps its working flight explanation, and replacing a ground machine distinguishes ground travel from flight.");
         Console.WriteLine($"Player guide coverage: {descriptions.Length} analogs in {FieldCatalog.All.DistinctBy(p => p.SourceId).Count()} families; {supplied.Builds.Length} game examples.");
+        PreparationCards(supplied);
+    }
+
+    private static void PreparationCards(Catalog supplied)
+    {
+        var fields = FieldCatalog.All.Select(FieldCatalog.Create).ToArray();
+        var paragraphs = fields.Concat(supplied.Builds).Select(b => (Build: b, Text: EquipmentGuide.PreparationUse(b))).ToArray();
+        Check.That(paragraphs.All(p => p.Text.Length > 60 && !p.Text.Contains(':') && !p.Text.Contains(';') &&
+            !p.Text.Contains('\n') && !p.Text.Contains("захват") && !p.Text.Contains("Роль не указана")),
+            "Every prepared equipment class gets visible equipment identity and use, separate from scoring and actor role.");
+        Build Named(string name) => fields.First(b => b.Origin!.Name == name);
+        var galo = Named("Гало");
+        string post = EquipmentGuide.PreparationUse(galo);
+        Check.That(post.Contains("радаром") && post.Contains("тепловизором") && post.Contains("радиосвяз") &&
+            !post.Contains("Доложи") && !post.Contains("Альфа") && !post.Contains("пеленг") && post.Length <= 220,
+            "The actual combined post explains both observation and radio interference without inventing an actor order or radio bearing.");
+        var scout = Named("Пирит");
+        var changed = scout with { Sensors = [new(SensorChannel.Radio, RadioFix: RadioFix.None)] };
+        Check.That(EquipmentGuide.PreparationUse(changed).Contains("не показывает направление или координаты") &&
+            !EquipmentGuide.PreparationUse(changed).Contains("тепловизором") && changed.Origin == scout.Origin,
+            "A changed custom variant describes its installed receiver rather than its inherited scout loadout.");
+        var unpowered = scout with { Design = scout.Design with { Connections = [.. scout.Design.Connections.Where(c =>
+            c.Service != Service.Power || c.To != "camera")] } };
+        Check.That(EquipmentGuide.PreparationUse(unpowered).Contains("наблюдение недоступно") &&
+            EquipmentGuide.PreparationUse(Named("Щебень Лоток")).Contains("Сам по себе груз не пополняет запасы"),
+            "A disconnected observation suite remains explained as hardware but is not presented as ready; a carried container is not stock transfer.");
+        var weapon = Named("Опал Дозор");
+        var placement = new Placement("Моя машина", weapon.Id, weapon.Version, default) { Charges = 0, Side = "Север" };
+        var plan = Scenario.Read<Scenario>(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "pass.json")))
+            with { Vehicles = [placement], Actors = [], Goals = [] };
+        var local = PlacementAssessment.Inspect(plan, placement, weapon, [weapon]);
+        Check.That(local.EquipmentAtStart != null &&
+            EquipmentGuide.PreparationUse(weapon, local.EquipmentAtStart).Contains("На старте нет зарядов") &&
+            EquipmentGuide.PreparationUse(weapon, local.EquipmentAtStart).Contains("огневой поддержки"),
+            "An empty startup weapon keeps its identity and combat purpose while clearly stating the actual limit.");
+        Console.WriteLine($"Prep card copy: {paragraphs.Length} builds; max {paragraphs.Max(p => p.Text.Length)} chars; over220 {paragraphs.Count(p => p.Text.Length > 220)}.");
+        foreach (var item in paragraphs.OrderByDescending(p => p.Text.Length).Take(3))
+            Console.WriteLine($"Prep longest {item.Text.Length} · {item.Build.Origin?.Name ?? item.Build.Id} · {item.Text}");
+        foreach (string name in new[] { "Гало", "Опал Дозор", "Пирит", "Пласт Бур", "Тон", "Стерх Т" })
+        {
+            string text = EquipmentGuide.PreparationUse(Named(name));
+            Console.WriteLine($"Prep sample {text.Length} · {name} · {text}");
+        }
     }
 }

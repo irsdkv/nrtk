@@ -64,6 +64,12 @@ static class PlacementAssessmentChecks
         Check.That(normal.GoalAvailableAtStart == true && empty.GoalAvailableAtStart == false &&
             normal.GoalFunction == FunctionKind.Payload && empty.GoalFunction == FunctionKind.Payload,
             "Expose the existing typed requirement and local availability without predicting future success.");
+        Check.That(normal.EquipmentAtStart?.Functions.Any(f => f.Function == FunctionKind.Payload &&
+                f.Charges == 10 && f.Problem == null) == true &&
+            empty.EquipmentAtStart?.Functions.Any(f => f.Function == FunctionKind.Payload &&
+                f.Charges == 0 && f.Problem != null) == true &&
+            Inspect(target, goal with { Vehicles = ["Другая"] }).EquipmentAtStart != null,
+            "Equipment identity and use receive actual local startup stock even when the machine does not score the objective.");
         using var battle = Episode.Load(Scenario.Write(new Catalog(2, ready).ForScenario(empty.Result!)), Scenario.Write(empty.Result!));
         var radio = goal with { Function = FunctionKind.Radio };
         var outage = target with { Conditions = [new(maars.Design.Owner(FunctionKind.Radio)!.Id, OutageUntilUs: 1000)] };
@@ -81,6 +87,9 @@ static class PlacementAssessmentChecks
             PlacementAssessment.Inspect(reserve, target, maars, ready).GoalAvailableAtStart == null &&
             Inspect(outage, radio).GoalAvailableAtStart == false &&
             Inspect(outage, radio).GoalFunction == FunctionKind.Radio &&
+            Inspect(outage, radio).EquipmentAtStart?.Functions.Any(f =>
+                f.Function == FunctionKind.Radio && f.Problem != null) == true &&
+            PlacementAssessment.Inspect(reserve, target, maars, ready).EquipmentAtStart == null &&
             PlacementAssessment.Inspect(elimination, target, maars, ready).GoalFunction == null,
             "Unknown or inapplicable readiness stays unknown, while a temporary startup outage stays a startup fact.");
     }

@@ -10,6 +10,9 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
     // Null means no required function or a reserve/mounted start not assessed here.
     public bool? GoalAvailableAtStart { get; init; }
     public FunctionKind? GoalFunction { get; init; }
+    // The same local startup inspection as above, with authored damage and stock.
+    // No network delivery, future readiness, reserve or carrier power prediction.
+    public WorkshopAssessment? EquipmentAtStart { get; init; }
 
     public static PlacementAssessment Inspect(Scenario plan, Placement target, Build build, Build[] ready)
     {
@@ -133,6 +136,7 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
                 GoalHint = goalHint,
                 GoalAvailableAtStart = goalAvailableAtStart,
                 GoalFunction = required,
+                EquipmentAtStart = limit == null ? WorkshopAssessment.Inspect(unit, power) : null,
                 Startup = limit == null ? Status(FunctionKind.Drive, "Ход") + Status(FunctionKind.Camera, "Обзор") +
                     Status(FunctionKind.Payload, "Нагрузка") + $"Зарядов {unit.InitialCharges}" : null
             };

@@ -1,6 +1,7 @@
 namespace Nrtk;
 
-// Initial local capabilities, before scenario damage, stock adjustments or remote links.
+// Local equipment facts. Workshop inspection uses the build's standard stock;
+// placement inspection can reuse its unit with authored startup conditions.
 // A valid draft may be incomplete. In that case show the validation reason, not a
 // simulated readiness result for a different or partially repaired configuration.
 public sealed record WorkshopAssessment(AssemblyDesign Design, DeviceStatus[] Functions,
@@ -26,15 +27,20 @@ public sealed record WorkshopAssessment(AssemblyDesign Design, DeviceStatus[] Fu
 
         var unit = new BattleUnit("", new("Сборка", build.Id, build.Version, default), build, new Terrain());
         var power = unit.Allocate();
+        return Inspect(unit, power);
+    }
+
+    internal static WorkshopAssessment Inspect(BattleUnit unit, PowerPlan power)
+    {
         var functions = unit.Devices(power).ToList();
-        foreach (var part in build.Design.Parts)
+        foreach (var part in unit.Design.Parts)
             foreach (var function in part.Profile.Functions)
                 if (function is not (FunctionKind.Camera or FunctionKind.Payload))
                     functions.Add(new(part.Id, function, null, 0, 0, unit.Unavailable(function, power)));
 
-        var supplied = build.Design.Parts.Where(p => unit.Equipment.HasSupply(p.Id, power))
+        var supplied = unit.Design.Parts.Where(p => unit.Equipment.HasSupply(p.Id, power))
             .Select(p => p.Id).ToHashSet();
-        return new(build.Design, [.. functions], unit.Equipment.Sources, supplied, null);
+        return new(unit.Design, [.. functions], unit.Equipment.Sources, supplied, null);
     }
 
     // A shortcut proposes a single directed link. Keep the exact ports on the candidate

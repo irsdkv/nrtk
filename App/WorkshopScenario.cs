@@ -18,8 +18,9 @@ public partial class Workshop
 
     private sealed record Plan(string Name, Scenario Data);
     private const string DraftFile = "scenario-draft-v2", PlansFile = "scenarios-v2";
-    private readonly Stack<(Plan Plan, string? Source, string? ApprovedActor,
-        (string Side, string? Vehicle)? Focus, bool Switched)> undo = new();
+    // An edit keeps its source. Only opening another plan records the source to restore.
+    private readonly Stack<(Plan Plan, (string? SavedName, int Preset)? Source,
+        string? ApprovedActor, (string Side, string? Vehicle)? Focus)> undo = new();
     private (Scenario Context, string Contents, bool Linked)? draftState;
     private Scenario scenario = null!;
     private LineEdit planName = null!;
@@ -32,7 +33,7 @@ public partial class Workshop
     private Label editorRole = null!;
     private OptionButton plans = null!;
     private Plan[] savedPlans = [];
-    private string? currentName;
+    private (string? SavedName, int Preset) currentSource = (null, -1);
 
     private void Prepare()
     {
@@ -131,7 +132,7 @@ public partial class Workshop
         try { savedPlans = ReadPlans(); }
         catch (Exception e) { fileError = LocalFile.Explain(e); }
         ListPlans(0);
-        LoadPlan(Preset(0, firstMap, firstSide), initial: true);
+        LoadPreset(0, firstMap, firstSide, initial: true);
         if (fileError != null) Alert(fileError, true);
     }
 
@@ -151,19 +152,20 @@ public partial class Workshop
         openPlan.Disabled = false;
     }
 
-    private Plan Preset(int index, string? map, string? player)
+    private void LoadPreset(int index, string? map, string? player, bool initial = false)
     {
         var (id, name, _) = Presets[index];
         var preset = Battle.ReadPreset(id);
         if (id == "campaign" && campaignRename != null) preset = campaignRename.Apply(preset);
-        return new(name, preset with { Map = map ?? preset.Map, PlayerSide = player });
+        LoadPlan(new(name, preset with { Map = map ?? preset.Map, PlayerSide = player }), index, initial);
     }
 
     private void OpenPlan()
     {
         int index = plans.Selected;
         if (index < 0) throw new InvalidDataException("Выберите сценарий в списке.");
-        LoadPlan(index < Presets.Length ? Preset(index, scenario.Map, scenario.PlayerSide) : savedPlans[index - Presets.Length]);
+        if (index < Presets.Length) LoadPreset(index, scenario.Map, scenario.PlayerSide);
+        else LoadPlan(savedPlans[index - Presets.Length]);
     }
 
     private static string? ReadDraft() => LocalFile.Read(DraftFile) ?? LocalFile.Read("scenario-draft-v1");
@@ -187,10 +189,10 @@ public partial class Workshop
         return data;
     }
 
-    private void LoadPlan(Plan plan, bool initial = false)
+    private void LoadPlan(Plan plan, int presetIndex = -1, bool initial = false)
     {
         var data = PlanData(plan);
-        if (!initial) undo.Push((new(planName.Text, scenario), currentName, null, (Side, placementId), true));
+        if (!initial) undo.Push((new(planName.Text, scenario), currentSource, null, (Side, placementId)));
         trusted.Clear();
         scenario = data;
         tab = worldTab = 0;
@@ -202,7 +204,7 @@ public partial class Workshop
         planEditor.Hide();
         planName.Text = plan.Name;
         int savedIndex = Array.IndexOf(savedPlans, plan);
-        currentName = savedIndex < 0 ? null : plan.Name;
+        currentSource = (savedIndex < 0 ? null : plan.Name, presetIndex);
         SelectPlanSource(savedIndex);
         RefreshPlan();
         Alert("Проверьте состав и цели сторон. Бой откроется на паузе после проверки сценария.");
@@ -210,7 +212,7 @@ public partial class Workshop
 
     private void SelectPlanSource(int savedIndex)
     {
-        int index = savedIndex < 0 ? Array.FindIndex(Presets, p => p.Name == planName.Text) : Presets.Length + savedIndex;
+        int index = savedIndex < 0 ? currentSource.Preset : Presets.Length + savedIndex;
         plans.Select(index);
         openPlan.Disabled = index < 0;
         if (index < 0) plans.Text = "Выберите сценарий…";
@@ -227,12 +229,13 @@ public partial class Workshop
             name = root;
             for (int n = 2; existing.Any(p => p.Name == name); n++) name = $"{root} {n}";
         }
-        if (name != currentName && existing.Any(p => p.Name == name))
+        if (name != currentSource.SavedName && existing.Any(p => p.Name == name))
             throw new InvalidDataException("Имя уже занято. Выберите другое имя или сохраните копию.");
         Plan[] next = [.. existing.Where(p => p.Name != name), new(name, scenario)];
         LocalFile.Write(PlansFile, Scenario.Write(next), json => Scenario.Read<Plan[]>(json));
         savedPlans = next;
-        planName.Text = currentName = name;
+        planName.Text = name;
+        currentSource = (name, -1);
         ListPlans(Presets.Length + next.Length - 1);
         if (planOverview.Visible) DrawOverview();
         Alert($"Сохранён сценарий «{name}». Совместимость проверяется при открытии боя.");
@@ -241,7 +244,7 @@ public partial class Workshop
     private void UpdatePlan(Scenario next, string? approvedActor = null, Placement? focus = null, string? draftMessage = null)
     {
         var previous = new Plan(planName.Text, scenario);
-        undo.Push((previous, currentName, approvedActor, focus == null ? null : (Side, placementId), false));
+        undo.Push((previous, null, approvedActor, focus == null ? null : (Side, placementId)));
         scenario = next;
         if (focus != null)
         {
@@ -254,17 +257,17 @@ public partial class Workshop
 
     private void Undo()
     {
-        var (previous, source, approvedActor, focus, switched) = undo.Pop();
-        var outgoing = switched ? null : new Plan(planName.Text, scenario);
+        var (previous, source, approvedActor, focus) = undo.Pop();
+        var outgoing = source == null ? new Plan(planName.Text, scenario) : null;
         // Different files can advertise identical program metadata.
         if (approvedActor != null) trusted.Remove(approvedActor);
         if (focus == null) RestoreRestSelection(previous.Data);
         scenario = previous.Data;
-        if (switched)
+        if (source is { } previousSource)
         {
-            currentName = source;
+            currentSource = previousSource;
             planName.Text = previous.Name;
-            SelectPlanSource(Array.FindIndex(savedPlans, p => p.Name == currentName));
+            SelectPlanSource(Array.FindIndex(savedPlans, p => p.Name == currentSource.SavedName));
         }
         if (focus is { } previousFocus)
         {

@@ -91,8 +91,8 @@ public partial class Workshop
         {
             int index = i;
             var preset = Presets[i];
-            bool current = currentName == null && planName.Text == preset.Name;
-            var b = Link("", () => LoadPlan(Preset(index, scenario.Map, scenario.PlayerSide)),
+            bool current = currentSource.Preset == index;
+            var b = Link("", () => LoadPreset(index, scenario.Map, scenario.PlayerSide),
                 14, 178 + i * 47, 222, 45, current);
             b.Name = $"Preset{index}";
             if (!current) A.Paint(b, AtlasAction.Link);
@@ -110,7 +110,7 @@ public partial class Workshop
         if (saved.Disabled) saved.Text = "Список пуст";
         else
         {
-            saved.Select(Math.Max(0, Array.FindIndex(savedPlans, p => p.Name == currentName)));
+            saved.Select(Math.Max(0, Array.FindIndex(savedPlans, p => p.Name == currentSource.SavedName)));
             saved.MouseEntered += () => saved.TooltipText = saved.Text;
             Link("Открыть сохранённый", () => LoadPlan(savedPlans[saved.Selected]), 24, 540, 204, 37).Name = "OpenSaved";
         }

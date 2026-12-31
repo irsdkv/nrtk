@@ -257,12 +257,15 @@ public partial class Workshop
         {
             string Duty(FunctionProfile f) => f.Function switch
             {
-                FunctionKind.Drive => "Ход",
-                FunctionKind.Payload => PinnedBuild(v)?.Design.Owner(FunctionKind.Payload)?.Profile.Name ?? "Оборудование",
-                _ => FunctionProfile.Label(f.Function)
+                FunctionKind.Drive => PinnedBuild(v)?.Flight == null ? "движение" : "движение и полёт",
+                FunctionKind.Payload => "применение оборудования",
+                FunctionKind.Camera => "наблюдение",
+                FunctionKind.Controller => "управление выносными узлами",
+                FunctionKind.Mechanics => "управление механизмами",
+                _ => FunctionProfile.Label(f.Function).ToLowerInvariant()
             };
 
-            control = string.Join(" · ", assigned.Select(g => $"{string.Join(", ", g.Select(Duty))} — {g.Key}"));
+            control = string.Join(" / ", assigned.Select(g => $"{g.Key} · {string.Join(", ", g.Select(Duty))}"));
             hint = "Назначения на начало боя. Доступность функций зависит от оснащения и состояния машины.";
         }
         else

@@ -113,6 +113,13 @@ public partial class Workshop
         planOverview.AddChild(map);
         A.Place(planOverview, new ColorRect { Color = A.White }, 36, 164, 313, 33);
         CaptionAt("План развёртывания · обе стороны", 46, 164, 293, 33, 13, true);
+        if (scenario.Vehicles.Any(v => InReserve(v) && v.Mount == null && terrain.Contains(v.Start.Position)))
+        {
+            A.Place(planOverview, new ColorRect { Color = A.White }, 36, 204, 174, 29);
+            var reserve = CaptionAt("□ Вход резерва", 46, 204, 154, 29, 13);
+            reserve.Name = "ReserveEntryLegend";
+            reserve.TooltipText = "Квадрат отмечает точку входа машины из резерва. Это не её текущее положение.";
+        }
         var geography = Link($"{terrain.Name} · {terrain.Width} × {terrain.Height} м  ›",
             () => ShowPlanDetails(0), 40, 597, 630, 25);
         geography.Name = "OverviewMap";
@@ -346,15 +353,29 @@ public partial class Workshop
                 });
                 A.Paint(button, vehicle.Vehicle == placementId ? AtlasAction.Selected : AtlasAction.Choice);
                 button.Name = "Machine" + Array.IndexOf(scenario.Vehicles, vehicle);
-                button.CustomMinimumSize = new(625, goal == null ? 66 : 104);
+                button.CustomMinimumSize = new(625, goal == null ? 82 : 104);
                 button.AccessibilityName = button.TooltipText = vehicle.Vehicle + " · " + duties;
                 list.AddChild(button);
                 if (build != null) A.Place(button, MachinePortrait.Create(build), 8, 5, 68, 56);
-                A.Place(button, A.Text(vehicle.Vehicle, 17, A.Ink, true), 88, 6, 515, 24);
-                string detail = goal == null || build == null ? duties : PreparationBuildName(build) + " · " + PreparationController(vehicle);
-                var description = A.Place(button, A.Text(detail, 13, A.Muted), 88, 32, 515, 24);
+                var name = A.Place(button, A.Text(vehicle.Vehicle, 17, A.Ink, true), 88, 6, goal == null ? 367 : 515, 24);
+                name.ClipText = true;
+                name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                if (goal == null)
+                {
+                    var task = A.Place(button, A.Text(PreparationGoalRole(vehicle), 12, SideColor(vehicle.Side), true), 467, 6, 136, 24);
+                    task.HorizontalAlignment = HorizontalAlignment.Right;
+                }
+                string detail = build == null ? duties : PreparationBuildName(build) + " · " +
+                    (goal == null ? duties : PreparationController(vehicle));
+                var description = A.Place(button, A.Text(detail, 13, A.Muted), 88, 32, 515, goal == null ? 44 : 24);
                 description.ClipText = true;
                 description.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                if (goal == null)
+                {
+                    description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    description.MaxLinesVisible = 2;
+                    button.AccessibilityName = button.TooltipText = vehicle.Vehicle + " · " + detail;
+                }
                 if (goal != null)
                 {
                     var assessment = build == null ? null : PlacementAssessment.Inspect(scenario, vehicle, build, ReadyBuilds);

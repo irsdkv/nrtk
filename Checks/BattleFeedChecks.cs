@@ -29,6 +29,14 @@ static class BattleFeedChecks
         Check.That(notice.Gist == "Стой. Текст <точно>." && notice.MailId == 7 && notice.Recipient == "Альфа" &&
             notice.TimeUs == 4_000_000 && notice.SampleUs == 1_000_000,
             "Mail preview preserves authored text and separates receipt from the age of a forwarded estimate.");
+        var mark = BattleFeedText.Mail(mail with { Text = "Отметка наблюдателя" }, "Альфа");
+        Check.That(mark.Title == "Отметка" && mark.Gist == $"X {20:0.0}  Y {40:0.0} м ±{5:0.0} м" &&
+            mark.Source == mail.Sender && mark.Recipient == "Альфа" && mark.TimeUs == mail.ReceivedUs &&
+            mark.SampleUs == mail.Forwarded!.SampleUs && !mark.Gist.Contains("противник"),
+            "Standard forwarded contact previews show the delivered estimate and uncertainty without inventing identity or time.");
+        Check.That(BattleFeedText.Mail(mail with { Text = null }, "Альфа").Gist == mark.Gist &&
+            BattleFeedText.Mail(mail with { Text = "Отметка наблюдателя", Forwarded = null }, "Альфа").Gist == "Отметка наблюдателя",
+            "A mark without authored text uses its payload; a subject without a contact never gains coordinates.");
         Check.That(BattleFeedText.Event(Event("effect.hit", "Попадание"), false) == null &&
             BattleFeedText.Event(Event("effect.hit", "Попадание"), true)!.Title == "Зафиксировано попадание",
             "World hit events are meaningful only in the authorized researcher view.");

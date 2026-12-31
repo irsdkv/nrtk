@@ -14,10 +14,18 @@ internal static class BattleFeedText
     internal static string Preview(string text) => string.Join(" ", text.Split((char[]?)null,
         StringSplitOptions.RemoveEmptyEntries));
 
-    internal static BattleNotice Mail(InboxItem mail, string actor) =>
-        new($"mail/{mail.Id}", BattleNoticeKind.Mail, mail.ReceivedUs, mail.Sender, "Письмо",
-            Preview(mail.Text ?? "Передана отметка положения"), mail.Forwarded?.SampleUs ?? mail.CreatedUs,
-            MailId: mail.Id, Recipient: actor);
+    internal static BattleNotice Mail(InboxItem mail, string actor)
+    {
+        string title = "Письмо", gist = Preview(mail.Text ?? "Передана отметка положения");
+        if (mail.Forwarded is { } estimate &&
+            (string.IsNullOrWhiteSpace(mail.Text) || mail.Text == "Отметка наблюдателя"))
+        {
+            title = "Отметка";
+            gist = $"X {estimate.Estimate.X:0.0}  Y {estimate.Estimate.Y:0.0} м ±{estimate.ErrorM:0.0} м";
+        }
+        return new($"mail/{mail.Id}", BattleNoticeKind.Mail, mail.ReceivedUs, mail.Sender, title, gist,
+            mail.Forwarded?.SampleUs ?? mail.CreatedUs, MailId: mail.Id, Recipient: actor);
+    }
 
     internal static BattleNotice? Event(Entry e, bool research)
     {

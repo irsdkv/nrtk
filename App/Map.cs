@@ -70,14 +70,16 @@ public partial class Battle
             if (!HasSession || sheet != null) return;
             DrawMap(view);
             mapSignals.Read(episode, view);
-            DrawMapOverview();
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
+            DrawMapOverview();
             DrawModelTeamPins();
             DrawMapActionSignals();
             DrawResearchDetection();
             DrawInstructionPoint();
-            DrawCaptions(mapCanvas, labels, captions, mapDraftCovered, MapIndicatorBounds());
+            DrawOverviewLeaders();
+            DrawCaptions(mapCanvas, labels, captions, mapDraftCovered,
+                MapIndicatorBounds().Concat(overviewGroups.Select(group => group.Bounds)));
             DrawTerrainLabels();
             DrawMapForeground();
             if (legend) DrawLegend();

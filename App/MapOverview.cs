@@ -9,7 +9,11 @@ public partial class Battle
     {
         public readonly string Side = side;
         public readonly string[] Vehicles = vehicles;
-        public readonly Vector2 At = at;
+        public readonly Vector2 Anchor = at;
+        public Vector2 At = at;
+        public Rect2 Bounds => Box(At);
+        public Rect2 Box(Vector2 center) => new(center - Vector2.One * (Radius + 2),
+            Vector2.One * (Radius + 2) * 2);
         public readonly TeamMarker Marker = marker;
         public readonly string Count = $"×{vehicles.Length}";
         public readonly float Radius = Math.Max(16,
@@ -72,14 +76,59 @@ public partial class Battle
 
     private void DrawMapOverview()
     {
+        // Units have already registered their actual painted bounds. Reuse the
+        // preview's bounded nearby-slot search without moving any world position.
+        var occupied = new List<Rect2>(labels);
+        Rect2? selectedBody = TryMapUnitBounds(Selected.Vehicle, out var body) ? body.Grow(3) : null;
+        static float Overlap(Rect2 a, Rect2 b)
+        {
+            var size = a.Intersection(b).Size;
+            return size.X * size.Y;
+        }
         foreach (var group in overviewGroups)
         {
+            float step = Math.Max(44, (group.Radius + 2) * 2 + 6), far = step * 1.4f;
+            Vector2[] shifts = [Vector2.Zero, new(step, 0), new(-step, 0), new(0, step), new(0, -step),
+                new(step, step), new(-step, step), new(step, -step), new(-step, -step),
+                new(far, 0), new(-far, 0), new(0, far), new(0, -far)];
+            float edge = group.Radius + 3;
+            group.At = shifts.Select(shift => group.Anchor + shift).Select(center => new Vector2(
+                    Math.Clamp(center.X, edge, Math.Max(edge, MapBounds.Size.X - edge)),
+                    Math.Clamp(center.Y, edge, Math.Max(edge, MapBounds.Size.Y - edge))))
+                .OrderBy(center => selectedBody is { } selected ? Overlap(group.Box(center), selected) : 0)
+                .ThenBy(center => occupied.Sum(rect => Overlap(group.Box(center).Grow(2), rect)))
+                .ThenBy(center => center.DistanceSquaredTo(group.Anchor)).First();
+            occupied.Add(group.Bounds.Grow(2));
             Color tint = TeamSymbols.Color(group.Side, TeamSides);
             TeamSymbols.Draw(mapCanvas, group.At, group.Radius + 2, group.Marker, AtlasUi.White);
             TeamSymbols.Draw(mapCanvas, group.At, group.Radius, group.Marker, tint);
             mapCanvas.DrawString(AtlasUi.Bold, group.At + new Vector2(-group.Radius, 5), group.Count,
                 HorizontalAlignment.Center, group.Radius * 2, 13, AtlasUi.White);
-            labels.Add(new Rect2(group.At - Vector2.One * (group.Radius + 2), Vector2.One * (group.Radius + 2) * 2));
+            labels.Add(group.Bounds);
+        }
+    }
+
+    private void DrawOverviewLeaders()
+    {
+        // Draw late, subtracting actual bodies, count discs and current status
+        // indicators so the honest leader never paints over their information.
+        var foreground = mapUnitBounds.Values.Concat(overviewGroups.Select(group => group.Bounds))
+            .Concat(MapIndicatorBounds()).Select(rect => rect.Grow(2)).ToArray();
+        foreach (var group in overviewGroups)
+        {
+            if (group.At.DistanceTo(group.Anchor) <= group.Radius + 4) continue;
+            Color tint = TeamSymbols.Color(group.Side, TeamSides);
+            var end = group.At.MoveToward(group.Anchor, group.Radius + 3);
+            foreach (var (from, to) in CaptionLeaderParts(group.Anchor, end, foreground))
+            {
+                mapCanvas.DrawLine(from, to, new Color(AtlasUi.White, .9f), 3, true);
+                mapCanvas.DrawLine(from, to, new Color(tint, .75f), 1, true);
+            }
+            if (!foreground.Any(rect => rect.HasPoint(group.Anchor)))
+            {
+                mapCanvas.DrawCircle(group.Anchor, 2.5f, AtlasUi.White, true, -1, true);
+                mapCanvas.DrawCircle(group.Anchor, 1.5f, tint, true, -1, true);
+            }
         }
     }
 

@@ -29,13 +29,13 @@ internal partial class EquipmentCatalog
         return (speed, range, loads.Length == 0 ? null : loads.Sum(p => (long)p.Charges));
     }
 
-    private int AssignmentTable(CatalogTarget request, Build choice, Scenario plan, bool same, int top, List<string> notes)
+    private int AssignmentTable(Control panel, CatalogTarget request, Build choice, Scenario plan, bool same, int top, List<string> notes)
     {
         var next = Nominal(choice);
         var current = same || request.Current == null ? default : Nominal(request.Current);
         void Row(string caption, string? before, string? after, bool heading = false)
         {
-            Line(details, caption, 20, top, 162, 22, 14, heading ? Muted : Ink, heading);
+            Line(panel, caption, 0, top, 152, 22, 14, heading ? Muted : Ink, heading);
             void Value(string value, int x, int width, bool emphasis)
             {
                 if ((emphasis ? Bold : Body).GetStringSize(value, fontSize: 15).X > width)
@@ -43,11 +43,11 @@ internal partial class EquipmentCatalog
                     notes.Add($"{caption} · {(emphasis ? "выбрано" : "сейчас")} · {value}");
                     value = "см. ниже";
                 }
-                Line(details, value, x, top, width, 22, 15, emphasis ? Teal : Ink, emphasis)
+                Line(panel, value, x, top, width, 22, 15, emphasis ? Teal : Ink, emphasis)
                     .HorizontalAlignment = HorizontalAlignment.Right;
             }
-            if (!same) Value(before ?? "—", 184, 74, false);
-            Value(after ?? "—", same ? 184 : 264, same ? 160 : 80, true);
+            if (!same) Value(before ?? "—", 154, 74, false);
+            Value(after ?? "—", same ? 154 : 234, same ? 160 : 80, true);
             top += 22;
         }
 
@@ -78,7 +78,7 @@ internal partial class EquipmentCatalog
         }
         catch (Exception e) when (e is InvalidDataException or ArithmeticException or ArgumentException)
         {
-            Line(details, "Нет расчёта стоимости · см. ниже", 20, top, 324, 24, 15, Rust, true);
+            Line(panel, "Нет расчёта стоимости · см. ниже", 0, top, 314, 24, 15, Rust, true);
             top += 24;
             notes.Add(e.Message);
         }

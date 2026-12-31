@@ -16,7 +16,7 @@ internal partial class EquipmentCatalog
         return b.Design.Owner(FunctionKind.Radio) != null ? "Связь" : "Стационарная сборка";
     }
 
-    private int ComparisonActions(EquipmentFamily family, Build build, bool comparing, int top)
+    private int ComparisonActions(Control panel, EquipmentFamily family, Build build, bool comparing, int top)
     {
         bool narrow = !comparing && family.Variants.Length > 1;
         var series = string.IsNullOrWhiteSpace(search.Text) ? null : Results(Field, "").FirstOrDefault(f =>
@@ -25,8 +25,8 @@ internal partial class EquipmentCatalog
         {
             string caption = series == null ? $"Сравнить варианты  ·  {family.Variants.Length}   ›" :
                 $"Сравнить · {family.Variants.Length}";
-            Place(details, ActionButton(caption, () => Compare(family, build), AtlasAction.Secondary),
-                20, top, series == null ? 324 : 158, 32).Name = "CompareVariants";
+            Place(panel, ActionButton(caption, () => Compare(family, build), AtlasAction.Secondary),
+                0, top, series == null ? 314 : 153, 32).Name = "CompareVariants";
         }
         if (series != null)
         {
@@ -48,7 +48,7 @@ internal partial class EquipmentCatalog
             }
             var button = ActionButton((narrow ? "Вся серия" : "Сравнить серию") + $" · {series.Variants.Length}", Expand, AtlasAction.Secondary);
             button.TooltipText = "Сравнить серию без текста поиска. Остальные фильтры сохранятся.";
-            Place(details, button, narrow ? 186 : 20, top, narrow ? 158 : 324, 32).Name = "CompareSeries";
+            Place(panel, button, narrow ? 161 : 0, top, narrow ? 153 : 314, 32).Name = "CompareSeries";
         }
         return narrow || series != null ? top + 36 : top;
     }
@@ -58,6 +58,8 @@ internal partial class EquipmentCatalog
         bool field = family.Source == Field, draft = family.Source == Draft;
         var placement = draft ? null : target?.Assess(build);
         ClearPreview(placement);
+        if (goal != null && placement != null && EquipmentGuide.GoalRequirement(build, placement) is { } requirement)
+            goal.Text = requirement;
         var plan = placement?.Result;
         bool same = plan != null && ReferenceEquals(build, target!.Current);
         List<string> notes = [];
@@ -93,33 +95,14 @@ internal partial class EquipmentCatalog
             Line(details, amount, 20, top, 324, 26, 16, price.HasValue ? Teal : Muted, true);
             top += 30;
         }
-        if (stats != null) top = ComparisonActions(family, build, comparing, top);
-        if (plan != null) top = AssignmentTable(target!, build, plan, same, top, notes);
-        else if (stats != null)
-            Summary(stats, (value, bold) =>
-            {
-                int size = (bold ? Bold : Body).GetStringSize(value, fontSize: 15).X > 324 ? 14 : 15;
-                Line(details, value, 20, top, 324, 22, size, bold ? Teal : Ink, bold);
-                top += 22;
-            });
-        if (plan != null || stats != null)
-        {
-            Place(details, new ColorRect { Color = Rule }, 20, top + 5, 324, 1);
-            top += 12;
-        }
-
         string? rejection = draft ? "Для назначения сохраните версию в конструкторе." : placement?.Rejection;
         bool editOnly = same || rejection != null || target == null && prepare == null;
         var browse = draft ? null : components;
         int editTop = editOnly ? 510 : 468;
-        int end = browse == null ? editTop : editTop - 42;
         var scroll = Place(details, new ScrollContainer
         {
             Name = "Narrative", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        }, 20, top, 334, end - top - 8);
-        if (browse != null)
-            Place(details, ActionButton("Комплектующие сборки   ›", () => browse(build), AtlasAction.Link),
-                20, end, 324, 38).Name = "BrowseParts";
+        }, 20, top, 334, editTop - top - 8);
         if (!editOnly)
             Place(details, ActionButton("Открыть в конструкторе   →", () => edit(build, false), AtlasAction.Secondary),
                 20, editTop, 324, 42).Name = "EditBuild";
@@ -128,24 +111,45 @@ internal partial class EquipmentCatalog
         var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         text.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(text);
-        void Note(string line, bool strong = false, Color? color = null)
+        Label Note(string line, bool strong = false, Color? color = null, int size = 15)
         {
-            var label = Text(line, strong ? 16 : 15, color ?? Ink, strong);
+            var label = Text(line, strong ? 16 : size, color ?? Ink, strong);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             text.AddChild(label);
+            return label;
         }
         void RuleLine() => text.AddChild(new ColorRect { Color = Rule, CustomMinimumSize = new(0, 1) });
 
+        if (target != null) Note($"Для «{target.Caption}»", true, Teal).Name = "SelectionRecipient";
+        if (placement != null && EquipmentGuide.StartupConsequence(build, placement) is { } consequence)
+            Note(consequence, true, placement.GoalAvailableAtStart == false ? Rust : Teal).Name = "SelectionConsequence";
+        if (placement is { GoalAvailableAtStart: null, GoalFunction: not null, GoalHint: { } unknown })
+            Note(unknown, color: Muted);
+        if (rejection != null && !draft) Note(rejection, true, Rust);
+        Note(EquipmentGuide.Describe(build, family.Source), size: 16).Name = "PlayerDescription";
+        if (target?.Current != null && !same)
+            Note(EquipmentGuide.Changes(target.Current, build), color: Teal).Name = "SelectionTradeoff";
+        if (stats != null)
+        {
+            var choices = new Control();
+            text.AddChild(choices);
+            choices.CustomMinimumSize = new(314, ComparisonActions(choices, family, build, comparing, 0));
+        }
+        RuleLine();
+        if (plan != null)
+        {
+            var table = new Control();
+            text.AddChild(table);
+            table.CustomMinimumSize = new(314, AssignmentTable(table, target!, build, plan, same, 0, notes));
+        }
+        if (stats != null) Summary(stats, (value, bold) => Note(value, bold));
         foreach (var note in notes) Note(note);
-        if (target != null && Body.GetStringSize(target.Caption, fontSize: 14).X > 530) Note($"Выбор для «{target.Caption}»", true);
-        if (rejection != null && Bold.GetStringSize(rejection, fontSize: 14).X > 630) Note(rejection, true, Rust);
         if (heading.GetVisibleLineCount() < heading.GetLineCount()) Note($"Название · {build.Id}");
-        if (placement?.Startup is { } startup) Note($"На старте · {startup}", true);
+        if (EquipmentGuide.StartupSummary(placement?.Startup) is { } startup) Note($"На старте · {startup}", true);
         if (placement != null)
             foreach (var warning in placement.Warnings) Note(warning, false, Rust);
         if (plan != null)
         {
-            if (stats != null) Summary(stats, (value, bold) => Note(value, bold));
             if (target!.Duties != null) Note($"Управление на старте · {target.Duties}");
             Note(target.Vehicle == null ? "До размещения смета учитывает штатный запас топлива и зарядов." :
                 "Скорость и обзор указаны для штатной сборки. Цена в плане учитывает запас топлива и зарядов по сценарию.", false, Muted);
@@ -213,6 +217,14 @@ internal partial class EquipmentCatalog
 
         if (price.HasValue && plan == null)
             Note("В цену входят все узлы сборки и штатный запас топлива и зарядов. В подготовке учитывается запас по сценарию.", false, Muted);
+
+        if (browse != null)
+        {
+            var parts = ActionButton("Комплектующие сборки   ›", () => browse(build), AtlasAction.Link);
+            parts.Name = "BrowseParts";
+            parts.CustomMinimumSize = new(0, 38);
+            text.AddChild(parts);
+        }
 
         if (offset > 0) scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, offset);
         string info = rejection ?? (target == null

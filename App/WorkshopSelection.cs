@@ -79,7 +79,7 @@ public partial class Workshop
         void Open(Action<Build>? stageBuild)
         {
             string vehicle = current?.Vehicle ?? name!.Text.Trim();
-            string caption = $"{TeamPresentation.Name(current?.Side ?? Side)} · {(vehicle.Length == 0 ? "Новый экземпляр" : vehicle)}";
+            string caption = $"{TeamPresentation.Name(current == null ? Side : scenario.SideOf(current.Vehicle))} · {(vehicle.Length == 0 ? "Новый экземпляр" : vehicle)}";
             FieldDomain? preferred = current == null || pinned == null ? null : pinned.Flight != null ? FieldDomain.Air :
                 pinned.Design.Owner(FunctionKind.Drive) != null ? FieldDomain.Ground : FieldDomain.Device;
             selection = new(scenario, current, caption, id, stageBuild, preferred);
@@ -174,7 +174,7 @@ public partial class Workshop
             StylePartRows(list, Box(A.Deep));
             foreach (var v in plan.Vehicles)
             {
-                string row = $"{TeamPresentation.For(v.Side).Name} · {v.Vehicle}   /   {Previous(v)}";
+                string row = $"{TeamPresentation.Name(plan.SideOf(v.Vehicle))} · {v.Vehicle}   /   {Previous(v)}";
                 list.SetItemTooltip(list.AddItem(row), row);
             }
             list.ItemSelected += i =>
@@ -184,8 +184,8 @@ public partial class Workshop
             };
             content.AddChild(list);
         }
-        content.AddChild(comparison);
         content.AddChild(preview);
+        content.AddChild(comparison);
         var effect = new ColorRect { Color = A.Warm, CustomMinimumSize = new(832, 52) };
         string consequence = staged
             ? "Сборка появится в форме размещения. Нажмите «Применить», чтобы добавить машину в сценарий."
@@ -221,7 +221,7 @@ public partial class Workshop
                 return A.Place(parent, label, x, y, w, h);
             }
 
-            string slot = current != null ? $"Машина · {TeamPresentation.For(current.Side).Name} · {current.Vehicle}" :
+            string slot = current != null ? $"Машина · {TeamPresentation.Name(plan.SideOf(current.Vehicle))} · {current.Vehicle}" :
                 staged ? $"Новая машина · {request!.Caption}" : "Выберите машину в списке";
             Line(comparison, slot, 0, 0, 287, 26, 18, A.Ink, true).Name = "AssignmentSlot";
             Line(comparison, planName.Text, 300, 0, 294, 26, 16, A.Muted);
@@ -271,12 +271,31 @@ public partial class Workshop
                 string view = range == null ? "обзор —" : $"обзор до {range:0.##} м";
                 string stock = charges == null ? "заряды —" : $"зарядов {charges}";
                 Line(card, $"По штату · {drive} · {view} · {stock}", 14, 115, 382, 24, 14, A.Muted);
-                Line(card, "Старт · " + (assessment?.Startup ?? "нет оценки функций"), 14, 140, 382, 24, 14, A.Ink, true);
+                Line(card, "Старт · " + (EquipmentGuide.StartupSummary(assessment?.Startup) ?? "нет оценки функций"), 14, 140, 382, 24, 14, A.Ink, true);
             }
             var previous = current == null ? null : PinnedBuild(current);
             var before = previous == null ? null : same ? check : PlacementAssessment.Inspect(plan, current!, previous, ReadyBuilds);
             Card(false, previous, prices?.Current, before);
             Card(true, build, prices?.Selected, check);
+
+            void Lead(string text, bool strong = false, Color? color = null)
+            {
+                if (strong) preview.PushFont(A.Bold);
+                if (color != null) preview.PushColor(color.Value);
+                preview.AddText(text + "\n");
+                if (color != null) preview.Pop();
+                if (strong) preview.Pop();
+            }
+            if (current != null)
+                Lead($"Для «{TeamPresentation.Name(plan.SideOf(current.Vehicle))} · {current.Vehicle}»", true, A.Teal);
+            else if (staged) Lead($"Для «{request!.Caption}»", true, A.Teal);
+            if (check != null && EquipmentGuide.StartupConsequence(build, check) is { } consequence)
+                Lead(consequence, true, check.GoalAvailableAtStart == false ? A.Rust : A.Teal);
+            var source = supplied.Builds.Any(b => ReferenceEquals(b, build))
+                ? build.Origin == null ? EquipmentSource.Example : EquipmentSource.Field : EquipmentSource.Published;
+            Lead(EquipmentGuide.Describe(build, source));
+            if (previous != null && !same) Lead(EquipmentGuide.Changes(previous, build), color: A.Teal);
+            preview.AddText("\n");
 
             if (check == null)
                 preview.AddText(plan.Vehicles.Length == 0 ? "В подготовке нет машин. Сначала добавьте машину в разделе «Подготовка»." :
@@ -291,9 +310,8 @@ public partial class Workshop
                     preview.AddText($"Назначения в начале боя · {InitialDuties(current).Summary}\n");
                     preview.Pop();
                     if (notice != null) preview.AddText(notice + "\n");
-                    if (before?.GoalHint != null && before.GoalHint != check.GoalHint)
-                        preview.AddText($"Сейчас · {before.GoalHint}\nПосле назначения · ");
-                    if (check.GoalHint != null) preview.AddText(check.GoalHint + "\n");
+                    if (check.GoalAvailableAtStart == null && check.GoalHint != null)
+                        preview.AddText(check.GoalHint + "\n");
                     preview.AddText("Изменится только сборка этой машины. Назначения, указания и цели сохранятся.\n");
                     preview.AddText(LocalPreview);
                 }

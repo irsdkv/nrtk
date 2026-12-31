@@ -27,6 +27,43 @@ internal static partial class EquipmentGuide
 
     public static string[] Capabilities(Build build) => Capabilities(build, WorkshopAssessment.Inspect(build));
 
+    public static string? StartupConsequence(Build build, PlacementAssessment assessment)
+    {
+        if (assessment.GoalFunction is not { } function || assessment.GoalAvailableAtStart == null) return null;
+        var part = build.Design.Owner(function);
+        if (part == null && assessment.GoalAvailableAtStart == false)
+        {
+            string missing = function switch
+            {
+                FunctionKind.Payload => "орудия", FunctionKind.Drive => "привода",
+                FunctionKind.Camera => "датчика наблюдения", FunctionKind.Radio => "радиостанции",
+                FunctionKind.Controller => "контроллера", _ => "нужного устройства"
+            };
+            return $"В этой сборке нет {missing}. На старте она не готова к цели.";
+        }
+        string name = part?.Profile.Name ?? "Устройство";
+        return assessment.GoalAvailableAtStart == false
+            ? $"Для зачёта нужен рабочий инструмент «{name}». На старте он недоступен."
+            : $"На старте работает «{name}». Готовность оценена предварительно.";
+    }
+
+    public static string? GoalRequirement(Build build, PlacementAssessment assessment)
+    {
+        if (assessment.GoalFunction is not { } function) return null;
+        if (build.Design.Owner(function) is { } part) return $"Для зачёта должен работать «{part.Profile.Name}».";
+        return function switch
+        {
+            FunctionKind.Payload => "Для зачёта нужно исправное орудие с зарядом.",
+            FunctionKind.Drive => "Для зачёта нужен рабочий привод.",
+            FunctionKind.Camera => "Для зачёта нужен рабочий датчик наблюдения.",
+            FunctionKind.Radio => "Для зачёта нужна рабочая радиостанция.",
+            FunctionKind.Controller => "Для зачёта нужен рабочий контроллер.",
+            _ => null
+        };
+    }
+
+    public static string? StartupSummary(string? startup) => startup?.Replace("Ход ", "Привод ", StringComparison.Ordinal);
+
     private static bool Ready(WorkshopAssessment assessment, FunctionKind kind) =>
         assessment.Functions.Any(f => f.Function == kind && f.Problem == null);
 
@@ -34,7 +71,7 @@ internal static partial class EquipmentGuide
     {
         if (assessment.Problem != null) return [];
         List<string> result = [];
-        if (Ready(assessment, FunctionKind.Drive)) result.Add(build.Flight != null ? "полёт" : "движение");
+        if (Ready(assessment, FunctionKind.Drive)) result.Add(build.Flight != null ? "полёт" : "ход по земле");
         foreach (var sensor in build.Sensors.Where(s => assessment.Functions.Any(f =>
                      f.Function == FunctionKind.Camera && f.Part == build.SensorPart(s) && f.Problem == null)))
             result.Add(SensorName(sensor));
@@ -163,6 +200,8 @@ internal static partial class EquipmentGuide
             f.Part == build.SensorPart(s) && f.Problem == null)).ToArray();
         if (sensors.Length > 0) text.Add(Observation(sensors));
         var abilities = Capabilities(build, assessment);
+        if (sensors.Length == 0 && (abilities.Contains("полёт") || abilities.Contains("ход по земле")))
+            text.Insert(0, (build.Flight != null ? "Может летать" : "Может ездить") + ", но рабочий обзор сейчас недоступен.");
         if (abilities.Contains("точечное действие")) text.Add("Рабочая станция позволяет поддержать свои машины точечными зарядами.");
         if (abilities.Contains("действие по площади")) text.Add("Заряды действуют по площади и расходуются при каждом применении.");
         if (abilities.Contains("одноразовое действие")) text.Add("Применение заряда расходует весь аппарат.");
@@ -175,7 +214,7 @@ internal static partial class EquipmentGuide
         if (abilities.Contains("выносные узлы")) text.Add("Можно работать с конечным комплектом выносных узлов связи.");
         if (text.Count == 0 && abilities.Contains("радиосвязь"))
             text.Add("Радиостанция готова к обмену сообщениями через настроенные соединения сценария.");
-        if (text.Count == 0) text.Add(abilities.Contains("движение") || abilities.Contains("полёт")
+        if (text.Count == 0) text.Add(abilities.Contains("ход по земле") || abilities.Contains("полёт")
             ? "Её можно перемещать по карте, но готовых инструментов для других задач пока нет."
             : "Готовых к работе инструментов пока нет.");
         return string.Join(" ", text);

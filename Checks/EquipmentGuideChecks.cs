@@ -74,6 +74,33 @@ static class EquipmentGuideChecks
                 EquipmentGuide.Capabilities(drops).Contains("сброс предметов") &&
                 EquipmentGuide.Describe(single, EquipmentSource.Field).Contains("аппарат расходуется"),
             "One-use craft and reusable carriers of separate drop items have different consequences.");
+
+        var required = new PlacementAssessment(null, null, [])
+            { GoalFunction = FunctionKind.Payload, GoalAvailableAtStart = false };
+        string startup = EquipmentGuide.StartupConsequence(single, required)!;
+        Check.That(startup.Contains(single.Design.Owner(FunctionKind.Payload)!.Profile.Name) &&
+                startup.StartsWith("Для зачёта нужен рабочий инструмент") && !startup.Contains("не сможет") &&
+                EquipmentGuide.StartupConsequence(single, required with { GoalAvailableAtStart = null }) == null &&
+                EquipmentGuide.StartupConsequence(single, required with { GoalFunction = null }) == null &&
+                EquipmentGuide.StartupConsequence(single, required with { GoalAvailableAtStart = true })!
+                    .StartsWith("На старте работает"),
+            "Both selection screens name the actual required tool and limit their verdict to known startup readiness, without predicting future success.");
+        string absent = EquipmentGuide.StartupConsequence(cargo, required)!;
+        Check.That(absent.Contains("нет орудия") && !absent.Contains("не работает") &&
+                EquipmentGuide.GoalRequirement(cargo, required)!.Contains("орудие") &&
+                EquipmentGuide.StartupSummary("Ход +   Обзор −") == "Привод +   Обзор −",
+            "Missing equipment is absence, not a malfunction; the goal wording and startup mobility label cannot contradict the selected role.");
+        var flyer = Field("air-matrice30");
+        flyer = flyer with
+        {
+            Design = flyer.Design with
+            {
+                Connections = [.. flyer.Design.Connections.Where(c => c.Service != Service.Power || c.To != "camera")]
+            }
+        };
+        Check.That(EquipmentGuide.Describe(flyer, EquipmentSource.Published).Contains("Может летать, но рабочий обзор сейчас недоступен") &&
+                EquipmentGuide.Changes(supplied.Get("Гранит", 1), flyer).Contains("ход по земле"),
+            "A camera-less or unpowered-camera aircraft keeps its working flight explanation, and replacing a ground machine distinguishes ground travel from flight.");
         Console.WriteLine($"Player guide coverage: {descriptions.Length} analogs in {FieldCatalog.All.DistinctBy(p => p.SourceId).Count()} families; {supplied.Builds.Length} game examples.");
     }
 }

@@ -528,6 +528,7 @@ public partial class Battle
 
     private void Guide()
     {
+        if (HudGoal is { Contest: not null } goal) BattleProgress(goal);
         bool reference = !episode.Finished && view?.Brief is
             { Role: ActorRole.Operator or ActorRole.Onboard, Directive: not null } &&
             perspectives[role]!.Program == ProgramSpec.Reference;

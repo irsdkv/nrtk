@@ -18,6 +18,7 @@ public partial class Workshop
             (spec.InitialMemory == null ? "   ·   Без памяти" : "   ·   С памятью") + limit);
         var path = Field("");
         path.Name = "Executable";
+        RegisterPlanText(path, $"Исполняемый файл · участник «{actor.Actor}»");
         path.MouseEntered += () => path.TooltipText = path.Text;
         path.PlaceholderText = "Полный путь к исполняемому файлу";
         if (trusted.TryGetValue(actor.Actor, out var approved)) path.Text = approved.Path;

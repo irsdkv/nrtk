@@ -122,7 +122,7 @@ public partial class Workshop
         form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
-        planNumberVoice = Put(new FieldVoiceRow { Name = "PlanNumericVoice", ReviewActive = active => submit.Disabled = active }, 302, 151, 834, 56);
+        planNumberVoice = Put(new FieldVoiceRow { Name = "PlanNumericVoice", ReviewActive = active => submit.Disabled = active, RevealField = field => body.EnsureControlVisible(field) }, 302, 151, 834, 56);
         void LayoutNumericVoice()
         {
             float height = planNumberVoice.Visible ? Math.Max(56, planNumberVoice.GetCombinedMinimumSize().Y) : 0;

@@ -189,7 +189,7 @@ public partial class Workshop
         fields.AddChild(label);
     }
 
-    private LineEdit InputField(string label, string value, bool wide = false)
+    private LineEdit InputField(string label, string value, bool wide = false, NumericVoiceKind? numeric = null)
     {
         var row = wide ? (BoxContainer)new VBoxContainer() : new HBoxContainer();
         var caption = page == 0 ? AtlasUi.Text(label, 14, Ink, true) : Text(label, 14, Ink);
@@ -197,7 +197,8 @@ public partial class Workshop
         if (page == 0) caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var control = Editable(value, page == 0 ? 220 : 103);
         control.AccessibilityName = label;
-        control.FocusEntered += () => propertyNumberVoice.ClearSelection();
+        if (numeric is { } kind) RegisterPropertyNumber(control, label, kind);
+        else RegisterPropertyText(control, label);
         row.AddChild(caption);
         row.AddChild(control);
         fields.AddChild(row);
@@ -216,15 +217,13 @@ public partial class Workshop
     private Func<T> Number<T>(string label, T value, NumericVoiceKind kind = NumericVoiceKind.Number)
         where T : struct, System.Numerics.INumber<T>
     {
-        var input = InputField(label, value.ToString(null, CultureInfo.InvariantCulture));
-        RegisterPropertyNumber(input, label, kind);
+        var input = InputField(label, value.ToString(null, CultureInfo.InvariantCulture), numeric: kind);
         return () => Parse<T>(input.Text, label);
     }
 
     private Func<T?> Optional<T>(string label, T? value) where T : struct, System.Numerics.INumber<T>
     {
-        var input = InputField(label, value?.ToString(null, CultureInfo.InvariantCulture) ?? "");
-        RegisterPropertyNumber(input, label);
+        var input = InputField(label, value?.ToString(null, CultureInfo.InvariantCulture) ?? "", numeric: NumericVoiceKind.Number);
         return () => string.IsNullOrWhiteSpace(input.Text) ? null : Parse<T>(input.Text, label);
     }
 
@@ -275,8 +274,7 @@ public partial class Workshop
     {
         Func<double> Measure(string label, double value, bool allowZero = false)
         {
-            var input = InputField(label, value.ToString(CultureInfo.InvariantCulture));
-            RegisterPropertyNumber(input, label);
+            var input = InputField(label, value.ToString(CultureInfo.InvariantCulture), numeric: NumericVoiceKind.Number);
             return () =>
             {
                 try
@@ -349,8 +347,7 @@ public partial class Workshop
     {
         Func<double> Coordinate(string label, Func<Transform3, double> value)
         {
-            var field = InputField(label, value(t).ToString(CultureInfo.InvariantCulture));
-            RegisterPropertyNumber(field, label);
+            var field = InputField(label, value(t).ToString(CultureInfo.InvariantCulture), numeric: NumericVoiceKind.Number);
             if (mount != null) mount.ItemSelected += i =>
                 field.Text = value(i > 0 ? default : Design.PoseOf(selected)).ToString(CultureInfo.InvariantCulture);
             return () => Parse<double>(field.Text, label);

@@ -430,9 +430,9 @@ public partial class Workshop
         if (ReferenceHints.PayloadAdvice(actor.Program, actor.Role, assigned) is { } advice) Note(advice);
     }
 
-    private TextEdit Instruction(ActorProfile actor, string label, string text, int height = 82)
+    private TextEdit Instruction(ActorProfile actor, string label, string text, int height = 82, Func<string>? detail = null)
     {
-        var editor = Paragraph(label, text, height);
+        var editor = Paragraph(label, text, height, actor.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null, detail);
         if (actor.Program == ProgramSpec.Reference)
         {
             var hint = Text("Встроенная программа · одна команда в строке или через «;».", 15, Muted);
@@ -445,40 +445,17 @@ public partial class Workshop
 
     private void Instructions(ActorProfile a)
     {
+        OptionButton? link = null;
         var info = Paragraph("Исходные сведения", a.InitialInfo);
         PayloadAdvice(a);
         var charter = Instruction(a, "Личный устав", a.Charter);
-        var directive = Instruction(a, $"Исходное указание · участник «{a.Actor}»", a.Directive?.Text ?? "");
+        var directive = Instruction(a, $"Исходное указание · участник «{a.Actor}»", a.Directive?.Text ?? "",
+            detail: () => link == null || link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»");
         directive.Name = "InitialDirective";
         directive.AccessibilityDescription = "Исходное указание выбранному участнику. Пустое поле снимает его.";
-        var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
+        link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
             Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
-        var source = scenario;
-        var voiceActions = Row();
-        voiceActions.Name = "InitialDirectiveVoiceActions";
-        var voiceReview = new VBoxContainer { Name = "InitialDirectiveVoiceReview" };
-        form.AddChild(voiceReview);
-        bool reviewing = false;
-        async void RevealReview()
-        {
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            if (reviewing && GodotObject.IsInstanceValid(voiceReview) && voiceReview.IsVisibleInTree())
-                body.EnsureControlVisible(voiceReview);
-        }
-        voiceReview.Resized += RevealReview;
-        var cancelVoice = VoiceInput.Attach(voiceActions, voiceReview, directive,
-            () => ReferenceEquals(source, scenario),
-            () => $"Исходное указание · участник «{a.Actor}» · техника «{a.Vehicle}» · " +
-                (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"),
-            normalize: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
-            activeChanged: active =>
-            {
-                reviewing = active;
-                submit.Disabled = active;
-                body.FollowFocus = !active;
-                if (active) RevealReview();
-            });
-        link.ItemSelected += _ => cancelVoice();
+        link.ItemSelected += _ => planNumberVoice.RefreshSelection();
         directive.TextSet += MarkFields;
         if (a.Program == ProgramSpec.Reference)
             Note("Разделяйте команды переносом строки или знаком «;». Примеры — «Жди», «Жди задачи», «К точке 45 82».");

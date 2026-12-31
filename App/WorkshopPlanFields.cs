@@ -56,19 +56,18 @@ public partial class Workshop
         return control;
     }
 
-    private LineEdit Entry(string label, string value)
+    private LineEdit Entry(string label, string value, NumericVoiceKind? numeric = null)
     {
         var input = Labeled(label, Field(value));
         input.TextChanged += _ => MarkFields();
-        input.FocusEntered += () => planNumberVoice.ClearSelection();
+        if (numeric is { } kind) RegisterPlanNumber(input, label, kind);
+        else RegisterPlanText(input, label);
         return input;
     }
 
     private LineEdit NumericEntry(string label, string value, NumericVoiceKind kind = NumericVoiceKind.Number)
     {
-        var input = Entry(label, value);
-        RegisterPlanNumber(input, label, kind);
-        return input;
+        return Entry(label, value, kind);
     }
 
     private OptionButton SelectField(string label, IEnumerable<string> choices, int index)
@@ -80,7 +79,8 @@ public partial class Workshop
         return select;
     }
 
-    private TextEdit Paragraph(string label, string value, int height = 82)
+    private TextEdit Paragraph(string label, string value, int height = 82,
+        Func<string, string?>? normalize = null, Func<string>? detail = null)
     {
         form.AddChild(Text(label, 15, Ink, true));
         var edit = new TextEdit
@@ -99,7 +99,7 @@ public partial class Workshop
         edit.AddThemeColorOverride("font_selected_color", Ink);
         edit.AddThemeFontSizeOverride("font_size", 16);
         edit.TextChanged += MarkFields;
-        edit.FocusEntered += () => planNumberVoice.ClearSelection();
+        RegisterPlanText(edit, label, normalize, detail);
         form.AddChild(edit);
         return edit;
     }

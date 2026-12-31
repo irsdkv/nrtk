@@ -100,8 +100,8 @@ public partial class Workshop
             input.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             input.TextChanged += _ => MarkFields();
             line.AddChild(input);
-            input.FocusEntered += () => planNumberVoice.ClearSelection();
             if (numeric) RegisterPlanNumber(input, caption);
+            else RegisterPlanText(input, caption);
             return input;
         }
         var heading = Detail("Курс, рад", current?.Start.Heading.ToString() ?? "0", numeric: true);

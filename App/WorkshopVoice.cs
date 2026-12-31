@@ -22,4 +22,33 @@ public partial class Workshop
         string context = $"{label} · сборка «{draft.Id}» · {SettingsSubject()}";
         propertyNumberVoice.Register(field, label, () => ReferenceEquals(source, draft), context, kind);
     }
+
+    private void RegisterPlanText(Control field, string label, Func<string, string?>? normalize = null,
+        Func<string>? detail = null)
+    {
+        planNumberVoice.Register(field, label, () =>
+        {
+            var source = scenario;
+            int capturedSide = side, capturedTab = tab;
+            string? capturedPerson = person;
+            string suffix = detail?.Invoke() ?? "";
+            string context = $"{label} · сторона «{TeamPresentation.Name(Side)}»" +
+                (tab == 0 || string.IsNullOrEmpty(person) ? "" : $" · участник «{person}»") +
+                (suffix.Length == 0 ? "" : " · " + suffix);
+            return (() => ReferenceEquals(source, scenario) && capturedSide == side && capturedTab == tab &&
+                capturedPerson == person && suffix == (detail?.Invoke() ?? ""), context);
+        }, normalize);
+    }
+
+    private void RegisterPropertyText(Control field, string label)
+    {
+        propertyNumberVoice.Register(field, label, () =>
+        {
+            var source = draft;
+            string subject = SettingsSubject();
+            return (() => ReferenceEquals(source, draft) && subject == SettingsSubject(),
+                $"{label} · сборка «{draft.Id}» · {subject}");
+        });
+    }
+
 }

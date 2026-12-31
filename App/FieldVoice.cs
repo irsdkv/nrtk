@@ -10,8 +10,9 @@ internal partial class FieldVoiceRow : VBoxContainer
     private readonly HBoxContainer actions = new();
     private readonly VBoxContainer statusHost = new() { Name = "NumericVoiceReview" };
     private Control? selected;
-    private Action? cancel;
+    private Action? cancel, selectAgain;
     internal Action<bool>? ReviewActive { get; init; }
+    internal Action<Control>? RevealField { get; init; }
 
     public FieldVoiceRow()
     {
@@ -43,6 +44,7 @@ internal partial class FieldVoiceRow : VBoxContainer
         cancel?.Invoke();
         cancel = null;
         selected = null;
+        selectAgain = null;
         foreach (var child in actions.GetChildren()) { actions.RemoveChild(child); child.QueueFree(); }
         var inactive = AtlasUi.ActionButton("Голос", () => { }, AtlasAction.Secondary);
         inactive.Disabled = true;
@@ -94,6 +96,7 @@ internal partial class FieldVoiceRow : VBoxContainer
             Show();
             foreach (var child in actions.GetChildren()) { actions.RemoveChild(child); child.QueueFree(); }
             selected = field;
+            selectAgain = Select;
             caption.Text = label;
             caption.TooltipText = context.Target;
             example.Text = example.TooltipText = hint;
@@ -101,12 +104,20 @@ internal partial class FieldVoiceRow : VBoxContainer
             {
                 example.Visible = !active;
                 ReviewActive?.Invoke(active);
+                if (active) Callable.From(() => { if (Current()) RevealField?.Invoke(field); }).CallDeferred();
             }
             cancel = field is TextEdit paragraph
                 ? VoiceInput.Attach(actions, statusHost, paragraph, Current, () => context.Target, normalize, activeChanged: Active)
                 : VoiceInput.Attach(actions, statusHost, (LineEdit)field, Current, () => context.Target, normalize,
                     activeChanged: Active, replaceValue: replaceValue);
         }
+    }
+
+    internal void RefreshSelection()
+    {
+        var select = selectAgain;
+        ClearSelection();
+        select?.Invoke();
     }
 
     public override void _Ready() => GetViewport().GuiFocusChanged += FocusChanged;

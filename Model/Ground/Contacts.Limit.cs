@@ -85,24 +85,7 @@ internal static partial class Contacts
                 var to = b.At(1);
                 double range = reach + b.Radius + b.Error + double.Hypot(to.X - from.X, to.Y - from.Y);
                 if (Math.Abs(from.X - start.X) > range || Math.Abs(from.Y - start.Y) > range) continue;
-                if (Sweep(t => Minus(a.At(t), b.At(t)), a.Radius + b.Radius, a.Height, b.Height,
-                    a.Error + b.Error) is not double time) continue;
-                var point = ContactPoint(a, time, b.At(time), b.Radius);
-                // For ongoing pressure compare each independent proposal with
-                // its neighbour's resting shape. A faster follower cannot
-                // cancel an otherwise valid departure or tangential move.
-                bool pressingA = true, pressingB = true;
-                if (time <= 1e-9 && a.Moves && b.Moves)
-                {
-                    pressingA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius,
-                        a.Height, b.Height, a.Error) is <= 1e-9;
-                    pressingB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius,
-                        b.Height, a.Height, b.Error) is <= 1e-9;
-                }
-                u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Vehicle, b.Part.Id, null),
-                    other, point, time, pressingA));
-                other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Vehicle, a.Part.Id, null),
-                    u, point, time, pressingB));
+                TestPair(a, b, start, from);
             }
 
             void Test(Obstacle solid)
@@ -116,6 +99,31 @@ internal static partial class Contacts
                         ContactPoint(a, time, origin, solid.Radius), time));
             }
         }
+    }
+
+    // Allocate swept-path captures only for pairs that pass the distance test.
+    private static void TestPair(Body a, Body b, Transform3 start, Transform3 from)
+    {
+        if (Sweep(t => Minus(a.At(t), b.At(t)), a.Radius + b.Radius, a.Height, b.Height,
+            a.Error + b.Error) is not double time) return;
+        var point = ContactPoint(a, time, b.At(time), b.Radius);
+        // For ongoing pressure compare each independent proposal with
+        // its neighbour's resting shape. A faster follower cannot
+        // cancel an otherwise valid departure or tangential move.
+        bool pressingA = true, pressingB = true;
+        if (time <= 1e-9 && a.Moves && b.Moves)
+        {
+            pressingA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius,
+                a.Height, b.Height, a.Error) is <= 1e-9;
+            pressingB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius,
+                b.Height, a.Height, b.Error) is <= 1e-9;
+        }
+        var u = a.Unit;
+        var other = b.Unit;
+        u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Vehicle, b.Part.Id, null),
+            other, point, time, pressingA));
+        other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Vehicle, a.Part.Id, null),
+            u, point, time, pressingB));
     }
 
     private static Point ContactPoint(Body body, double time, Transform3 other, double radius)

@@ -142,7 +142,7 @@ public partial class Battle
         string modelScope = drawing == null ? "Модель появится после первого полученного снимка." : view == null
             ? MapSprite.Caption(drawing) + "\nИзвестный состав модели." :
                 MapSprite.Caption(drawing) + "\nИсходный известный состав.\nИсправность и изменения — по донесениям.";
-        hudModel.Text = EquipmentGuide.LiveUse(drawing);
+        hudModel.Text = EquipmentGuide.LiveUse(drawing, compact: true);
         hudModel.TooltipText = modelScope;
         hudPortrait.TooltipText = modelScope;
         if (row?.Known == true)
@@ -175,7 +175,6 @@ public partial class Battle
         hudPrimary.Text = episode.Finished ? "Разобрать результат  ›" : view == null ?
             row == null ? "Участники и программы…" : "Оснащение и диагностика…" :
             perspectives[role]!.Program.AcceptsText ? "Открыть указание" : "Исходные вводные";
-        if (CanStartFromCard) hudPrimary.Text = "Начать бой";
         hudPrimary.TooltipText = episode.Finished ? "Цели, известные причины и результат боя" : recipientHint;
         hudFeedback.Clear(); hudFeedback.TooltipText = "";
         WriteHudFeedback(row);
@@ -183,7 +182,7 @@ public partial class Battle
         RefreshHudGoal(row);
         hudGoalTask.Text = "По задаче  ›";
         UpdateRouteChoice();
-        if (!episode.Finished && !CanStartFromCard && routeChoice == null && !CanHudRoute(row) &&
+        if (!episode.Finished && routeChoice == null && !CanHudRoute(row) &&
             row != null && HudActorView(row, out bool initial) is int target && target >= 0)
         {
             string actor = perspectives[target]!.Actor;
@@ -193,7 +192,7 @@ public partial class Battle
                 " Смена представления явная; сохранённый черновик не меняет адресата.";
         }
         bool meaningful = routeChoice != null || episode.Finished || view != null &&
-            (view.Brief.Directive != null || FreshHudReport() != null || !HudHasReading || row?.Access == false);
+            (view.Brief.Directive != null || FreshHudReport() != null);
         hudFeedback.Visible = !deskExpanded && meaningful;
         LayoutBattleShell();
     }
@@ -212,17 +211,18 @@ public partial class Battle
     private void HudMachineDetails(VehicleRow row)
     {
         if (!row.Known) return;
+        var drawing = HudDrawing(row);
+        if (drawing != null)
+        {
+            Line(view == null ? "Модель и назначение" : "Исходная известная модель", Teal, true);
+            Line(EquipmentGuide.LiveUse(drawing));
+        }
         var vitals = Vitals(row);
         Line(view == null ? "Состояние узлов" : "Узлы по полученному снимку", Teal, true);
         Line(vitals.Summary, vitals.Faults.Length > 0 ? Red : Ink);
         foreach (var fault in vitals.Faults) Line(fault.Detail);
         if (view == null && episode.PlayerSide == null) Line(ResearchDetectionDetail(row.Vehicle), Muted);
     }
-
-    private bool HudHasReading => roster.ElementAtOrDefault(selected)?.Known == true;
-    private bool CanStartFromCard => !episode.Finished && episode.Paused && episode.NowUs == 0 &&
-        !NeedsProgram && !episode.Cycle.TechnicalPause && view != null && roster.ElementAtOrDefault(selected) is
-            { Known: false, Access: true };
 
     private void ApplyHudReadingLayout(VehicleRow? row)
     {
@@ -231,12 +231,13 @@ public partial class Battle
         hudModel.Visible = shown;
         hudEquipment.Visible = shown && known;
         hudResources.Visible = shown && known;
+        hudSource.Visible = shown && known;
         hudDetails.Visible = shown;
         if (known || row == null) return;
         var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment && b.Item.Id == row.Vehicle && b.Stored > 0);
         if (row.Access == false) hudModel.Text = "В этом представлении новые донесения машины недоступны.";
         else if (stored != null) hudModel.Text = "По учёту — в резерве. Сведения с поля появятся после получения донесения.";
-        else if (episode.NowUs == 0) hudModel.Text = "Начните бой для первых донесений. Исходная задача доступна выше.";
+        else hudModel.Text = $"Карту заполняют донесения для «{view?.Actor}»; положение пока неизвестно.";
         hudModel.TooltipText = hudSource.TooltipText;
     }
 
@@ -262,19 +263,30 @@ public partial class Battle
         if (view == null) { Say("Для указания выберите участника в «Чьи сведения»."); return; }
         if (view.Brief.Directive is { } directive)
         {
-            hudFeedback.TooltipText = directive.Text;
+            bool draft = BattleInputBusy;
+            hudFeedback.TooltipText = $"Записанное указание от {HudClock(directive.ChangedUs)} · «{view.Actor}»\n{directive.Text}" +
+                (draft ? "\nЭто сведения о прежнем указании. Текст в панели ввода ещё не передан." : "");
+            bool first = true;
+            void Receipt(string text, bool strong = false)
+            {
+                Say((draft && first ? "Ранее: " : "") + text, strong);
+                first = false;
+            }
             if (AnswerFor(view.Brief) == null)
-                Say($"Указание записано. Ждём решения «{view.Actor}».", true);
+            {
+                Receipt($"Указание записано · {HudClock(directive.ChangedUs)}", true);
+                Receipt($"Ждём решения «{view.Actor}».");
+            }
             else if (directiveRequest is { Request: { Function: FunctionKind.Drive } movement } &&
                      row?.Sample != null && movement.Vehicle == row.Vehicle)
-                WriteHudMovement(row, movement, Say);
+                WriteHudMovement(row, movement, Receipt);
             else if (directiveRequest is { Request: var request } && row?.Sample?.LastResult is { } result &&
                      request.Vehicle == row.Vehicle && result.CommandId == request.Id)
             {
-                Say($"«{row.Vehicle}» {(result.Accepted ? "принял" : "отклонил")} команду.", true);
-                Say(result.Accepted ? "Режим и место — выше по снимку. Приём не подтверждает исполнение." : result.Reason);
+                Receipt($"«{row.Vehicle}» {(result.Accepted ? "принял" : "отклонил")} команду.", true);
+                Receipt(result.Accepted ? "Режим и место — выше по снимку. Приём не подтверждает исполнение." : result.Reason);
             }
-            else { Say($"«{view.Actor}» получил указание.", true); Say("Решение и ответ машины — в сведениях и журнале."); }
+            else { Receipt($"«{view.Actor}» получил указание.", true); Receipt("Решение и ответ — в ленте; полная история — «Журнал ›»."); }
         }
         else if (FreshHudReport() is { Forwarded: { } mark } report)
         {
@@ -284,8 +296,7 @@ public partial class Battle
             hudFeedback.TooltipText = report.Text ?? $"Отметка · {PositionText(mark.Estimate)} ±{Measure(mark.ErrorM)} м";
         }
         else if (row?.Sample == null && row?.World == null)
-            Say(row == null ? "Задачи и вводные участника доступны через «Почта и указания…»." :
-                episode.NowUs == 0 ? "Начните бой для первых донесений. Указание можно подготовить через «Почта и указания…»." :
+            Say(row == null ? "Указания — в нижней панели. Задача — «По задаче ›»." :
                 "Отсутствие донесения не подтверждает потерю машины.");
         else if (row != null && !ControlsFunction(view, row.Vehicle, FunctionKind.Drive))
             Say($"Просмотр «{row.Vehicle}». Право «{view.Actor}» управлять её движением не подтверждено.");
@@ -348,7 +359,6 @@ public partial class Battle
     private void RunHudPrimary()
     {
         if (episode.Finished) ShowResults();
-        else if (CanStartFromCard) Play();
         else if (routeChoice is { Point: not null }) OpenRouteDraft();
         else if (routeChoice != null) { CancelRouteChoice(); RefreshControls(); }
         else if (roster.Length > 0 && CanHudRoute(Selected))

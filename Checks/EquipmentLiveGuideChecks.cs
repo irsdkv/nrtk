@@ -29,6 +29,15 @@ static class EquipmentLiveGuideChecks
             Describe(receiver).Contains("радиопередачи") && !Describe(receiver).Contains("тепловизором") &&
             !Describe(receiver).Contains("координат") && receiver.Origin == scout.Origin,
             "The disclosed installed model determines role; an inherited name never supplies sensors or a radio location.");
+        var shortCopy = fields.Concat(supplied.Builds).Select(b => EquipmentGuide.LiveUse(MapDrawing.From(b), compact: true)).ToArray();
+        Check.That(shortCopy.All(t => t.EndsWith('.') && t.Count(c => c == '.') == 1 && t.Length < 120 &&
+            !t.Contains("Заряды:") && !t.Contains("Батарея:")),
+            "The short card keeps one complete platform/use sentence, separate from live resources.");
+        Check.That(EquipmentGuide.LiveUse(MapDrawing.From(Named("Гало")), compact: true).Contains("Неподвижный пост") &&
+            EquipmentGuide.LiveUse(MapDrawing.From(Named("Гало")), compact: true).Contains("радиопомехи") &&
+            EquipmentGuide.LiveUse(MapDrawing.From(combat), compact: true).Contains("огневой поддержки"),
+            "Short copy retains the actual post/combat role while full equipment details remain unchanged.");
+        Console.WriteLine($"Short live card: {shortCopy.Length} builds; max {shortCopy.Max(t => t.Length)} chars.");
         Console.WriteLine($"Live card copy: {copy.Length} builds; max {copy.Max(p => p.Text.Length)} chars; over140 {copy.Count(p => p.Text.Length > 140)}.");
         foreach (var item in copy.OrderByDescending(p => p.Text.Length).Take(3))
             Console.WriteLine($"Live longest {item.Text.Length} · {item.Build.Origin?.Name ?? item.Build.Id} · {item.Text}");

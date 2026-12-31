@@ -4,7 +4,7 @@ internal static partial class EquipmentGuide
 {
     // The caller supplies only the drawing authorized for the current viewer.
     // In a player HUD that is the known initial equipment, not live world truth.
-    public static string LiveUse(MapDrawing? drawing)
+    public static string LiveUse(MapDrawing? drawing, bool compact = false)
     {
         if (drawing == null) return "Тип машины пока неизвестен.";
         var tools = BriefTools(drawing).Take(3).ToArray();
@@ -36,6 +36,6 @@ internal static partial class EquipmentGuide
             Equipped(drawing, FunctionKind.Drive) ? "Подвижная платформа для установленного оборудования." :
             Equipped(drawing, FunctionKind.Radio) ? "Обменивается сообщениями через настроенные соединения." :
             "Платформа для установленного оборудования.";
-        return identity + " " + use;
+        return compact ? BriefPlatform(drawing) + ": " + char.ToLowerInvariant(use[0]) + use[1..] : identity + " " + use;
     }
 }

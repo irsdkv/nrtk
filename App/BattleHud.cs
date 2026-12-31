@@ -83,12 +83,11 @@ public partial class Battle
                 old ? $"Архив · {HudAge(row.Sample!.SampleUs)}" : row.Known ? MovementSummary(row) : "Ждём донесение";
             teamButtons[i].Text = episode.NowUs == 0 && !row.Known && stored == null
                 ? row.Vehicle : $"{row.Vehicle}\n{state}";
-            teamButtons[i].TooltipText = $"{row.Vehicle} · {TeamPresentation.Name(row.Side)}\n{state}\nВыбрать для просмотра · ← / →";
-            if (old) teamButtons[i].TooltipText += $"\nПоследний снимок · {HudAge(row.Sample!.SampleUs)} назад. Текущее состояние неизвестно.";
+            teamButtons[i].TooltipText = $"{state}\nПросмотр · ← / →";
             Paint(teamButtons[i], i == selected ? AtlasUi.Sage : AtlasUi.White, Ink);
         }
         allMachines.Text = $"Вся техника\n{roster.Length}  ›";
-        allMachines.TooltipText = "Техника, доступная для просмотра. Включает резерв и машины без полученных снимков; это не число машин на поле.";
+        allMachines.TooltipText = "Список техники, включая резерв\nНе все машины находятся на поле";
     }
 
     private void LayoutBattleDesk()

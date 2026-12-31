@@ -207,7 +207,7 @@ public partial class Battle
 
     private void Play()
     {
-        CancelRouteChoice();
+        CancelRouteSelection();
         if (episode.Finished)
         {
             Restart();
@@ -292,7 +292,7 @@ public partial class Battle
     private void ChangeRole(int index)
     {
         if ((uint)index >= (uint)perspectives.Length || index == role) return;
-        CancelRouteChoice();
+        CancelRouteSelection();
         string? vehicle = perspectives[index] == null && roster.Length > 0 ? Selected.Vehicle : null;
         role = index;
         page = Page.Guide;
@@ -304,7 +304,7 @@ public partial class Battle
     private void Select(int index, Page next = Page.Guide)
     {
         if ((uint)index >= (uint)roster.Length) return;
-        CancelRouteChoice();
+        CancelRouteSelection();
         if (index != selected) ResetHover();
         selected = index;
         if (next == Page.Guide) deskExpanded = false;

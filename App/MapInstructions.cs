@@ -51,7 +51,7 @@ public partial class Battle
         routeAlternative.AddThemeFontSizeOverride("font_size", 13);
         routeAlternative.ClipText = true;
         AtlasUi.Paint(routeAlternative, AtlasAction.Link);
-        mapFrame.VisibilityChanged += () => { if (!mapFrame.Visible) CancelRouteChoice(); };
+        mapFrame.VisibilityChanged += () => { if (!mapFrame.Visible) CancelRouteSelection(); };
     }
 
     // The chosen point is a millimetre grid value shared by the marker and editable
@@ -61,19 +61,31 @@ public partial class Battle
     private static string RouteText(RouteChoice choice) =>
         $"Действуй;\nМашина {choice.Vehicle};\nК точке {RouteNumber(choice.Point!.Value.X)} {RouteNumber(choice.Point.Value.Y)}";
 
+    private bool RouteActorAllowed(RouteChoice choice)
+    {
+        var profile = perspectives.FirstOrDefault(p => p?.Actor == choice.Actor.Actor);
+        string? side = episode.PlayerSide ?? perspectives[role]?.Side;
+        return profile?.Program == ProgramSpec.Reference && (side == null || profile.Side == side);
+    }
+
     private string? RouteProblem(RouteChoice choice)
     {
         if (!ReferenceEquals(routeChoice, choice)) return "Выбор места отменён. Подготовьте новый черновик.";
-        if (!ReferenceEquals(episode, choice.Episode) || view?.Actor != choice.Actor.Actor ||
-            roster.ElementAtOrDefault(selected)?.Vehicle != choice.Vehicle)
-            return "Сеанс, участник или машина изменились. Выберите место заново.";
+        if (!ReferenceEquals(episode, choice.Episode) || episode.Finished || episode.TechnicallyStopped)
+            return "Сеанс изменился или завершён. Подготовьте новый черновик.";
+        if (!RouteActorAllowed(choice)) return "Адресат этого черновика недоступен из текущего представления.";
+        if (!choice.InComposer && (view?.Actor != choice.Actor.Actor ||
+            roster.ElementAtOrDefault(selected)?.Vehicle != choice.Vehicle))
+            return "Участник или машина изменились. Выберите место заново.";
+        // Read only the still-authorized named recipient, never the observed machine's view.
         var current = episode.View(choice.Actor.Actor);
         if (current.Brief != choice.Actor.Brief || !current.Controls.SequenceEqual(choice.Actor.Controls) ||
-            !current.Permissions.SequenceEqual(choice.Actor.Permissions) || !CanHudRoute(Selected))
-            return "Вводные, права или свежесть данных изменились. Выберите место заново.";
+            !current.Permissions.SequenceEqual(choice.Actor.Permissions) ||
+            !ControlsFunction(current, choice.Vehicle, FunctionKind.Drive) || !ReferenceHints.CanName(choice.Vehicle))
+            return "Вводные, назначение или права адресата изменились. Выберите место заново.";
         var sample = current.Assignment?.Vehicle == choice.Vehicle ? current.Self :
             current.Peers.FirstOrDefault(p => p.State.Vehicle == choice.Vehicle)?.State;
-        if (sample is not { Drive: true, NavigationAvailable: true } ||
+        if (current.Assignment == null || sample is not { Drive: true, NavigationAvailable: true } ||
             PositionTime(sample) != sample.SampleUs || Stale(sample.SampleUs, current) ||
             !current.Feeds.Any(f => f.Source == choice.Vehicle && f.Telemetry))
             return "Нет свежих данных для маршрута этой машины. Выберите действие заново.";
@@ -84,6 +96,14 @@ public partial class Battle
             return "Отметка больше не свежая. Получите новое донесение или выберите другое место.";
         return null;
     }
+
+    private void CancelRouteSelection()
+    {
+        if (routeChoice is not { InComposer: true }) CancelRouteChoice();
+    }
+
+    private bool InstructionPointVisible => routeChoice is { } choice &&
+        view?.Actor == choice.Actor.Actor && RouteProblem(choice) == null;
 
     private void CancelRouteChoice()
     {
@@ -161,7 +181,8 @@ public partial class Battle
     private void UpdateRouteChoice()
     {
         if (routeAlternative == null) return;
-        if (routeChoice is { InComposer: true } && !BattleInputBusy) CancelRouteChoice();
+        if (routeChoice is { InComposer: true } draft &&
+            (!BattleInputBusy || !ReferenceEquals(draft.Episode, episode) || !RouteActorAllowed(draft))) CancelRouteChoice();
         if (routeChoice is { InComposer: false } choice && RouteProblem(choice) is { } problem)
         {
             CancelRouteChoice();
@@ -172,6 +193,18 @@ public partial class Battle
         routeAlternative.Visible = !deskExpanded && (routeChoice?.Point != null || report && routeChoice == null);
         routeAlternative.Text = routeChoice?.Point != null ? "‹ Отменить выбранную точку · Esc" : "Выбрать другое место на карте…";
         routeAlternative.TooltipText = "Карта готовит редактируемый черновик. Выбор точки не передаёт указание.";
+        if (routeChoice is { InComposer: true } editing)
+        {
+            hudPrimary.Text = $"Открыть черновик · {editing.Actor.Actor}";
+            hudPrimary.TooltipText = $"Указание для «{editing.Actor.Actor}» → «{editing.Vehicle}». Выбор машины для просмотра не меняет адресата.";
+            if (view?.Actor == editing.Actor.Actor)
+            {
+                hudFeedback.Clear();
+                hudFeedback.AddText($"Черновик для «{editing.Vehicle}» · ещё не передан.\nПроверка и подтверждение — в панели ввода.");
+            }
+            Paint(hudPrimary, AtlasUi.Gold, Ink);
+            return;
+        }
         if (routeChoice is { } current)
         {
             hudPrimary.Text = current.Point == null ? "Отменить выбор места · Esc" : $"Проверить указание · {current.Actor.Actor}";
@@ -199,7 +232,7 @@ public partial class Battle
 
     private void DrawInstructionPoint()
     {
-        if (routeChoice is not { } choice || RouteProblem(choice) != null) return;
+        if (routeChoice is not { } choice || !InstructionPointVisible) return;
         string instruction = choice.Point == null ? $"Выберите место · «{choice.Vehicle}» · Esc — отмена" :
             $"Черновик маршрута · «{choice.Vehicle}» · ничего не передано";
         var box = new Rect2(12, 53, mapCanvas.Size.X - 24, 30);

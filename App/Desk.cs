@@ -190,7 +190,7 @@ public partial class Battle
     private void ShowPage(Page next)
     {
         page = next;
-        if (next != Page.Guide) CancelRouteChoice();
+        if (next != Page.Guide) CancelRouteSelection();
         if (next != Page.Guide) deskExpanded = true;
         panel.Clear();
         panel.GetVScrollBar().Value = 0;

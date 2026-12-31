@@ -22,14 +22,15 @@ public partial class Battle
         FunctionKind.Radio => "Связь", FunctionKind.Mechanics => "Механизмы", _ => "Неизвестная функция"
     };
 
-    private void ShowResults()
+    private void ShowResultEvidence()
     {
         if (!episode.Finished) return;
         var actor = perspectives[role];
         ShowSheet("");
         Put(AtlasUi.Brand(() => { CloseSheet(); ShowHome(); }), 20, 11, 128, 54);
         Put(new ColorRect { Color = new("59706a") }, 164, 25, 1, 26);
-        Put(AtlasUi.Text("Итоги боя", 20, Colors.White, true), 189, 18, 260, 40);
+        Put(AtlasUi.ActionButton("‹ К краткому итогу", () => { RemoveSheet(); ShowResults(); },
+            AtlasUi.Deep, AtlasUi.White), 189, 18, 260, 40);
         if (actor == null && roles.ItemCount == 1)
             Put(AtlasUi.Text(roles.GetItemText(role), 16, Colors.White, true), 460, 18, 284, 40);
         if (roles.ItemCount > 1)
@@ -47,7 +48,7 @@ public partial class Battle
             {
                 RemoveSheet();
                 ChangeRole((int)index);
-                ShowResults();
+                ShowResultEvidence();
                 sheet!.GetNode<OptionButton>("ResultRole").GrabFocus();
             };
         }

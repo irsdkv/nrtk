@@ -170,9 +170,10 @@ public partial class Battle
         foreach (var button in teamButtons) button.CustomMinimumSize = new(132, 36);
         Place(notice, map.Position.X + 12, map.End.Y - 80, map.Size.X - 24, 64);
 
-        Place(battleFeedHost, side, 318, sideWidth, Math.Max(108, height - (battleInputExpanded ? 634 : 402)));
-        battleFeedHost.Visible = !deskExpanded && !battleSidebarFolded;
         float inputHeight = battleInputExpanded ? 300 : 68;
+        float feedTop = view == null && episode.PlayerSide == null && !episode.Finished && routeChoice == null ? 278 : 318;
+        Place(battleFeedHost, side, feedTop, sideWidth, Math.Max(108, height - inputHeight - 16 - feedTop));
+        battleFeedHost.Visible = !deskExpanded && !battleSidebarFolded;
         Place(battleInputHost, battleSidebarFolded ? 8 : side, height - inputHeight - 8,
             battleSidebarFolded ? width - 16 : sideWidth, inputHeight);
         Place(battleVoiceMicHost, 8, 16, 76, 36);

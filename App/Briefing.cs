@@ -498,6 +498,12 @@ public partial class Battle
         {
             Example("К точке X Y");
             info.AddText("Подставьте координаты в метрах. «К отметке» требует свежей отметки из входящего письма.\n");
+            if (vehicle == actor.Assignment?.Vehicle && actor.Settings?.Flight == null &&
+                actor.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
+                info.AddText("«К точке» задаёт конечную остановку даже при разведке. " +
+                    "Чтобы основная машина продолжила разведку после этой точки, укажите " +
+                    "«Разведывай позицию; Через точку X Y» без «К точке» и «Машина …». " +
+                    "Устав и активная задача могут задать другой маршрут.\n");
         }
         if (Controls(FunctionKind.Payload))
         {

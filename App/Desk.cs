@@ -190,6 +190,7 @@ public partial class Battle
     private void ShowPage(Page next)
     {
         page = next;
+        if (next != Page.Guide) deskExpanded = true;
         panel.Clear();
         panel.GetVScrollBar().Value = 0;
         RefreshControls();
@@ -198,24 +199,7 @@ public partial class Battle
 
     private void DeskControls()
     {
-        for (int i = 0; i < tabs.Length; i++)
-        {
-            bool active = (Page)i == page;
-            Paint(tabs[i], active ? Teal : AtlasUi.Pale, active ? Colors.White : Ink);
-        }
-        bool summaryPage = page == Page.Guide;
-        filter.Visible = summaryPage;
-        recentPanel.Visible = summaryPage && !detailed;
-        feed.Visible = older.Visible = newer.Visible = latest.Visible = summaryPage && detailed;
-        bool showingEvent = page == Page.Event;
-        eventSource.Visible = eventStamp.Visible = backToEvents.Visible = showingEvent;
-        UpdateNewerEvent();
-        if (!showingEvent) eventSource.Text = eventStamp.Text = "";
-        panel.Position = new(742, showingEvent ? 406 : 345);
-        panel.Size = new(398, summaryPage ? 131 : showingEvent ? 250 : 311);
-        nodes.Position = instructions.Position = new(742, summaryPage ? 485 : 666);
-        panel.Visible = page != Page.List;
-        states.Visible = scroll.Visible = page == Page.List;
+        LayoutBattleDesk();
         for (int i = 0; i < roster.Length; i++)
             Paint(list.GetChild<Button>(i), i == selected ? Mint : AtlasUi.Pale, Ink);
     }

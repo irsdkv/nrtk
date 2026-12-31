@@ -15,6 +15,7 @@ public partial class Battle
         episode.Scenario.DurationUs >= 3_600_000_000;
     private OptionButton roles = null!, units = null!;
     private Button play = null!, filter = null!, sideOverview = null!;
+    private Button restartBattle = null!, saveBattle = null!, loadBattle = null!;
     private RichTextLabel feed = null!;
     private Workshop? workshop;
     private Label notice = null!;
@@ -59,12 +60,12 @@ public partial class Battle
             speeds[i] = MakeButton(title, 486, 83, 41, 42, () => SelectSpeed(index));
         }
         speeds[^1].TooltipText = "В режиме сравнения ждём все ответы. При высокой нагрузке бой идёт медленнее.";
-        var restart = MakeButton("Сначала", 677, 83, 98, 42, Restart);
+        var restart = restartBattle = MakeButton("Сначала", 677, 83, 98, 42, Restart);
         restart.TooltipText = "Вернуть исходные условия на паузе. Файл F5 не изменится.\n" +
             "Если нужны внешние программы, подключите их заново.";
         Paint(restart, AtlasUi.Pale, Ink);
-        var save = MakeButton("Сохранить", 785, 83, 111, 42, Save);
-        var load = MakeButton("Загрузить", 906, 83, 106, 42, LoadBattle);
+        var save = saveBattle = MakeButton("Сохранить", 785, 83, 111, 42, Save);
+        var load = loadBattle = MakeButton("Загрузить", 906, 83, 106, 42, LoadBattle);
         save.TooltipText = "Записать бой поверх предыдущего сохранения · F5";
         load.TooltipText = "Открыть сохранённый бой на паузе · F9";
         Paint(save, AtlasUi.Deep, AtlasUi.White);
@@ -121,6 +122,7 @@ public partial class Battle
         AddChild(feed);
         SetupRecent();
         SetupSession();
+        SetupBattleHud();
         ResetFeed();
     }
 
@@ -177,6 +179,7 @@ public partial class Battle
         if (units.Disabled) units.AddItem(view == null ? "Нет машин на карте" : "Нет источников");
         selected = Math.Max(0, Array.FindIndex(roster, r => r.Vehicle == (vehicle ?? view?.Assignment?.Vehicle)));
         BuildList();
+        BuildTeamStrip();
     }
 
     private Button MakeButton(string text, int x, int y, int width, int height, Action action)
@@ -232,14 +235,14 @@ public partial class Battle
 
     private void RefreshSpeeds()
     {
-        int width = FastComparison ? 30 : 41;
+        int width = FastComparison ? 27 : 36;
         for (int i = 0; i < speeds.Length; i++)
         {
             bool fast = SpeedOptions[i] == FastSpeed;
             var button = speeds[i];
             button.Visible = !fast || FastComparison;
-            button.Position = new(486 + i * (width + 1), 83);
-            button.Size = new(fast ? 60 : width, 42);
+            button.Position = new(376 + i * (width + 1), 83);
+            button.Size = new(fast ? 49 : width, 42);
             bool active = episode.Speed == SpeedOptions[i];
             AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.Pale, active ? AtlasUi.White : Ink, 2);
         }
@@ -281,6 +284,7 @@ public partial class Battle
             Install(next, prepared);
             stationSigns.Clear();
             page = Page.Guide;
+            deskExpanded = false;
             PopulateRoles(actor);
             ResetFeed();
         }
@@ -294,6 +298,7 @@ public partial class Battle
         string? vehicle = perspectives[index] == null && roster.Length > 0 ? Selected.Vehicle : null;
         role = index;
         page = Page.Guide;
+        deskExpanded = false;
         PopulateUnits(vehicle);
         ResetFeed();
     }
@@ -303,7 +308,10 @@ public partial class Battle
         if ((uint)index >= (uint)roster.Length) return;
         if (index != selected) ResetHover();
         selected = index;
+        if (next == Page.Guide) deskExpanded = false;
         ShowPage(next);
+        if (teamStrip != null && selected < teamButtons.Count)
+            teamStrip.EnsureControlVisible(teamButtons[selected]);
     }
 
     public override void _Input(InputEvent input)
@@ -338,6 +346,7 @@ public partial class Battle
             GetViewport().GuiGetFocusOwner() is RichTextLabel text && text.GetVScrollBar().IsVisibleInTree()) return;
         switch (key.Keycode)
         {
+            case Key.Escape when deskExpanded: CloseDesk(); break;
             case Key.Escape when legend: legend = false; RefreshControls(); break;
             case Key.K when view == null: contours = !contours; RefreshControls(); break;
             case Key.Escape when page == Page.Event: ShowPage(Page.Guide); break;
@@ -397,6 +406,7 @@ public partial class Battle
         UpdateObjective();
         UpdateSession();
         DeskControls();
+        RefreshTeamStrip();
         filter.Text = detailed ? "Кратко" : "Все записи";
         filter.TooltipText = detailed ? "Вернуться к сводке событий" :
             "Полный журнал открывается с конца.\nНажмите на событие, чтобы открыть запись.\n" +
@@ -464,6 +474,7 @@ public partial class Battle
         ReadAnswers();
         UpdatePage();
         UpdateFeed();
+        RefreshTeamStrip();
         if (episode.Finished || brief?.DirectiveRevision != view?.Brief.DirectiveRevision ||
             view is { Objective: null } && brief?.Tasks != view.Brief.Tasks) RefreshControls();
         else if (view == null ? episode.Scenario.Contest != null : view.Objective?.Contest != null) UpdateObjective();
@@ -544,38 +555,8 @@ public partial class Battle
     {
         if (!HasSession || relief == null || sheet != null || home?.Visible == true || workshop?.Visible == true || diagnostics != null) return;
         DrawRect(new Rect2(0, 0, 1160, 760), AtlasUi.Paper);
-        string status = episode.Finished ? "Бой завершён" : NeedsProgram || episode.Cycle.TechnicalPause ? "Тех. пауза" :
-            episode.Paused ? "Бой на паузе" : episode.Cycle.Waiting ? "Ждём решения" : "Идёт бой";
-        DrawString(AtlasUi.Display, new(20, 111), status, fontSize: episode.Cycle.Waiting ? 22 : 24, modulate: Ink);
-        long budget = BattleDurationUs;
-        if (ShowElapsedClock)
-        {
-            bool precise = episode.Paused || episode.Finished;
-            DrawString(AtlasUi.Body, new(176, precise ? 96 : 109), $"Прошло {ElapsedClock}", HorizontalAlignment.Right, 129, 14, Ink);
-            if (precise)
-                DrawString(AtlasUi.Body, new(176, 116), Seconds(episode.NowUs), HorizontalAlignment.Right, 129, 14, Muted);
-        }
-        else
-        {
-            string clock = $"{episode.NowUs / 1e6:0.0} / {budget / 1e6:0.###} с";
-            DrawString(AtlasUi.Body, new(176, 109), clock, HorizontalAlignment.Right, 129, 15, Ink);
-        }
-        DrawRect(new Rect2(20, 123, 285, 3), AtlasUi.Pale);
-        DrawRect(new Rect2(20, 123, 285f * episode.NowUs / budget, 3), AtlasUi.Gold);
-
+        DrawBattleHud();
         mapCanvas.QueueRedraw();
-        DrawRect(new Rect2(742, 142, 398, 86), new Color("f1e5be"));
-        DrawRect(new Rect2(742, 142, 4, 86), AtlasUi.Gold);
-        Text(742, 249, episode.PlayerSide == null ? "ПРЕДСТАВЛЕНИЕ" : "ЧЬИ СВЕДЕНИЯ", 13, Muted, true);
-        Text(946, 249, "МАШИНА", 13, Muted, true);
-        if (page == Page.Guide)
-        {
-            Text(742, 559, "События", 18, Ink, true);
-            if (!detailed) Text(846, 558, "Нажмите на запись", 14, Muted);
-            if (detailed ? printed == 0 : recent.Count == 0)
-                Text(742, 604, printed == 0 ? "Событий пока нет" : "Подробности — в полных записях", 15, Muted);
-        }
-        DrawLine(new(742, 715), new(1140, 715), Rule);
     }
 
     private static string FlightLine(FlightStatus flight)

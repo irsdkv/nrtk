@@ -97,7 +97,7 @@ internal static partial class Contacts
                 var from = starts[j];
                 double range = reach + b.Radius + b.Error + travel[j];
                 if (Math.Abs(from.X - start.X) > range || Math.Abs(from.Y - start.Y) > range) continue;
-                TestPair(a, b, start, from);
+                TestPair(a, b, start, from, units, terrain, obstacles);
             }
 
             void Test(Obstacle solid)
@@ -114,7 +114,8 @@ internal static partial class Contacts
     }
 
     // Allocate swept-path captures only for pairs that pass the distance test.
-    private static void TestPair(Body a, Body b, Transform3 start, Transform3 from)
+    private static void TestPair(Body a, Body b, Transform3 start, Transform3 from,
+        BattleUnit[] units, Terrain terrain, IReadOnlyList<Obstacle> obstacles)
     {
         if (Sweep(t => Minus(a.At(t), b.At(t)), a.Radius + b.Radius, a.Height, b.Height,
             a.Error + b.Error) is not double time) return;
@@ -122,20 +123,22 @@ internal static partial class Contacts
         // For ongoing pressure compare each independent proposal with
         // its neighbour's resting shape. A faster follower cannot
         // cancel an otherwise valid departure or tangential move.
-        bool pressingA = true, pressingB = true;
-        if (time <= 1e-9 && a.Moves && b.Moves)
-        {
-            pressingA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius,
-                a.Height, b.Height, a.Error) is <= 1e-9;
-            pressingB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius,
-                b.Height, a.Height, b.Error) is <= 1e-9;
-        }
         var u = a.Unit;
         var other = b.Unit;
-        u.Hits.Add(new(a.Part, new(a.Part.Id, "body", other.Vehicle, b.Part.Id, null),
-            other, point, time, pressingA));
-        other.Hits.Add(new(b.Part, new(b.Part.Id, "body", u.Vehicle, a.Part.Id, null),
-            u, point, time, pressingB));
+        var keyA = new Touch(a.Part.Id, "body", other.Vehicle, b.Part.Id, null);
+        var keyB = new Touch(b.Part.Id, "body", u.Vehicle, a.Part.Id, null);
+        bool pressingA = true, pressingB = true;
+        bool initial = time <= 1e-9 || RetainedAtStart(u, keyA, time, units, terrain, obstacles) ||
+            RetainedAtStart(other, keyB, time, units, terrain, obstacles);
+        if (initial && a.Moves && b.Moves)
+        {
+            var ownA = Sweep(t => Minus(a.At(t), from), a.Radius + b.Radius, a.Height, b.Height, a.Error);
+            var ownB = Sweep(t => Minus(b.At(t), start), a.Radius + b.Radius, b.Height, a.Height, b.Error);
+            pressingA = ownA is double ta && (ta <= 1e-9 || RetainedAtStart(u, keyA, ta, units, terrain, obstacles));
+            pressingB = ownB is double tb && (tb <= 1e-9 || RetainedAtStart(other, keyB, tb, units, terrain, obstacles));
+        }
+        u.Hits.Add(new(a.Part, keyA, other, point, time, pressingA));
+        other.Hits.Add(new(b.Part, keyB, u, point, time, pressingB));
     }
 
     private static Point ContactPoint(Body body, double time, Transform3 other, double radius)
@@ -158,12 +161,20 @@ internal static partial class Contacts
         }
     }
 
+    // The cut rounds away 1e-7 us. A retained contact inside that roundoff
+    // is existing pressure only while its current geometry is still touching.
+    private static bool RetainedAtStart(BattleUnit u, Touch key, double time, BattleUnit[] units,
+        Terrain terrain, IReadOnlyList<Obstacle> obstacles) =>
+        time * u.Path.IntervalUs <= 1e-7 && u.Contact.Touches?.Contains(key) == true &&
+        WithinGap(key, u, units, terrain, obstacles, Precision);
+
     // A guide accelerating from rest can take several microseconds to cross
     // even the sweep tolerance. A retained touch within it is still pressure.
     private static bool Presses(BattleUnit u, Hit hit, BattleUnit[] units, Terrain terrain,
         IReadOnlyList<Obstacle> obstacles) =>
         hit.Pressing && u.Contact.Touches?.Contains(hit.Key) == true &&
-        (hit.Time <= 1e-9 || u.Launch.Mount?.Guide != null && WithinGap(hit.Key, u, units, terrain, obstacles, Precision));
+        (hit.Time <= 1e-9 || RetainedAtStart(u, hit.Key, hit.Time, units, terrain, obstacles) ||
+            u.Launch.Mount?.Guide != null && WithinGap(hit.Key, u, units, terrain, obstacles, Precision));
 
     private static bool PressesStationaryBody(BattleUnit u, BattleUnit other, Terrain terrain)
     {

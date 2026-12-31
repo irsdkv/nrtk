@@ -124,6 +124,72 @@ static class ContactChecks
                 "Hold and idle only the pressing drive. The departing one must move independently in either order.");
         }
 
+        // A few ulps of separation can put an existing hit just beyond the
+        // relative start threshold when the common proposal is only 2 us.
+        // This pair lies on a flat patch, including its tangential paths.
+        double microFront = Math.BitIncrement(Math.BitIncrement(70d));
+        BattleUnit[] MicroPair(Transform3 rearSpeed, Transform3 frontSpeed, long us,
+            bool retained = true, double? frontX = null)
+        {
+            var a = Unit("micro-rear", 68);
+            var b = Unit("micro-front", frontX ?? microFront);
+            if (retained)
+            {
+                a.Contact = new(Touches: [new(a.Design.Root.Id, "body", b.Vehicle, b.Design.Root.Id, null)]);
+                b.Contact = new(Touches: [new(b.Design.Root.Id, "body", a.Vehicle, a.Design.Root.Id, null)]);
+            }
+            foreach (var (u, v) in new[] { (a, rearSpeed), (b, frontSpeed) })
+            {
+                u.Watts = 200;
+                u.Path = new(u.Position, u.Position with
+                {
+                    X = u.Position.X + v.X * us / 1e6,
+                    Y = u.Position.Y + v.Y * us / 1e6
+                }, v, v, us);
+            }
+            return [a, b];
+        }
+        foreach (long microUs in new long[] { 2, 29 })
+        foreach (double frontSpeed in new[] { 0d, 1d, -2d })
+        foreach (bool reverseOrder in new[] { false, true })
+        {
+            var pair = MicroPair(new(2, 0, 0), new(frontSpeed, 0, 0), microUs,
+                frontX: microUs == 2 ? microFront : 70 + 7e-14);
+            var a = pair[0]; var b = pair[1];
+            if (reverseOrder) Array.Reverse(pair);
+            int entries = journal.Entries.Count;
+            double health = Health(a);
+            Check.That(Contacts.Limit(pair, terrain, microUs, []) == microUs &&
+                a.Path.End == a.Position && a.Path.After == default && a.Watts == build.Drive.IdleWatts &&
+                (frontSpeed > 0 ? b.Path.End.X > b.Position.X && b.Watts == 200 && b.Path.After.X == frontSpeed :
+                    b.Path.End == b.Position && b.Path.After == default),
+                "A retained sub-clock inward request idles; an independent departure keeps its own path and velocity.");
+            foreach (var u in pair) (u.Position, u.Velocity) = (u.Path.End, u.Path.After);
+            Contacts.Resolve(pair, terrain, now += microUs, journal, []);
+            Check.That(Health(a) == health && journal.Entries.Count == entries,
+                "Holding the same sub-clock contact cannot create another impact or damage episode.");
+        }
+        foreach (var v in new[] { new Transform3(-2, 0, 0), new Transform3(0, -2, 0) })
+        {
+            var pair = MicroPair(v, default, 2);
+            long freeCut = Contacts.Limit(pair, terrain, 2, []);
+            Check.That(freeCut == 2 &&
+                pair[0].Path.End != pair[0].Position && pair[0].Path.After == v && pair[0].Watts == 200,
+                "A retained touch does not hold a reversed or tangential request.");
+        }
+        var slow = MicroPair(new(1e-8, 0, 0), default, 10_000_000, frontX: 70 + 5e-8);
+        long slowCut = Contacts.Limit(slow, terrain, 10_000_000, []);
+        Check.That(slowCut is > 4_900_000 and < 5_100_000 && slow[0].Watts == 200 &&
+            slow[0].Path.Before.X == 1e-8,
+            "A retained contact inside geometric tolerance still permits a very slow real later approach.");
+        var fresh = MicroPair(new(2, 0, 0), default, 2, retained: false);
+        int freshEntries = journal.Entries.Count;
+        double freshHealth = Health(fresh[0]);
+        Check.That(Step(fresh, 2, [], u => u == fresh[0] ? 2 : 0) == 1 &&
+            fresh.All(u => u.Velocity == default) && Health(fresh[0]) < freshHealth &&
+            journal.Entries.Count == freshEntries + 2,
+            "Without a retained key, a true sub-clock impact keeps the first reaction and damage.");
+
         var wing = new BattleUnit(scenario.Actors[0].Side, scenario.Vehicles[0],
             build with { Flight = FlightProfile.Heavy }, terrain)
         {

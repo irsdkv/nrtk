@@ -67,24 +67,25 @@ public partial class Battle
         paper.SetContentMarginAll(10);
         entry.AddThemeStyleboxOverride("normal", paper);
         body.AddChild(entry);
+        var result = Copy("Введите команду или выберите пример.", true);
+        result.Name = "VoiceControlResult";
+        result.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        body.AddChild(result);
         var examples = new VBoxContainer { Name = "VoiceControlExamples" };
         examples.AddThemeConstantOverride("separation", 4);
         examples.AddChild(Copy("Примеры · нажатие только подставляет текст"));
         var context = VoiceContext();
         var sample = context.Eligible.FirstOrDefault();
         Example("Покажи заряд", "покажи заряд");
-        if (context.Actors.FirstOrDefault() is { } firstActor) Example($"Выбери {firstActor}", "выбери " + firstActor);
+        if (context.Actors.FirstOrDefault() is { } firstActor) Example($"Выбери участника {firstActor}", "выбери участника " + firstActor);
         if (sample != null) Example($"{sample}, к точке 45, 82", sample + ", к точке сорок пять, восемьдесят два");
         if (context.Eligible.Length > 1)
-            Example($"Указание для {context.Eligible[0]} и {context.Eligible[1]}", "указание " + context.Eligible[0] + " и " + context.Eligible[1]);
-        if (context.Addresses.FirstOrDefault() is { } firstAddress) Example("Чат: " + firstAddress, "открой чат " + firstAddress);
+            Example($"{context.Eligible[0]} и {context.Eligible[1]}, к точке 45, 82",
+                context.Eligible[0] + " и " + context.Eligible[1] + ", к точке сорок пять, восемьдесят два");
+        if (context.Addresses.FirstOrDefault() is { } firstAddress) Example("Открой чат " + firstAddress, "открой чат " + firstAddress);
         examples.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         body.AddChild(examples);
         body.AddChild(Copy("Числа: «сорок пять, восемьдесят два». Имена — точно как в списках. «Отменить ввод» закрывает окно; принятый маршрут сохраняется."));
-        var result = Copy("Введите команду или выберите пример.", true);
-        result.Name = "VoiceControlResult";
-        result.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        body.AddChild(result);
         Action? cancelVoice = null;
         dialog.Canceled += Close;
         dialog.TreeExiting += () => cancelVoice?.Invoke();

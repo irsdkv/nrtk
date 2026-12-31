@@ -73,7 +73,7 @@ internal static class VoiceControl
             { message = "Выберите участника, принимающего указания, или назовите его перед командой."; return false; }
             return Accepted(new(VoiceControlKind.Directive, Actors: [context.Actor], Draft: plain), out request, out message);
         }
-        if (value.Contains(',')) message = "Не удалось однозначно определить адресатов и команду. Имена не отброшены; ничего не передано.";
+        if (value.Contains(',')) message = "Имена или команда неясны. Используйте точные имена из списков. Ничего не передано.";
         return false;
 
     }

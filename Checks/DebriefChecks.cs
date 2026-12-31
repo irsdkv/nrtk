@@ -23,5 +23,28 @@ static class DebriefChecks
             DebriefText.Observation(report with { Evidence = [missing] }, "Атлас") == null &&
             DebriefText.Observation(report with { Evidence = [own with { ReceivedUs = null }] }, "Атлас") == null,
             "The debrief selects a delivered observation and rejects missing or undelivered readings.");
+        var attack = new GoalBrief("Север", default, 80, FunctionKind.Drive, ["Атлас"], true)
+            { Contest = new(BattleKind.Position, true, 90, new(0)) };
+        var defense = attack with { Side = "Юг", Contest = attack.Contest! with { Attacking = false } };
+        string failedCapture = DebriefText.Referee(No("Север"), attack, ["Север", "Юг"]);
+        Check.That(failedCapture.Contains("Синие удержали позицию") && failedCapture.Contains("90 с подряд") &&
+            DebriefText.Referee(Yes("Юг"), defense, ["Север", "Юг"]) == failedCapture &&
+            DebriefText.Referee(Yes("Север"), attack, ["Север", "Юг"]).Contains("Красные захватили позицию") &&
+            DebriefText.Referee(No("Север"), null, ["Север", "Юг"]) == "Причина не установлена",
+            "The same public position outcome must name the actual roles from either side without explaining an unknown objective.");
+        Check.That(DebriefText.HistoricalReading(own with { Available = true, Problem = null }, FunctionKind.Drive)
+                .Contains("Привод: работал") &&
+            DebriefText.HistoricalReading(own with { Problem = null }, FunctionKind.Drive).Contains("Привод: не работал") &&
+            DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("Нагрузка: Заряды закончились") &&
+            DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("зарядов 0"),
+            "A dated finding names the observed function and keeps actual payload/charge evidence.");
+        var attempt = new[] { new CaptureNotice(4_828_099, CaptureStage.Started),
+            new CaptureNotice(5_446_658, CaptureStage.Reset) };
+        Check.That(DebriefText.LastCapture(attempt, 720_000_000, 90) is { } last &&
+            last.Contains($"{0.6m:0.#} с из 90 с") &&
+            DebriefText.LastCapture([attempt[1]], 720_000_000, 90) == null &&
+            DebriefText.LastCapture([], 720_000_000, 90) == null &&
+            DebriefText.LastCapture([new(1_000_000, CaptureStage.Started)], 3_000_000, 90)!.Contains("2 с из 90 с"),
+            "Only a retained public interval can explain the last known attempt; never infer a missing start or call it the longest.");
     }
 }

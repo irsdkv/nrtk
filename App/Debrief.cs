@@ -21,12 +21,12 @@ public partial class Battle
 
         Label Text(string value, int x, int y, int w, int h, int size = 16, Color? tint = null, bool strong = false)
         {
-            var label = Put(AtlasUi.Text(value, size, tint ?? Ink, strong), x, y, w, h);
+            var label = AtlasUi.Text(value, size, tint ?? Ink, strong);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             label.ClipText = true;
             label.MouseFilter = MouseFilterEnum.Pass;
             label.TooltipText = value;
-            return label;
+            return Put(label, x, y, w, h);
         }
         Text(episode.Terrain.Name, 28, 88, 250, 40, 23, Ink, true);
         if (roles.ItemCount > 1)
@@ -84,17 +84,23 @@ public partial class Battle
         heading.TooltipText = verdict;
         heading.AddThemeColorOverride("font_color", outcomes.Any(o => o.Achieved) ? Teal : Red);
         Text("РЕШЕНИЕ СУДЬИ", left, 187, width, 23, 12, Muted, true);
-        string reason = contest != null ? outcomes[0].Reason : report != null ? report.Outcome.Reason :
+        var objective = report?.Objective ?? (actor == null ? episode.ResearchSide(outcomes[0].Side).Objective : null);
+        string reason = contest != null ? DebriefText.Referee(outcomes[0], objective, TeamSides) : report != null ? report.Outcome.Reason :
             string.Join(" · ", outcomes.Select(o => $"{TeamPresentation.Name(o.Side)}: {(o.Achieved ? "цель достигнута" : "цель не достигнута")}"));
+        string? lastCapture = null;
+        if (objective?.Contest is { Kind: BattleKind.Position or BattleKind.Endurance } capture &&
+            capture.Attacking != outcomes[0].Achieved &&
+            DebriefText.LastCapture(episode.CaptureHistory(actor?.Actor), episode.NowUs, capture.CaptureSeconds) is { } attempt)
+            lastCapture = attempt;
         Text(reason, left, 210, width, 62, 17, Ink, true).Name = "DebriefReason";
         Put(new ColorRect { Color = Rule }, left, 280, width, 1);
 
         Text(contest?.Kind == BattleKind.Endurance ? "ВРЕМЯ СОПРОТИВЛЕНИЯ" : "МОДЕЛЬНОЕ ВРЕМЯ", left, 292, 224, 22, 12, Muted, true);
         Text(AtlasUi.ElapsedClock(episode.NowUs), left, 313, 220, 34, 24, Ink, true).Name = "DebriefElapsed";
         Text("из " + AtlasUi.ElapsedClock(episode.Scenario.DurationUs), left, 346, 220, 24, 14, Muted);
-        string objective = DebriefObjective(report?.Objective, actor == null);
-        Text("УСЛОВИЕ ЦЕЛИ", left + 240, 292, width - 240, 22, 12, Muted, true);
-        Text(objective, left + 240, 315, width - 240, 60, 15);
+        string condition = lastCapture ?? DebriefObjective(report?.Objective, actor == null);
+        Text(lastCapture == null ? "УСЛОВИЕ ЦЕЛИ" : "ПУБЛИЧНАЯ ОТМЕТКА СУДЬИ", left + 240, 292, width - 240, 22, 12, Muted, true);
+        Text(condition, left + 240, 315, width - 240, 60, 15);
 
         string evidenceTitle, evidence, boundary;
         if (episode.PlayerScore is { } score && contest?.Kind == BattleKind.Endurance)
@@ -108,8 +114,10 @@ public partial class Battle
         {
             var sample = DebriefText.Observation(report, actor.Vehicle);
             evidenceTitle = sample == null ? "ЧТО ИЗВЕСТНО УЧАСТНИКУ" : $"ПОСЛЕДНИЙ СНИМОК · {sample.Vehicle}".ToUpperInvariant();
-            evidence = sample?.Detail ?? (report.Objective == null ? "Условия цели этому участнику неизвестны."
-                : LastContestSample(episode.View(actor.Actor)));
+            evidence = sample != null && report.Objective is { } observed
+                ? DebriefText.HistoricalReading(sample, observed.Function)
+                : report.Objective == null ? "Условия цели этому участнику неизвестны."
+                : LastContestSample(episode.View(actor.Actor));
             boundary = sample == null ? "Нет замера, который объяснял бы итог. Сведения и решения доступны в журнале участника."
                 : $"Замер {AtlasUi.ElapsedClock(sample.SampleUs!.Value)} → получен {AtlasUi.ElapsedClock(sample.ReceivedUs!.Value)}. " +
                     (episode.NowUs - sample.SampleUs >= actor.MaxAgeUs ? "Снимок устарел; состояние на финише неизвестно."

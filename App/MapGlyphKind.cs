@@ -2,6 +2,16 @@ namespace Nrtk;
 
 internal readonly partial record struct MapGlyph
 {
+    // These broad classes are explicitly present in an observation. Height,
+    // source names and the unseen machine never refine the neutral contact sign.
+    public static MapGlyph Contact(string type) => type switch
+    {
+        "Наземная платформа" or "Наземная платформа противника" => new(null, Domain.Ground, Tool.None),
+        "Воздушная платформа" or "Воздушная платформа противника" => new(null, Domain.Air, Tool.None),
+        "Станция" or "Станция противника" => new(null, Domain.Device, Tool.None),
+        _ => new(null, Domain.Unknown, Tool.Unknown)
+    };
+
     public static MapGlyph From(MapDrawing drawing)
     {
         var installed = drawing.Parts.Where(p => p.Installed).ToArray();
@@ -21,6 +31,7 @@ internal readonly partial record struct MapGlyph
         else if (Has(MapPayloadKind.Point)) tool = Tool.Point;
         else if (Has(MapPayloadKind.Light)) tool = Tool.Light;
         else if (Has(MapPayloadKind.Obscurant)) tool = Tool.Screen;
+        else if (installed.Any(p => p.LaunchCradle)) tool = Tool.Carrier;
         else if (drawing.Parts.Any(p => p.Towed)) tool = Tool.Tow;
         else if (drawing.Parts.Any(Carried)) tool = Tool.Cargo;
         else if (sensor) tool = medium == Domain.Device ? Tool.Sensor : Tool.Camera;

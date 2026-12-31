@@ -280,7 +280,6 @@ public partial class Battle
             legend = false;
             ResetMap();
             Install(next, prepared);
-            stationSigns.Clear();
             page = Page.Guide;
             deskExpanded = false;
             PopulateRoles(actor);

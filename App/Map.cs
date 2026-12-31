@@ -331,19 +331,22 @@ public partial class Battle
         }
         else
         {
+            bool unknownNear = false;
             IEnumerable<(Vector2, string)> Archive()
             {
                 foreach (var (area, type) in KnownEstimates(view))
                 {
-                    if (!Stale(area.SampleUs) || !ground.Contains(area.Estimate)) continue;
+                    if (!ground.Contains(area.Estimate)) continue;
+                    unknownNear |= MapPoint(area.Estimate).DistanceTo(atPosition - Origin) <= 13 &&
+                        MapGlyph.Contact(type).Medium == MapGlyph.Domain.Unknown;
                     string source = area.Source.ReplaceLineEndings(" ");
                     if (source.Length > 24) source = source[..23] + "…";
-                    yield return (MapPoint(area.Estimate), $"{type} · архив · замер в {MapTimestamp(area.SampleUs)}\n" +
+                    yield return (MapPoint(area.Estimate), $"{type} · {(Stale(area.SampleUs) ? "архив · " : "")}замер в {MapTimestamp(area.SampleUs)}\n" +
                         $"{PositionText(area.Estimate)}{HeightText(area.AltitudeM)} · ±{Measure(area.ErrorM)} м · по данным «{source}»");
                 }
             }
-            string hint = ArchiveHint(atPosition - Origin, Archive());
-            if (hint != "") details += "\n" + hint;
+            string hint = ArchiveHint(atPosition - Origin, Archive(), limit: 3);
+            if (hint != "") details += "\n" + hint + (unknownNear ? "\n? — тип неизвестен; Z — высота замера." : "");
         }
         if (group != "") return group + details;
         if (machine == "" && details == "" && labels.Any(rect => rect.HasPoint(pointer))) return "";
@@ -352,9 +355,9 @@ public partial class Battle
 
     private static string MapTimestamp(long us) => us < 60_000_000 ? Seconds(us) : AtlasUi.ElapsedClock(us);
 
-    private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false)
+    private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false,
+        int limit = 8)
     {
-        const int limit = 8;
         var hits = archive.Where(mark => mark.At.DistanceTo(cursor) <= 13)
             .OrderBy(mark => mark.At.DistanceTo(cursor)).ToList();
         var lines = hits.Take(limit).Select(mark => mark.Text).ToList();
@@ -588,17 +591,17 @@ public partial class Battle
         {
             MapText(42, 358, "Контуры · K — габариты в масштабе. Квадрат — отделённая часть.", 14, Ink);
             MapText(42, 380, "Крест — участок работ или опасность. Ореол — зона эффекта.", 14, Ink);
-            MapText(42, 402, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
-            MapText(42, 424, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
+            MapText(42, 402, "Силуэт — корпус, малый знак — установленное оборудование.", 14, Ink);
+            MapText(42, 424, "При приближении — модель. Группа ×N — отдельные машины.", 14, Ink);
             MapText(42, 446, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
             DrawResearchDetectionLegend();
         }
         else
         {
-            MapText(42, 358, "Круг с точкой — оценка. Заливка — область неопределённости.", 14, Ink);
+            MapText(42, 358, "? — тип неизвестен. Заливка — область неопределённости.", 14, Ink);
             MapText(42, 380, "Лучами показано известное направление без точных координат.", 14, Ink);
-            MapText(42, 402, "Серый пунктир — архив. Наведите курсор на центр оценки.", 14, Ink);
-            MapText(42, 424, "Своя техника — после получения позиции. СТ — стационарное устройство.", 14, Ink);
+            MapText(42, 402, "Серый пунктир — архив. Z не определяет тип или сторону.", 14, Ink);
+            MapText(42, 424, "Своя техника — после донесения; силуэт по сборке на старте.", 14, Ink);
             MapText(42, 446, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
                 MapText(42, 468, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);

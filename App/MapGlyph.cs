@@ -6,7 +6,7 @@ namespace Nrtk;
 internal readonly partial record struct MapGlyph(FrameKind? Frame, MapGlyph.Domain Medium,
     MapGlyph.Tool Equipment, bool Suppression = false)
 {
-    internal enum Domain { Ground, Air, Device }
+    internal enum Domain { Unknown, Ground, Air, Device }
     internal enum Tool { None, Camera, Point, Area, Cargo, Tow, Engineer, Carrier, Drop, Light, Screen, Sensor, Radio, Jammer, Unknown }
 
     public string Caption => Equipment switch
@@ -21,7 +21,7 @@ internal readonly partial record struct MapGlyph(FrameKind? Frame, MapGlyph.Doma
 
     // All glyphs stay north-up. A heading or a weapon bearing belongs to its own
     // measured drawing; the symbolic tool here never claims a firing direction.
-    public Rect2 Draw(Control canvas, Vector2 at, float size, Color tint, TeamMarker side)
+    public Rect2 Draw(Control canvas, Vector2 at, float size, Color tint, TeamMarker? side)
     {
         float scale = size / 24;
         canvas.DrawSetTransform(at, 0, Vector2.One * scale);
@@ -45,7 +45,8 @@ internal readonly partial record struct MapGlyph(FrameKind? Frame, MapGlyph.Doma
         }
 
         var frame = Frame;
-        switch (frame)
+        if (Medium == Domain.Unknown) Body(new(0,-10),new(10,0),new(0,10),new(-10,0));
+        else switch (frame)
         {
             case FrameKind.Copter:
                 foreach (var rotor in new Vector2[] { new(-7,-7),new(7,-7),new(7,7),new(-7,7) })
@@ -120,11 +121,6 @@ internal readonly partial record struct MapGlyph(FrameKind? Frame, MapGlyph.Doma
                         canvas.DrawCircle(new(x,y),1.2f,tint,true,-1,true);
                     }
                 }
-                else
-                {
-                    Line(new(-7,-7),new(6,-7));
-                    Line(new(-7,7),new(6,7));
-                }
                 Body(new(-8,-5),new(5,-5),new(9,-3),new(9,3),new(5,5),new(-8,5));
                 break;
         }
@@ -196,8 +192,11 @@ internal readonly partial record struct MapGlyph(FrameKind? Frame, MapGlyph.Doma
 
         // A small, fixed sign carries the second side channel without turning
         // every equipment silhouette into the same filled circle or hexagon.
-        TeamSymbols.Draw(canvas,new(-8,0),3.8f,side,AtlasUi.White);
-        TeamSymbols.Draw(canvas,new(-8,0),2.8f,side,tint);
+        if (side is { } marker)
+        {
+            TeamSymbols.Draw(canvas,new(-8,0),3.8f,marker,AtlasUi.White);
+            TeamSymbols.Draw(canvas,new(-8,0),2.8f,marker,tint);
+        }
         canvas.DrawSetTransform(Vector2.Zero);
         return new Rect2(at-Vector2.One*size*.56f,Vector2.One*size*1.12f);
     }

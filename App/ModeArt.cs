@@ -19,9 +19,9 @@ public partial class Battle
                      !MatchRoster.Stored(plan, v) && plan.Contest!.Kind != BattleKind.Endurance))
         {
             var build = catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
-            var glyph = build == null ? new MapGlyph(null, MapGlyph.Domain.Device, MapGlyph.Tool.Unknown)
+            var glyph = build == null ? new MapGlyph(null, MapGlyph.Domain.Unknown, MapGlyph.Tool.Unknown)
                 : MapGlyph.From(MapDrawing.From(build));
-            var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side, knownSides).Marker, "", null, Colors.White, glyph);
+            var icon = new MapIcon(TeamPresentation.For(v.Side, knownSides).Marker, glyph);
             marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon));
         }
         return SummaryMap(new(size, size), map, 0, marks, left: 0);
@@ -97,7 +97,6 @@ public partial class Battle
             var identity = TeamPresentation.For(side, knownSides).Marker;
             TeamSymbols.Draw(art, center, 23, identity, A.White);
             TeamSymbols.Draw(art, center, 20, identity, TeamSymbols.Color(side, knownSides));
-
         }
     }
 }

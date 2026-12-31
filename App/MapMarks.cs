@@ -5,23 +5,6 @@ namespace Nrtk;
 public partial class Battle
 {
     private readonly List<Rect2> labels = [];
-    private readonly Dictionary<string, string> stationSigns = [];
-
-    // Only the researcher sees the installed type. A disabled drive alone is
-    // insufficient evidence that the assembly is a stationary device.
-    private string StationSign(Machine machine)
-    {
-        if (machine.Drive || machine.Flight != null) return "";
-        if (stationSigns.TryGetValue(machine.Vehicle, out var sign)) return sign;
-        var build = episode.Inspect(machine.Vehicle).Build;
-        if (build.Design.Owner(FunctionKind.Drive) != null) sign = "";
-        else if (build.Design.Owner(FunctionKind.Payload) != null && build.Effect.Impact.Zone?.Light > 0) sign = "СВ";
-        else if (build.Design.Owner(FunctionKind.Camera) == null) sign = "СТ";
-        else if (build.Sensors.Any(s => s.Channel == SensorChannel.Sound)) sign = "ЗВ";
-        else sign = build.Sensors.Any(s => s.Channel == SensorChannel.Visual) ? "К" : "СТ";
-        return stationSigns[machine.Vehicle] = sign;
-    }
-
     private IEnumerable<(DetachedPart Part, string Label)> DetachedLabels()
     {
         foreach (var machine in episode.Scenario.Vehicles)
@@ -110,7 +93,7 @@ public partial class Battle
                 }
             }
             string label = crowded && index != selected ? machine.Vehicle : MachineLabel(roster[index]).Text;
-            MarkMachine(index, machine.Pose, machine.Flight, label, false, machine, scale, crowded, inset);
+            MarkMachine(index, machine.Pose, label, false, machine, scale, crowded, inset);
         }
     }
 
@@ -162,36 +145,12 @@ public partial class Battle
     private void DrawEstimates(ActorView recipient)
     {
         bool distant = zoom < 1.45f, visibleArchive = false;
-        // Paint fresh reports above the archive, without combining their identities.
-        foreach (var (contact, type) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
+        foreach (var (contact, _) in KnownEstimates(recipient))
         {
             bool old = Stale(contact.SampleUs);
-            // Opaque light ink cannot accumulate into a dark band where old rings meet.
             var tint = old ? new Color("8c978e") : Bronze;
             Plane.Region(contact.Estimate, contact.ErrorM, new Color(tint, old ? .055f : .27f));
-            if (!episode.Terrain.Contains(contact.Estimate)) continue;
-            var center = MapPoint(contact.Estimate);
-            if (old)
-            {
-                float radius = distant ? 6 : 8;
-                mapCanvas.DrawCircle(center, 1, tint);
-                for (int i = 0; i < 6; i++)
-                    mapCanvas.DrawArc(center, radius, i * Mathf.Tau / 6, (i + .55f) * Mathf.Tau / 6, 4, tint, 1, true);
-                if (distant)
-                {
-                    visibleArchive |= MapBounds.Grow(radius).HasPoint(center);
-                    continue;
-                }
-            }
-            else
-            {
-                mapCanvas.DrawCircle(center, 2, tint);
-                Ring(mapCanvas, center, 10, tint, false);
-            }
-            Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
-                tint, old ? ArchivedEstimate : 0);
         }
-        if (visibleArchive) MapNote("Архивные оценки · время замера и источник — при наведении");
 
         var unanchored = new List<Observation>();
         foreach (int index in Enumerable.Range(0, roster.Length).OrderBy(i => i == selected))
@@ -223,8 +182,37 @@ public partial class Battle
                 DrawPennant(Plane, sample.Pose.Position, labels);
                 label += $" · флаг · снимок {Age(sample.SampleUs)} назад";
             }
-            MarkMachine(index, sample.Pose, sample.Flight, label, stale);
+            MarkMachine(index, sample.Pose, label, stale);
         }
+        // Paint fresh reports above the archive, without combining their identities.
+        foreach (var (contact, type) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
+        {
+            bool old = Stale(contact.SampleUs);
+            // Opaque light ink cannot accumulate into a dark band where old rings meet.
+            var tint = old ? new Color("8c978e") : Bronze;
+            if (!episode.Terrain.Contains(contact.Estimate)) continue;
+            var center = MapPoint(contact.Estimate);
+            if (old)
+            {
+                float radius = distant ? 6 : 8;
+                mapCanvas.DrawCircle(center, 1, tint);
+                for (int i = 0; i < 6; i++)
+                    mapCanvas.DrawArc(center, radius, i * Mathf.Tau / 6, (i + .55f) * Mathf.Tau / 6, 4, tint, 1, true);
+                if (distant)
+                {
+                    visibleArchive |= MapBounds.Grow(radius).HasPoint(center);
+                    continue;
+                }
+            }
+            else
+            {
+                labels.Add(MapGlyph.Contact(type).Draw(mapCanvas, center, 20, tint, null));
+            }
+            Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
+                tint, old ? ArchivedEstimate : 0);
+        }
+        if (visibleArchive) MapNote("Архивные оценки · время замера и источник — при наведении");
+
         if (unanchored.Count == 0) return;
         const string arrows = "→↘↓↙←↖↑↗";
         var directions = unanchored.Select(o => o.Sector!.Value).Distinct().Order()
@@ -263,7 +251,7 @@ public partial class Battle
         return (title + state.Marker, false);
     }
 
-    private void MarkMachine(int index, Pose pose, FlightStatus? flight, string label,
+    private void MarkMachine(int index, Pose pose, string label,
         bool stale, Machine? actual = null, float scale = 1, bool crowded = false, float? inset = null)
     {
         if (OverviewGrouped(roster[index].Vehicle)) return;
@@ -292,18 +280,18 @@ public partial class Battle
             }
             else
             {
-                Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
-                string station = actual != null ? StationSign(actual) :
-                    row.Station ? "СТ" : "";
-                var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side, TeamSides).Marker, station,
-                    flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
+                var drawing = ModelDrawing(row);
+                var glyph = drawing == null ? new MapGlyph(null, MapGlyph.Domain.Unknown, MapGlyph.Tool.Unknown)
+                    : MapGlyph.From(drawing);
+                var icon = new MapIcon(TeamPresentation.For(row.Side, TeamSides).Marker, glyph);
                 KeepMapUnitBounds(row.Vehicle,DrawIcon(mapCanvas, point, tint, icon, scale));
             }
         }
         if (!model && (selected == index || stale))
         {
             float radius = 4 + 17 * scale;
-            Ring(mapCanvas, point, radius, tint, stale);
+            if (stale) Ring(mapCanvas, point, radius, tint, true);
+            if (selected == index) MapGlyph.Selection(mapCanvas, point, 28 * scale, tint);
             KeepMapUnitBounds(row.Vehicle,new Rect2(point-Vector2.One*radius,Vector2.One*radius*2));
             if (inset is { } marker) inset = Math.Max(marker, radius);
         }
@@ -312,50 +300,10 @@ public partial class Battle
     }
 
     private const float IconRadius = 16;
-    private readonly record struct MapIcon(double Heading, TeamMarker Marker, string Station, bool? Wing, Color Skin,
-        MapGlyph? Glyph = null);
+    private readonly record struct MapIcon(TeamMarker Marker, MapGlyph Glyph);
 
-    private static Rect2 DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
-    {
-        if (icon.Glyph is { } glyph) return glyph.Draw(mapCanvas, point, 28 * scale, tint, icon.Marker);
-        var size = Vector2.One * scale;
-        mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
-        TeamSymbols.Draw(mapCanvas, Vector2.Zero, IconRadius, icon.Marker, Colors.White);
-        TeamSymbols.Draw(mapCanvas, Vector2.Zero, 15, icon.Marker, tint);
-        mapCanvas.DrawColoredPolygon([new(16,-5), new(23,0), new(16,5)], tint);
-        if (icon.Station.Length > 0)
-        {
-            mapCanvas.DrawSetTransform(point, 0, size);
-            mapCanvas.DrawLine(new(-6,8), new(6,8), icon.Skin, 2);
-            mapCanvas.DrawString(AtlasUi.Bold, new(-13, 5), icon.Station, HorizontalAlignment.Center, 26, 12, Colors.White);
-        }
-        else if (icon.Wing == null)
-        {
-            mapCanvas.DrawRect(new Rect2(-8,-8,16,3), Colors.White);
-            mapCanvas.DrawRect(new Rect2(-8,5,16,3), Colors.White);
-            mapCanvas.DrawRect(new Rect2(-7,-3,12,6), icon.Skin);
-            mapCanvas.DrawLine(Vector2.Zero, new(11,0), Colors.White, 2);
-        }
-        else if (icon.Wing.Value)
-        {
-            mapCanvas.DrawColoredPolygon([new(-7,-11), new(11,0), new(-7,11), new(-3,0)], Colors.White);
-            mapCanvas.DrawLine(new(-3,0), new(5,0), icon.Skin, 3);
-        }
-        else
-        {
-            foreach (var rotor in new Vector2[] { new(-6,-6), new(-6,6), new(6,6), new(6,-6) })
-            {
-                mapCanvas.DrawLine(Vector2.Zero, rotor, Colors.White, 2);
-                mapCanvas.DrawCircle(rotor, 3, Colors.White, true, -1, true);
-            }
-            mapCanvas.DrawCircle(Vector2.Zero, 3, icon.Skin);
-        }
-        mapCanvas.DrawSetTransform(Vector2.Zero);
-        var envelope=new Rect2(point-Vector2.One*IconRadius*scale,Vector2.One*IconRadius*scale*2);
-        foreach(var corner in new Vector2[]{new(16,-5),new(23,0),new(16,5)})
-            envelope=envelope.Expand(point+(corner*scale).Rotated((float)icon.Heading));
-        return envelope;
-    }
+    private static Rect2 DrawIcon(Control canvas, Vector2 point, Color tint, MapIcon icon, float scale = 1) =>
+        icon.Glyph.Draw(canvas, point, 28 * scale, tint, icon.Marker);
 
     // Place captions after all visible symbols. The selected vehicle and objective
     // get first choice; coincident vehicles keep their actual positions.

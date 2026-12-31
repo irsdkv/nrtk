@@ -120,7 +120,7 @@ public partial class Workshop
             bool reserve = InReserve(v);
             var identity = TeamPresentation.For(v.Side, TeamSides).Marker;
             var glyph = PinnedBuild(v) is { } build ? MapGlyph.From(MapDrawing.From(build))
-                : new MapGlyph(null, MapGlyph.Domain.Ground, MapGlyph.Tool.Unknown);
+                : new MapGlyph(null, MapGlyph.Domain.Unknown, MapGlyph.Tool.Unknown);
             marker.TooltipText += "\n" + glyph.Caption;
             marker.AccessibilityName = marker.TooltipText;
             marker.Draw += () =>

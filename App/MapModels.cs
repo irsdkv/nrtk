@@ -113,18 +113,9 @@ public partial class Battle
         ? episode.KnownMapDrawing(actor.Actor, row.Vehicle)
         : episode.PlayerSide == null ? episode.ResearchMapDrawing(row.Vehicle) : null;
 
-    private static string ModelRole(MapDrawing drawing) => drawing.Appearance?.Kit switch
-    {
-        KitKind.Scout => "разведка", KitKind.Cargo => "груз", KitKind.Rescue => "эвакуация",
-        KitKind.Tow => "буксир", KitKind.Engineer => "инженерная", KitKind.Direct => "орудие",
-        KitKind.Area => "по площади", KitKind.Drop => "сброс", KitKind.Carrier => "носитель",
-        KitKind.Relay => "связь", KitKind.Detector => "датчик", KitKind.Jammer => "подавление",
-        KitKind.Combined => "наблюдение и подавление", _ => ""
-    };
-
     private string ModelCaption(MapDrawing drawing)
     {
-        string role = ModelRole(drawing);
+        string role = MapGlyph.From(drawing).Caption;
         return MapSprite.Caption(drawing) + (role.Length > 0 ? " · " + role : "");
     }
 

@@ -7,7 +7,8 @@ internal enum BattleNoticeKind { Mail, Reply, Observation, Event }
 // A small display record, never an actor input or a second game-state projection.
 internal sealed record BattleNotice(string Key, BattleNoticeKind Kind, long TimeUs, string Source,
     string Title, string Gist, long? SampleUs = null, string? Group = null, int? Order = null,
-    long? MailId = null, string? Recipient = null, ObservationSlice? Live = null, string? Detail = null);
+    long? MailId = null, string? Recipient = null, ObservationSlice? Live = null, string? Detail = null,
+    BattleFeedLane Lane = BattleFeedLane.Common, string? SourceCaption = null);
 
 internal static class BattleFeedText
 {

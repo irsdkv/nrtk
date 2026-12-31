@@ -5,22 +5,26 @@ namespace Nrtk;
 public partial class Battle
 {
     private Control? battleReportHost;
-    private Label battleReportScope = null!, battleReportEmpty = null!;
-    private Button battleReportAuto = null!;
-    private ScrollContainer battleReportScroll = null!;
-    private VBoxContainer battleReportList = null!;
+    private Label battleReportScope = null!;
+    private Button battleReportAuto = null!, battleReportCommon = null!;
+    private HBoxContainer battleReportTeams = null!;
+    private ReportColumn battleReportActorColumn = null!, battleReportRed = null!, battleReportBlue = null!;
+    private ScrollContainer battleReportReader = null!;
+    private VBoxContainer battleReportReaderContent = null!;
+    private Label battleReportReaderSource = null!;
     private readonly List<BattleNotice> battleNotices = [];
-    private readonly HashSet<string> battleReportReadingRows = [];
-    private readonly Dictionary<string, (VBoxContainer Root, Label Source, Label Gist, Label Age, VBoxContainer Body, Action Layout)> battleReportRows = [];
+    private readonly Dictionary<string, ReportRow> battleReportRows = [];
     private Episode? battleReportEpisode;
-    private string? battleReportActor, battleReportOpen, battleReportHover, battleReportReadingAnchor;
-    private int battleReportCursor, battleMailCursor, battleReportEpoch, battleReportUnread, battleReportScrollVersion;
+    private string? battleReportActor, battleReportOpen, battleReportHover, battleReportCommonKey;
+    private int battleReportCursor, battleMailCursor, battleReportEpoch, battleReportUnread;
     private long battleReportSecond = -1;
-    private float battleReportReadingOffset;
     private bool battleReportWasVisible;
+    private bool ResearchBattleFeed => view == null && episode.PlayerSide == null;
     private int BattleFeedUnread => battleReportUnread;
     private bool BattleFeedKeyboardActive => battleReportHost?.IsVisibleInTree() == true &&
         GetViewport().GuiGetFocusOwner() is { } focus && battleReportHost.IsAncestorOf(focus);
+    private IEnumerable<ReportColumn> BattleReportColumns => ResearchBattleFeed
+        ? [battleReportRed, battleReportBlue] : [battleReportActorColumn];
 
     private void ReleaseBattleFeedFocusOutside(InputEvent input)
     {
@@ -28,7 +32,7 @@ public partial class Battle
             !battleReportHost!.GetGlobalRect().HasPoint(pointer.Position)) GetViewport().GuiReleaseFocus();
     }
 
-    // Called only when the compact card releases the host. The shell owns its rectangle and visibility.
+    // The shell alone owns the host rectangle. These controls fill its available space.
     private void SetupBattleFeed(Control host)
     {
         battleReportHost = host;
@@ -38,7 +42,6 @@ public partial class Battle
         var header = new Control { Name = "ReportHeader", CustomMinimumSize = new(0, 20), MouseFilter = MouseFilterEnum.Ignore };
         layout.AddChild(header);
         battleReportScope = AtlasUi.Text("", 11, Muted, true);
-        battleReportScope.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         battleReportScope.ClipText = true;
         battleReportScope.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         header.AddChild(battleReportScope);
@@ -46,8 +49,7 @@ public partial class Battle
         battleReportAuto.ToggleMode = true; battleReportAuto.SetPressedNoSignal(true);
         UpdateBattleFeedAuto();
         battleReportAuto.AddThemeFontSizeOverride("font_size", 11);
-        battleReportAuto.CustomMinimumSize = new(60, 20);
-        header.AddChild(battleReportAuto);
+        battleReportAuto.CustomMinimumSize = new(60, 20); header.AddChild(battleReportAuto);
         var journal = AtlasUi.ActionButton("Журнал ›", () =>
         {
             detailed = true; deskExpanded = true; ShowPage(Page.Guide); ResetFeed();
@@ -58,48 +60,29 @@ public partial class Battle
         {
             float right = Math.Max(0, header.Size.X - 8), journalWidth = journal.GetCombinedMinimumSize().X;
             journal.Position = new(right - journalWidth, 0); journal.Size = new(journalWidth, 20);
-            float left = journal.Position.X - 8;
-            if (battleReportAuto.Visible)
-            {
-                float width = battleReportAuto.GetCombinedMinimumSize().X;
-                battleReportAuto.Position = new(left - width, 0); battleReportAuto.Size = new(width, 20);
-                left = battleReportAuto.Position.X - 8;
-            }
+            float left = journal.Position.X - 8, width = battleReportAuto.GetCombinedMinimumSize().X;
+            battleReportAuto.Position = new(left - width, 0); battleReportAuto.Size = new(width, 20);
             battleReportScope.Position = Vector2.Zero;
-            battleReportScope.CustomMaximumSize = new(Math.Max(1, left), 20);
-            battleReportScope.Size = new(Math.Max(1, left), 20);
+            battleReportScope.CustomMaximumSize = new(Math.Max(1, battleReportAuto.Position.X - 8), 20);
+            battleReportScope.Size = battleReportScope.CustomMaximumSize;
         }
-        header.Resized += LayoutHeader;
-        battleReportAuto.VisibilityChanged += LayoutHeader;
-        LayoutHeader();
-        battleReportScroll = new ScrollContainer
+        header.Resized += LayoutHeader; LayoutHeader();
+        battleReportCommon = AtlasUi.ActionButton("", () =>
         {
-            Name = "BattleReportsScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            SizeFlagsVertical = SizeFlags.ExpandFill, FollowFocus = false
-        };
-        layout.AddChild(battleReportScroll);
-        AtlasUi.StyleDetails(battleReportScroll, "Доклады и сообщения боя");
-        battleReportScroll.GetVScrollBar().Changed += RestoreBattleFeedReadingAnchor;
-        void UserScroll(InputEvent input)
-        {
-            if (input is InputEventPanGesture or
-                InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } or
-                InputEventKey { Pressed: true, Keycode: Key.Up or Key.Down or Key.Pageup or Key.Pagedown or Key.Home or Key.End })
-                PauseBattleFeedAuto();
-        }
-        battleReportScroll.GuiInput += UserScroll;
-        battleReportScroll.ScrollStarted += PauseBattleFeedAuto;
-        battleReportScroll.GetVScrollBar().GuiInput += input =>
-        {
-            UserScroll(input);
-            if (input is InputEventMouseButton { Pressed: true }) PauseBattleFeedAuto();
-        };
-        battleReportList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        battleReportList.AddThemeConstantOverride("separation", 3);
-        battleReportScroll.AddChild(battleReportList);
-        battleReportEmpty = AtlasUi.Text("Полученных сообщений и докладов пока нет.", 14, Muted);
-        battleReportEmpty.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        battleReportList.AddChild(battleReportEmpty);
+            if (battleReportCommonKey is { } key) ToggleBattleReport(key);
+        }, AtlasAction.Secondary);
+        battleReportCommon.Name = "CommonReport"; battleReportCommon.CustomMinimumSize = new(0, 20);
+        battleReportCommon.AddThemeFontSizeOverride("font_size", 11);
+        battleReportCommon.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        battleReportCommon.Alignment = HorizontalAlignment.Left; battleReportCommon.ClipText = true;
+        layout.AddChild(battleReportCommon);
+        battleReportActorColumn = CreateBattleReportColumn(layout, "ActorReports", null, Muted);
+        battleReportTeams = new HBoxContainer { Name = "TeamReports", SizeFlagsVertical = SizeFlags.ExpandFill };
+        battleReportTeams.AddThemeConstantOverride("separation", 6); layout.AddChild(battleReportTeams);
+        battleReportRed = CreateBattleReportColumn(battleReportTeams, "RedReports", "Красные", new("b43e36"));
+        battleReportBlue = CreateBattleReportColumn(battleReportTeams, "BlueReports", "Синие", new("235b99"));
+        SetupBattleReportReader(layout);
+        host.Resized += RefreshBattleReportPresentation;
         RefreshBattleFeed();
     }
 
@@ -112,63 +95,58 @@ public partial class Battle
         bool reset = newEpisode || battleReportActor != view?.Actor;
         if (reset)
         {
+            CloseBattleReportReader();
             battleReportEpisode = episode; battleReportActor = view?.Actor; battleReportEpoch++;
-            battleReportReadingAnchor = null; battleReportReadingRows.Clear();
+            foreach (var column in new[] { battleReportActorColumn, battleReportRed, battleReportBlue }) ClearBattleReportReading(column);
             if (newEpisode) { battleReportAuto.SetPressedNoSignal(true); UpdateBattleFeedAuto(); }
             battleReportCursor = Math.Max(0, entries.Count - PageSize * 2);
             battleMailCursor = Math.Max(0, (view?.Inbox.Count ?? 0) - 8);
-            battleNotices.Clear(); battleReportOpen = battleReportHover = null; battleReportUnread = 0;
+            battleNotices.Clear(); battleReportOpen = battleReportHover = battleReportCommonKey = null; battleReportUnread = 0;
             foreach (var row in battleReportRows.Values) { row.Root.Hide(); row.Root.QueueFree(); }
-            battleReportRows.Clear(); battleReportScroll.ScrollVertical = 0;
-            battleReportEmpty.Text = view == null
+            battleReportRows.Clear();
+            foreach (var column in new[] { battleReportActorColumn, battleReportRed, battleReportBlue }) column.Scroll.ScrollVertical = 0;
+            battleReportActorColumn.Empty.Text = view == null
                 ? "Лента пуста. Откройте «Журнал», чтобы посмотреть историю боя."
                 : "Полученных сообщений и докладов пока нет.";
         }
         if (!visible)
         {
             bool pending = (view?.Inbox.Count ?? 0) > battleMailCursor;
-            // A cheap presence check must not advertise each unchanged telemetry tick as a new report.
             for (int i = Math.Max(battleReportCursor, entries.Count - 8); !pending && i < entries.Count; i++)
                 pending = BattleFeedText.Event(entries[i], view == null) != null;
             if (pending) battleReportUnread = Math.Max(1, battleReportUnread);
-            battleReportWasVisible = false;
-            return;
+            battleReportWasVisible = false; return;
         }
-        bool resumed = !battleReportWasVisible;
-        battleReportWasVisible = true;
+        bool resumed = !battleReportWasVisible; battleReportWasVisible = true;
         if (resumed)
         {
             battleReportCursor = Math.Max(battleReportCursor, entries.Count - PageSize * 2);
             battleMailCursor = Math.Max(battleMailCursor, (view?.Inbox.Count ?? 0) - 8);
         }
-        var bar = battleReportScroll.GetVScrollBar();
         bool following = battleReportAuto.ButtonPressed;
-        if (following) { bar.Value = 0; battleReportUnread = 0; }
-        bool retainedAnchor = !following && battleReportReadingAnchor != null && battleReportRows.ContainsKey(battleReportReadingAnchor);
-        string? anchor = retainedAnchor ? battleReportReadingAnchor : battleNotices.FirstOrDefault(n =>
-            battleReportRows.TryGetValue(n.Key, out var row) && row.Root.GetGlobalRect().End.Y > battleReportScroll.GlobalPosition.Y)?.Key;
-        float anchorOffset = retainedAnchor ? battleReportReadingOffset : anchor != null
-            ? battleReportRows[anchor].Root.GlobalPosition.Y - battleReportScroll.GlobalPosition.Y : 0;
-        battleReportReadingAnchor = following ? null : anchor;
-        battleReportReadingOffset = anchorOffset;
-        if (!following && !retainedAnchor)
+        foreach (var column in BattleReportColumns)
         {
-            battleReportReadingRows.Clear();
-            var viewport = battleReportScroll.GetGlobalRect();
-            foreach (var notice in battleNotices.Where(n => battleReportRows.TryGetValue(n.Key, out var row) &&
-                         row.Root.GetGlobalRect().Intersects(viewport)).Take(64)) battleReportReadingRows.Add(notice.Key);
+            if (following) column.Scroll.GetVScrollBar().Value = 0;
+            else CaptureBattleReportReading(column);
         }
+        if (following) battleReportUnread = 0;
         bool changed = reset;
         for (int end = Math.Min(entries.Count, battleReportCursor + PageSize * 2); battleReportCursor < end;)
         {
-            var notice = BattleFeedText.Event(entries[battleReportCursor++], view == null);
-            if (notice != null) changed |= AddBattleNotice(notice, following);
+            var entry = entries[battleReportCursor++];
+            var notice = BattleFeedText.Event(entry, view == null);
+            if (notice != null)
+            {
+                if (ResearchBattleFeed) notice = notice with { Lane = BattleFeedTeams.For(episode.Scenario, entry),
+                    SourceCaption = BattleFeedTeams.SourceCaption(episode.Scenario, entry) };
+                changed |= AddBattleNotice(notice, following);
+            }
         }
         if (view is { } actor)
         {
             for (int end = Math.Min(actor.Inbox.Count, battleMailCursor + 8); battleMailCursor < end;)
                 changed |= AddBattleNotice(BattleFeedText.Mail(actor.Inbox[battleMailCursor++], actor.Actor), following);
-            // Opening a late viewpoint starts from its latest received streams, never a world-state query.
+            // Late actor views seed only already-received streams and snapshots, never world state.
             if (reset || resumed)
             {
                 foreach (var stream in actor.Streams.OrderByDescending(s => s.ReceivedUs).Take(8))
@@ -191,49 +169,54 @@ public partial class Battle
                 }
             }
         }
-        battleReportScope.Text = view == null ? "Исследователь · события мира" : $"Сведения: {view.Actor}";
-        if (battleReportCursor < entries.Count) battleReportScope.Text += " · ещё события";
-        battleReportScope.TooltipText = battleReportScope.Text + "\nСтарые доклады остаются датированными сведениями; принятие команды не подтверждает действие.";
-        battleReportScope.TooltipText += "\nЭто краткая лента последних сведений. Полная история — в журнале.";
-        battleReportEmpty.Visible = battleNotices.Count == 0;
-        battleReportAuto.Visible = true;
-        if (changed)
-        {
-            battleNotices.Sort((a, b) => a.TimeUs != b.TimeUs ? b.TimeUs.CompareTo(a.TimeUs) :
-                (a.Order ?? int.MaxValue) != (b.Order ?? int.MaxValue) ?
-                    (b.Order ?? int.MaxValue).CompareTo(a.Order ?? int.MaxValue) : string.CompareOrdinal(b.Key, a.Key));
-            foreach (var key in battleReportRows.Keys.Where(key => !battleNotices.Any(n => n.Key == key)).ToArray())
-            {
-                battleReportRows[key].Root.Hide(); battleReportRows[key].Root.QueueFree(); battleReportRows.Remove(key);
-            }
-            for (int i = 0; i < battleNotices.Count; i++)
-            {
-                var notice = battleNotices[i];
-                if (!battleReportRows.ContainsKey(notice.Key)) CreateBattleReportRow(notice);
-                battleReportList.MoveChild(battleReportRows[notice.Key].Root, i + 1);
-            }
-            RestoreBattleFeedScroll(following, anchor, anchorOffset);
-        }
+        if (changed) battleNotices.Sort((a, b) => a.TimeUs != b.TimeUs ? b.TimeUs.CompareTo(a.TimeUs) :
+            (a.Order ?? int.MaxValue) != (b.Order ?? int.MaxValue) ?
+                (b.Order ?? int.MaxValue).CompareTo(a.Order ?? int.MaxValue) : string.CompareOrdinal(b.Key, a.Key));
+        RefreshBattleReportPresentation();
+        // A full-width reader protects the selected report and leaves hidden columns alone.
+        if (ResearchBattleFeed && battleReportReader.Visible) return;
+        if (changed) RenderBattleReportRows();
         if (changed || battleReportSecond != episode.NowUs / 1_000_000)
         {
             battleReportSecond = episode.NowUs / 1_000_000;
-            foreach (var notice in battleNotices) UpdateBattleReportRow(notice);
+            foreach (var notice in battleNotices)
+                if (battleReportRows.ContainsKey(notice.Key)) UpdateBattleReportRow(notice);
+        }
+    }
+
+    private void RenderBattleReportRows()
+    {
+        foreach (var key in battleReportRows.Keys.Where(key => !battleNotices.Any(n => n.Key == key)).ToArray())
+        {
+            battleReportRows[key].Root.Hide(); battleReportRows[key].Root.QueueFree(); battleReportRows.Remove(key);
+        }
+        foreach (var column in BattleReportColumns)
+        {
+            var notices = battleNotices.Where(n => !ResearchBattleFeed || n.Lane == column.Lane).ToArray();
+            column.Empty.Visible = notices.Length == 0;
+            for (int i = 0; i < notices.Length; i++)
+            {
+                var notice = notices[i];
+                if (!battleReportRows.ContainsKey(notice.Key)) CreateBattleReportRow(notice, column);
+                column.List.MoveChild(battleReportRows[notice.Key].Root, i + 1);
+            }
+            RestoreBattleFeedScroll(column, battleReportAuto.ButtonPressed);
         }
     }
 
     private bool AddBattleNotice(BattleNotice notice, bool following)
     {
         if (battleNotices.Any(n => n.Key == notice.Key)) return false;
-        if (notice.Group != null)
-            battleNotices.RemoveAll(n => n.Group == notice.Group && !ProtectedBattleReport(n.Key));
-        // Separate slots stop recurring telemetry or observations displacing actual conversation and replies.
+        if (notice.Group != null) battleNotices.RemoveAll(n => n.Group == notice.Group && !ProtectedBattleReport(n.Key));
         battleNotices.Add(notice);
         foreach (var kind in Enum.GetValues<BattleNoticeKind>())
-        {
-            var ordinary = battleNotices.Where(n => n.Kind == kind && !ProtectedBattleReport(n.Key))
-                .OrderBy(n => n.TimeUs).ToArray();
-            foreach (var old in ordinary.Take(Math.Max(0, ordinary.Length - 8))) battleNotices.Remove(old);
-        }
+            foreach (var lane in ResearchBattleFeed ? Enum.GetValues<BattleFeedLane>() : [BattleFeedLane.Common])
+            {
+                int limit = ResearchBattleFeed ? lane == BattleFeedLane.Common ? 2 : 4 : 8;
+                var ordinary = battleNotices.Where(n => n.Kind == kind && (!ResearchBattleFeed || n.Lane == lane) &&
+                    !ProtectedBattleReport(n.Key)).OrderBy(n => n.TimeUs).ToArray();
+                foreach (var old in ordinary.Take(Math.Max(0, ordinary.Length - limit))) battleNotices.Remove(old);
+            }
         if ((!following || battleReportHost?.IsVisibleInTree() != true) && notice.Kind != BattleNoticeKind.Observation)
             battleReportUnread = Math.Min(99, battleReportUnread + 1);
         return true;
@@ -241,168 +224,10 @@ public partial class Battle
 
     private bool ProtectedBattleReport(string key)
     {
-        if (key == battleReportOpen || key == battleReportHover || key == battleReportReadingAnchor || battleReportReadingRows.Contains(key)) return true;
+        if (key == battleReportOpen || key == battleReportHover || !battleReportAuto.ButtonPressed && key == battleReportCommonKey ||
+            BattleReportColumns.Any(c => c.Anchor == key || c.ReadingRows.Contains(key))) return true;
         var focus = GetViewport().GuiGetFocusOwner();
         return focus != null && battleReportRows.TryGetValue(key, out var row) && row.Root.IsAncestorOf(focus);
-    }
-
-    private void CreateBattleReportRow(BattleNotice notice)
-    {
-        var root = new VBoxContainer { Name = "ReportRow", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        root.AddThemeConstantOverride("separation", 2);
-        battleReportList.AddChild(root);
-        int epoch = battleReportEpoch;
-        root.ItemRectChanged += () =>
-        {
-            if (epoch == battleReportEpoch && notice.Key == battleReportReadingAnchor) RestoreBattleFeedReadingAnchor();
-        };
-        var open = AtlasUi.ActionButton("", () => { if (epoch == battleReportEpoch) ToggleBattleReport(notice.Key); }, AtlasAction.Secondary);
-        open.FocusEntered += () => { if (epoch == battleReportEpoch) PauseBattleFeedAuto(); };
-        open.GuiInput += input => { if (epoch == battleReportEpoch && input is InputEventMouseButton { Pressed: true }) PauseBattleFeedAuto(); };
-        open.MouseEntered += () => { if (epoch == battleReportEpoch) battleReportHover = notice.Key; };
-        open.MouseExited += () => { if (epoch == battleReportEpoch && battleReportHover == notice.Key) battleReportHover = null; };
-        open.Name = "OpenReport";
-        open.AccessibilityName = $"{notice.Source} · {notice.Title}: {notice.Gist}";
-        root.AddChild(open);
-        var text = new Control { MouseFilter = MouseFilterEnum.Ignore };
-        open.AddChild(text); text.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        Label Caption(string name, int size, Color color, bool strong = false)
-        {
-            var label = AtlasUi.Text("", size, color, strong);
-            label.Name = name; label.MouseFilter = MouseFilterEnum.Ignore; label.ClipText = true;
-            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            label.VerticalAlignment = VerticalAlignment.Top;
-            text.AddChild(label); return label;
-        }
-        var source = Caption("ReportSource", 11, Teal, true);
-        var gist = Caption("ReportGist", 13, Ink);
-        gist.AutowrapMode = TextServer.AutowrapMode.WordSmart; gist.MaxLinesVisible = 2;
-        var age = Caption("ReportAge", 11, Muted);
-        var read = Caption("ReportRead", 11, Teal, true); read.Text = "Читать ›";
-        Button? reply = null;
-        if (notice.Kind == BattleNoticeKind.Mail)
-        {
-            reply = AtlasUi.ActionButton("Ответить", () => ReplyBattleReport(notice, epoch), AtlasAction.Link);
-            reply.Name = "ReplyReport"; reply.AddThemeFontSizeOverride("font_size", 12);
-            reply.CustomMinimumSize = new(80, 20);
-            reply.FocusEntered += () => { if (epoch == battleReportEpoch) PauseBattleFeedAuto(); };
-            reply.GuiInput += input => { if (epoch == battleReportEpoch && input is InputEventMouseButton { Pressed: true }) PauseBattleFeedAuto(); };
-            reply.Disabled = battleReportActor == null;
-            reply.TooltipText = battleReportActor == null ? "Выберите участника в «Чьи сведения»." :
-                "Подготовить ответ от выбранного участника. Ничего не отправляется; существующий черновик сохраняется.";
-            open.AddChild(reply);
-        }
-        void LayoutText()
-        {
-            float width = Math.Max(1, open.Size.X - 14);
-            float sourceHeight = Mathf.Ceil(source.GetThemeFont("font").GetHeight(source.GetThemeFontSize("font_size")));
-            float lineHeight = Mathf.Ceil(gist.GetThemeFont("font").GetHeight(gist.GetThemeFontSize("font_size")));
-            int spacing = gist.GetThemeConstant("line_spacing");
-            float maximum = 2 * lineHeight + spacing;
-            gist.CustomMinimumSize = Vector2.Zero;
-            gist.CustomMaximumSize = new(width, maximum);
-            gist.Size = new(width, maximum);
-            int lines = Math.Clamp(gist.GetLineCount(), 1, 2);
-            float gistHeight = lines * lineHeight + (lines - 1) * spacing;
-            float footerHeight = Mathf.Ceil(age.GetThemeFont("font").GetHeight(age.GetThemeFontSize("font_size")));
-            if (reply != null) footerHeight = Math.Max(footerHeight, reply.GetCombinedMinimumSize().Y);
-            open.CustomMinimumSize = new(0, sourceHeight + gistHeight + footerHeight + 6);
-            source.Position = new(7, 3); source.Size = new(Math.Max(1, width - 60), sourceHeight);
-            read.Position = new(7 + Math.Max(0, width - 56), 3); read.Size = new(56, sourceHeight);
-            gist.Position = new(7, 3 + sourceHeight);
-            gist.CustomMinimumSize = new(0, gistHeight);
-            gist.CustomMaximumSize = new(width, gistHeight);
-            gist.Size = new(width, gistHeight);
-            age.Position = new(7, 3 + sourceHeight + gistHeight);
-            age.Size = new(Math.Max(1, width - (reply == null ? 0 : 82)), footerHeight);
-            if (reply != null)
-            {
-                reply.Position = new(7 + Math.Max(0, width - 80), age.Position.Y);
-                reply.Size = new(80, footerHeight);
-            }
-        }
-        open.Resized += LayoutText;
-        LayoutText();
-        var body = new VBoxContainer { Name = "ReportText", Visible = false };
-        root.AddChild(body);
-        battleReportRows.Add(notice.Key, (root, source, gist, age, body, LayoutText));
-    }
-
-    private void UpdateBattleReportRow(BattleNotice notice)
-    {
-        var row = battleReportRows[notice.Key];
-        string destination = notice.Recipient != null && notice.Recipient != notice.Source ? $" → {notice.Recipient}" : "";
-        row.Source.Text = $"{HudClock(notice.TimeUs)} · {notice.Source}{destination}";
-        row.Source.TooltipText = row.Source.Text;
-        string preview = $"{notice.Title}: {notice.Gist}";
-        if (row.Gist.Text != preview) { row.Gist.Text = preview; row.Layout(); }
-        row.Gist.TooltipText = "Нажмите, чтобы прочитать доклад полностью";
-        bool old = notice.Kind != BattleNoticeKind.Mail && notice.SampleUs is { } sample && Stale(sample);
-        row.Age.Text = notice.SampleUs is { } measured ? notice.Kind == BattleNoticeKind.Mail
-            ? $"Сведения от {HudClock(measured)} · {HudAge(measured)} назад"
-            : $"{(old ? "Последние сведения" : "Замер")} · {HudAge(measured)} назад"
-            : $"Событие · {HudAge(notice.TimeUs)} назад";
-        row.Age.AddThemeColorOverride("font_color", old ? Red : Muted);
-    }
-
-    private void ToggleBattleReport(string key)
-    {
-        var notice = battleNotices.FirstOrDefault(n => n.Key == key);
-        if (notice == null) return;
-        PauseBattleFeedAuto();
-        bool open = battleReportOpen != key;
-        foreach (var row in battleReportRows.Values) row.Body.Hide();
-        battleReportOpen = open ? key : null;
-        if (!open) return;
-        var body = battleReportRows[key].Body;
-        foreach (var child in body.GetChildren()) { body.RemoveChild(child); child.QueueFree(); }
-        var text = new RichTextLabel
-        {
-            FitContent = true, ScrollActive = false, SelectionEnabled = true,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill
-        };
-        text.AddThemeFontOverride("normal_font", AtlasUi.Body);
-        text.AddThemeFontSizeOverride("normal_font_size", 13); text.AddThemeColorOverride("default_color", Ink);
-        StyleTextSelection(text); body.AddChild(text);
-        text.AddText($"Получено/зафиксировано {At(notice.TimeUs)}\n");
-        if (notice.MailId is { } id && view is { } actor && id <= actor.Inbox.Count)
-        {
-            var mail = actor.Inbox[(int)id - 1];
-            text.AddText($"Написано {At(mail.CreatedUs)}\n{mail.Text}\n");
-            if (mail.Forwarded is { } contact)
-                text.AddText($"Оценка «{contact.Source}» от {At(contact.SampleUs)} · {PositionText(contact.Estimate)} ±{Measure(contact.ErrorM)} м\n");
-        }
-        else if (notice.Order is { } order && order <= Entries.Count)
-        {
-            var entry = Entries[order - 1];
-            text.AddText(entry.Detail + "\n");
-            foreach (var request in RequestLines(entry)) text.AddText(request + "\n");
-            if (entry.Live is { } live)
-                foreach (var observation in live.Observations) text.AddText(Report(observation, logged: true) + "\n");
-            if (entry.Task is { } task) text.AddText(TaskOrderText(task, received: true) + "\n");
-        }
-        else if (notice.Live is { } slice)
-            foreach (var observation in slice.Observations) text.AddText(Report(observation, logged: true) + "\n");
-        else text.AddText((notice.Detail ?? notice.Gist) + "\n");
-        var actions = new HBoxContainer(); body.AddChild(actions);
-        int epoch = battleReportEpoch;
-        if (notice.Kind == BattleNoticeKind.Mail)
-        {
-            var reply = AtlasUi.ActionButton("Ответить…", () => ReplyBattleReport(notice, epoch), AtlasAction.Link);
-            reply.Disabled = battleReportActor == null; actions.AddChild(reply);
-            reply.TooltipText = battleReportActor == null ? "Для письма выберите участника в «Чьи сведения»." :
-                "Открыть почту этого участника. Ничего не отправляется; существующий черновик сохраняется.";
-        }
-        if (notice.Order is { } eventOrder)
-            actions.AddChild(AtlasUi.ActionButton("Журнал  ›", () =>
-            {
-                if (epoch == battleReportEpoch && eventOrder <= Entries.Count) OpenDeskEvent(Entries[eventOrder - 1]);
-            }, AtlasAction.Link));
-        foreach (var action in actions.GetChildren().OfType<Button>())
-        {
-            action.AddThemeFontSizeOverride("font_size", 12); action.CustomMinimumSize = new(0, 20);
-        }
-        body.Show();
     }
 
     private void UpdateBattleFeedAuto()
@@ -415,25 +240,40 @@ public partial class Battle
         AtlasUi.Paint(battleReportAuto, active ? AtlasAction.Selected : AtlasAction.Secondary);
     }
 
-    private void PauseBattleFeedAuto()
+    private void ClearBattleReportReading(ReportColumn column)
     {
-        battleReportReadingAnchor = null; battleReportReadingRows.Clear();
-        battleReportScrollVersion++;
+        column.Anchor = null; column.ReadingRows.Clear(); column.ScrollVersion++;
+    }
+
+    private void PauseBattleFeedAuto(ReportColumn? moved = null)
+    {
+        if (moved != null) ClearBattleReportReading(moved);
         if (!battleReportAuto.ButtonPressed) return;
         battleReportAuto.SetPressedNoSignal(false); UpdateBattleFeedAuto();
+        foreach (var column in BattleReportColumns)
+        {
+            ClearBattleReportReading(column);
+            if (column != moved) CaptureBattleReportReading(column);
+        }
     }
 
     private void ToggleBattleFeedAuto()
     {
         UpdateBattleFeedAuto();
-        if (!battleReportAuto.ButtonPressed) return;
+        if (!battleReportAuto.ButtonPressed)
+        {
+            foreach (var column in BattleReportColumns) CaptureBattleReportReading(column);
+            return;
+        }
+        CloseBattleReportReader();
         foreach (var row in battleReportRows.Values) row.Body.Hide();
-        battleReportOpen = battleReportHover = battleReportReadingAnchor = null;
-        battleReportReadingRows.Clear();
-        if (GetViewport().GuiGetFocusOwner() is { } focus && battleReportScroll.IsAncestorOf(focus))
+        battleReportOpen = battleReportHover = battleReportCommonKey = null;
+        foreach (var column in BattleReportColumns) ClearBattleReportReading(column);
+        if (GetViewport().GuiGetFocusOwner() is { } focus && battleReportHost!.IsAncestorOf(focus) && focus != battleReportAuto)
             GetViewport().GuiReleaseFocus();
-        battleReportUnread = 0;
-        RestoreBattleFeedScroll(true, null, 0);
+        battleReportUnread = 0; RefreshBattleFeed(); RenderBattleReportRows();
+        foreach (var notice in battleNotices) if (battleReportRows.ContainsKey(notice.Key)) UpdateBattleReportRow(notice);
+        foreach (var column in BattleReportColumns) RestoreBattleFeedScroll(column, true);
     }
 
     private void ReplyBattleReport(BattleNotice notice, int epoch)
@@ -444,22 +284,31 @@ public partial class Battle
         ShowCommunication(mail: true, initialMailAddress: address);
     }
 
-    private void RestoreBattleFeedReadingAnchor()
+    private void CaptureBattleReportReading(ReportColumn column)
     {
-        if (battleReportAuto.ButtonPressed || battleReportHost?.IsVisibleInTree() != true ||
-            battleReportReadingAnchor == null || !battleReportRows.TryGetValue(battleReportReadingAnchor, out var row)) return;
-        float delta = row.Root.GlobalPosition.Y - battleReportScroll.GlobalPosition.Y - battleReportReadingOffset;
-        if (Math.Abs(delta) > .5f) battleReportScroll.GetVScrollBar().Value += delta;
+        if (!column.Root.IsVisibleInTree() || column.Anchor != null) return;
+        var viewport = column.Scroll.GetGlobalRect();
+        var visible = battleNotices.Where(n => battleReportRows.TryGetValue(n.Key, out var row) && row.Column == column &&
+            row.Root.GetGlobalRect().Intersects(viewport)).Take(64).ToArray();
+        column.Anchor = visible.FirstOrDefault()?.Key;
+        column.Offset = column.Anchor is { } key ? battleReportRows[key].Root.GlobalPosition.Y - viewport.Position.Y : 0;
+        column.ReadingRows.Clear(); foreach (var notice in visible) column.ReadingRows.Add(notice.Key);
     }
 
-    private async void RestoreBattleFeedScroll(bool latest, string? anchor, float offset)
+    private void RestoreBattleFeedReadingAnchor(ReportColumn column)
     {
-        int epoch = battleReportEpoch, version = ++battleReportScrollVersion;
+        if (battleReportAuto.ButtonPressed || !column.Root.IsVisibleInTree() || column.Anchor == null ||
+            !battleReportRows.TryGetValue(column.Anchor, out var row)) return;
+        float delta = row.Root.GlobalPosition.Y - column.Scroll.GlobalPosition.Y - column.Offset;
+        if (Math.Abs(delta) > .5f) column.Scroll.GetVScrollBar().Value += delta;
+    }
+
+    private async void RestoreBattleFeedScroll(ReportColumn column, bool latest)
+    {
+        int epoch = battleReportEpoch, version = ++column.ScrollVersion;
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (epoch != battleReportEpoch || version != battleReportScrollVersion || !GodotObject.IsInstanceValid(battleReportScroll)) return;
-        var bar = battleReportScroll.GetVScrollBar();
-        if (latest) { bar.Value = 0; if (battleReportHost?.IsVisibleInTree() == true) battleReportUnread = 0; }
-        else if (anchor != null && battleReportRows.TryGetValue(anchor, out var row))
-            bar.Value += row.Root.GlobalPosition.Y - battleReportScroll.GlobalPosition.Y - offset;
+        if (epoch != battleReportEpoch || version != column.ScrollVersion || !GodotObject.IsInstanceValid(column.Scroll)) return;
+        if (latest) column.Scroll.GetVScrollBar().Value = 0;
+        else RestoreBattleFeedReadingAnchor(column);
     }
 }

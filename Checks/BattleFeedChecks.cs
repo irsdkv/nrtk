@@ -46,5 +46,20 @@ static class BattleFeedChecks
         Check.That(BattleFeedText.Event(Event("effect.hit", "Попадание"), false) == null &&
             BattleFeedText.Event(Event("effect.hit", "Попадание"), true)!.Title == "Зафиксировано попадание",
             "World hit events are meaningful only in the authorized researcher view.");
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var scenario = Scenario.Read<Scenario>(Read("pass.json"));
+        Check.That(BattleFeedTeams.For(scenario, Event("mail") with { Source = "Альфа", Audience = "Бета" }) == BattleFeedLane.Red &&
+            BattleFeedTeams.For(scenario, Event("mail") with { Source = "Бета", Audience = "Альфа" }) == BattleFeedLane.Blue &&
+            BattleFeedTeams.For(scenario, Event("telemetry") with { Source = "Атлас" }) == BattleFeedLane.Red,
+            "Research feed affiliation uses the declared sender or machine, never the recipient.");
+        Check.That(BattleFeedTeams.For(scenario, Event("mail", "Я из Красных") with { Source = "Неизвестный", Audience = "Альфа" }) == BattleFeedLane.Common &&
+            BattleFeedTeams.For(scenario, Event("position") with { Source = "Север" }) == BattleFeedLane.Common &&
+            BattleFeedTeams.SourceCaption(scenario, Event("position") with { Source = "Север" }) == "Красные",
+            "Unknown speakers remain common and typed goal events show a public team caption without raw side keys.");
+        var boards = scenario with { Boards = [new("Юг", "Штаб", [], []), new("Юг", "Альфа", [], [])] };
+        Check.That(BattleFeedTeams.For(boards, Event("mail") with { Source = "Штаб" }) == BattleFeedLane.Blue &&
+            BattleFeedTeams.For(boards, Event("mail") with { Source = "Альфа" }) == BattleFeedLane.Common &&
+            BattleFeedTeams.For(boards, Event("service-report") with { Source = "Штаб" }) == BattleFeedLane.Common,
+            "Explicit board affiliation is usable, conflicting identities and shared service facts remain neutral.");
     }
 }

@@ -18,6 +18,7 @@
     <Compile Include="../App/VitalsWords.cs" Link="Presentation/VitalsWords.cs" />
     <Compile Include="../App/MatchRoster.cs" Link="Presentation/MatchRoster.cs" />
     <Compile Include="../App/BattleFeedText.cs" Link="Presentation/BattleFeedText.cs" />
+    <Compile Include="../App/BattleFeedTeams.cs" Link="Presentation/BattleFeedTeams.cs" />
     <None Include="../App/Scenario/*.json" Link="Scenario/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

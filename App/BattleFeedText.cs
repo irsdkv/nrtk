@@ -58,7 +58,7 @@ internal static class BattleFeedText
                 string gist = Regex.Replace(e.Detail, @"^Снимок №\d+\s*·\s*", "");
                 gist = Regex.Replace(gist, @"^№\d+\s+", "");
                 return Notice(BattleNoticeKind.Reply, "Ответ машины в снимке", gist) with
-                    { Key = $"reply/{e.Source}/{Message.Number(e.CommandId.Value)}" };
+                    { Key = $"reply/{e.Source}/{e.CommandId.Value}" };
             }
             return e.Change is { } change ? Notice(BattleNoticeKind.Event, "Получены показания", change.Detail,
                 change.SampleUs) : null;

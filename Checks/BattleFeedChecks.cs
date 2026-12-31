@@ -13,6 +13,12 @@ static class BattleFeedChecks
         Check.That(reply.Kind == BattleNoticeKind.Reply && reply.Title == "Ответ машины в снимке" &&
             reply.Gist == "Маршрут принят" && !reply.Gist.Contains("достиг"),
             "A delivered acceptance remains a machine reply and never becomes achieved movement.");
+        var firstOperator = BattleFeedText.Event(Event("telemetry", "Движение принято") with { CommandId = 4_294_967_297 }, true)!;
+        var nextOperator = BattleFeedText.Event(Event("telemetry", "Движение остановлено") with { CommandId = 8_589_934_593 }, true)!;
+        var repeated = BattleFeedText.Event(Event("telemetry", "Повтор снимка") with { CommandId = 8_589_934_593 }, true)!;
+        var actorReply = BattleFeedText.Event(Event("telemetry", "Движение остановлено") with { CommandId = 1 }, false)!;
+        Check.That(firstOperator.Key != nextOperator.Key && repeated.Key == nextOperator.Key && actorReply.Key == "reply/Машина/1",
+            "Research replies distinguish different operators' resolved commands, while repeated replies and sanitized actor seed keys still deduplicate.");
         var observation = new Observation(SensorChannel.Heat, 1_000_000, false, null,
             new("Наблюдатель", 1_000_000, new(20, 40), 5), null, 0);
         var live = Event("live") with { Live = new("Машина", 3, 1_000_000, [observation]) };

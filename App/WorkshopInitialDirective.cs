@@ -176,12 +176,12 @@ public partial class Workshop
             }
             PlayerDirective? next = string.IsNullOrWhiteSpace(field.Text) ? null :
                 new(field.Text, bindings[binding?.Selected ?? 0]);
+            ClosePreparationDialog(dialog);
             if (next != actor.Directive)
                 UpdatePlan(plan with
                 {
                     Actors = plan.Actors.Select(a => a.Actor == actor.Actor ? a with { Directive = next } : a).ToArray()
                 });
-            ClosePreparationDialog(dialog);
         };
         Control body = content;
         if (mapPick)

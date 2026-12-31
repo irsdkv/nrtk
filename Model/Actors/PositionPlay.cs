@@ -46,7 +46,7 @@ public sealed partial class ReferenceProgram
     {
         if (intent.PositionRoute && intent.Position == PositionRole.Scout && view.Settings?.Flight != null)
             return PrepareSurvey(view, intent, ref memory);
-        if (!intent.PositionRoute || view.Objective is not { Contest.Kind: BattleKind.Position } objective ||
+        if (!intent.PositionRoute || view.Objective is not { Contest.Kind: BattleKind.Position or BattleKind.Endurance } objective ||
             view.Brief.Role is not (ActorRole.Operator or ActorRole.Onboard) || view.Settings?.Flight != null)
             return null;
         var sector = view.Assignment!.Destination;
@@ -205,7 +205,8 @@ public sealed partial class ReferenceProgram
         ref Memory memory)
     {
         if (!intent.PositionRoute || intent.Position != PositionRole.Contest || memory.Position == null ||
-            view.Objective?.Contest?.Kind != BattleKind.Position || PositionContact(view, inboxOnly: true) is not { } mark)
+            view.Objective?.Contest?.Kind is not (BattleKind.Position or BattleKind.Endurance) ||
+            PositionContact(view, inboxOnly: true) is not { } mark)
             return null;
 
         // The lead knows teammates through delivered telemetry and ordinary function notices.

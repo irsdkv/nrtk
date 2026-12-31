@@ -4,6 +4,12 @@ static class CrewPlayChecks
 {
     public static void Run()
     {
+        Run(BattleKind.Position);
+        Run(BattleKind.Endurance);
+    }
+
+    private static void Run(BattleKind kind)
+    {
         var program = new ReferenceProgram();
         var profile = new ActorProfile("side", "lead", "car", new(80, 80), true, true, 6_000_000, false)
             { Charter = "Оспаривай позицию" };
@@ -15,7 +21,7 @@ static class CrewPlayChecks
                 Assignment = new(person.Side, person.Vehicle, person.Destination, person.Local, person.MaxAgeUs),
                 Settings = new(null, 5, null, null), DecisionIntervalUs = 1_000_000,
                 Objective = new(person.Side, new(100, 80), 16, FunctionKind.Drive, [person.Vehicle], true)
-                    { Contest = new(BattleKind.Position, true, 15, new(0)) },
+                    { Contest = new(kind, true, 15, new(0)) },
                 Controls = [new(person.Vehicle, FunctionKind.Drive, person.Actor, 1),
                     new(person.Vehicle, FunctionKind.Payload, person.Actor, 1)],
                 Permissions = [new(new(person.Actor, PermissionKind.Candidate, person.Vehicle, FunctionKind.Drive)),

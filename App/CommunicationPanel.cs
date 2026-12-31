@@ -56,6 +56,8 @@ public partial class Battle
             Field.FocusEntered += () => { if (!loading) owner.SetBattleInputMode(mail ? BattleInputMode.Mail : BattleInputMode.Directive); };
             Field.TextChanged += Edited;
             Field.TextSet += Edited;
+            BindTextSubmit(Field, apply, () => !submitted && !owner.battleInputReviewActive &&
+                panel.Mode == (mail ? BattleInputMode.Mail : BattleInputMode.Directive));
             panel.TreeExiting += () => CancelBoundary();
         }
 
@@ -354,13 +356,15 @@ public partial class Battle
                 return;
             }
             bool prepare = mail && !active.CanSave;
+            bool replaces = audience.Any(id => snapshots.TryGetValue(id, out var actor) && !string.IsNullOrWhiteSpace(actor.Brief.Directive?.Text));
             apply.Disabled = owner.battleInputReviewActive || active != owner.episode || active.Finished || active.TechnicallyStopped ||
                 (waiting == null && (submitted || ContextProblem() != null ||
                     (!prepare && !removalArmed && string.IsNullOrWhiteSpace(Field.Text)) ||
                     (mail ? !SenderAllowed || SelectedAddress() == null : audience.Length == 0 || removalArmed && audience.Length != 1)));
             apply.Text = mail ? waiting != null ? "Пауза сейчас" : prepare ? "К моменту отправки" : "Отправить письмо"
-                : removalArmed ? "Подтвердить снятие указания" : audience.Length > 1 ? $"Применить выбранным ({audience.Length})"
-                : audience.Any(id => snapshots.TryGetValue(id, out var a) && a.Brief.Directive != null) ? "Заменить указание целиком" : "Дать указание";
+                : removalArmed ? "Подтвердить снятие указания" : audience.Length > 1
+                    ? replaces ? $"Заменить целиком ({audience.Length})" : $"Применить выбранным ({audience.Length})"
+                : replaces ? "Заменить указание целиком" : "Дать указание";
             if (mail && sender == null) apply.Text = "Нужен отправитель";
             else if (mail && SelectedAddress() == null) apply.Text = "Нужен адрес";
             else if (!mail && audience.Length == 0) apply.Text = "Нужен получатель";

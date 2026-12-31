@@ -91,6 +91,8 @@ public partial class Battle
             commandSubmit.Name = "InterfaceInputSubmit";
             AddChild(commands); AddChild(commandBody); AddChild(commandSubmit);
             commands.FocusEntered += Editing;
+            BindTextSubmit(commands, commandSubmit, () => mode == BattleInputMode.Interface &&
+                !owner.battleInputReviewActive && owner.BattleInterfaceInputCurrent());
             TreeExiting += owner.CancelCommunicationVoice;
         }
 

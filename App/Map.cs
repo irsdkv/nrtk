@@ -276,12 +276,12 @@ public partial class Battle
         if (select)
         {
             if (TryPickInstructionPoint(Coordinates(click.Position))) { AcceptEvent(); return; }
-            float distance = 30;
+            float distance = float.PositiveInfinity;
             int nearest = -1;
             for (int i = 0; i < roster.Length; i++)
             {
-                if (roster[i].Position is not { } p || !episode.Terrain.Contains(p) ||
-                    !MapBounds.Grow(22).HasPoint(MapPoint(p))) continue;
+                if (roster[i].Position is not { } p ||
+                    !MapUnitHit(roster[i], click.Position - Origin, 30)) continue;
                 float gap = click.Position.DistanceTo(Pixel(p));
                 if (gap < distance) (distance, nearest) = (gap, i);
             }
@@ -310,7 +310,7 @@ public partial class Battle
         string details = "";
         foreach (var row in roster)
         {
-            if (row.Position is not { } at || !ground.Contains(at) || p.DistanceTo(at) * ScaleM > 18) continue;
+            if (!MapUnitHit(row, atPosition - Origin, 18)) continue;
             var (label, old) = MachineLabel(row);
             if (row.Sample is { } sample && PositionTime(sample) is { } time)
                 label = old ? $"{row.Vehicle} · архив · позиция в {Seconds(time)}"
@@ -411,6 +411,7 @@ public partial class Battle
     private void DrawMap(ActorView? view)
     {
         var ground = episode.Terrain;
+        BeginMapPicks();
         labels.Clear();
         captions.Clear();
         mapNotes.Clear();

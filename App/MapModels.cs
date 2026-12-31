@@ -73,6 +73,39 @@ public partial class Battle
 {
     private readonly MapModelCache mapModels = new();
 
+    private readonly record struct ModelPick(MapSprite Sprite, Vector2 At, double Heading,
+        float Scale, Vector2 Badge, TeamMarker Marker);
+    private readonly Dictionary<string, ModelPick> modelPicks = [];
+    private Episode? pickEpisode;
+    private string? pickActor;
+
+    private void BeginMapPicks()
+    {
+        modelPicks.Clear();
+        pickEpisode = episode;
+        pickActor = view?.Actor;
+    }
+
+    private bool MapUnitHit(VehicleRow row, Vector2 pointer, float radius)
+    {
+        if (row.Position is not { } at || !episode.Terrain.Contains(at)) return false;
+        if (ReferenceEquals(pickEpisode, episode) && pickActor == view?.Actor &&
+            modelPicks.TryGetValue(row.Vehicle, out var pick))
+        {
+            var p = (pointer - pick.Badge).Abs();
+            bool badge = pick.Marker switch
+            {
+                TeamMarker.Circle => p.LengthSquared() <= 100,
+                TeamMarker.Hexagon => p.Y <= 8.66f && p.X + p.Y * .57735f <= 10,
+                _ => p.X + p.Y <= 10
+            };
+            if (badge || pick.Sprite.Hit(pointer, pick.At, pick.Heading, pick.Scale)) return true;
+        }
+        // Preserve the familiar point target for overview symbols and small models.
+        var point = MapPoint(at);
+        return MapBounds.Grow(22).HasPoint(point) && point.DistanceTo(pointer) <= radius;
+    }
+
     private MapDrawing? ModelDrawing(VehicleRow row) => view is { } actor
         ? episode.KnownMapDrawing(actor.Actor, row.Vehicle)
         : episode.PlayerSide == null ? episode.ResearchMapDrawing(row.Vehicle) : null;
@@ -126,6 +159,7 @@ public partial class Battle
         TeamSymbols.Draw(mapCanvas, badge, 10, marker, AtlasUi.White);
         TeamSymbols.Draw(mapCanvas, badge, 8.5f, marker, tint);
         bounds = bounds.Merge(new Rect2(badge - Vector2.One * 10, Vector2.One * 20));
+        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker);
 
         float nose = sprite.BoundsMetres.End.X * pixelsPerMetre + 5;
         mapCanvas.DrawSetTransform(point, (float)pose.Heading);

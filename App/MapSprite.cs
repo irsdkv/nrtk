@@ -8,6 +8,7 @@ internal sealed class MapSprite : IDisposable
 {
     public ImageTexture Body { get; }
     public ImageTexture Shadow { get; }
+    private readonly Bitmap hitMask = new();
     public Vector2 Pivot { get; }
     public float PixelsPerMetre { get; }
     public Rect2 BoundsMetres { get; }
@@ -19,6 +20,7 @@ internal sealed class MapSprite : IDisposable
     private MapSprite(SkinModel drawing)
     {
         using var frame = Render(drawing);
+        hitMask.CreateFromImageAlpha(frame.Body, .12f);
         frame.Body.GenerateMipmaps();
         frame.Shadow.GenerateMipmaps();
         Body = ImageTexture.CreateFromImage(frame.Body);
@@ -42,6 +44,15 @@ internal sealed class MapSprite : IDisposable
     {
         Body.Dispose();
         Shadow.Dispose();
+        hitMask.Dispose();
+    }
+
+    public bool Hit(Vector2 cursor, Vector2 at, double heading, float pixelsPerMetre)
+    {
+        var pixel = (cursor - at).Rotated(-(float)heading) * (PixelsPerMetre / pixelsPerMetre) + Pivot;
+        var cell = new Vector2I((int)MathF.Floor(pixel.X), (int)MathF.Floor(pixel.Y));
+        var size = hitMask.GetSize();
+        return cell.X >= 0 && cell.Y >= 0 && cell.X < size.X && cell.Y < size.Y && hitMask.GetBitv(cell);
     }
 
     public Rect2 Draw(Control canvas, Vector2 at, double heading, float pixelsPerMetre, float opacity = 1)

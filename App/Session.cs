@@ -188,6 +188,10 @@ public partial class Battle
                 Title = "Исполняемый файл агента"
             };
             sheet!.AddChild(dialog);
+            var selected = actors[choice.Selected].Actor;
+            var source = episode;
+            FieldVoiceRow.BindFileName(dialog, () => ReferenceEquals(source, episode) && actors[choice.Selected].Actor == selected,
+                $"Имя файла · программа участника «{selected}»");
             dialog.FileSelected += file => { path.Text = file; dialog.QueueFree(); };
             dialog.Canceled += dialog.QueueFree;
             dialog.PopupCenteredRatio(.75f);
@@ -198,6 +202,21 @@ public partial class Battle
         var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
         var result = CaptionAt("", x, 643, width, 92, Teal, 17);
         var end = SheetButton("Завершить бой с ошибкой", 26, 532, 332, () => ConfirmProgramStop(result));
+        var pathVoiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 643, width, 28);
+        var pathVoice = Put(new FieldVoiceRow(pathVoiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(result)) result.Visible = !visible; }
+        }, x + width - 72, 397, 72, 36);
+        pathVoice.Register(path, "Исполняемый файл", () =>
+        {
+            var source = episode;
+            string selected = actors[choice.Selected].Actor;
+            return (() => ReferenceEquals(source, episode) && episode.Cycle == cycle && actors[choice.Selected].Actor == selected,
+                $"Исполняемый файл · участник «{selected}»");
+        });
+        path.VisibilityChanged += () => { if (!path.Visible) pathVoice.ClearSelection(); pathVoice.Visible = path.Visible; };
+        choice.ItemSelected += _ => pathVoice.ClearSelection();
+
         Paint(end, Red, Colors.White);
 
         CancellationTokenSource? checking = null;

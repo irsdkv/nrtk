@@ -25,6 +25,7 @@ public partial class Workshop
     private (Scenario Context, string Contents, bool Linked)? draftState;
     private Scenario scenario = null!;
     private LineEdit planName = null!;
+    private Control planNameVoiceStatus = null!;
     private RichTextLabel status = null!;
     private Control planEditor = null!, filing = null!;
     private ColorRect planOverview = null!;
@@ -103,6 +104,17 @@ public partial class Workshop
             22, 702, 798, 52);
         status.AddThemeFontOverride("normal_font", AtlasUi.Bold);
         status.AddThemeFontSizeOverride("normal_font_size", 15);
+        planNameVoiceStatus = AtlasUi.Place(setup, new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 22, 702, 798, 28);
+        var nameVoice = AtlasUi.Place(filing, new FieldVoiceRow(planNameVoiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(status)) status.Visible = !visible; }
+        }, 173, 0, 72, 36);
+        nameVoice.Register(planName, "Имя сценария", () =>
+        {
+            var captured = scenario;
+            return (() => ReferenceEquals(captured, scenario), "Имя для сохранения сценария");
+        });
+
         plans = Put(Choice([]), 24, 151, 248, 36);
         plans.Name = "PresetChoice";
         plans.AccessibilityName = "Готовые и сохранённые сценарии";
@@ -384,12 +396,13 @@ public partial class Workshop
         submit.Visible = reset.Visible = false;
         planOverview.Visible = !planEditor.Visible;
         status.Size = new(!planEditor.Visible && scenario.Budget != null ? 598 : 798, 52);
+        planNameVoiceStatus.Size = new(status.Size.X, 28);
         editorRole.Text = $"Ваша роль в бою   ·   {(scenario.PlayerSide == null ? "Исследователь" : TeamPresentation.Name(scenario.PlayerSide))}" +
             (sessionReturn != null ? "       /       Изменения относятся к новому бою" : "");
         planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);
         planName.AddThemeFontSizeOverride("font_size", planEditor.Visible ? 15 : 30);
         planName.Position = planEditor.Visible ? Vector2.Zero : new(-317, -4);
-        planName.Size = planEditor.Visible ? new(245, 36) : new(562, 44);
+        planName.Size = planEditor.Visible ? new(165, 36) : new(482, 44);
         if (planEditor.Visible) ShowSection();
         else DrawOverview();
         RefreshEditorBudget();

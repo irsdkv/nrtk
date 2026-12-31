@@ -89,9 +89,18 @@ public partial class Workshop
         Label FilterLabel(string caption, int x, int y, int width) =>
             A.Place(paper, A.Text(caption, 14, A.Muted, true), x, y, width, 24);
         FilterLabel("Поиск", 28, 171, 90);
-        var search = A.Place(paper, Field(""), 118, 165, 354, 37);
+        var search = A.Place(paper, Field(""), 118, 165, 274, 37);
         search.Name = "PartSearch";
         search.ClearButtonEnabled = true;
+        var voiceStatus = A.Place(paper, new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 28, 65, 1008, 28);
+        var voice = A.Place(paper, new FieldVoiceRow(voiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(address)) address.Visible = !visible; }
+        }, 400, 165, 72, 37);
+        var voiceSource = draft;
+        voice.Register(search, "Поиск узла", () => (() => ReferenceEquals(voiceSource, draft) && paper.IsVisibleInTree(),
+            "Поиск узла · " + recipient));
+
         var donorLabel = FilterLabel("Сборка-источник", 28, 206, 444);
         var donor = A.Place(paper, Choice([]), 28, 231, 444, 37);
         donor.Name = "PartDonor";

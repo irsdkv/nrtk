@@ -85,7 +85,7 @@ public partial class Battle
         var taskLabel = CaptionAt("Работа с одним компонентом", 24, 409, 418, 26, Ink);
         var destination = Choice("StockTask", 24, 438, 418);
         var quantity = CaptionAt("Количество", 24, 409, 155, 26, Ink);
-        var numberLabel = CaptionAt("Номер заявки (авто)", 188, 409, 254, 26, Ink);
+        var numberLabel = CaptionAt("Номер заявки", 188, 409, 166, 26, Ink);
         var count = Put(new LineEdit { Name = "StockQuantity", Text = "1" }, 24, 438, 147, 40);
         var id = Put(new LineEdit { Name = "StockNumber" }, 188, 438, 254, 40);
         foreach (var field in new[] { count, id })
@@ -474,6 +474,25 @@ public partial class Battle
         recipient.ItemSelected += _ => ChooseRecipient();
         destination.ItemSelected += _ => Dispatch();
         count.TextChanged += _ => Dispatch();
+        var idVoiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 24, (int)status.Position.Y, 418, 28);
+        var idVoice = Put(new FieldVoiceRow(idVoiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(status)) status.Visible = !visible; }
+        }, 362, (int)numberLabel.Position.Y - 4, 72, 36);
+        numberLabel.ItemRectChanged += () => idVoice.Position = numberLabel.Position + new Vector2(174, -4);
+        status.ItemRectChanged += () => idVoiceStatus.Position = status.Position;
+        idVoice.Register(id, "Номер заявки", () =>
+        {
+            var source = episode;
+            int capturedRole = role, capturedScope = section.Selected, capturedIssuer = issuer.Selected,
+                capturedResource = resource.Selected, capturedRecipient = recipient.Selected, capturedTask = destination.Selected;
+            string? item = SelectedBalance()?.Item.Id;
+            return (() => ReferenceEquals(source, episode) && role == capturedRole && section.Selected == capturedScope &&
+                issuer.Selected == capturedIssuer && resource.Selected == capturedResource && recipient.Selected == capturedRecipient &&
+                destination.Selected == capturedTask && SelectedBalance()?.Item.Id == item,
+                $"Номер заявки · {issuer.Text} → {SelectedRecipient()}");
+        });
+
         orders.ItemSelected += _ => Render();
         if (actor != null && reserveSelections.TryGetValue(actor, out var previous) &&
             ReferenceEquals(ledger.Last, previous.Reply) &&

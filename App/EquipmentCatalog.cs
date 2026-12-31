@@ -54,8 +54,9 @@ internal partial class EquipmentCatalog : Control
             24, 73, 650, 46);
         heading.ClipText = true;
         heading.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        Label? searchHelp = null;
         if (target == null)
-            Line(this, $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога.",
+            searchHelp = Line(this, $"Игровые аналоги · образцов {index.Find(Field).Count()}, вариантов {FieldCatalog.All.Count}. Поиск по всем разделам каталога.",
                 24, 119, 760, 28, 15, Muted);
         goal = target == null ? null : Line(this, "", 24, 119, 760, 28, 15, Muted);
         if (goal != null) goal.Name = "CatalogGoal";
@@ -81,9 +82,23 @@ internal partial class EquipmentCatalog : Control
         {
             Name = "CatalogSearch", PlaceholderText = scope == null ? "Название, страна, роль или шасси" : "Поиск по каталогу…",
             ClearButtonEnabled = true, MaxLength = 100
-        }, scope == null ? 790 : 888, 79, scope == null ? 346 : 248, 40);
+        }, scope == null ? 790 : 888, 79, scope == null ? 266 : 168, 40);
         StyleField(search, 16, 12);
         search.TextChanged += _ => Filter();
+        var voiceStatus = Place(this, new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 24, 119, 760, 28);
+        var voice = Place(this, new FieldVoiceRow(voiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(searchHelp ?? goal)) (searchHelp ?? goal)!.Visible = !visible; }
+        }, 1064, 79, 72, 40);
+        voice.Register(search, "Поиск по каталогу", () =>
+        {
+            var captured = index;
+            var capturedTarget = this.target;
+            var capturedSource = source;
+            var capturedDomain = domain;
+            return (() => ReferenceEquals(index, captured) && ReferenceEquals(this.target, capturedTarget) &&
+                source == capturedSource && domain == capturedDomain, "Поиск по каталогу техники");
+        });
 
         Place(this, new ColorRect { Color = Rule }, 225, 152, 1, 524);
         menu = Place(this, new Control(), 0, 0, 225, 512);

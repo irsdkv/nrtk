@@ -8,14 +8,20 @@ internal partial class FieldVoiceRow : VBoxContainer
     private readonly Label caption = AtlasUi.Text("Выберите поле для диктовки", 13, AtlasUi.Ink, true);
     private readonly Label example = AtlasUi.Text("Мышью или Tab; затем нажмите «Голос».", 11, AtlasUi.Muted);
     private readonly HBoxContainer actions = new();
-    private readonly VBoxContainer statusHost = new() { Name = "NumericVoiceReview" };
+    private readonly Control statusHost;
+    private readonly bool compact;
     private Control? selected;
     private Action? cancel, selectAgain;
     internal Action<bool>? ReviewActive { get; init; }
     internal Action<Control>? RevealField { get; init; }
+    internal Action<bool>? StatusVisible { get; init; }
 
-    public FieldVoiceRow()
+    public FieldVoiceRow() : this(null) { }
+
+    public FieldVoiceRow(Control? externalStatus)
     {
+        compact = externalStatus != null;
+        statusHost = externalStatus ?? new VBoxContainer { Name = "NumericVoiceReview" };
         AddThemeConstantOverride("separation", 2);
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", 6);
@@ -24,6 +30,7 @@ internal partial class FieldVoiceRow : VBoxContainer
         caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         caption.MaxLinesVisible = 2;
         caption.MouseFilter = MouseFilterEnum.Pass;
+        caption.Visible = !compact;
         row.AddChild(caption);
         actions.Name = "NumericVoiceActions";
         row.AddChild(actions);
@@ -32,8 +39,9 @@ internal partial class FieldVoiceRow : VBoxContainer
         example.MaxLinesVisible = 1;
         example.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         example.MouseFilter = MouseFilterEnum.Pass;
+        example.Visible = !compact;
         AddChild(example);
-        AddChild(statusHost);
+        if (!compact) AddChild(statusHost);
         Reset();
     }
 
@@ -54,6 +62,8 @@ internal partial class FieldVoiceRow : VBoxContainer
         caption.TooltipText = "";
         example.Text = "Мышью или Tab; затем нажмите «Голос».";
         example.TooltipText = example.Text;
+        if (compact) statusHost.Hide();
+        StatusVisible?.Invoke(false);
     }
 
     internal void Register(LineEdit field, string label, Func<bool> current, string target, NumericVoiceKind kind)
@@ -100,16 +110,29 @@ internal partial class FieldVoiceRow : VBoxContainer
             caption.Text = label;
             caption.TooltipText = context.Target;
             example.Text = example.TooltipText = hint;
+            Control statusRoot = null!;
+            void Status()
+            {
+                bool visible = GodotObject.IsInstanceValid(statusRoot) && statusRoot.Visible;
+                if (compact) statusHost.Visible = visible;
+                StatusVisible?.Invoke(visible);
+            }
             void Active(bool active)
             {
-                example.Visible = !active;
+                if (compact && active) statusHost.Show();
+                Status();
+                example.Visible = !compact && !active;
                 ReviewActive?.Invoke(active);
                 if (active) Callable.From(() => { if (Current()) RevealField?.Invoke(field); }).CallDeferred();
             }
             cancel = field is TextEdit paragraph
-                ? VoiceInput.Attach(actions, statusHost, paragraph, Current, () => context.Target, normalize, activeChanged: Active)
+                ? VoiceInput.Attach(actions, statusHost, paragraph, Current, () => context.Target, normalize, activeChanged: Active, compactStatus: compact)
                 : VoiceInput.Attach(actions, statusHost, (LineEdit)field, Current, () => context.Target, normalize,
-                    activeChanged: Active, replaceValue: replaceValue);
+                    activeChanged: Active, replaceValue: replaceValue, compactStatus: compact);
+            statusRoot = statusHost.GetNode<Control>("VoiceStatusRoot");
+            statusRoot.VisibilityChanged += Status;
+            Status();
+            ((Button)actions.FindChild("VoiceOpen", true, false)).AccessibilityName = $"Диктовка · {context.Target}";
         }
     }
 
@@ -118,6 +141,17 @@ internal partial class FieldVoiceRow : VBoxContainer
         var select = selectAgain;
         ClearSelection();
         select?.Invoke();
+    }
+
+    internal static bool BindFileName(FileDialog dialog, Func<bool> current, string target)
+    {
+        if (dialog.UseNativeDialog || dialog.GetOkButton().GetParent() is not Container actions) return false;
+        var status = new VBoxContainer { Visible = false };
+        dialog.GetVBox().AddChild(status);
+        var voice = new FieldVoiceRow(status);
+        actions.AddChild(voice);
+        voice.Register(dialog.GetLineEdit(), "Имя файла", () => (() => dialog.Visible && current(), target));
+        return true;
     }
 
     public override void _Ready() => GetViewport().GuiFocusChanged += FocusChanged;

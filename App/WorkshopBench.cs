@@ -47,7 +47,7 @@ public partial class Workshop
     private void Layout()
     {
         Place(new ColorRect { Color = AtlasUi.Paper }, 0, 64, 1160, 696);
-        title = Place(Field(""), 24, 74, 434, 44);
+        title = Place(Field(""), 24, 74, 354, 44);
         title.PlaceholderText = title.AccessibilityName = "Имя сборки";
         title.AddThemeFontOverride("font", A.Display);
         title.AddThemeFontSizeOverride("font_size", 28);
@@ -65,6 +65,17 @@ public partial class Workshop
 
         sourceVersion = Line(A.Heading("", 24), 474, 75, 252, 43);
         subtitle = Line(A.Text("", 15, A.Muted), 24, 119, 719, 25);
+        var titleVoiceStatus = Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 24, 119, 719, 28);
+        var titleVoice = Place(new FieldVoiceRow(titleVoiceStatus)
+        {
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(subtitle)) subtitle.Visible = !visible; }
+        }, 386, 78, 72, 36);
+        titleVoice.Register(title, "Имя сборки", () =>
+        {
+            var captured = draft;
+            return (() => trial == null && ReferenceEquals(captured, draft), $"Имя сборки · «{draft.Id}»");
+        });
+
         address = Line(A.Text("", 15, A.Deep, true), 755, 119, 381, 25);
         address.HorizontalAlignment = HorizontalAlignment.Right;
         checkCopy = Place(BenchButton("Проверить", Check), 736, 78, 104, 40);

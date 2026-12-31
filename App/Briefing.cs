@@ -9,18 +9,19 @@ public partial class Battle
 
     // Both session controls and personal instructions hold the open decision.
     // Only an explicit resume on the map releases the user's pause.
-    private void ShowSheet(string title)
+    private Label ShowSheet(string title)
     {
         episode.Paused = true;
         foreach (var control in GetChildren().OfType<Control>()) control.Hide();
         sheet = new ColorRect { Name = "Sheet", Color = new("fbfaf6"), Size = new(1160, 760) };
         AddChild(sheet);
         Put(new ColorRect { Color = Ink }, 0, 0, 1160, 76);
-        CaptionAt(title, 24, 17, 730, 42, Colors.White, 22);
+        var titleLabel = CaptionAt(title, 24, 17, 730, 42, Colors.White, 22);
         var clock = CaptionAt($"{(episode.Finished ? "Завершён" : "Пауза")} · {HudClock(episode.NowUs)}",
             766, 17, 210, 42, Mint, 17);
         clock.TooltipText = $"Прошло {Seconds(episode.NowUs)}";
         SheetButton("К карте  ›", 987, 18, 150, CloseSheet);
+        return titleLabel;
     }
 
     private void RemoveSheet()
@@ -126,7 +127,7 @@ public partial class Battle
         var brief = actor.Brief;
         var program = profile.Program;
         bool writable = !episode.Finished && program.AcceptsText;
-        ShowSheet($"Вводные   /   {actor.Actor}   ·   {TeamPresentation.Name(profile.Side)}");
+        var sheetTitle = ShowSheet($"Вводные   /   {actor.Actor}   ·   {TeamPresentation.Name(profile.Side)}");
         sheet!.Color = AtlasUi.Paper;
         Put(new ColorRect { Color = AtlasUi.Pale }, 0, 76, 420, 684);
         CaptionAt("Что известно участнику", 24, 97, 372, 34, Teal, 20);
@@ -210,7 +211,7 @@ public partial class Battle
             reference && controlsPayload ? "«Без воздействия» запрещает применение нагрузки. Движение может продолжаться." :
             "Текст меняет вводные этого участника. Решение принимает его программа.";
         var hint = writable ? CaptionAt(hintText, x, 332, width, 46, Muted, 15) : null;
-        CaptionAt(writable ? "Правка попадёт в следующее решение, если останется в силе. Уже принятые команды продолжат действовать."
+        var editExplanation = CaptionAt(writable ? "Правка попадёт в следующее решение, если останется в силе. Уже принятые команды продолжат действовать."
             : "В журнале на карте видны вводные каждого решения и ответы программы.",
             x, 380, width, 51, Ink, 15);
         var cancel = SheetButton("Отмена", x, 436, 116, CloseSheet);
@@ -255,6 +256,30 @@ public partial class Battle
         }, "Указание снято");
         apply.Disabled = give.Disabled = binding.Disabled = !writable;
         Update();
+        var voiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 380, width, 28);
+        bool voiceBusy = false;
+        var voice = Put(new FieldVoiceRow(voiceStatus)
+        {
+            ReviewActive = active => voiceBusy = active,
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(editExplanation)) editExplanation.Visible = !visible; }
+        }, 682, 18, 72, 36);
+        sheetTitle.Size = new(650, 42);
+        Func<(Func<bool> Current, string Target)> Context(string caption, bool taskBound) => () =>
+        {
+            var source = episode;
+            int capturedRole = role, selectedTask = binding.Selected;
+            return (() => ReferenceEquals(source, episode) && capturedRole == role && view?.Actor == actor.Actor &&
+                (!taskBound || selectedTask == binding.Selected), $"{caption} · участник «{actor.Actor}»" +
+                (taskBound ? " · " + (TaskId() ?? "без привязки к задаче") : ""));
+        };
+        voice.Register(directive, "Временное указание", Context("Временное указание", true),
+            reference ? RussianVoice.SuggestCommand : null);
+        voice.Register(charter, "Личный устав", Context("Личный устав", false),
+            reference ? RussianVoice.SuggestCommand : null);
+        binding.ItemSelected += _ => voice.RefreshSelection();
+        var directiveSource = episode;
+        int directiveRole = role;
+        BindTextSubmit(directive, give, () => ReferenceEquals(directiveSource, episode) && role == directiveRole && view?.Actor == actor.Actor && !voiceBusy);
 
         TextEdit Editor(string name, int y, int height, string text)
         {

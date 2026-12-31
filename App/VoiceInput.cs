@@ -162,7 +162,8 @@ public partial class VoiceInput : HBoxContainer
     private void Failed(string message)
     {
         EndCapture();
-        status.Text = status.TooltipText = message;
+        status.Text = message;
+        status.TooltipText = compactStatus ? inlineAudience!.Text + "\n" + message : message;
         inlineDetails!.Show();
     }
 

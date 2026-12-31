@@ -39,6 +39,9 @@ public partial class Workshop
                 FileMode = FileDialog.FileModeEnum.OpenFile
             };
             AddChild(picker);
+            var source = scenario;
+            FieldVoiceRow.BindFileName(picker, () => ReferenceEquals(source, scenario) && person == actor.Actor,
+                $"Имя файла · программа участника «{actor.Actor}»");
             picker.FileSelected += file =>
             {
                 path.Text = file;

@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Battle
 {
     private static SummaryMark HomeZone(Point center, double radius) =>
-        new(SummaryKind.Zone, center, radius, "База атаки", Teal);
+        new(SummaryKind.Zone, center, radius, "База атаки", Bronze);
 
     // A moving flag has no public position. The two bases remain visible after pickup.
     private static IEnumerable<SummaryMark> Site(Point center, double radius, BattleKind? kind, ContestProgress? progress)
@@ -13,7 +13,7 @@ public partial class Battle
         if (kind == BattleKind.Elimination) yield break;
         if (kind == BattleKind.Flag)
         {
-            yield return new(SummaryKind.Zone, center, radius, "База обороны", Red, Flag: progress?.Flag == FlagState.AtBase);
+            yield return new(SummaryKind.Zone, center, radius, "База обороны", Bronze, Flag: progress?.Flag == FlagState.AtBase);
             if (progress?.DroppedAt is { } drop)
                 yield return new(SummaryKind.Zone, drop, radius, "Флаг выпал", Bronze, Flag: true);
         }
@@ -67,7 +67,7 @@ public partial class Battle
             tip + new Vector2(dx, dy), tip + new Vector2(0, dy)];
         canvas.DrawLine(foot, tip, AtlasUi.White, 5, true);
         canvas.DrawLine(foot, tip, Ink, 2, true);
-        canvas.DrawColoredPolygon(cloth, Red);
+        canvas.DrawColoredPolygon(cloth, AtlasUi.Gold);
         canvas.DrawPolyline([.. cloth, tip], AtlasUi.White, 1.5f, true);
         occupied.Add(new Rect2(tip, new Vector2(dx, dy)).Abs().Grow(2));
     }

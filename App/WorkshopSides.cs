@@ -34,7 +34,7 @@ public partial class Workshop
         }
 
         menu.AddChild(A.Text("СТОРОНА ДЛЯ НАСТРОЙКИ", 14, A.Muted, true));
-        menu.AddChild(Navigate("Side", scenario.Goals.Select(g => g.Side), side, i =>
+        menu.AddChild(Navigate("Side", scenario.Goals.Select(g => TeamPresentation.Name(g.Side)), side, i =>
         {
             side = i;
             person = taskId = null;
@@ -64,7 +64,7 @@ public partial class Workshop
         }
         if (tab != 0)
         {
-            var title = A.Heading($"{pages[tab].Name}   ·   {Side}   /   {actor?.Actor ?? "Новый актор"}", 25);
+            var title = A.Heading($"{pages[tab].Name}   ·   {TeamPresentation.Name(Side)}   /   {actor?.Actor ?? "Новый актор"}", 25);
             title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             form.AddChild(title);
         }

@@ -160,6 +160,6 @@ public static class Prices
             throw new InvalidDataException("Выберите сторону и задайте положительный бюджет.");
         var quote = Quote(scenario, catalog, budget.Side);
         if (quote.Remaining is < 0)
-            throw new InvalidDataException($"«{budget.Side}» · стоимость {quote.Total}, бюджет {budget.Limit}. Не хватает {-quote.Remaining} ед.");
+            throw new InvalidDataException($"«{TeamNames.Name(budget.Side)}» · стоимость {quote.Total}, бюджет {budget.Limit}. Не хватает {-quote.Remaining} ед.");
     }
 }

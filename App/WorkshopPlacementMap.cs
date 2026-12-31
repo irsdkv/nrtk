@@ -44,7 +44,7 @@ public partial class Workshop
             foreach (var node in plan.Terminals)
                 if (node.Station is { } station)
                     Add(Sign.Station, new(station.Position.X, station.Position.Y),
-                        $"Станция · {Caption(station.Side)} · {Caption(node.Id)}");
+                        $"Станция · {Caption(TeamPresentation.Name(station.Side))} · {Caption(node.Id)}");
 
             // Relief already draws the permanent features at their model radius.
             foreach (var item in Terrain.Landmarks)

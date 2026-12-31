@@ -324,7 +324,7 @@ public partial class Battle
         void Describe(string side, FunctionKind function, IReadOnlyList<string> vehicles, bool early)
         {
             string timing = early ? "успех завершит бой" : $"к концу боя ({Hours(view?.Map?.DurationUs ?? episode.Scenario.DurationUs)})";
-            Title($"Цель   ·   {side}   ·   {timing}");
+            Title($"Цель   ·   {TeamPresentation.Name(side)}   ·   {timing}");
             string subject = vehicles.Count switch
             {
                 0 => "Машина стороны", 1 => $"«{vehicles[0]}»",
@@ -357,7 +357,7 @@ public partial class Battle
         var selectedSide = view?.Assignment?.Side ?? (roster.Length > 0 ? Selected.Side : null);
         foreach (var goal in episode.Scenario.Goals)
         {
-            choice.AddItem(goal.Side);
+            choice.AddItem(TeamPresentation.Name(goal.Side));
             if (goal.Side == selectedSide) choice.Select(choice.ItemCount - 1);
         }
         CaptionAt("Только для чтения. Участники могли ещё не получить опубликованные сведения.",
@@ -415,7 +415,7 @@ public partial class Battle
             else
             {
                 string timing = goal.EndsOnSuccess ? "успех завершит бой" : $"к концу боя ({Hours(side.Map.DurationUs)})";
-                Heading(objective, $"Цель   ·   {side.Side}   ·   {timing}");
+                Heading(objective, $"Цель   ·   {TeamPresentation.Name(side.Side)}   ·   {timing}");
                 objective.AddText($"{GoalCondition(goal.Function)}\n" +
                     $"{string.Join(", ", goal.Vehicles)}   ·   {PositionText(goal.Center)}   ·   радиус {Measure(goal.RadiusM)}\u00a0м");
             }
@@ -819,7 +819,7 @@ public partial class Battle
                 row.Payload == true ? " · модуль нагрузки исправен" : " · модуль нагрузки недоступен";
             string ground = row.GroundCue is { } cue ? cue + "\n" : "";
             string control = row.Control is { } detail ? $"    ·    {detail}" : "";
-            button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {row.Side}{control}\n" +
+            button.Text = $"{(i == selected ? "›  " : "")}{row.Vehicle}  /  {TeamPresentation.Name(row.Side)}{control}\n" +
                 $"{row.Energy}{payload}\n{Functions(row)}\n{ground}{row.Task}\n{link.Text}";
         }
         list.GetChild<Label>(roster.Length).Visible = !any;
@@ -1105,14 +1105,14 @@ public partial class Battle
         if (episode.Finished)
         {
             foreach (var outcome in episode.Results)
-                Line($"{outcome.Side}   ·   " + (outcome.Achieved ? "Цель достигнута" : $"Цель не достигнута · {outcome.Reason}"),
+                Line($"{TeamPresentation.Name(outcome.Side)}   ·   " + (outcome.Achieved ? "Цель достигнута" : $"Цель не достигнута · {outcome.Reason}"),
                     outcome.Achieved ? Teal : Red, true);
             return;
         }
         if (episode.Scenario.Contest != null)
         {
             var known = episode.ResearchSide(side).Objective;
-            Line($"{side}   ·   {ContestRole(known.Contest!)}   ·   {string.Join(", ", known.Vehicles)}", Teal, true);
+            Line($"{TeamPresentation.Name(side)}   ·   {ContestRole(known.Contest!)}   ·   {string.Join(", ", known.Vehicles)}", Teal, true);
             Line(ContestTask(known.Contest!));
             if (known.Contest!.Kind is BattleKind.Position or BattleKind.Endurance) Line(GoalCondition(known.Function));
             Line(ContestStatus(known, null));
@@ -1128,7 +1128,7 @@ public partial class Battle
             FunctionKind.Radio => "доступной связью",
             _ => throw new InvalidOperationException()
         };
-        Line($"Цель стороны «{side}»" + (goal.Vehicles == null ? "" : $"   ·   {string.Join(", ", goal.Vehicles)}"), Teal, true);
+        Line($"Цель стороны «{TeamPresentation.Name(side)}»" + (goal.Vehicles == null ? "" : $"   ·   {string.Join(", ", goal.Vehicles)}"), Teal, true);
         Line($"Сохранить в зоне машину с {requirement}");
     }
 
@@ -1210,7 +1210,7 @@ public partial class Battle
     {
         if (view == null)
         {
-            Line($"Публикации стороны   /   {Selected.Side}", Teal, true);
+            Line($"Публикации стороны   /   {TeamPresentation.Name(Selected.Side)}", Teal, true);
             var active = episode.Publications(Selected.Side);
             if (!active.Any()) Line("Активных отметок нет", Muted);
             foreach (var mark in active) Revision(mark);

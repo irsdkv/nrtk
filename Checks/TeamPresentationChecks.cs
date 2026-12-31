@@ -36,5 +36,20 @@ static class TeamPresentationChecks
             TeamPresentation.For("Моя команда").Marker == TeamMarker.Neutral &&
             TeamPresentation.For(null).Marker == TeamMarker.Neutral,
             "Exact custom keys and geographic or authored names stay untouched; an unknown side is neutral.");
+
+        var invalid = original with
+        {
+            Goals = [original.Goals[0] with { Function = FunctionKind.Mechanics }, original.Goals[1]]
+        };
+        try
+        {
+            using var rejected = Episode.Load(Read("catalog.json"), Scenario.Write(invalid));
+            throw new Exception("An invalid goal still has to be rejected.");
+        }
+        catch (InvalidDataException error)
+        {
+            Check.That(error.Message.Contains("«Красные»") && !error.Message.Contains("Север"),
+                "Goal validation identifies the same team by its display name without changing rejection behavior.");
+        }
     }
 }

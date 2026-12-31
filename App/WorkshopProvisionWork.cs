@@ -8,7 +8,7 @@ public partial class Workshop
     {
         var sites = scenario.WorkSites.Where(s => s.Side == Side).ToArray();
         provisionRow = Math.Min(provisionRow, sites.Length);
-        Labeled($"Мастерская · {Side}", Navigate("WorkSite", [.. sites.Select(s => s.Id), "+ Новая мастерская"],
+        Labeled($"Мастерская · {TeamPresentation.Name(Side)}", Navigate("WorkSite", [.. sites.Select(s => s.Id), "+ Новая мастерская"],
             provisionRow, i => provisionRow = i));
         var current = sites.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название мастерской", "") : null;
@@ -55,7 +55,7 @@ public partial class Workshop
             }
             return $"{step}{w.Id} · {WorkOrder.Label(w.Kind)} · {w.Vehicle}";
         }
-        Labeled($"Работа · {Side}", Navigate("WorkOrder", [.. jobs.Select(Label), "+ Новая работа"],
+        Labeled($"Работа · {TeamPresentation.Name(Side)}", Navigate("WorkOrder", [.. jobs.Select(Label), "+ Новая работа"],
             provisionRow, i => provisionRow = i));
         var current = jobs.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название работы", "") : null;

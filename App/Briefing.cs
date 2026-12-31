@@ -128,7 +128,7 @@ public partial class Battle
         var brief = actor.Brief;
         var program = profile.Program;
         bool writable = !episode.Finished && program.AcceptsText;
-        ShowSheet($"Вводные   /   {actor.Actor}   ·   {profile.Side}");
+        ShowSheet($"Вводные   /   {actor.Actor}   ·   {TeamPresentation.Name(profile.Side)}");
         sheet!.Color = AtlasUi.Paper;
         Put(new ColorRect { Color = AtlasUi.Pale }, 0, 76, 420, 684);
         CaptionAt("Что известно участнику", 24, 97, 372, 34, Teal, 20);

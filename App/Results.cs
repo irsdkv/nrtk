@@ -76,7 +76,7 @@ public partial class Battle
         }
         void Outcome(Outcome result)
         {
-            Title($"{result.Side}   /   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута"));
+            Title($"{TeamPresentation.Name(result.Side)}   /   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута"));
             Line(result.Reason);
         }
         if (actor != null)
@@ -130,7 +130,7 @@ public partial class Battle
             Line("Засчитываются только машины с опорой на суше.");
             foreach (var goal in scenario.Goals.OrderBy(g => g.Side == scenario.EndWhen))
             {
-                Title($"{(goal.Side == scenario.EndWhen ? "Атака" : "Оборона")}   ·   {goal.Side}");
+                Title($"{(goal.Side == scenario.EndWhen ? "Атака" : "Оборона")}   ·   {TeamPresentation.Name(goal.Side)}");
                 Line(GoalCondition(goal.Function));
                 foreach (var c in rows.Where(c => c.Side == goal.Side))
                 {
@@ -147,7 +147,7 @@ public partial class Battle
                 foreach (var outcome in episode.Results)
                 {
                     string roleName = outcome.Side == scenario.EndWhen ? "Атака" : "Оборона";
-                    Title($"{roleName}   ·   {outcome.Side}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
+                    Title($"{roleName}   ·   {TeamPresentation.Name(outcome.Side)}   ·   {(outcome.Achieved ? "Победа" : "Поражение")}");
                 }
                 ContestFacts(contest.Kind, episode.Results[0].Reason, scenario.DurationUs, Title, Line);
                 if (losses.Length > 0) Line("Расчёт потерь по деталям — на вкладке «Техника».");
@@ -161,7 +161,7 @@ public partial class Battle
             foreach (var goal in scenario.Goals)
             {
                 var outcome = episode.Results.Single(r => r.Side == goal.Side);
-                Title($"\n{goal.Side}   ·   " + (outcome.Achieved ? "Цель достигнута" : "Цель не достигнута"));
+                Title($"\n{TeamPresentation.Name(goal.Side)}   ·   " + (outcome.Achieved ? "Цель достигнута" : "Цель не достигнута"));
                 Line(GoalCondition(goal.Function));
                 var candidates = report.Candidates.Where(c => c.Side == goal.Side).ToArray();
                 foreach (var c in candidates)
@@ -231,7 +231,7 @@ public partial class Battle
                 string role = roles.GetValueOrDefault(p.Id, profile.Operator ? "Оператор" : "");
                 string job = (role == "" ? "" : $"   ·   {role}") + (profile.Technician ? "   ·   техник" : "");
                 string place = p.InStock && p.Reservation == null ? "на складе" : p.Vehicle ?? "вне карты";
-                Title($"\n{p.Side}   /   {p.Id}{job}   ·   {place}   ·   {PersonProfile.Label(p.Duty)}" +
+                Title($"\n{TeamPresentation.Name(p.Side)}   /   {p.Id}{job}   ·   {place}   ·   {PersonProfile.Label(p.Duty)}" +
                     (p.LostUs is long lost ? $" в {Moment(lost)}" : ""));
                 if (p.Job != null) Line(p.Job);
                 if (p.Reservation != null) Line($"Заявка   ·   {p.Reservation}");
@@ -254,7 +254,7 @@ public partial class Battle
                 {
                     var (side, item, spare) = group.Key;
                     string source = spare ? $"Запас «{item}»" : $"{item}   ·   {vehicles[item].BuildId}";
-                    Title($"{side}   /   {source}   ·   {group.Sum(x => x.Part.Amount)} кр.");
+                    Title($"{TeamPresentation.Name(side)}   /   {source}   ·   {group.Sum(x => x.Part.Amount)} кр.");
                     Line(string.Join("   ·   ", group.Select(x => $"{x.Part.Detail} {x.Part.Amount} кр.")));
                 }
                 Line("");
@@ -264,7 +264,7 @@ public partial class Battle
             {
                 var v = vehicles[m.Vehicle];
                 string status = m.Destroyed ? "Разрушена" : !m.Present ? "Вне карты" : !m.Ready ? "Не введена" : "На карте";
-                Title($"{m.Side}   /   {m.Vehicle}   ·   {v.BuildId} в. {v.Version}   ·   {status}");
+                Title($"{TeamPresentation.Name(m.Side)}   /   {m.Vehicle}   ·   {v.BuildId} в. {v.Version}   ·   {status}");
                 Line($"Заряды · {m.InitialCharges} → {m.Charges}     Батареи · {m.InitialEnergyUj / 1e6m:0.##} → {m.Sources.Sum(x => x.EnergyUj) / 1e6m:0.##} Дж" +
                     $"     Топливо · {m.InitialFuelMl:0.###} → {m.Sources.Sum(x => x.FuelMl):0.###} мл");
                 foreach (var (kind, reason) in m.Problems) Line($"{(kind == FunctionKind.Payload ? "Модуль нагрузки" : Device(kind))} · {reason}");
@@ -337,7 +337,7 @@ public partial class Battle
                     WorkStage.Completed => "Завершено", _ => "Отменено"
                 };
                 string side = scenario.WorkSites.Single(s => s.Id == w.Site).Side;
-                Title($"\n{side}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {WorkPart(w)}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
+                Title($"\n{TeamPresentation.Name(side)}   /   {w.Site}   ·   {w.Id}   ·   {w.Vehicle} / {WorkPart(w)}   ·   {WorkOrder.Label(w.Kind)}   ·   {stage}");
                 if (j.Request is { } key) Line($"Заявка · {key.Warehouse} / {key.Id}");
                 string finish = j.Stage switch
                 {
@@ -453,7 +453,7 @@ public partial class Battle
             Title($"\nСвязь   /   На финише   ·   {report.Messages.Length} передач и ожиданий");
             foreach (var m in report.Messages)
             {
-                string side = string.IsNullOrEmpty(m.Side) ? "" : $"{m.Side}   /   ";
+                string side = string.IsNullOrEmpty(m.Side) ? "" : $"{TeamPresentation.Name(m.Side)}   /   ";
                 string transit = m.DueUs is long due ? $"   ·   следующий узел по расчёту в {Moment(due)}" : "";
                 Line($"{side}{m.Stage}   ·   {m.Sender} №{Message.Number(m.Id)} → {string.Join(", ", m.Recipients)}" +
                     $"{transit}   ·   срок истекает в {Moment(m.DeadlineUs)}" +
@@ -471,7 +471,7 @@ public partial class Battle
             foreach (var a in scenario.Actors)
             {
                 string vehicle = string.IsNullOrEmpty(a.Vehicle) ? "" : $"   ·   основная машина «{a.Vehicle}»";
-                Line($"{a.Side} · {a.Actor} · {Organization.RoleName(a.Role)} ({(a.Human ? "человек" : "автоматика")}){vehicle}");
+                Line($"{TeamPresentation.Name(a.Side)} · {a.Actor} · {Organization.RoleName(a.Role)} ({(a.Human ? "человек" : "автоматика")}){vehicle}");
                 Line($"{a.Program.Id} в. {a.Program.Version}   ·   запросов действий {report.Actions.GetValueOrDefault(a.Actor)}   ·   пропущено решений {report.Missed.GetValueOrDefault(a.Actor)}");
             }
             Title("\nНачальное размещение   /   версия сборки");
@@ -545,7 +545,7 @@ public partial class Battle
             Line("Расчёт времени ищите в записи о начале работы или передаче другому технику.\n");
             foreach (var h in report.Highlights)
             {
-                EventLink(h.Order, $"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {h.Source}");
+                EventLink(h.Order, $"№{h.Order}   ·   {Seconds(h.TimeUs)}   ·   {JournalSource(h.Kind, h.Source)}");
                 Line($"   {JournalDetail(h.Kind, h.Detail)}");
             }
         }
@@ -575,7 +575,7 @@ public partial class Battle
                 if (i == first) text.PushBgcolor(AtlasUi.Warm);
                 text.PushFont(AtlasUi.Bold);
                 text.PushColor(i == first ? Ink : Teal);
-                text.AddText($"№{i}   ·   {Seconds(e.TimeUs)}   ·   {e.Source}" +
+                text.AddText($"№{i}   ·   {Seconds(e.TimeUs)}   ·   {JournalSource(e.Kind, e.Source)}" +
                     (e.Audience != null && e.Audience != e.Source ? $" → {e.Audience}" : ""));
                 text.Pop();
                 text.Pop();
@@ -652,6 +652,10 @@ public partial class Battle
     }
 
     private const string ExecutionHint = "Сверяйте результат с доступными докладами и свежими снимками.";
+
+    // Only the referee's goal event uses a side key as its source; actor text stays authored.
+    private static string JournalSource(string kind, string source) =>
+        kind == "goal" ? TeamPresentation.Name(source) : source;
 
     private static string JournalDetail(string kind, string detail) => kind switch
     {

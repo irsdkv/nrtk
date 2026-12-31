@@ -22,7 +22,7 @@ public partial class Workshop
         planOverview.AddChild(map);
     }
 
-    private Color SideColor(string? team) => team == scenario.Goals[0].Side ? A.Teal : A.Rust;
+    private static Color SideColor(string? team) => TeamSymbols.Color(team);
 
     private static Vector2 MapPixel(Terrain terrain, Vector2 size, Point p) =>
         new((float)(p.X * size.X / terrain.Width), (float)(p.Y * size.Y / terrain.Height));
@@ -106,10 +106,25 @@ public partial class Workshop
             var color = SideColor(v.Side);
             bool selected = current == v || current?.Mount?.Carrier == v.Vehicle;
             string location = InReserve(v) ? "Поступление из резерва" : "Старт";
-            marker.TooltipText = $"{PositionMap.Caption(v.Side!)} · {PositionMap.Caption(v.Vehicle)}\n" +
+            marker.TooltipText = $"{PositionMap.Caption(TeamPresentation.For(v.Side).Name)} · {PositionMap.Caption(v.Vehicle)}\n" +
                 $"{location} · {PositionMap.Location(v.Start.Position)}";
             marker.AccessibilityName = marker.TooltipText;
-            A.Paint(marker, color, A.White, InReserve(v) ? 0 : 9);
+            A.Paint(marker, Colors.Transparent, A.White, 0);
+            bool reserve = InReserve(v);
+            var identity = TeamPresentation.For(v.Side).Marker;
+            marker.Draw += () =>
+            {
+                var center = marker.Size / 2;
+                float radius = marker.Size.X / 2;
+                if (reserve)
+                {
+                    marker.DrawRect(new Rect2(Vector2.Zero, marker.Size), A.White);
+                    marker.DrawRect(new Rect2(Vector2.Zero, marker.Size), color, false);
+                    radius -= 2;
+                }
+                else TeamSymbols.Draw(marker, center, radius, identity, A.White);
+                TeamSymbols.Draw(marker, center, radius - 1, identity, color);
+            };
             // A text glyph changes the button's minimum height and shifts its hit centre.
             if (selected) marker.Draw += () =>
                 marker.DrawPolyline([new(5, 10), new(9, 14), new(15, 6)], A.White, 2, true);
@@ -145,13 +160,13 @@ public partial class Workshop
         {
             string team = scenario.Goals[i].Side;
             int count = showActors ? scenario.Actors.Count(a => a.Side == team) : scenario.Vehicles.Count(v => v.Side == team);
-            var button = Link($"{(Side == team ? "✓  " : "")}{team}  ·  {count}", () =>
+            var button = Link($"{(Side == team ? "✓  " : "")}{TeamPresentation.For(team).Caption}  ·  {count}", () =>
             {
                 SelectSide(team);
                 DrawOverview();
             }, 816 + i * 157, 194, 153, 36, Side == team);
             button.Name = $"RosterSide{i}";
-            button.TooltipText = $"Показать состав «{team}» без смены роли игрока";
+            button.TooltipText = $"Показать состав «{TeamPresentation.Name(team)}» без смены роли игрока";
         }
         var scroll = A.Place(planOverview, new ScrollContainer
         {
@@ -218,7 +233,7 @@ public partial class Workshop
             string detail = build != null && build.Design.Owner(FunctionKind.Drive) == null ? " · Без привода" : "";
             if (ModelName(build) is { } model) detail += $"  /  {model}";
             string title = $"{(current == v ? "✓ " : "")}{v.Vehicle}";
-            string description = $"{Side} · {title}  {price}\n{full}{detail}\n{control}" + (hint == null ? "" : "\n" + hint);
+            string description = $"{TeamPresentation.Name(Side)} · {title}  {price}\n{full}{detail}\n{control}" + (hint == null ? "" : "\n" + hint);
             var button = RowButton($"Machine{n++}", description, () => ChooseVehicle(v), current == v);
             if (build != null) A.Place(button, MachinePortrait.Create(build), 6, 6, 49, 53);
             RowLabel(button, title, 58, 1, 82, true);
@@ -238,7 +253,7 @@ public partial class Workshop
         string at = current.Mount is { } mount ? $"На носителе «{mount.Carrier}»" :
             $"{(InReserve(current) ? "Резерв" : "Старт")} X {start.X} · Y {start.Y} м";
         int width = Math.Min(166, (int)A.Body.GetStringSize(at, fontSize: 14).X + 2);
-        var title = CaptionAt($"{Side} · {current.Vehicle}", 816, 382, 306 - width, 34, 20);
+        var title = CaptionAt($"{TeamPresentation.Name(Side)} · {current.Vehicle}", 816, 382, 306 - width, 34, 20);
         title.AddThemeFontOverride("font", A.Display);
         title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         title.Name = "SelectedVehicle";

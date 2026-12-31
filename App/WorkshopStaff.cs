@@ -38,7 +38,7 @@ public partial class Workshop
             return;
         }
         var labels = roster.Select(p => p.Id + (People.Contains(p.Id) ? " · актор" : " · персонал"));
-        Labeled($"Человек · {Side}", Navigate("StaffMember", profileTab ? labels.Append("+ Сотрудник без актора") : labels,
+        Labeled($"Человек · {TeamPresentation.Name(Side)}", Navigate("StaffMember", profileTab ? labels.Append("+ Сотрудник без актора") : labels,
             current == null ? roster.Length : Array.IndexOf(roster, current), i =>
             {
                 staffId = i == roster.Length ? "" : roster[i].Id;

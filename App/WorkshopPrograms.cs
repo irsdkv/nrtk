@@ -87,7 +87,7 @@ public partial class Workshop
             var quote = PlanQuote(scenario, budget.Side);
             if (!quote.Affordable)
             {
-                Alert($"«{budget.Side}» · {PlanTotal(quote)} кр. Измените состав или запас перед боем.", true);
+                Alert($"«{TeamPresentation.Name(budget.Side)}» · {PlanTotal(quote)} кр. Измените состав или запас перед боем.", true);
                 return;
             }
         }

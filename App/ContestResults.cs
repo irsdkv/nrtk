@@ -58,7 +58,7 @@ public partial class Battle
         if (kind != BattleKind.Endurance || episode.PlayerScore is not { } score) return;
 
         // The final scoreboard is always relative to the budgeted side, even in another role.
-        title($"Потери техники и оборудования   /   оборона «{score.Side}»");
+        title($"Потери техники и оборудования   /   оборона «{TeamPresentation.Name(score.Side)}»");
         line($"У атаки   ·   {score.Destroyed} кр.");
         line($"У обороны   ·   {score.Lost} кр.");
         line("Каждая деталь учитывается один раз, если её впервые вывел из строя противник. Людей и их труд в кредитах не оценивают. Стоимость потерь не определяет победу.");
@@ -96,7 +96,7 @@ public partial class Battle
             text.Pop();
             if (current != null) title($"Смета обороны на старте   ·   {current.Estimate}");
         }
-        line($"Оборона · {score.Side}. Стоимость потерь не влияет на победу.");
+        line($"Оборона · {TeamPresentation.Name(score.Side)}. Стоимость потерь не влияет на победу.");
     }
 
     private void CaptureTimeline(BattleKind kind, string? actor, Action<string> title, Action<string> line)

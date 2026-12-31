@@ -63,7 +63,7 @@ public partial class Workshop
             ("Станции", StationForm), ("Терминалы техники", DeviceForm),
             ("Ресурсы передачи", TransmissionResources), ("Направления", ChannelForm)
         ];
-        Labeled($"Сеть · {Side}", Navigate("NetworkSection", pages.Select(p => p.Name), networkTab, i => networkTab = i));
+        Labeled($"Сеть · {TeamPresentation.Name(Side)}", Navigate("NetworkSection", pages.Select(p => p.Name), networkTab, i => networkTab = i));
         pages[networkTab].Draw();
     }
 

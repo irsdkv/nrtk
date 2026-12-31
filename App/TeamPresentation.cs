@@ -13,14 +13,14 @@ internal static class TeamPresentation
 {
     public static TeamStyle For(string? side) => side switch
     {
-        "Север" => new("Красные", "Красных", "b43e36", TeamMarker.Circle),
-        "Юг" => new("Синие", "Синих", "235b99", TeamMarker.Hexagon),
+        "Север" => new(TeamNames.Name(side), TeamNames.Genitive(side), "b43e36", TeamMarker.Circle),
+        "Юг" => new(TeamNames.Name(side), TeamNames.Genitive(side), "235b99", TeamMarker.Hexagon),
         null or "" => new("Сторона неизвестна", "неизвестной стороны", "66716e", TeamMarker.Neutral),
         _ => new(side, side, "66716e", TeamMarker.Neutral)
     };
 
-    public static string Name(string side) => For(side).Name;
-    public static string Genitive(string side) => For(side).Genitive;
+    public static string Name(string side) => TeamNames.Name(side);
+    public static string Genitive(string side) => TeamNames.Genitive(side);
 
     public static string ResolvePlayerSide(string requested, IEnumerable<string> existingKeys)
     {

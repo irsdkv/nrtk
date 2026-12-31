@@ -49,7 +49,7 @@ public partial class Battle
 
     private string EventSource(Entry item)
     {
-        string source = item.Kind == "start" ? episode.Terrain.Name : item.Source;
+        string source = item.Kind == "start" ? episode.Terrain.Name : JournalSource(item.Kind, item.Source);
         return view == null && item.Audience is { } recipient && recipient != source
             ? $"{source} → {recipient}" : source;
     }

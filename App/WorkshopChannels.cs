@@ -32,7 +32,7 @@ public partial class Workshop
             {
                 var source = scenario.Terminals.Single(t => t.Id == link.From);
                 string team = source.Station?.Side ?? scenario.SideOf(source.Vehicle);
-                Note($"{team} · {ChannelLabel(link)}");
+                Note($"{TeamPresentation.Name(team)} · {ChannelLabel(link)}");
             }
         }
         readPlan = () =>

@@ -49,7 +49,7 @@ public partial class Workshop
             affordable = quote.Affordable;
             return PlanTotal(quote);
         });
-        var button = Link($"Смета · {budget.Side}  ›\n{(affordable == null ? "Нет расчёта" : amount)}", ShowPlanCosts, 538, 375, 246, 42);
+        var button = Link($"Смета · {TeamPresentation.Name(budget.Side)}  ›\n{(affordable == null ? "Нет расчёта" : amount)}", ShowPlanCosts, 538, 375, 246, 42);
         if (affordable == null) button.TooltipText = amount;
         button.Name = "PlanCosts";
         button.AddThemeFontSizeOverride("font_size", 14);
@@ -64,7 +64,7 @@ public partial class Workshop
         body.AddText("Учтены машины на карте и в резерве, оборудование и запас. Люди в смету не входят.\n");
         foreach (var goal in scenario.Goals.OrderBy(g => g.Side != scenario.Budget!.Side))
         {
-            body.AddText($"\n{goal.Side} · " + PreviewCost(() =>
+            body.AddText($"\n{TeamPresentation.Name(goal.Side)} · " + PreviewCost(() =>
             {
                 var quote = PlanQuote(scenario, goal.Side);
                 return PlanTotal(quote) + "\n" + string.Join("\n", quote.Lines.Select(line =>

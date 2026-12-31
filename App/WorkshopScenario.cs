@@ -11,7 +11,7 @@ public partial class Workshop
         ("pass", "Наземный бой", "Движение и нагрузка"),
         ("mixed", "Земля и воздух", "Полёт и наблюдение"),
         ("communications", "Связь и обмен", "Радиосеть и помехи"),
-        ("command", "Командование", "Передача управления · Север"),
+        ("command", "Командование", "Передача управления · Красные"),
         ("campaign", "Трое суток", "Дежурства и поставки"),
         ("service", "Снабжение и замена", "Замена камеры")
     ];
@@ -368,7 +368,7 @@ public partial class Workshop
         readPlan = null;
         submit.Visible = reset.Visible = false;
         planOverview.Visible = !planEditor.Visible;
-        editorRole.Text = $"Ваша роль в бою   ·   {scenario.PlayerSide ?? "Исследователь"}" +
+        editorRole.Text = $"Ваша роль в бою   ·   {(scenario.PlayerSide == null ? "Исследователь" : TeamPresentation.Name(scenario.PlayerSide))}" +
             (sessionReturn != null ? "       /       Изменения относятся к новому бою" : "");
         planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);
         planName.AddThemeFontSizeOverride("font_size", planEditor.Visible ? 15 : 30);
@@ -385,7 +385,7 @@ public partial class Workshop
         map.Select(Array.IndexOf(Maps, scenario.Map));
         map.ItemSelected += i => UpdatePlan(scenario with { Map = Maps[i] });
         var sides = scenario.Goals.Select(g => g.Side).ToArray();
-        var player = Labeled("Ваша роль в бою", Choice(["Исследователь", .. sides.Select(s => $"Игра за «{s}»")]));
+        var player = Labeled("Ваша роль в бою", Choice(["Исследователь", .. sides.Select(s => $"Игра · {TeamPresentation.Name(s)}")]));
         player.Name = "PlayerSide";
         player.Select(Array.IndexOf(sides, scenario.PlayerSide) + 1);
         player.ItemSelected += i => UpdatePlan(scenario with { PlayerSide = i == 0 ? null : sides[i - 1] });
@@ -406,7 +406,7 @@ public partial class Workshop
         foreach (var v in scenario.Vehicles)
         {
             row = Row();
-            var label = Text($"{v.Side}  /  {v.Vehicle}", 16, Teal, true);
+            var label = Text($"{TeamPresentation.For(v.Side).Name}  /  {v.Vehicle}", 16, TeamSymbols.Color(v.Side), true);
             label.CustomMinimumSize = new(394, 35);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(label);

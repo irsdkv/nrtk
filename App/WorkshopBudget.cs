@@ -35,7 +35,7 @@ public partial class Workshop
 
         bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) == false;
         string detail = retry == null ? "оборона на истощение" : "Состав для следующего боя сохраняется при возврате к итогам";
-        ModePage("Состав и бюджет", $"{budget.Side}   ·   {detail}    /    1–3 машины    /    до {budget.Limit} игровых кредитов на бой",
+        ModePage("Состав и бюджет", $"{TeamPresentation.Name(budget.Side)}   ·   {detail}    /    1–3 машины    /    до {budget.Limit} игровых кредитов на бой",
             retry?.Back ?? (() => ShowMission(name, preset)), retry == null ? "К задаче" : "К итогам");
 
         string Preview(long total) => $"{quote.Total} → {total} кр. " + (total > budget.Limit

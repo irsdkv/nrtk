@@ -95,7 +95,7 @@ public partial class Workshop
         bool attacking = plan.PlayerSide == plan.EndWhen;
         var ground = new Terrain(plan.Map);
         string side = attacking ? "атака" : "оборона";
-        ModePage(name, $"{plan.PlayerSide}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     Лимит {ModeTime(plan)}",
+        ModePage(name, $"{TeamPresentation.For(plan.PlayerSide).Name}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     Лимит {ModeTime(plan)}",
             () => ShowModes(rules.Kind));
         const int size = 522, x = 586, w = 550;
         A.Place(modes, Battle.MissionMap(plan, size), 24, 152, size, size);
@@ -110,7 +110,7 @@ public partial class Workshop
         {
             bool attack = goal.Side == plan.EndWhen, active = goal.Side == plan.PlayerSide;
             string role = attack ? "Атака" : "Оборона";
-            var tab = A.ActionButton($"{(active ? "✓   " : "")}{role}  ·  {goal.Side}",
+            var tab = A.ActionButton($"{(active ? "✓   " : "")}{role}  ·  {TeamPresentation.Name(goal.Side)}",
                 () => ShowMission(name, plan with { PlayerSide = goal.Side }),
                 active ? AtlasAction.Selected : AtlasAction.Choice);
             A.Place(modes, tab, attack ? x : x + 280, 152, 270, 46).Name = attack ? "Attack" : "Defense";
@@ -122,22 +122,22 @@ public partial class Workshop
         {
             BattleKind.Position => (
                 attacking ? "Захватите позицию" : "Удержите позицию",
-                $"Для победы Север должен провести в круге {rules.CaptureSeconds} с подряд без машин Юга. Учитываются машины на земле с рабочим приводом.",
+                $"Для победы Красные должны провести в круге {rules.CaptureSeconds} с подряд без машин Синих. Учитываются машины на земле с рабочим приводом.",
                 attacking ? "«Атлас» направится в круг. Следите за отсчётом. Если «Вега» войдёт в круг или «Атлас» выйдет, захват начнётся заново."
                     : "«Вега» направится в круг. Успейте войти, пока идёт отсчёт захвата. Одного входа достаточно, чтобы обнулить время.",
                 "Чтобы сменить маршрут, нажмите «Дать указание» и введите, например, «К точке 82 80»."),
             BattleKind.Elimination => (
                 attacking ? "Уничтожьте «Вегу»" : "Сохраните «Вегу»",
-                "Север побеждает, если уничтожит платформу «Веги». Отказ привода, поломка камеры и потеря связи сами по себе исход не решают.",
+                "Красные побеждают, если уничтожат платформу «Веги». Отказ привода, поломка камеры и потеря связи сами по себе исход не решают.",
                 attacking ? "Дождитесь наблюдения цели. Оператор сам решит, когда применить орудие. Проверяйте его решения в журнале."
                     : "Следите за донесениями. При угрозе нажмите «Дать указание» и задайте новую точку маршрута, например «К точке 135 80».",
                 "В этом бою нет зоны захвата. Положение машины в момент окончания боя не влияет на победу."),
             _ => (
                 attacking ? "Доставьте флаг на свою базу" : "Защитите флаг",
-                "Север должен взять флаг на базе Юга и вернуться с ним на свою базу. Нужна машина на земле с рабочим приводом.",
+                "Красные должны взять флаг на базе Синих и вернуться с ним на свою базу. Нужна машина на земле с рабочим приводом.",
                 attacking ? "Оператор выберет курс к флагу, а домой — только по свежим данным «Атласа» о флаге на борту. Если задали свой маршрут, снимите указание для возврата."
                     : "Оператор выберет курс к флагу. Держите «Вегу» с рабочим приводом в круге базы, чтобы «Атлас» не забрал флаг.",
-                "Север может снова подобрать выпавший флаг. Если машина Юга с рабочим приводом войдёт в его зону, флаг вернётся на базу Юга.")
+                "Красные могут снова подобрать выпавший флаг. Если машина Синих с рабочим приводом войдёт в его зону, флаг вернётся на базу Синих.")
         };
         ModeText(modes, title, x, 221, w, 45, 28);
         ModeText(modes, goalText, x, 276, w, 92, 17).VerticalAlignment = VerticalAlignment.Top;
@@ -158,7 +158,7 @@ public partial class Workshop
         var budget = plan.Budget!;
         string attack = plan.EndWhen!;
         long cost = Prices.Quote(plan, supplied, attack).Total;
-        ModeText(modes, $"ВАША ЗАДАЧА   /   {budget.Side}", x, 152, w, 26, 14, true, A.Teal);
+        ModeText(modes, $"ВАША ЗАДАЧА   /   {TeamPresentation.Name(budget.Side)}", x, 152, w, 26, 14, true, TeamSymbols.Color(budget.Side));
         ModeText(modes, "Удержите позицию до конца боя", x, 178, w, 43, 28);
 
         void Step(int number, int y, string heading, string detail)
@@ -170,16 +170,16 @@ public partial class Workshop
             ModeText(modes, detail, x + 54, y + 25, w - 54, 73).VerticalAlignment = VerticalAlignment.Top;
         }
         Step(1, 226, "Въедьте в круг, чтобы прервать захват.",
-            $"{attack} захватит позицию, если продержится в круге {plan.Contest!.CaptureSeconds} с подряд без защитников. В круге учитываются машины на земле с рабочим приводом. Орудие не нужно.");
+            $"Сторона «{TeamPresentation.Name(attack)}» захватит позицию, если продержится в круге {plan.Contest!.CaptureSeconds} с подряд без защитников. В круге учитываются машины на земле с рабочим приводом. Орудие не нужно.");
         Step(2, 327, "Сохраните хотя бы одну платформу.",
-            "Если все платформы Юга уничтожены, Север побеждает сразу. Без привода платформа может уцелеть, но не прерывает захват.");
+            "Если все платформы Синих уничтожены, Красные побеждают сразу. Без привода платформа может уцелеть, но не прерывает захват.");
 
         A.Place(modes, new ColorRect { Color = A.Rule }, x, 434, w, 1);
         A.Place(modes, new ColorRect { Color = A.Rule }, x + 283, 453, 1, 104);
-        ModeText(modes, $"ВЫ   ·   {budget.Side.ToUpperInvariant()}", x + 4, 449, 266, 26, 14, true, A.Teal);
+        ModeText(modes, $"ВЫ   ·   {TeamPresentation.Name(budget.Side).ToUpperInvariant()}", x + 4, 449, 266, 26, 14, true, TeamSymbols.Color(budget.Side));
         ModeText(modes, $"до {budget.Limit} кредитов", x + 4, 475, 266, 37, 25);
         ModeText(modes, "От 1 до 3 машин с оснащением и зарядами", x + 4, 512, 266, 50);
-        ModeText(modes, $"{attack.ToUpperInvariant()}   ·   ТРИ ВОЛНЫ", x + 300, 449, 250, 26, 14, true, A.Rust);
+        ModeText(modes, $"{TeamPresentation.Name(attack).ToUpperInvariant()}   ·   ТРИ ВОЛНЫ", x + 300, 449, 250, 26, 14, true, TeamSymbols.Color(attack));
         ModeText(modes, $"{plan.Vehicles.Count(v => v.Side == attack)} машин", x + 300, 475, 250, 37, 25);
         ModeText(modes, $"{cost:N0} кредитов\nПополнений нет", x + 300, 512, 250, 50);
 

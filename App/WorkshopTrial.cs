@@ -9,7 +9,7 @@ public partial class Workshop
     {
         var pass = Battle.ReadPreset("pass");
         string[] sides = [.. pass.Goals.Select(g => g.Side)];
-        var sideChoice = Choice(sides.Select(s => $"Игра за «{s}»"));
+        var sideChoice = Choice(sides.Select(s => $"Игра · {TeamPresentation.Name(s)}"));
         sideChoice.Name = "TrialSide";
         sideChoice.Select(Math.Max(0, Array.IndexOf(sides, scenario?.PlayerSide ?? firstSide)));
         var dialog = new ConfirmationDialog
@@ -55,7 +55,7 @@ public partial class Workshop
         {
             if (trial == null) return;
             Go(AtlasPage.Setup);
-            LoadPlan(new($"Проба · {Caption(build)} · {trial.Plan.PlayerSide}", trial.Plan));
+            LoadPlan(new($"Проба · {Caption(build)} · {TeamPresentation.For(trial.Plan.PlayerSide).Name}", trial.Plan));
             Alert($"В бою выберите «{FieldTrial.Support}» в списке «Чьи сведения» (Page Down).\n{trial.Brief.Split('\n')[0]}");
         };
         Preview();

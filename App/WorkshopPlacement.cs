@@ -14,7 +14,7 @@ public partial class Workshop
             (allowNew && placementId == "" ? null : fleet.FirstOrDefault());
         var names = fleet.Select(v => v.Vehicle).ToList();
         if (allowNew) names.Add("+ Новый экземпляр");
-        Labeled($"Техника · {Side}", Navigate("Placement", names,
+        Labeled($"Техника · {TeamPresentation.Name(Side)}", Navigate("Placement", names,
             current == null ? fleet.Length : Array.IndexOf(fleet, current), i =>
             {
                 placementId = i == fleet.Length ? "" : fleet[i].Vehicle;
@@ -47,7 +47,7 @@ public partial class Workshop
         fields.AddChild(sides);
         foreach (var goal in scenario.Goals)
         {
-            var sideLabel = A.Text("●  " + goal.Side, 15, SideColor(goal.Side), true);
+            var sideLabel = A.Text(TeamPresentation.For(goal.Side).Caption, 15, SideColor(goal.Side), true);
             sideLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             sideLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             sides.AddChild(sideLabel);
@@ -537,9 +537,9 @@ public partial class Workshop
         var type = SelectField("Тип боя", PlanKinds.Select(p => p.Name),
             Array.FindIndex(PlanKinds, p => p.Kind == scenario.Contest?.Kind));
         type.Name = "BattleType";
-        var stop = SelectField("Общее завершение", ["По времени", .. sides.Select(s => $"Досрочно по цели «{s}»")],
+        var stop = SelectField("Общее завершение", ["По времени", .. sides.Select(s => $"Досрочно по цели «{TeamPresentation.Name(s)}»")],
             scenario.Contest == null ? end + 1 : 0);
-        var attacker = SelectField("Сторона атаки", sides, Math.Max(0, end));
+        var attacker = SelectField("Сторона атаки", sides.Select(TeamPresentation.Name), Math.Max(0, end));
         attacker.Name = "AttackSide";
         var capture = Entry("Захват подряд, с", scenario.Contest is { CaptureSeconds: > 0 } rules ? rules.CaptureSeconds.ToString() : "");
         capture.Name = "CaptureSeconds";
@@ -570,7 +570,7 @@ public partial class Workshop
             capture.GetParent<Control>().Visible = kind is BattleKind.Position or BattleKind.Endurance;
             coordinates.Visible = radius.GetParent<Control>().Visible = Scenario.UsesGoalArea(kind, attacking);
             function.GetParent<Control>().Visible = kind != BattleKind.Elimination;
-            guide.Text = $"«{Side}» · {GoalGuide(kind, attacking, Defender())}";
+            guide.Text = $"«{TeamPresentation.Name(Side)}» · {GoalGuide(kind, attacking, Defender())}";
             bool required = kind == BattleKind.Endurance;
             cost.Visible = limit.GetParent<Control>().Visible = required || scenario.Budget != null;
             if (!cost.Visible) return;
@@ -578,7 +578,7 @@ public partial class Workshop
             string Total(string who) => PreviewCost(() => $"{PlanQuote(scenario, who).Total} кр.");
             string total = Total(team);
             limit.PlaceholderText = required ? $"Для текущего состава нужно {total}" : "Пустое поле снимает лимит";
-            cost.Text = $"Бюджет «{team}» · текущий состав и запасы — {total}. " +
+            cost.Text = $"Бюджет «{TeamPresentation.Name(team)}» · текущий состав и запасы — {total}. " +
                 (required ? $"У атаки — {Total(sides[attacker.Selected])}. Лимит обороны можно превысить до запуска."
                     : "Лимит сохранится независимо от типа боя. Очистите поле, чтобы снять его.");
         }

@@ -574,7 +574,7 @@ public partial class Battle
                 var w = j.Order;
                 var side = episode.Scenario.WorkSites.Single(s => s.Id == w.Site).Side;
                 string kind = WorkOrder.Label(w.Kind);
-                line($"{side} · {w.Vehicle} · {w.Id}" + (w.Id == kind ? "" : $" · {kind}"));
+                line($"{TeamPresentation.Name(side)} · {w.Vehicle} · {w.Id}" + (w.Id == kind ? "" : $" · {kind}"));
                 if (stage is WorkStage.Completed or WorkStage.Cancelled)
                 {
                     line($"{title} в {Seconds(j.EndUs!.Value)}" + (j.Worker == null ? "" : $" · {j.Worker}"));
@@ -614,7 +614,7 @@ public partial class Battle
             .ToDictionary(j => j.Worker!, j => j.Order.Id);
         foreach (var side in sides)
         {
-            heading($"{side.Key}   /   Сейчас   ·   отдых по плану от начала боя");
+            heading($"{TeamPresentation.Name(side.Key)}   /   Сейчас   ·   отдых по плану от начала боя");
             foreach (var p in side)
             {
                 var profile = profiles[p.Id];
@@ -648,7 +648,7 @@ public partial class Battle
         line(WorkloadNote);
         foreach (var side in sides)
         {
-            heading($"\n{side.Key}   /   За бой");
+            heading($"\n{TeamPresentation.Name(side.Key)}   /   За бой");
             foreach (var p in side)
             {
                 line($"{p.Id} · работа {Hours(p.OnMapWorkUs + p.OffMapWorkUs)} · эквивалент при полной нагрузке {Hours(p.EffortUs)}");

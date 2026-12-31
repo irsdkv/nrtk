@@ -169,7 +169,7 @@ public partial class Battle
         mapCaption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         string mode = report.Objective == null ? "Результат стороны" : Workshop.BattleTitle(contest?.Kind);
         if (contest != null) mode += $"   /   {ContestRole(contest)}";
-        var label = Put(AtlasUi.Text($"{report.Outcome.Side}   /   {mode}".ToUpperInvariant(), 14, Muted, true), left, 84, width, 26);
+        var label = Put(AtlasUi.Text($"{TeamPresentation.Name(report.Outcome.Side)}   /   {mode}".ToUpperInvariant(), 14, Muted, true), left, 84, width, 26);
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         label.MouseFilter = MouseFilterEnum.Pass;
         label.TooltipText = label.Text;

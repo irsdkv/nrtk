@@ -39,8 +39,8 @@ public partial class Battle
         else if (goal.Contest?.Kind == BattleKind.Flag)
         {
             Key("РАДИУС БАЗ", 108, Bronze);
-            Key($"Атака {goal.Contest.HomeRadiusM:0.#} м", 136, Teal);
-            Key($"Оборона {goal.RadiusM:0.#} м", 162, Red);
+            Key($"Атака {goal.Contest.HomeRadiusM:0.#} м", 136, Bronze);
+            Key($"Оборона {goal.RadiusM:0.#} м", 162, Bronze);
         }
         else
         {
@@ -63,10 +63,9 @@ public partial class Battle
         List<SummaryMark> symbols = [.. WorldZones(episode)];
         foreach (var machine in episode.Machines)
         {
-            bool first = machine.Side == scenario.Goals[0].Side;
-            var icon = new MapIcon(machine.Pose.Heading, first, machine is { Flight: null, Ground: null } ? "СТ" : "",
+            var icon = new MapIcon(machine.Pose.Heading, TeamPresentation.For(machine.Side).Marker, machine is { Flight: null, Ground: null } ? "СТ" : "",
                 machine.Flight == null ? null : machine.Wing, Color.FromString(machine.Skin, Colors.White));
-            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, first ? Teal : Red,
+            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, TeamSymbols.Color(machine.Side),
                 Icon: icon, Destroyed: destroyed.Contains(machine.Vehicle)));
         }
         return SummaryMap(size, map, episode.NowUs, symbols, worldCarrier: WorldCarrier());
@@ -74,7 +73,8 @@ public partial class Battle
 
     private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient)
     {
-        long lifetime = recipient.Assignment!.MaxAgeUs;
+        var assignment = recipient.Assignment!;
+        long lifetime = assignment.MaxAgeUs;
         if (recipient.Objective is { } goal)
             foreach (var zone in KnownZones(goal)) yield return zone;
         foreach (var entry in recipient.Marks) yield return Publication(entry.Mark, recipient.NowUs, lifetime);
@@ -90,13 +90,13 @@ public partial class Battle
             if (sample == null || PositionTime(sample) is not { } time) continue;
             long age = recipient.NowUs - time;
             bool old = !sample.NavigationAvailable || age >= lifetime;
-            var icon = new MapIcon(sample.Pose.Heading, true, sample is { Flight: null, Ground: null } ? "СТ" : "",
+            var icon = new MapIcon(sample.Pose.Heading, TeamPresentation.For(assignment.Side).Marker, sample is { Flight: null, Ground: null } ? "СТ" : "",
                 sample.Flight == null ? null : sample.Flight.Mode == AirMode.Wing, Colors.White);
             bool flag = ReportedCarrier(recipient)?.Vehicle == sample.Vehicle;
             string label = flag ? $"{sample.Vehicle} · флаг" : sample.Vehicle;
             var position = old ? ArchivedPosition(recipient, time) : null;
             yield return new(SummaryKind.Unit, sample.Pose.Position, sample.ErrorM,
-                $"{label} · {Measurement(age, sample.ErrorM, old, position)}", old ? Muted : Teal, old, icon, flag);
+                $"{label} · {Measurement(age, sample.ErrorM, old, position)}", old ? Muted : TeamSymbols.Color(assignment.Side), old, icon, flag);
         }
     }
 

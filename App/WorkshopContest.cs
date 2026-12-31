@@ -17,7 +17,7 @@ public partial class Workshop
     private static string GoalGuide(BattleKind? kind, bool attacking, string defender) => kind switch
     {
         BattleKind.Elimination when attacking =>
-            $"Уничтожьте все выбранные платформы «{defender}». Здесь выберите машины, чьи операторы и бортовые программы получат задачу.",
+            $"Уничтожьте все выбранные платформы «{TeamPresentation.Name(defender)}». Здесь выберите машины, чьи операторы и бортовые программы получат задачу.",
         BattleKind.Elimination =>
             "Выберите защищаемые машины на карте, вне резерва. Достаточно сохранить хотя бы одну платформу до конца боя. Потеря связи не означает уничтожение.",
         BattleKind.Flag =>
@@ -25,10 +25,10 @@ public partial class Workshop
                 : "Задайте базу флага. Её радиус определяет дальность подбора и возврата. Не допускайте доставки на базу атаки.") +
             " Круги баз не должны касаться или пересекаться. Для действий с флагом нужна выбранная машина на земле с работающей функцией.",
         BattleKind.Position or BattleKind.Endurance =>
-            (attacking ? $"Займите позицию без соперника. Центр и радиус задаёт сторона «{defender}»."
+            (attacking ? $"Займите позицию без соперника. Центр и радиус задаёт сторона «{TeamPresentation.Name(defender)}»."
                 : "Задайте общую позицию. Вход защитника прерывает захват.") +
             " Учитываются выбранные машины на земле с работающей функцией." +
-            (kind != BattleKind.Endurance ? "" : $" Атака также побеждает при уничтожении всех выбранных платформ «{defender}». Они должны начинать бой вне резерва."),
+            (kind != BattleKind.Endurance ? "" : $" Атака также побеждает при уничтожении всех выбранных платформ «{TeamPresentation.Name(defender)}». Они должны начинать бой вне резерва."),
         _ => "Итог каждой стороны определяется отдельно. В круге нужна хотя бы одна выбранная машина с работающей функцией. Досрочное условие проверяется при старте и на событиях модели, в том числе между решениями."
     };
 
@@ -44,7 +44,7 @@ public partial class Workshop
         }
         static string Area(Goal g) => $"({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м";
         text.PushFont(A.Bold);
-        text.AddText($"{PlanKinds.First(p => p.Kind == rules.Kind).Name} · {attack.Side} атакует, {defense.Side} обороняется\n");
+        text.AddText($"{PlanKinds.First(p => p.Kind == rules.Kind).Name} · атака · {TeamPresentation.Name(attack.Side)}, оборона · {TeamPresentation.Name(defense.Side)}\n");
         text.Pop();
         if (rules.Kind == BattleKind.Elimination)
         {
@@ -61,8 +61,8 @@ public partial class Workshop
         text.AddText("Если атака не успеет до конца боя, победит оборона.\n");
         foreach (var goal in scenario.Goals)
         {
-            text.PushColor(goal == scenario.Goals[0] ? A.Teal : A.Rust);
-            text.AddText($"{goal.Side} · {Vehicles(goal)} · на земле, нужна функция «{GoalFunctions.ElementAtOrDefault((int)goal.Function) ?? "?"}»\n");
+            text.PushColor(SideColor(goal.Side));
+            text.AddText($"{TeamPresentation.Name(goal.Side)} · {Vehicles(goal)} · на земле, нужна функция «{GoalFunctions.ElementAtOrDefault((int)goal.Function) ?? "?"}»\n");
             text.Pop();
         }
     }

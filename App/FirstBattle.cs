@@ -5,7 +5,8 @@ namespace Nrtk;
 
 internal partial class FirstBattle : Control
 {
-    private static readonly string[] RoleNames = ["Север", "Юг", "Исследователь"];
+    private static readonly string[] TeamKeys = ["Север", "Юг"];
+    private static readonly string[] RoleNames = [.. TeamKeys.Select(TeamPresentation.Name), "Исследователь"];
     private readonly Button[] roles = new Button[3];
     private Button launch = null!;
     private Label objective = null!, explanation = null!, note = null!, map = null!;
@@ -98,11 +99,21 @@ internal partial class FirstBattle : Control
 
     private void Choose(int index)
     {
-        Side = index == 2 ? null : RoleNames[index];
+        Side = index == 2 ? null : TeamKeys[index];
         for (int i = 0; i < roles.Length; i++)
         {
-            roles[i].Text = (i == index ? "✓  " : "") + RoleNames[i];
+            roles[i].Text = (i == index ? "✓  " : "") +
+                (i == 2 ? RoleNames[i] : TeamPresentation.For(TeamKeys[i]).Caption);
             Paint(roles[i], i == index ? AtlasAction.Selected : AtlasAction.Choice);
+            if (i < TeamKeys.Length)
+            {
+                var tint = TeamSymbols.Color(TeamKeys[i]);
+                roles[i].AddThemeColorOverride("font_color", tint);
+                roles[i].AddThemeColorOverride("font_hover_color", tint);
+                roles[i].AddThemeColorOverride("font_pressed_color", tint);
+                roles[i].TooltipText = i == 0 ? "Красные · круг" : "Синие · шестиугольник";
+                roles[i].AccessibilityDescription = roles[i].TooltipText;
+            }
         }
         objective.Text = Side == null
             ? "К концу боя каждой стороне нужна машина в зоне цели с исправным орудием (нагрузкой), питанием, управлением и хотя бы одним зарядом."
@@ -110,7 +121,7 @@ internal partial class FirstBattle : Control
         explanation.Text = Side == null
             ? "Вы видите обе стороны. Выберите оператора, чтобы изучить его решения и доступные ему сведения."
             : $"Оператор «{(index == 0 ? "Альфа" : "Бета")}» сам ведёт машину в зону и может потратить все 4 заряда. С указанием «Без воздействия» он едет по плану, но не стреляет.";
-        launch.Text = "    " + (Side == null ? "Наблюдать за новым боем" : $"Новый бой за {Side}");
+        launch.Text = "    " + (Side == null ? "Наблюдать за новым боем" : $"Новый бой за {TeamPresentation.Genitive(Side)}");
         Explain("");
     }
 

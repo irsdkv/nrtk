@@ -195,7 +195,7 @@ public partial class Workshop
             538, 237, 246, 22).AddThemeColorOverride("font_color", A.Muted);
         Link("Время и среда  ›", () => ShowPlanDetails(0, 1), 538, 261, 246, 34).Name = "PlanTime";
         Link("Запасы и снабжение  ›", () => ShowPlanDetails(0, 8), 538, 299, 246, 34).Name = "PlanSupply";
-        Link("Тип боя и цель · " + Side, () => ShowPlanDetails(0, 5), 538, 337, 246, 34).Name = "PlanRules";
+        Link("Тип боя и цель · " + TeamPresentation.Name(Side), () => ShowPlanDetails(0, 5), 538, 337, 246, 34).Name = "PlanRules";
         if (scenario.Budget is { } budget) PlanCostButton(budget);
         else Link("Люди и смены  ›", () => ShowPlanDetails(0, 7), 538, 375, 246, 38).Name = "PlanStaff";
 
@@ -214,7 +214,7 @@ public partial class Workshop
         for (int i = 0; i < 3; i++)
         {
             string? role = i == 2 ? null : scenario.Goals[i].Side;
-            var choose = Link((scenario.PlayerSide == role ? "✓  " : "") + (role ?? "Исследователь"), () =>
+            var choose = Link((scenario.PlayerSide == role ? "✓  " : "") + (role == null ? "Исследователь" : TeamPresentation.For(role).Caption), () =>
             {
                 if (role == scenario.PlayerSide) return;
                 if (role != null) SelectSide(role);
@@ -374,7 +374,7 @@ public partial class Workshop
             string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
             goals.PushFont(A.Bold);
             goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
-            goals.AddText($"{g.Side}  ·  {string.Join(" или ", ids)}");
+            goals.AddText($"{TeamPresentation.Name(g.Side)}  ·  {string.Join(" или ", ids)}");
             goals.Pop();
             goals.Pop();
             if (!shared) goals.AddText($"  —  {Requirement(g)}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.");

@@ -406,7 +406,7 @@ public partial class Battle : Control
     {
         DisposePrograms(notify: true);
         foreach (var result in episode.Results.Where(r => episode.PlayerSide == null || r.Side == episode.PlayerSide))
-            GD.Print($"{result.Side} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
+            GD.Print($"{TeamPresentation.Name(result.Side)} — цель {(result.Achieved ? "выполнена" : "не выполнена")}. {result.Reason}");
         if (summary != null)
         {
             using var stream = ReportFile(summary);

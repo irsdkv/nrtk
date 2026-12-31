@@ -16,7 +16,7 @@ public partial class Battle
             var side = episode.PlayerSide ?? perspectives[role]?.Side;
             if (side == null) return "Бой завершён";
             var result = episode.Results.Single(r => r.Side == side);
-            return $"{side}   ·   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута");
+            return $"{TeamPresentation.Name(side)}   ·   " + (result.Achieved ? "Цель достигнута" : "Цель не достигнута");
         }
         if (NeedsProgram) return "Подключите программы";
         if (cycle.TechnicalPause) return "Техническая пауза";

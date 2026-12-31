@@ -79,7 +79,7 @@ public partial class Workshop
         void Open(Action<Build>? stageBuild)
         {
             string vehicle = current?.Vehicle ?? name!.Text.Trim();
-            string caption = $"{current?.Side ?? Side} · {(vehicle.Length == 0 ? "Новый экземпляр" : vehicle)}";
+            string caption = $"{TeamPresentation.Name(current?.Side ?? Side)} · {(vehicle.Length == 0 ? "Новый экземпляр" : vehicle)}";
             FieldDomain? preferred = current == null || pinned == null ? null : pinned.Flight != null ? FieldDomain.Air :
                 pinned.Design.Owner(FunctionKind.Drive) != null ? FieldDomain.Ground : FieldDomain.Device;
             selection = new(scenario, current, caption, id, stageBuild, preferred);
@@ -174,7 +174,7 @@ public partial class Workshop
             StylePartRows(list, Box(A.Deep));
             foreach (var v in plan.Vehicles)
             {
-                string row = $"{v.Side} · {v.Vehicle}   /   {Previous(v)}";
+                string row = $"{TeamPresentation.For(v.Side).Name} · {v.Vehicle}   /   {Previous(v)}";
                 list.SetItemTooltip(list.AddItem(row), row);
             }
             list.ItemSelected += i =>
@@ -221,11 +221,11 @@ public partial class Workshop
                 return A.Place(parent, label, x, y, w, h);
             }
 
-            string slot = current != null ? $"Машина · {current.Side} · {current.Vehicle}" :
+            string slot = current != null ? $"Машина · {TeamPresentation.For(current.Side).Name} · {current.Vehicle}" :
                 staged ? $"Новая машина · {request!.Caption}" : "Выберите машину в списке";
             Line(comparison, slot, 0, 0, 287, 26, 18, A.Ink, true).Name = "AssignmentSlot";
             Line(comparison, planName.Text, 300, 0, 294, 26, 16, A.Muted);
-            Line(comparison, $"Ваша роль · {plan.PlayerSide ?? "Исследователь"}", 600, 0, 232, 26, 15, A.Teal, true)
+            Line(comparison, $"Ваша роль · {(plan.PlayerSide == null ? "Исследователь" : TeamPresentation.Name(plan.PlayerSide))}", 600, 0, 232, 26, 15, A.Teal, true)
                 .HorizontalAlignment = HorizontalAlignment.Right;
 
             AssignmentEstimate? prices = null;
@@ -235,7 +235,7 @@ public partial class Workshop
                 {
                     prices = AssignmentPrices(current, build, next);
                     var (team, oldPrice, newPrice, _, _) = prices;
-                    return $"Смета стороны «{team}»     {oldPrice.Total} → {PlanTotal(newPrice)}   ({newPrice.Delta(oldPrice):+0;-0;0} кр.)";
+                    return $"Смета стороны «{TeamPresentation.Name(team)}»     {oldPrice.Total} → {PlanTotal(newPrice)}   ({newPrice.Delta(oldPrice):+0;-0;0} кр.)";
                 });
                 Line(comparison, total, 0, 211, 832, 34, 18, prices?.After.Affordable == true ? A.Deep : A.Rust, true)
                     .Name = "AssignmentTotal";

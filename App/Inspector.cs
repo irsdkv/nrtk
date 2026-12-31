@@ -6,8 +6,7 @@ public partial class Battle
 {
     private static readonly Color Ink = AtlasUi.Ink, Muted = AtlasUi.Muted, Rule = AtlasUi.Rule;
     private static readonly Color Teal = AtlasUi.Teal, Red = AtlasUi.Rust, Mint = new("a6e6cb");
-    private bool FirstSide(int index) => view != null || roster[index].Side == episode.Scenario.Goals[0].Side;
-    private Color Team(int index) => FirstSide(index) ? Teal : Red;
+    private Color Team(int index) => TeamSymbols.Color(roster[index].Side);
     private const int FastSpeed = 32;
     private static readonly int[] SpeedOptions = [1, 2, 4, 8, FastSpeed];
     private readonly Button[] speeds = new Button[SpeedOptions.Length];
@@ -146,7 +145,7 @@ public partial class Battle
         role = Math.Max(0, Array.FindIndex(perspectives, a => a?.Actor == actor));
         roles.Clear();
         foreach (var profile in perspectives)
-            roles.AddItem(profile == null ? "Исследователь" : $"{profile.Actor}  /  {profile.Side}");
+            roles.AddItem(profile == null ? "Исследователь" : $"{profile.Actor}  /  {TeamPresentation.Name(profile.Side)}");
         PopulateUnits(null);
     }
 
@@ -172,7 +171,7 @@ public partial class Battle
     private void FillUnits(string? vehicle)
     {
         units.Clear();
-        foreach (var row in roster) units.AddItem($"{row.Vehicle}   /   {row.Side}");
+        foreach (var row in roster) units.AddItem($"{row.Vehicle}   /   {TeamPresentation.Name(row.Side)}");
         units.Disabled = roster.Length == 0;
         if (units.Disabled) units.AddItem(view == null ? "Нет машин на карте" : "Нет источников");
         selected = Math.Max(0, Array.FindIndex(roster, r => r.Vehicle == (vehicle ?? view?.Assignment?.Vehicle)));
@@ -495,7 +494,7 @@ public partial class Battle
             feed.Pop();
             int source = view != null ? -1 : Array.FindIndex(roster, row => row.Vehicle == item.Source);
             feed.PushColor(source < 0 ? Ink : Team(source));
-            feed.AddText((item.Kind == "start" ? episode.Terrain.Name : item.Source) + "   ");
+            feed.AddText((item.Kind == "start" ? episode.Terrain.Name : JournalSource(item.Kind, item.Source)) + "   ");
             feed.Pop();
             if (view == null && item.Kind is ("mail" or "board-received" or "live") &&
                 item.Audience is { } recipient && recipient != item.Source)

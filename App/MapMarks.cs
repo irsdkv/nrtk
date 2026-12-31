@@ -269,7 +269,7 @@ public partial class Battle
             Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
             string station = actual != null ? StationSign(actual) :
                 row.Station ? "СТ" : "";
-            var icon = new MapIcon(pose.Heading, FirstSide(index), station,
+            var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side).Marker, station,
                 flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
             DrawIcon(mapCanvas, point, tint, icon, scale);
         }
@@ -277,15 +277,14 @@ public partial class Battle
     }
 
     private const float IconRadius = 16;
-    private readonly record struct MapIcon(double Heading, bool First, string Station, bool? Wing, Color Skin);
+    private readonly record struct MapIcon(double Heading, TeamMarker Marker, string Station, bool? Wing, Color Skin);
 
     private static void DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
     {
         var size = Vector2.One * scale;
         mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
-        mapCanvas.DrawCircle(Vector2.Zero, IconRadius, Colors.White, true, -1, true);
-        if (icon.First) mapCanvas.DrawCircle(Vector2.Zero, 15, tint, true, -1, true);
-        else mapCanvas.DrawColoredPolygon([new(-15,0), new(-9,-13), new(9,-13), new(15,0), new(9,13), new(-9,13)], tint);
+        TeamSymbols.Draw(mapCanvas, Vector2.Zero, IconRadius, icon.Marker, Colors.White);
+        TeamSymbols.Draw(mapCanvas, Vector2.Zero, 15, icon.Marker, tint);
         mapCanvas.DrawColoredPolygon([new(16,-5), new(23,0), new(16,5)], tint);
         if (icon.Station.Length > 0)
         {

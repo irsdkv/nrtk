@@ -21,6 +21,7 @@ public partial class Battle
     private float BaseScale => Math.Min(mapCanvas.Size.X / (float)episode.Terrain.Width,
         mapCanvas.Size.Y / (float)episode.Terrain.Height);
     private float ScaleM => zoom * BaseScale;
+    private float MaxZoom => Math.Max(1, 80 / BaseScale);
     private MapPlane Plane => new(mapCanvas, episode.Terrain, ScaleM, offset);
     private Vector2 MapPoint(Point p) => Plane.At(p);
     private Vector2 Pixel(Point p) => Origin + MapPoint(p);
@@ -171,6 +172,15 @@ public partial class Battle
     {
         // The roster and goal already obey the selected perspective's knowledge boundary.
         var points = roster.Select(r => r.Position).OfType<Point>().Where(episode.Terrain.Contains).ToList();
+        initialCamera = true;
+        // No fix yet: show the entire ground so the first authorized report stays in view.
+        // A scenario deployment is not an actor-facing position measurement.
+        if (points.Count == 0)
+        {
+            zoom = targetZoom = 1;
+            offset = targetOffset = ClampMapOffset(Vector2.Zero, zoom);
+            return;
+        }
         var zones = view == null ? WorldZones(episode) : view.Objective is { } goal ? KnownZones(goal) : [];
         foreach (var zone in zones)
         {
@@ -178,8 +188,6 @@ public partial class Battle
             points.Add(new(Math.Min(episode.Terrain.Width, zone.Center.X + zone.Radius),
                 Math.Min(episode.Terrain.Height, zone.Center.Y + zone.Radius)));
         }
-        initialCamera = true;
-        if (points.Count == 0) return;
         double minX = points.Min(p => p.X), maxX = points.Max(p => p.X);
         double minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
         double margin = Math.Max(12, Math.Max(maxX - minX, maxY - minY) * .16);
@@ -206,7 +214,7 @@ public partial class Battle
 
     private void Magnify(float factor, Vector2 anchor)
     {
-        float next = Mathf.Clamp(targetZoom * factor, 1, 16);
+        float next = Mathf.Clamp(targetZoom * factor, 1, MaxZoom);
         targetOffset = ClampMapOffset((anchor + targetOffset) * (next / targetZoom) - anchor, next);
         targetZoom = next;
         initialCamera = true;

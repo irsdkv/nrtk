@@ -208,7 +208,8 @@ public partial class Workshop
             description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             descriptionScroll.AddChild(description);
             var (speed, range, charges) = EquipmentCatalog.Nominal(candidate);
-            ModeText(candidatePanel, $"По штату · до {speed:0.##} м/с · обзор до {range:0.##} м · зарядов {charges ?? 0}",
+            string stock = charges is { } count ? $"зарядов {count}" : "без орудия";
+            ModeText(candidatePanel, $"По штату · до {speed:0.##} м/с · обзор до {range:0.##} м · {stock}",
                 540, 469, 596, 25, 14, tint: A.Muted);
 
             // Preview only the candidate actions, never one full scenario per catalog row.

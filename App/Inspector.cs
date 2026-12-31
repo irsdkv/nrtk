@@ -123,6 +123,7 @@ public partial class Battle
         SetupRecent();
         SetupSession();
         SetupBattleHud();
+        SetupBattleVoice();
         ResetFeed();
     }
 
@@ -335,6 +336,12 @@ public partial class Battle
             GetViewport().SetInputAsHandled();
             return;
         }
+        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F4 } && diagnostics == null)
+        {
+            ShowVoiceControl();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (sheet != null || diagnostics != null)
         {
             if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
@@ -393,6 +400,7 @@ public partial class Battle
     private void RefreshControls()
     {
         sideOverview.Visible = episode.PlayerSide == null;
+        RefreshBattleVoice();
         results.Disabled = !episode.Finished;
         UpdatePlay();
         RefreshSpeeds();

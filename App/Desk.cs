@@ -353,7 +353,10 @@ public partial class Battle
             if (goal.Side == selectedSide) choice.Select(choice.ItemCount - 1);
         }
         CaptionAt("Только для чтения. Участники могли ещё не получить опубликованные сведения.",
-            265, 83, 870, 52, Muted, 15);
+            265, 83, 675, 52, Muted, 15);
+        var commands = SheetButton("Команды · F4", 958, 89, 178, ShowVoiceControl);
+        commands.Name = "ResearchVoiceCommands";
+        commands.TooltipText = "Выбор участника, состояние машины и черновик указания голосом или с клавиатуры";
 
         Put(new ColorRect { Color = new("f1e5be") }, 742, 142, 398, 129);
         Put(new ColorRect { Color = AtlasUi.Gold }, 742, 142, 4, 129);

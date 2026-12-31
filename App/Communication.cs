@@ -9,17 +9,28 @@ public partial class Battle
     partial void CancelCommunicationVoice();
 
     private void ShowCommunication(bool mail = false, string? draft = null, string? recipient = null,
-        Func<string?>? draftProblem = null)
+        Func<string?>? draftProblem = null, string[]? initialAudience = null, string? initialMailAddress = null)
     {
         if (episode == null) return;
         var active = episode;
         string? perspective = view?.Actor;
         var visible = active.Scenario.Actors.Where(a => active.PlayerSide == null || a.Side == active.PlayerSide).ToArray();
         var eligible = visible.Where(a => a.Program.AcceptsText).ToArray();
-        if (draft != null) recipient ??= perspective;
-        if (draft != null && recipient == null || recipient != null && !eligible.Any(a => a.Actor == recipient))
+        string[]? requestedAudience = initialAudience?.ToArray() ?? (recipient == null ? null : [recipient]);
+        if (draft != null && requestedAudience == null && perspective != null) requestedAudience = [perspective];
+        bool invalidAudience = requestedAudience != null && (requestedAudience.Length == 0 ||
+            requestedAudience.Distinct(StringComparer.Ordinal).Count() != requestedAudience.Length ||
+            requestedAudience.Any(id => !eligible.Any(a => a.Actor == id)) ||
+            recipient != null && (requestedAudience.Length != 1 || requestedAudience[0] != recipient));
+        if (draft != null && requestedAudience == null || invalidAudience)
         {
             AtlasUi.ShowError(this, "Указание недоступно", "Выбранный участник недоступен для указаний игрока. Черновик не передан.");
+            return;
+        }
+        if (initialMailAddress != null && (!mail || perspective == null ||
+            !active.View(perspective).Addresses.Any(address => address.CanSend && address.Address == initialMailAddress)))
+        {
+            AtlasUi.ShowError(this, "Адрес недоступен", "Разрешённый адрес выбранного участника изменился. Почта не открыта; ничего не отправлено.");
             return;
         }
         active.Paused = true;
@@ -31,8 +42,11 @@ public partial class Battle
             choices.Add(($"Выбрать участников {TeamPresentation.Genitive(side.Key)}…", members, true));
             choices.Add(($"Все участники {TeamPresentation.Genitive(side.Key)}", members, false));
         }
-        string? initial = recipient ?? perspective;
-        int first = Math.Max(0, choices.FindIndex(c => c.Actors.Length == 1 && c.Actors[0] == initial));
+        if (requestedAudience is { Length: > 1 })
+            choices.Insert(0, ("Выбрано: " + string.Join(", ", requestedAudience), requestedAudience, false));
+        string? initial = requestedAudience is { Length: 1 } ? requestedAudience[0] : recipient ?? perspective;
+        int first = requestedAudience is { Length: > 1 } ? 0 :
+            Math.Max(0, choices.FindIndex(c => c.Actors.Length == 1 && c.Actors[0] == initial));
         var dialog = new ConfirmationDialog
         {
             Name = "Communication", Title = "Указание и почта", CancelButtonText = "Отмена"
@@ -65,7 +79,8 @@ public partial class Battle
         {
             Name = "CommunicationText", CustomMinimumSize = new(548, 94),
             WrapMode = TextEdit.LineWrappingMode.Boundary,
-            Text = draft ?? (choices.Count == 0 ? "" : active.View(choices[first].Actors[0]).Brief.Directive?.Text ?? "")
+            Text = draft ?? (choices.Count == 0 || requestedAudience is { Length: > 1 } ? "" :
+                active.View(choices[first].Actors[0]).Brief.Directive?.Text ?? "")
         };
         var field = new StyleBoxFlat { BgColor = AtlasUi.White, BorderColor = AtlasUi.Edge };
         field.SetBorderWidthAll(1);
@@ -126,9 +141,10 @@ public partial class Battle
         var selectedAudience = new HashSet<string>();
         var taskBindings = new Dictionary<string, string>();
         var chosenAddresses = new Dictionary<string, string>();
+        if (perspective != null && initialMailAddress != null) chosenAddresses[perspective] = initialMailAddress;
         MailAddress[] addresses = [];
         ActorView? senderSnapshot = null;
-        string? fixedRecipient = draft == null ? null : recipient;
+        string[]? fixedAudience = draft == null ? null : requestedAudience;
         bool routeRetargeted = false;
 
         instructionTab.Pressed += () => Mode(false);
@@ -192,7 +208,8 @@ public partial class Battle
         }
         void AudienceChanged()
         {
-            routeRetargeted = fixedRecipient != null && (Targets().Length != 1 || Targets()[0] != fixedRecipient);
+            routeRetargeted = fixedAudience != null && (Targets().Length != fixedAudience.Length ||
+                Targets().Any(id => !fixedAudience.Contains(id)));
             identity.Text = identity.TooltipText = TargetCaption();
             personal.Visible = !mail && Targets().Length == 1;
             status.Text = routeRetargeted ? "Черновик подготовлен для другого участника. Верните его адресата или откройте новое указание."

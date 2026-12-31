@@ -10,8 +10,10 @@ internal partial class NumericVoiceRow : VBoxContainer
     private readonly Label caption = AtlasUi.Text("Выберите числовое поле", 13, AtlasUi.Ink, true);
     private readonly Label example = AtlasUi.Text("Мышью или Tab; обычный ввод с клавиатуры доступен.", 11, AtlasUi.Muted);
     private readonly HBoxContainer actions = new();
+    private readonly VBoxContainer review = new() { Name = "NumericVoiceReview" };
     private LineEdit? selected;
     private Action? cancel;
+    internal Action<bool>? ReviewActive { get; init; }
 
     public NumericVoiceRow()
     {
@@ -32,6 +34,7 @@ internal partial class NumericVoiceRow : VBoxContainer
         example.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         example.MouseFilter = MouseFilterEnum.Pass;
         AddChild(example);
+        AddChild(review);
         Reset();
     }
 
@@ -47,7 +50,7 @@ internal partial class NumericVoiceRow : VBoxContainer
         cancel = null;
         selected = null;
         foreach (var child in actions.GetChildren()) { actions.RemoveChild(child); child.QueueFree(); }
-        var inactive = AtlasUi.ActionButton("Голосом…", () => { }, AtlasAction.Secondary);
+        var inactive = AtlasUi.ActionButton("Голос", () => { }, AtlasAction.Secondary);
         inactive.Disabled = true;
         inactive.TooltipText = "Сначала выберите числовое поле мышью или клавишей Tab.";
         actions.AddChild(inactive);
@@ -90,7 +93,12 @@ internal partial class NumericVoiceRow : VBoxContainer
                 NumericVoiceKind.Clock => RussianVoice.SuggestClock,
                 _ => RussianVoice.SuggestNumber
             };
-            cancel = VoiceInput.Attach(actions, field, current, () => target, suggest);
+            cancel = VoiceInput.Attach(actions, review, field, current, () => target, suggest,
+                reviewActive: active =>
+                {
+                    example.Visible = !active;
+                    ReviewActive?.Invoke(active);
+                });
         }
     }
 

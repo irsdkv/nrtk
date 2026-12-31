@@ -17,12 +17,12 @@ public partial class Workshop
         };
         var content = new VBoxContainer { CustomMinimumSize = new(560, 0) };
         content.AddThemeConstantOverride("separation", 8);
-        Label Caption(string text, int size = 15, bool strong = false, Color? color = null)
+        Label Caption(string text, int size = 15, bool strong = false, Color? color = null, VBoxContainer? host = null)
         {
             var label = A.Text(text, size, color ?? A.Ink, strong);
             label.CustomMinimumSize = new(560, 0);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            content.AddChild(label);
+            (host ?? content).AddChild(label);
             return label;
         }
         var recipient = Caption($"Участник «{actor.Actor}» · {Organization.RoleName(actor.Role)}", 17, true);
@@ -37,6 +37,11 @@ public partial class Workshop
         fieldCaption.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         actions.AddChild(fieldCaption);
         content.AddChild(actions);
+        var editBody = new VBoxContainer();
+        editBody.AddThemeConstantOverride("separation", 8);
+        content.AddChild(editBody);
+        var voiceReview = new VBoxContainer { Name = "InitialDirectiveVoiceReview" };
+        content.AddChild(voiceReview);
         var field = new TextEdit
         {
             Name = "InitialDirectiveText", Text = actor.Directive?.Text ?? "",
@@ -54,7 +59,7 @@ public partial class Workshop
         field.AddThemeColorOverride("caret_color", A.Teal);
         field.AddThemeColorOverride("selection_color", Mint);
         field.AddThemeColorOverride("font_selected_color", A.Ink);
-        content.AddChild(field);
+        editBody.AddChild(field);
         field.ClearUndoHistory();
         void ChangeDraft(string text)
         {
@@ -72,7 +77,7 @@ public partial class Workshop
 
         if (actor.Program == ProgramSpec.Reference)
         {
-            var feedback = Caption("", 14, color: A.Muted);
+            var feedback = Caption("", 14, color: A.Muted, host: editBody);
             feedback.Name = "InitialDirectiveFeedback";
             feedback.CustomMinimumSize = new(560, 50);
             feedback.MaxLinesVisible = 3;
@@ -101,10 +106,10 @@ public partial class Workshop
                 example.Name = "InitialDirectiveExample";
                 example.TooltipText = route + "\nТочка в метрах. Координаты можно изменить в тексте.";
                 example.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-                content.AddChild(example);
+                editBody.AddChild(example);
             }
         }
-        else Caption("Текст прочитает подключённая программа участника.", 14, color: A.Muted);
+        else Caption("Текст прочитает подключённая программа участника.", 14, color: A.Muted, host: editBody);
 
         var edits = new HBoxContainer();
         edits.AddThemeConstantOverride("separation", 10);
@@ -130,7 +135,7 @@ public partial class Workshop
         field.TextChanged += () => Callable.From(EditState).CallDeferred();
         field.TextSet += () => Callable.From(EditState).CallDeferred();
         EditState();
-        content.AddChild(edits);
+        editBody.AddChild(edits);
 
         string?[] bindings = [null, .. actor.InitialTasks.Select(t => t.Id)];
         if (actor.Directive?.TaskId is { } bound && !bindings.Contains(bound)) bindings = [.. bindings, bound];
@@ -161,8 +166,13 @@ public partial class Workshop
             ReferenceEquals(scenario, plan);
         string Target() => $"Исходное указание · участник «{actor.Actor}» · машина «{actor.Vehicle}» · " +
             (bindings[binding?.Selected ?? 0] is { } task ? $"задача «{task}»" : "без привязки к задаче");
-        cancelVoice = VoiceInput.Attach(actions, field, Current, Target,
-            actor.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null);
+        cancelVoice = VoiceInput.Attach(actions, voiceReview, field, Current, Target,
+            actor.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
+            reviewActive: active =>
+            {
+                editBody.Visible = !active;
+                dialog.GetOkButton().Disabled = active;
+            });
         if (binding != null) binding.ItemSelected += _ => cancelVoice();
         dialog.Canceled += cancelVoice;
         dialog.Confirmed += () =>

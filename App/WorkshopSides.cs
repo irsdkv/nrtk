@@ -456,11 +456,28 @@ public partial class Workshop
         var source = scenario;
         var voiceActions = Row();
         voiceActions.Name = "InitialDirectiveVoiceActions";
-        var cancelVoice = VoiceInput.Attach(voiceActions, directive,
+        var voiceReview = new VBoxContainer { Name = "InitialDirectiveVoiceReview" };
+        form.AddChild(voiceReview);
+        bool reviewing = false;
+        async void RevealReview()
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (reviewing && GodotObject.IsInstanceValid(voiceReview) && voiceReview.IsVisibleInTree())
+                body.EnsureControlVisible(voiceReview);
+        }
+        voiceReview.Resized += RevealReview;
+        var cancelVoice = VoiceInput.Attach(voiceActions, voiceReview, directive,
             () => ReferenceEquals(source, scenario),
             () => $"Исходное указание · участник «{a.Actor}» · техника «{a.Vehicle}» · " +
                 (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"),
-            suggest: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null);
+            suggest: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null,
+            reviewActive: active =>
+            {
+                reviewing = active;
+                submit.Disabled = active;
+                body.FollowFocus = !active;
+                if (active) RevealReview();
+            });
         link.ItemSelected += _ => cancelVoice();
         directive.TextSet += MarkFields;
         if (a.Program == ProgramSpec.Reference)

@@ -119,12 +119,17 @@ public partial class Workshop
         form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
-        planNumberVoice = Put(new NumericVoiceRow { Name = "PlanNumericVoice" }, 302, 151, 834, 56);
-        planNumberVoice.VisibilityChanged += () =>
+        planNumberVoice = Put(new NumericVoiceRow { Name = "PlanNumericVoice", ReviewActive = active => submit.Disabled = active }, 302, 151, 834, 56);
+        void LayoutNumericVoice()
         {
-            body.Position = new(302, planNumberVoice.Visible ? 215 : 151);
-            body.Size = new(834, planNumberVoice.Visible ? 460 : 524);
-        };
+            float height = planNumberVoice.Visible ? Math.Max(56, planNumberVoice.GetCombinedMinimumSize().Y) : 0;
+            planNumberVoice.Size = new(834, height);
+            float inset = height > 0 ? height + 8 : 0;
+            body.Position = new(302, 151 + inset);
+            body.Size = new(834, 524 - inset);
+        }
+        planNumberVoice.VisibilityChanged += LayoutNumericVoice;
+        planNumberVoice.MinimumSizeChanged += LayoutNumericVoice;
 
         submit = Put(Act("Применить", () => readPlan!(), edit: true), 842, 706, 144, 38);
         reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),

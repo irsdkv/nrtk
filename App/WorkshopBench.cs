@@ -187,12 +187,17 @@ public partial class Workshop
             SettingsGuide();
         };
         AtlasUi.Place(editor, scroll, 0, 93, 336, 374);
-        propertyNumberVoice = AtlasUi.Place(editor, new NumericVoiceRow { Name = "PropertyNumericVoice" }, 0, 93, 336, 56);
-        propertyNumberVoice.VisibilityChanged += () =>
+        propertyNumberVoice = AtlasUi.Place(editor, new NumericVoiceRow { Name = "PropertyNumericVoice", ReviewActive = active => apply.Disabled = active }, 0, 93, 336, 56);
+        void LayoutNumericVoice()
         {
-            scroll.Position = new(0, propertyNumberVoice.Visible ? 153 : 93);
-            scroll.Size = new(336, propertyNumberVoice.Visible ? 314 : 374);
-        };
+            float height = propertyNumberVoice.Visible ? Math.Max(56, propertyNumberVoice.GetCombinedMinimumSize().Y) : 0;
+            propertyNumberVoice.Size = new(336, height);
+            float inset = height > 0 ? height + 4 : 0;
+            scroll.Position = new(0, 93 + inset);
+            scroll.Size = new(336, 374 - inset);
+        }
+        propertyNumberVoice.VisibilityChanged += LayoutNumericVoice;
+        propertyNumberVoice.MinimumSizeChanged += LayoutNumericVoice;
         scroll.AddChild(fieldInset);
         fieldInset.AddChild(fields);
         apply = AtlasUi.Place(editor, BenchButton("Применить", Apply, true), 0, 477, 170, 39);

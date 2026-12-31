@@ -81,11 +81,11 @@ public partial class Battle
         zoomOut = Tool("MapZoomOut", "−", () => Magnify(.8f, MapBounds.GetCenter()), "Отдалить · колесо вниз", 36);
         zoomIn = Tool("MapZoomIn", "+", () => Magnify(1.25f, MapBounds.GetCenter()), "Приблизить · колесо вверх", 36);
         wholeMap = Tool("MapOverview", "Вся карта", ResetMap, "Показать всю карту. Перемещение — перетащите карту мышью.", 96);
-        layerButton = Tool("MapLayers", "Слои", () => { layersOpen = !layersOpen; RefreshLayers(); }, "Сетка, задача, габариты и условные знаки", 76);
+        layerButton = Tool("MapLayers", "Слои", () => { layersOpen = !layersOpen; if (layersOpen) legend = false; RefreshControls(); }, "Сетка, задача, габариты и условные знаки", 76);
         grid = Tool("MapGrid", "Сетка", () => { showGrid = !showGrid; RefreshControls(); }, "Координаты в метрах", 124);
         tasks = Tool("MapTasks", "Задача", () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты", 124);
         shapes = Tool("MapBounds", "Габариты", () => { contours = !contours; RefreshControls(); }, "Расчётные габариты вместо моделей · K", 124);
-        legendButton = Tool("MapLegend", "Легенда", () => { legend = !legend; RefreshControls(); }, "Условные знаки · Esc закрывает", 124);
+        legendButton = Tool("MapLegend", "Легенда", () => { legend = !legend; if (legend) layersOpen = false; RefreshControls(); }, "Условные знаки · Esc закрывает", 124);
         reserveMap = Tool("MapReserve", "Резерв", ShowReserve, "Запасы, заявки, поставки и работы · Пауза · R", 82);
         LayoutMapTools();
     }
@@ -142,8 +142,8 @@ public partial class Battle
         mapTools.DrawString(AtlasUi.Body, new(122 + bar, height - 23), $"{distance:0.##} м", fontSize: 12, modulate: Ink);
         if (layersOpen)
         {
-            mapTools.DrawRect(new Rect2(8, 46, 132, 142), AtlasUi.Paper);
-            mapTools.DrawRect(new Rect2(8, 46, 132, 142), Rule, false);
+            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 142 : 108), AtlasUi.Paper);
+            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 142 : 108), Rule, false);
         }
     }
 
@@ -155,6 +155,7 @@ public partial class Battle
         Toggle(tasks, showTask);
         grid.Visible = tasks.Visible = legendButton.Visible = layersOpen;
         shapes.Visible = layersOpen && view == null;
+        legendButton.Position = new(12, view == null ? 152 : 118);
         Toggle(shapes, contours);
         Toggle(legendButton, legend);
         Toggle(layerButton, layersOpen);
@@ -247,6 +248,7 @@ public partial class Battle
     private void MapInput(InputEvent input)
     {
         if (!HasSession || !mapCanvas.IsVisibleInTree()) return;
+        if (legend) { AcceptEvent(); return; }
         if (input is InputEventMouseMotion motion && mapPress is { } pressed &&
             (motion.ButtonMask & (MouseButtonMask.Left | MouseButtonMask.Middle)) != 0)
         {
@@ -414,7 +416,7 @@ public partial class Battle
         mapDraftCovered.Clear();
         mapDraftTransform = (ScaleM, offset, mapCanvas.Size);
         labels.Add(MapHeadingBounds);
-        labels.Add(new Rect2(8, 8, 84, layersOpen ? 182 : 40));
+        labels.Add(new Rect2(8, 8, layersOpen ? 132 : 84, layersOpen ? view == null ? 182 : 148 : 40));
         labels.Add(new Rect2(MapBounds.Size.X - 48, 8, 40, 52));
         labels.Add(new Rect2(8, MapBounds.Size.Y - 48, 270, 42));
         labels.Add(new Rect2(MapBounds.Size.X - 184, MapBounds.Size.Y - 48, 176, 42));
@@ -542,7 +544,8 @@ public partial class Battle
     {
         mapCanvas.DrawRect(MapBounds, new Color("1b302f52"));
         float scale = Math.Min(MapBounds.Size.X / 600, MapBounds.Size.Y / 600);
-        mapCanvas.DrawSetTransform((MapBounds.Size - Vector2.One * 600 * scale) / 2, 0, Vector2.One * scale);
+        var origin = (MapBounds.Size - Vector2.One * 600 * scale) / 2;
+        mapCanvas.DrawSetTransform(origin, 0, Vector2.One * scale);
         var card = new Rect2(22, 55, 556, 490);
         mapCanvas.DrawRect(card, AtlasUi.White);
         mapCanvas.DrawRect(card, AtlasUi.Rule, false);
@@ -569,7 +572,7 @@ public partial class Battle
         MapText(42, 270, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
         MapText(42, 292, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
         MapText(42, 314, "Пустой круг — план или задача. Пунктир ведёт к принятому маршруту.", 14, Ink);
-        MapText(42, 336, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
+        MapText(42, 336, "Фиолетовый ромб — публикация. Серая метка — архив.", 14, Ink);
         if (view == null)
         {
             MapText(42, 358, "Контуры · K — габариты в масштабе. Квадрат — отделённая часть.", 14, Ink);
@@ -589,6 +592,8 @@ public partial class Battle
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
                 MapText(42, 468, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
         }
+        // Use the small gap before the footer, leaving the key's lower edge clear.
+        mapCanvas.DrawSetTransform(origin + Vector2.Up * (4 * scale), 0, Vector2.One * scale);
         MapText(42, 490, view == null ? "→ Выстрел   ·   ✦ Попадание   ·   ○ Промах"
             : "✦ Свой выстрел   ·   ○ Наблюдение   ·   Дуга — направление", 13, Ink);
         DrawVitalsLegend();

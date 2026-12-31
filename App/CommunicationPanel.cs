@@ -32,6 +32,7 @@ public partial class Battle
         private (string Sender, string Address, string Text, bool Confirm)? waiting;
         private readonly CheckBox confirmation;
         private string? lastProblem;
+        private Label? audienceLabel;
 
         public CommunicationPane(Battle owner, BattleCommunicationPanel panel, bool mail)
         {
@@ -82,6 +83,19 @@ public partial class Battle
         private MailAddress? SelectedAddress() => Addresses.FirstOrDefault(a => a.Address == address);
         public string ShortTarget => mail ? sender == null ? "выберите отправителя" : address == null ? sender + " → выберите адрес" : sender + " → " + address
             : audience.Length == 0 ? "выберите получателя" : string.Join(", ", audience);
+        public string ActionCaption => mail ? "Почта · " + ShortTarget + " ▾" :
+            "Указание → " + (audience.Length > 1 ? $"выбрано {audience.Length}" : ShortTarget) + " · сменить";
+        public string ObservationCaption
+        {
+            get
+            {
+                if (mail || audience.Length == 0) return "";
+                if (owner.roster.Length > 0 && audience.Length == 1 && snapshots.TryGetValue(audience[0], out var actor) &&
+                    actor.Controls.Any(c => c.Actor == audience[0]) && !actor.Controls.Any(c => c.Actor == audience[0] && c.Vehicle == owner.Selected.Vehicle))
+                    return "Смотрите: " + owner.Selected.Vehicle;
+                return !audience.Contains(owner.view?.Actor) ? "Сведения: " + (owner.view?.Actor ?? "Исследователь") : "";
+            }
+        }
         public string Target => mail ? sender == null ? "Текст письма · отправитель не выбран" :
             $"Текст письма · от «{sender}» → «{address ?? "адрес не выбран"}»" + (SelectedAddress()?.Group == true ? " · группа; состав фиксируется при отправке" : "")
             : "Текст указания · " + (audience.Length == 0 ? "никто не выбран" : string.Join(", ", audience.Select(a => $"«{a}»")));
@@ -256,11 +270,15 @@ public partial class Battle
             Field.Visible = visible && (!expanded || editor);
             Field.Position = expanded ? new(8, 100) : new(92, 34);
             Field.Size = expanded ? new(width - 16, 64) : new(Math.Max(200, width - 100), 30);
+            BattleCommunicationPanel.FitField(Field, expanded);
             body.Visible = visible && expanded;
             body.Position = expanded ? new(8, editor ? 168 : 100) : new(8, 68);
             body.Size = new(width - 16, editor ? 90 : 158);
             apply.Visible = visible && expanded;
             apply.Position = new(8, 262); apply.Size = new(width - 16, 32);
+            if (audienceLabel != null)
+                audienceLabel.Visible = !mail && audience.Length > 1 ||
+                    AtlasUi.Bold.GetStringSize(ActionCaption, fontSize: 13).X + 12 > width - 100;
             UpdateApply();
         }
         private void UpdateApply()
@@ -286,12 +304,16 @@ public partial class Battle
 
         private void Render()
         {
+            audienceLabel = null;
             foreach (var child in content.GetChildren())
             {
                 content.RemoveChild(child);
                 if (child == confirmation) { panel.AddChild(confirmation); confirmation.Hide(); }
                 else child.QueueFree();
             }
+            if (page == Page.Editor)
+                audienceLabel = Note(mail ? $"От: {sender ?? "не выбран"} → {address ?? "адрес не выбран"}" : "Кому: " + string.Join(", ", audience),
+                AtlasUi.Ink, true, "CommunicationAudience");
             string? context = ContextProblem();
             if (context != null)
             {

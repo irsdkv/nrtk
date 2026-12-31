@@ -61,7 +61,8 @@ public partial class Battle
             mountedEpisode = owner.episode;
             Name = "BattleCommunication";
             MouseFilter = MouseFilterEnum.Ignore;
-            destination = AtlasUi.ActionButton("", ChooseDestination, AtlasAction.Secondary);
+            destination = AtlasUi.ActionButton("", ChooseDestination, AtlasAction.Selected);
+            AtlasUi.Paint(destination, AtlasAction.Selected, 4);
             destination.Name = "BattleInputDestination";
             destination.ClipText = true;
             destination.Alignment = HorizontalAlignment.Left;
@@ -113,7 +114,7 @@ public partial class Battle
             bool accepted = target.Open(draft, recipient, draftProblem, initialAudience, initialMailAddress);
             if (!accepted)
             {
-                handoffProblem = "Черновик сохранён. Завершите ввод или исправьте адрес.";
+                handoffProblem = "Черновик сохранён. Проверьте ввод.";
                 owner.SetBattleInputExpanded(true); Layout();
                 return false;
             }
@@ -194,18 +195,16 @@ public partial class Battle
             bool expanded = owner.battleInputExpanded && !owner.battleSidebarFolded;
             bool review = owner.battleInputReviewActive;
             destination.Position = new(92, 4); destination.Size = new(Math.Max(200, width - 100), 26);
-            destination.Text = mode switch
-            {
-                BattleInputMode.Interface => "Интерфейс · " + (owner.view?.Actor ?? "Исследователь"),
-                BattleInputMode.Mail => "Почта · " + mail.ShortTarget,
-                _ => "Указание · " + directives.ShortTarget
-            };
-            destination.TooltipText = mode == BattleInputMode.Interface ? owner.BattleInterfaceInputTarget() : Pane.Target;
+            destination.Text = mode == BattleInputMode.Interface ? "Интерфейс · открыть команды" : Pane.ActionCaption;
+            destination.TooltipText = (mode == BattleInputMode.Interface ? "Открыть команды интерфейса\n" + owner.BattleInterfaceInputTarget() : "Сменить получателя или отправителя и адрес\n" + Pane.Target);
+            destination.Disabled = review;
             compact.Position = new(92, 35); compact.Size = new(Math.Max(200, width - 100), 26);
-            compact.Text = handoffProblem.Length > 0 ? handoffProblem : review ? "Голосовой ввод · проверка отдельно от передачи" : "Редактирование ниже · передача отдельной кнопкой";
-            compact.TooltipText = compact.Text;
-            compact.AddThemeColorOverride("font_color", handoffProblem.Length > 0 ? AtlasUi.Rust : AtlasUi.Muted);
-            compact.Visible = expanded || review;
+            compact.Text = handoffProblem.Length > 0 ? handoffProblem : review ? "Запись и проверка" :
+                mode == BattleInputMode.Interface ? "Сведения: " + (owner.interfaceActor ?? "Исследователь") +
+                    (owner.interfaceVehicle == null ? "" : " · " + owner.interfaceVehicle) : Pane.ObservationCaption;
+            compact.TooltipText = mode == BattleInputMode.Interface && handoffProblem.Length == 0 && !review ? owner.BattleInterfaceInputTarget() : compact.Text;
+            compact.AddThemeColorOverride("font_color", handoffProblem.Length > 0 ? AtlasUi.Rust : AtlasUi.Ink);
+            compact.Visible = (expanded || review) && compact.Text.Length > 0;
             modes.Position = new(8, 68); modes.Size = new(width - 16, 28); modes.Visible = expanded && !review;
             foreach (var button in modes.GetChildren().OfType<Button>())
                 AtlasUi.Paint(button, button.Name == "InputMode_" + mode ? AtlasAction.Selected : AtlasAction.Secondary, 4);
@@ -215,6 +214,7 @@ public partial class Battle
             commands.Visible = command;
             commands.Position = expanded ? new(8, 100) : new(92, 34);
             commands.Size = expanded ? new(width - 16, 64) : new(Math.Max(200, width - 100), 30);
+            FitField(commands, expanded);
             commandBody.Visible = command && expanded;
             commandBody.Position = new(8, 168); commandBody.Size = new(width - 16, 90);
             commandSubmit.Visible = command && expanded;
@@ -227,6 +227,13 @@ public partial class Battle
             var label = AtlasUi.Text(text, size, color, bold);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             return label;
+        }
+        public static void FitField(TextEdit field, bool expanded)
+        {
+            var paper = (StyleBoxFlat)field.GetThemeStylebox("normal");
+            float padding = expanded ? 6 : 2;
+            if (paper.ContentMarginTop == padding) return;
+            paper.ContentMarginTop = paper.ContentMarginBottom = padding;
         }
         public static TextEdit CreateField(string name)
         {

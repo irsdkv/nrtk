@@ -29,10 +29,6 @@ public partial class Battle
 
     private void SetupSession()
     {
-        var button = MakeButton("Сеанс", 700, 12, 72, 40, ShowSession);
-        button.Name = "Session";
-        Paint(button, AtlasUi.Deep, AtlasUi.White);
-        button.TooltipText = "Программы, паузы и восстановление";
         results = MakeButton("К итогам", 1022, 83, 118, 42, ShowResults);
         results.Name = "Results";
         Paint(results, Teal, Colors.White);
@@ -48,6 +44,7 @@ public partial class Battle
 
     private void UpdateSession()
     {
+        RefreshBattleClock();
         if (updatePrograms != null)
         {
             updatePrograms();
@@ -58,9 +55,12 @@ public partial class Battle
         var mode = episode.Cycle.Mode == DecisionMode.Comparison ? "Сравнение" : "Интерактивный";
         bool playerResult = episode.Finished && perspectives[role] != null;
         string text = playerResult ? GroupState() : $"{mode}   ·   {GroupState()}";
-        if (sessionState.Text == text) return;
+        if (sessionState.TooltipText == text) return;
         UpdatePlay();
-        sessionState.Text = sessionState.TooltipText = text;
+        sessionState.TooltipText = text;
+        sessionState.Text = playerResult ? (episode.Results.Single(r => r.Side == (episode.PlayerSide ?? perspectives[role]!.Side)).Achieved
+            ? "Цель достигнута" : "Цель не достигнута") :
+            alert ? "Нужно действие" : episode.Cycle.Waiting ? "Ждём решения" : "";
         sessionState.AddThemeFontSizeOverride("font_size", playerResult ? 13 : 14);
         sessionState.AddThemeConstantOverride("line_spacing", 0);
         sessionState.AddThemeColorOverride("font_color", playerResult ? Ink : alert ? Red : Muted);

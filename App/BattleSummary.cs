@@ -196,6 +196,7 @@ public partial class Battle
         ApplyHudReadingLayout(row);
         RefreshHudGoal(row);
         UpdateRouteChoice();
+        LayoutBattleShell();
     }
 
     private bool HudHasReading => roster.ElementAtOrDefault(selected)?.Known == true;
@@ -219,10 +220,6 @@ public partial class Battle
         hudPortraitHint.Hide();
         hudModel.Visible = hudEquipment.Visible = !deskExpanded && known;
         foreach (var value in hudVitalTitles.Concat(hudVitalValues)) value.Visible = !deskExpanded && known;
-        units.Position = new(known ? 924 : 832, 300);
-        units.Size = new(known ? 220 : 312, 34);
-        hudSource.Position = new(known ? 842 : 846, known ? 454 : 362);
-        hudSource.Size = new(known ? 292 : 284, known ? 41 : 124);
         hudSource.AddThemeFontSizeOverride("font_size", known ? 13 : 15);
         if (known) return;
         if (row == null) return;

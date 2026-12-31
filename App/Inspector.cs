@@ -10,7 +10,6 @@ public partial class Battle
     private Color Team(int index) => TeamSymbols.Color(roster[index].Side, TeamSides);
     private const int FastSpeed = 32;
     private static readonly int[] SpeedOptions = [1, 2, 4, 8, FastSpeed];
-    private readonly Button[] speeds = new Button[SpeedOptions.Length];
     private bool FastComparison => episode.Cycle.Mode == DecisionMode.Comparison &&
         episode.Scenario.DurationUs >= 3_600_000_000;
     private OptionButton roles = null!, units = null!;
@@ -44,7 +43,8 @@ public partial class Battle
         saveStatus = AtlasUi.Text("", 14, Mint, true);
         saveStatus.Name = "SaveStatus";
         saveStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        AddChild(AtlasUi.Header(AtlasPage.Session, Navigate, null, saveStatus));
+        AddChild(saveStatus);
+        saveStatus.Hide();
         ShowSaveStatus();
         sideOverview = MakeButton("Обзор стороны", 780, 12, 130, 40, ShowSideOverview);
         sideOverview.Name = "SideOverview";
@@ -53,13 +53,6 @@ public partial class Battle
         play = MakeButton("Старт", 318, 83, 154, 42, Play);
         play.Name = "Play";
         Paint(play, Teal, AtlasUi.White);
-        for (int i = 0; i < speeds.Length; i++)
-        {
-            int index = i;
-            string title = SpeedOptions[i] == FastSpeed ? $"до {FastSpeed}×" : $"{SpeedOptions[i]}×";
-            speeds[i] = MakeButton(title, 486, 83, 41, 42, () => SelectSpeed(index));
-        }
-        speeds[^1].TooltipText = "В режиме сравнения ждём все ответы. При высокой нагрузке бой идёт медленнее.";
         var restart = restartBattle = MakeButton("Сначала", 677, 83, 98, 42, Restart);
         restart.TooltipText = "Вернуть исходные условия на паузе. Файл F5 не изменится.\n" +
             "Если нужны внешние программы, подключите их заново.";
@@ -124,6 +117,7 @@ public partial class Battle
         SetupSession();
         SetupBattleHud();
         SetupBattleVoice();
+        SetupBattleShell();
         ResetFeed();
     }
 
@@ -237,17 +231,17 @@ public partial class Battle
 
     private void RefreshSpeeds()
     {
-        int width = FastComparison ? 27 : 36;
-        for (int i = 0; i < speeds.Length; i++)
+        if (battleSpeed == null) return;
+        battleSpeed.Clear();
+        foreach (int speed in SpeedOptions)
         {
-            bool fast = SpeedOptions[i] == FastSpeed;
-            var button = speeds[i];
-            button.Visible = !fast || FastComparison;
-            button.Position = new(376 + i * (width + 1), 83);
-            button.Size = new(fast ? 49 : width, 42);
-            bool active = episode.Speed == SpeedOptions[i];
-            AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.Pale, active ? AtlasUi.White : Ink, 2);
+            if (speed == FastSpeed && !FastComparison) continue;
+            battleSpeed.AddItem(speed == 1 ? "1×" : $"до {speed}×", speed);
         }
+        battleSpeed.Select(battleSpeed.GetItemIndex((int)episode.Speed));
+        battleSpeed.TooltipText = "Запрошенная максимальная скорость · ↑ / ↓\n" +
+            "Фактический темп зависит от нагрузки и ожидания решений. " +
+            "До 32× доступно для длинного боя в режиме сравнения.";
     }
 
     private void Notify(string text, bool error = false)
@@ -359,6 +353,7 @@ public partial class Battle
         {
             case Key.Escape when routeChoice != null: CancelRouteChoice(); RefreshControls(); break;
             case Key.Escape when deskExpanded: CloseDesk(); break;
+            case Key.Escape when battleSidebarFolded: ToggleBattleSidebar(); break;
             case Key.Escape when legend: legend = false; RefreshControls(); break;
             case Key.K when view == null: contours = !contours; RefreshControls(); break;
             case Key.Escape when page == Page.Event: ShowPage(Page.Guide); break;
@@ -406,6 +401,7 @@ public partial class Battle
         RefreshSpeeds();
         SelectIdentity(roles, role, perspectives[role]?.Actor,
             "1–9 — выбор из списка, PgUp и PgDn — все доступные представления");
+        roles.Text = perspectives[role] == null ? "Исследователь" : $"Участник · {perspectives[role]!.Actor}";
         Paint(roles, Ink, Colors.White);
         SelectIdentity(units, selected, roster.Length == 0 ? null : Selected.Vehicle,
             "Выбор машины · ← и → или щелчок по карте");
@@ -421,6 +417,7 @@ public partial class Battle
         DeskControls();
         RefreshTeamStrip();
         RefreshHudSummary();
+        RefreshBattleShell();
         filter.Text = detailed ? "Кратко" : "Все записи";
         filter.TooltipText = detailed ? "Вернуться к сводке событий" :
             "Полный журнал открывается с конца.\nНажмите на событие, чтобы открыть запись.\n" +
@@ -568,7 +565,7 @@ public partial class Battle
     public override void _Draw()
     {
         if (!HasSession || relief == null || sheet != null || home?.Visible == true || workshop?.Visible == true || diagnostics != null) return;
-        DrawRect(new Rect2(0, 0, 1160, 760), AtlasUi.Paper);
+        DrawRect(new Rect2(Vector2.Zero, GetViewportRect().Size), AtlasUi.Paper);
         DrawBattleHud();
         mapCanvas.QueueRedraw();
     }

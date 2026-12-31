@@ -4,7 +4,7 @@ namespace Nrtk;
 
 public partial class VoiceInput
 {
-    private Control? inlineHost;
+    private Control inlineHost = null!;
     private Action? reveal;
     private Action<bool>? reviewActive;
     private VBoxContainer? inlineDetails;
@@ -145,7 +145,7 @@ public partial class VoiceInput
             actions.AddChild(button);
         }
         inlineDetails.AddChild(actions);
-        inlineHost!.AddChild(inlineDetails);
+        inlineHost.AddChild(inlineDetails);
     }
 
     private static Button InlineButton(string text, string name, Action action)

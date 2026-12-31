@@ -109,6 +109,7 @@ public partial class Battle
         text.AddThemeStyleboxOverride("normal", field);
         text.AddThemeStyleboxOverride("read_only", field);
         text.AddThemeColorOverride("font_color", Ink);
+        text.AddThemeColorOverride("font_placeholder_color", Muted);
         text.AddThemeColorOverride("font_readonly_color", Ink);
         text.AddThemeColorOverride("caret_color", Teal);
         text.AddThemeFontOverride("font", AtlasUi.Body);

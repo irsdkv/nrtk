@@ -192,6 +192,8 @@ public partial class VoiceInput : HBoxContainer
         preview.AddThemeFontOverride("font", AtlasUi.Body);
         preview.AddThemeFontSizeOverride("font_size", 17);
         preview.AddThemeColorOverride("font_color", AtlasUi.Ink);
+        preview.AddThemeColorOverride("font_placeholder_color", AtlasUi.Muted);
+        preview.AddThemeColorOverride("font_readonly_color", AtlasUi.Muted);
         preview.AddThemeColorOverride("caret_color", AtlasUi.Teal);
         preview.AddThemeColorOverride("selection_color", AtlasUi.Sage);
         preview.AddThemeColorOverride("font_selected_color", AtlasUi.Ink);
@@ -199,6 +201,7 @@ public partial class VoiceInput : HBoxContainer
         paper.SetBorderWidthAll(1);
         paper.SetContentMarginAll(10);
         preview.AddThemeStyleboxOverride("normal", paper);
+        preview.AddThemeStyleboxOverride("read_only", paper);
         preview.TextChanged += PreviewEdited;
         preview.TextSet += PreviewEdited;
         body.AddChild(preview);

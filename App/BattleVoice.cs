@@ -60,6 +60,7 @@ public partial class Battle
         entry.AddThemeFontOverride("font", AtlasUi.Body);
         entry.AddThemeFontSizeOverride("font_size", 17);
         entry.AddThemeColorOverride("font_color", Ink);
+        entry.AddThemeColorOverride("font_placeholder_color", Muted);
         entry.AddThemeColorOverride("caret_color", Teal);
         StyleTextSelection(entry);
         var paper = new StyleBoxFlat { BgColor = AtlasUi.White, BorderColor = AtlasUi.Edge };
@@ -124,9 +125,13 @@ public partial class Battle
             view?.Actor == actor && (roster.Length == 0 ? null : Selected.Vehicle) == vehicle;
         void Preview()
         {
-            bool valid = Current() && VoiceControl.Resolve(entry.Text, VoiceContext(), out _, out _);
+            bool current = Current();
+            bool empty = string.IsNullOrWhiteSpace(entry.Text);
+            bool valid = current && VoiceControl.Resolve(entry.Text, VoiceContext(), out _, out _);
             dialog.GetOkButton().Disabled = !valid;
-            if (!Current()) result.Text = "Сеанс или выбранные сведения изменились. Закройте окно и повторите ввод. Ничего не передано.";
+            result.AddThemeColorOverride("font_color", current && empty ? Muted : Teal);
+            if (!current) result.Text = "Сеанс или выбранные сведения изменились. Закройте окно и повторите ввод. Ничего не передано.";
+            else if (empty) result.Text = "Введите команду или выберите пример ниже.";
             else
             {
                 VoiceControl.Resolve(entry.Text, VoiceContext(), out _, out string message);

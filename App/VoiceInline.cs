@@ -109,7 +109,7 @@ public partial class VoiceInput
         }
         preview = new TextEdit
         {
-            Name = "VoicePreview", CustomMinimumSize = new(0, 64),
+            Name = "VoicePreview",
             SizeFlagsHorizontal = SizeFlags.ExpandFill, WrapMode = TextEdit.LineWrappingMode.Boundary,
             PlaceholderText = "Распознанный текст · можно исправить"
         };
@@ -120,6 +120,7 @@ public partial class VoiceInput
         preview.AddThemeStyleboxOverride("read_only", paper);
         preview.AddThemeFontOverride("font", AtlasUi.Body);
         preview.AddThemeFontSizeOverride("font_size", 15);
+        preview.CustomMinimumSize = new(0, Math.Max(80, preview.GetLineHeight() * 3 + 12));
         preview.AddThemeColorOverride("font_color", AtlasUi.Ink);
         preview.AddThemeColorOverride("font_placeholder_color", AtlasUi.Muted);
         preview.AddThemeColorOverride("font_readonly_color", AtlasUi.Muted);

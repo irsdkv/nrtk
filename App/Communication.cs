@@ -198,25 +198,25 @@ public partial class Battle
             destination.Text = mode == BattleInputMode.Interface ? "Интерфейс · открыть команды" : Pane.ActionCaption;
             destination.TooltipText = (mode == BattleInputMode.Interface ? "Открыть команды интерфейса\n" + owner.BattleInterfaceInputTarget() : "Сменить получателя или отправителя и адрес\n" + Pane.Target);
             destination.Disabled = review;
-            compact.Position = new(92, 35); compact.Size = new(Math.Max(200, width - 100), 26);
+            compact.Position = new(92, 35); compact.Size = new(Math.Max(200, width - 100), 18);
             compact.Text = handoffProblem.Length > 0 ? handoffProblem : review ? "Запись и проверка" :
                 mode == BattleInputMode.Interface ? "Сведения: " + (owner.interfaceActor ?? "Исследователь") +
                     (owner.interfaceVehicle == null ? "" : " · " + owner.interfaceVehicle) : Pane.ObservationCaption;
             compact.TooltipText = mode == BattleInputMode.Interface && handoffProblem.Length == 0 && !review ? owner.BattleInterfaceInputTarget() : compact.Text;
             compact.AddThemeColorOverride("font_color", handoffProblem.Length > 0 ? AtlasUi.Rust : AtlasUi.Ink);
             compact.Visible = (expanded || review) && compact.Text.Length > 0;
-            modes.Position = new(8, 68); modes.Size = new(width - 16, 28); modes.Visible = expanded && !review;
+            modes.Position = new(8, 56); modes.Size = new(width - 16, 28); modes.Visible = expanded && !review;
             foreach (var button in modes.GetChildren().OfType<Button>())
                 AtlasUi.Paint(button, button.Name == "InputMode_" + mode ? AtlasAction.Selected : AtlasAction.Secondary, 4);
             foreach (var (pane, value) in new[] { (directives, BattleInputMode.Directive), (mail, BattleInputMode.Mail) })
                 pane.Layout(width, expanded, !review && mode == value);
             bool command = mode == BattleInputMode.Interface && !review;
             commands.Visible = command;
-            commands.Position = expanded ? new(8, 100) : new(92, 34);
-            commands.Size = expanded ? new(width - 16, 64) : new(Math.Max(200, width - 100), 30);
+            commands.Position = expanded ? new(8, 88) : new(92, 34);
+            commands.Size = expanded ? new(width - 16, ExpandedFieldHeight(commands)) : new(Math.Max(200, width - 100), 30);
             FitField(commands, expanded);
             commandBody.Visible = command && expanded;
-            commandBody.Position = new(8, 168); commandBody.Size = new(width - 16, 90);
+            commandBody.Position = new(8, 92 + ExpandedFieldHeight(commands)); commandBody.Size = new(width - 16, 166 - ExpandedFieldHeight(commands));
             commandSubmit.Visible = command && expanded;
             commandSubmit.Position = new(8, 262); commandSubmit.Size = new(width - 16, 32);
             owner.battleVoiceReviewHost.Visible = review && expanded;
@@ -228,6 +228,9 @@ public partial class Battle
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             return label;
         }
+        public static float ExpandedFieldHeight(TextEdit field) =>
+            Math.Max(80, field.GetLineHeight() * 3 + 12);
+
         public static void FitField(TextEdit field, bool expanded)
         {
             var paper = (StyleBoxFlat)field.GetThemeStylebox("normal");

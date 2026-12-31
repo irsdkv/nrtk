@@ -268,12 +268,12 @@ public partial class Battle
         {
             bool editor = page == Page.Editor;
             Field.Visible = visible && (!expanded || editor);
-            Field.Position = expanded ? new(8, 100) : new(92, 34);
-            Field.Size = expanded ? new(width - 16, 64) : new(Math.Max(200, width - 100), 30);
+            Field.Position = expanded ? new(8, 88) : new(92, 34);
+            Field.Size = expanded ? new(width - 16, BattleCommunicationPanel.ExpandedFieldHeight(Field)) : new(Math.Max(200, width - 100), 30);
             BattleCommunicationPanel.FitField(Field, expanded);
             body.Visible = visible && expanded;
-            body.Position = expanded ? new(8, editor ? 168 : 100) : new(8, 68);
-            body.Size = new(width - 16, editor ? 90 : 158);
+            body.Position = expanded ? new(8, editor ? 92 + BattleCommunicationPanel.ExpandedFieldHeight(Field) : 88) : new(8, 56);
+            body.Size = new(width - 16, editor ? 166 - BattleCommunicationPanel.ExpandedFieldHeight(Field) : 170);
             apply.Visible = visible && expanded;
             apply.Position = new(8, 262); apply.Size = new(width - 16, 32);
             if (audienceLabel != null)

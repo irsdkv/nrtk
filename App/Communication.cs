@@ -61,21 +61,31 @@ public partial class Battle
         body.AddChild(tabs);
         var instructionTab = AtlasUi.ActionButton("Указание игрока", () => { }, AtlasAction.Secondary);
         instructionTab.Name = "DirectiveMode";
+        instructionTab.CustomMinimumSize = new(0, 40);
         var mailTab = AtlasUi.ActionButton("Почта внутри игры", () => { }, AtlasAction.Secondary);
         mailTab.Name = "MailMode";
+        mailTab.CustomMinimumSize = new(0, 40);
         tabs.AddChild(instructionTab);
         tabs.AddChild(mailTab);
         var audience = new VBoxContainer();
         audience.AddThemeConstantOverride("separation", 6);
         body.AddChild(audience);
-        var identity = Label("", 15, AtlasUi.Teal, true);
+        var identity = Label("", 15, AtlasUi.Teal, true, 520);
         identity.Name = "CommunicationTarget";
-        identity.MaxLinesVisible = 2;
         identity.MouseFilter = MouseFilterEnum.Pass;
-        body.AddChild(identity);
+        identity.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var identityScroll = new ScrollContainer
+        {
+            Name = "CommunicationAudience", CustomMinimumSize = new(548, 48),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
+        };
+        identityScroll.AddChild(identity);
+        body.AddChild(identityScroll);
+        AtlasUi.StyleDetails(identityScroll, "Выбранные получатели");
         var fieldActions = new HBoxContainer { Name = "CommunicationFieldActions" };
         body.AddChild(fieldActions);
         var fieldLabel = Label("Текст указания", 15, Ink, true);
+        fieldLabel.CustomMinimumSize = new(400, 0);
         fieldLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         fieldActions.AddChild(fieldLabel);
         var text = new TextEdit
@@ -90,7 +100,9 @@ public partial class Battle
         field.SetCornerRadiusAll(4);
         field.SetContentMarginAll(10);
         text.AddThemeStyleboxOverride("normal", field);
+        text.AddThemeStyleboxOverride("read_only", field);
         text.AddThemeColorOverride("font_color", Ink);
+        text.AddThemeColorOverride("font_readonly_color", Ink);
         text.AddThemeColorOverride("caret_color", Teal);
         text.AddThemeFontOverride("font", AtlasUi.Body);
         text.AddThemeFontSizeOverride("font_size", 17);
@@ -103,7 +115,7 @@ public partial class Battle
         body.AddChild(feedback);
         var detailScroll = new ScrollContainer
         {
-            Name = "RecipientDetails", CustomMinimumSize = new(548, 100),
+            Name = "RecipientDetails", CustomMinimumSize = new(548, 132),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
         var details = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -117,7 +129,7 @@ public partial class Battle
         boundary.Name = "MailBoundary";
         boundary.CustomMinimumSize = new(0, 38);
         body.AddChild(boundary);
-        var status = Label("Ничего не передано. Проверьте адресатов и текст.", 15, Teal, true, 520);
+        var status = Label("Черновик · ещё не передан.", 15, Teal, true, 520);
         status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         status.Name = "CommunicationStatus";
         var statusScroll = new ScrollContainer
@@ -129,6 +141,8 @@ public partial class Battle
         AtlasUi.StyleDetails(statusScroll, "Результат передачи каждому участнику");
         var personal = AtlasUi.ActionButton("Устав и задачи…", () => { }, AtlasAction.Link);
         personal.Name = "PersonalBriefing";
+        personal.CustomMinimumSize = new(0, 40);
+        AtlasUi.Paint(personal, AtlasAction.Link, 12);
         personal.TooltipText = "Открыть личные вводные с этим текстом и привязкой. Черновик не будет передан.";
         tabs.AddChild(personal);
 
@@ -145,6 +159,7 @@ public partial class Battle
         var confirm = new CheckBox { Name = "MailConfirmation", Text = "Запросить подтверждение по связи" };
         var snapshots = new Dictionary<string, ActorView>();
         var bindings = new Dictionary<string, OptionButton>();
+        var effects = new Dictionary<string, Label>();
         var recipientChecks = new Dictionary<string, CheckBox>();
         var selectedAudience = new HashSet<string>();
         var taskBindings = new Dictionary<string, string>();
@@ -223,12 +238,23 @@ public partial class Battle
         {
             routeRetargeted = fixedAudience != null && (Targets().Length != fixedAudience.Length ||
                 Targets().Any(id => !fixedAudience.Contains(id)));
-            identity.Text = identity.TooltipText = TargetCaption();
+            ShowIdentity();
             personal.Visible = !mail && Targets().Length == 1;
             status.Text = routeRetargeted ? "Черновик подготовлен для другого участника. Верните его адресата или откройте новое указание."
                 : Targets().Length == 0 ? "Отметьте адресатов. Текст сохранён; ничего не передано."
                 : "Адресаты изменены. Текст сохранён; проверьте указания и привязки.";
             Validity();
+        }
+        void ShowIdentity()
+        {
+            var targets = Targets();
+            identityScroll.Visible = mail || targets.Length != 1 || CustomAudience();
+            identity.Text = mail ? Sender() is not { } id ? "Отправитель не выбран."
+                    : SelectedAddress() is not { } target ? $"От «{id}» · выберите разрешённый адрес."
+                    : $"От «{id}» → «{target.Address}»" + (target.Group ? " · группа; состав фиксируется при отправке" : "")
+                : targets.Length == 0 ? "Никто не выбран. Отметьте получателей ниже."
+                : $"Выбрано {targets.Length}: " + string.Join(", ", targets.Select(id => $"«{id}»"));
+            identity.TooltipText = TargetCaption();
         }
         void Empty(Control parent)
         {
@@ -253,14 +279,16 @@ public partial class Battle
                 foreach (var (id, binding) in bindings)
                     taskBindings[id] = binding.GetItemMetadata(binding.Selected).AsString();
                 bindings.Clear();
+                effects.Clear();
                 recipientChecks.Clear();
             }
             mail = next;
+            detailScroll.CustomMinimumSize = new(548, mail ? 100 : 132);
             foreach (var choice in new Control[] { recipients, sender, address, confirm })
                 if (choice.GetParent() != null) choice.GetParent().RemoveChild(choice);
             Empty(audience);
-            AtlasUi.Paint(instructionTab, mail ? AtlasAction.Secondary : AtlasAction.Selected);
-            AtlasUi.Paint(mailTab, mail ? AtlasAction.Selected : AtlasAction.Secondary);
+            AtlasUi.Paint(instructionTab, mail ? AtlasAction.Secondary : AtlasAction.Selected, 12);
+            AtlasUi.Paint(mailTab, mail ? AtlasAction.Selected : AtlasAction.Secondary, 12);
             text.Text = mail ? mailDraft : instructionDraft;
             fieldLabel.Text = mail ? "Текст письма" : "Текст указания · пример «Жди задачи»";
             text.PlaceholderText = mail ? "Напишите сообщение выбранному адресу…" : "Напишите временное указание участникам…";
@@ -280,12 +308,12 @@ public partial class Battle
             }
             else
             {
-                AddChoice("Кому указание игрока", recipients);
+                AddChoice("Кому", recipients);
                 DirectiveDetails();
-                meaning.Text = "Заменяется временное указание; устав и уже принятые команды сохраняются. Получение программой и исполнение проверяются отдельно в событиях участника.";
+                meaning.Text = "Указание попадёт в следующее решение, если останется в силе. Устав и принятые команды сохранятся. Исполнение проверяется отдельно.";
             }
             dialog.OkButtonText = mail ? "Отправить письмо" : "Применить указание";
-            status.Text = "Ничего не передано. Проверьте адресатов и текст.";
+            status.Text = "Черновик · ещё не передан.";
             if (mail && !active.CanSave) status.Text = "Бой продолжится и сам встанет на паузу. Проверьте текст и нажмите «Отправить письмо». Письмо ещё не отправлено.";
             if (!mail && routeRetargeted) status.Text = "Этот черновик подготовлен для другого участника. Верните его адресата или откройте новое указание.";
             personal.Visible = !mail && Targets().Length == 1;
@@ -298,8 +326,9 @@ public partial class Battle
             Empty(details);
             snapshots.Clear();
             bindings.Clear();
+            effects.Clear();
             recipientChecks.Clear();
-            identity.Text = identity.TooltipText = TargetCaption();
+            ShowIdentity();
             foreach (string id in Candidates())
             {
                 var actor = active.View(id);
@@ -317,15 +346,27 @@ public partial class Battle
                         ButtonPressed = selectedAudience.Contains(id), CustomMinimumSize = new(520, 36), ClipText = true
                     };
                     AtlasUi.Paint(pick, AtlasAction.Choice, 8);
+                    pick.TooltipText = pick.Text;
                     card.AddChild(pick);
                     recipientChecks[id] = pick;
                 }
                 else card.AddChild(Label($"{id} · {Organization.RoleName(actor.Brief.Role)}", 15, Teal, true, 520));
-                card.AddChild(Label(current == null ? "Действующего указания нет."
-                    : $"Заменит указание №{actor.Brief.DirectiveRevision}: «{current.Text}»" +
-                        (current.TaskId == null ? " · без привязки" : $" · задача «{current.TaskId}»"), 14, Ink, width: 520));
+                var effect = Label(InstructionEffect(actor, pick?.ButtonPressed ?? true), 14, Ink, width: 520);
+                effect.Name = "InstructionEffect_" + id;
+                card.AddChild(effect);
+                effects[id] = effect;
+                if (actor.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
+                {
+                    var assigned = actor.Controls.Where(c => c.Actor == id).ToArray();
+                    var unconfirmed = assigned.Where(c => !actor.Permissions.Any(p => p.Allowed &&
+                        p.Key == new PermissionKey(id, PermissionKind.Candidate, c.Vehicle, c.Function))).ToArray();
+                    string? limit = assigned.Length == 0 ? "Управление машиной по доступным сведениям не подтверждено."
+                        : unconfirmed.Length > 0 ? "Допуск не подтверждён: " + string.Join(", ", unconfirmed.Select(c =>
+                            $"{FunctionProfile.Label(c.Function)} «{c.Vehicle}»")) + "." : null;
+                    if (limit != null) card.AddChild(Label(limit, 14, AtlasUi.Rust, width: 520));
+                }
                 var binding = new OptionButton { Name = "Binding_" + id, FitToLongestItem = false, ClipText = true, CustomMinimumSize = new(520, 34) };
-                binding.AddItem("Новое указание: без привязки к задаче");
+                binding.AddItem("Без привязки к задаче");
                 binding.SetItemMetadata(0, "");
                 foreach (var task in actor.Brief.Tasks.Where(t => t.State == TaskState.Active))
                 {
@@ -356,11 +397,20 @@ public partial class Battle
                         if (chosen) selectedAudience.Add(id);
                         else selectedAudience.Remove(id);
                         binding.Disabled = !chosen;
+                        effect.Text = InstructionEffect(actor, chosen);
                         AudienceChanged();
                     };
                 }
             }
             personal.Visible = Targets().Length == 1;
+        }
+        string InstructionEffect(ActorView actor, bool selected)
+        {
+            var current = actor.Brief.Directive;
+            if (current == null) return selected ? "Будет задано временное указание." : "Не выбран · временного указания нет.";
+            string value = $"№{actor.Brief.DirectiveRevision}: «{current.Text}»" +
+                (current.TaskId == null ? " · без привязки" : $" · задача «{current.TaskId}»");
+            return selected ? "Заменит указание " + value : "Не выбран · сохранится указание " + value;
         }
         void MailAddresses()
         {
@@ -381,7 +431,7 @@ public partial class Battle
         }
         void MailIdentity()
         {
-            identity.Text = identity.TooltipText = TargetCaption();
+            ShowIdentity();
         }
         void CancelMailBoundary()
         {
@@ -463,8 +513,8 @@ public partial class Battle
         {
             if (!GodotObject.IsInstanceValid(dialog)) return;
             var reference = Targets().Where(id => eligible.First(a => a.Actor == id).Program == ProgramSpec.Reference).ToArray();
-            feedback.Visible = !mail && reference.Length > 0;
-            fieldLabel.Text = mail ? "Текст письма" : reference.Length > 0 ? "Текст указания · пример «Жди задачи»" : "Текст указания";
+            feedback.Visible = !submitted && !mail && reference.Length > 0;
+            fieldLabel.Text = mail ? "Текст письма" : !submitted && reference.Length > 0 ? "Текст · пример «Жди задачи»" : "Текст указания";
             if (feedback.Visible)
             {
                 var roles = reference.Select(id => active.View(id).Brief.Role).Distinct().ToArray();
@@ -496,6 +546,12 @@ public partial class Battle
             bool invalidBinding = Targets().Any(id => bindings.TryGetValue(id, out var b) && b.IsItemDisabled(b.Selected));
             if (!mail && invalidBinding) dialog.GetOkButton().Disabled = true;
             personal.Disabled = !Current() || locked || invalidBinding;
+            bool replaces = !mail && Targets().Any(id => snapshots.TryGetValue(id, out var before) && before.Brief.Directive != null);
+            dialog.OkButtonText = mail ? "Отправить письмо" : Targets().Length > 1 ? $"Применить выбранным ({Targets().Length})"
+                : replaces ? "Заменить указание" : "Дать указание";
+            personal.Text = replaces ? "Устав, задачи, снятие…" : "Устав и задачи…";
+            personal.TooltipText = replaces ? "Открыть личные вводные с этим черновиком. Там доступно явное «Снять указание». Пустой текст здесь ничего не снимает."
+                : "Открыть личные вводные с этим текстом и привязкой. Черновик не будет передан.";
             dialog.GetOkButton().TooltipText = mail && !active.CanSave ? "Нажмите «К моменту отправки»: бой продолжится и сам встанет на паузу; текст и адрес сохранятся."
                 : !mail && routeRetargeted ? "Подготовленный черновик относится к другому участнику. Верните исходного адресата."
                 : string.IsNullOrWhiteSpace(text.Text) ? "Добавьте текст перед передачей." : "Передать выбранным адресатам один раз.";
@@ -553,18 +609,29 @@ public partial class Battle
                     return;
                 }
                 var results = new List<string>();
+                int written = 0;
                 foreach (string id in targets)
                 {
                     try
                     {
                         string binding = bindings[id].GetItemMetadata(bindings[id].Selected).AsString();
                         active.SetDirective(id, new(text.Text, binding.Length == 0 ? null : binding));
-                        results.Add($"«{id}»: записано №{active.View(id).Brief.DirectiveRevision}");
+                        var saved = active.View(id).Brief;
+                        written++;
+                        results.Add($"«{id}»: записано №{saved.DirectiveRevision}");
+                        effects[id].Text = $"Записано указание №{saved.DirectiveRevision}. Получение программой ещё проверяется отдельно.";
                     }
                     catch (Exception error) when (error is ArgumentException or InvalidOperationException)
-                    { results.Add($"«{id}»: не записано — {error.Message}"); }
+                    {
+                        results.Add($"«{id}»: не записано — {error.Message}");
+                        effects[id].Text = "Не записано: " + error.Message;
+                    }
                 }
-                status.Text = string.Join("\n", results) + "\nПолучение программой и исполнение проверяются отдельно в событиях участника.";
+                string next = written == 0 ? "Указания не записаны. Проверьте результаты ниже."
+                    : active.Paused ? "Закройте окно и продолжите бой. Указание войдёт в следующее новое решение, если останется в силе."
+                    : "Указание доступно следующему новому решению, если останется в силе.";
+                status.Text = next + "\n" + string.Join("\n", results) +
+                    "\nВ событиях участника проверьте получение этой редакции и ответ программы. Выполнение наблюдайте отдельно.";
             }
             submitted = true;
             Refresh();
@@ -573,6 +640,8 @@ public partial class Battle
             foreach (var binding in bindings.Values) binding.Disabled = true;
             foreach (var pick in recipientChecks.Values) pick.Disabled = true;
             personal.Visible = false;
+            meaning.Hide();
+            statusScroll.CustomMinimumSize = new(548, 96);
             dialog.CancelButtonText = "Закрыть";
             Validity();
         }

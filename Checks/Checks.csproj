@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../App/MapShotDirections.cs" Link="MapShotDirections.cs" />
     <Compile Include="../App/TeamPresentation.cs" Link="TeamPresentation.cs" />
     <ProjectReference Include="../Model/Model.csproj" />
     <Compile Include="../App/Voice/*.cs" Link="Voice/%(Filename)%(Extension)" />

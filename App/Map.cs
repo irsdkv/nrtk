@@ -53,6 +53,7 @@ public partial class Battle
         {
             if (!HasSession || sheet != null) return;
             DrawMap(view);
+            mapSignals.Read(episode, view);
             DrawMapOverview();
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);

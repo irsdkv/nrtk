@@ -122,25 +122,8 @@ internal sealed partial class MapSprite
     {
         var frame = FrameAt(layer, drawing);
         var node = Part(drawing, layer.Anchor);
-        // Innermost adjustment first. Outer pivots then carry the entire branch.
-        if (!layer.Joint && node.Parent is { } parent) node = Part(drawing, parent);
-        else if (!layer.Joint) return frame;
-        for (;;)
-        {
-            if (node.JointAxis == JointAxis.Yaw)
-                foreach (var state in mechanisms)
-                {
-                    if (state.Part != node.Id || state.Joint?.Axis != JointAxis.Yaw) continue;
-                    double delta = state.Offset - node.JointOffset;
-                    var (s, c) = Math.SinCos(delta);
-                    double x = frame.X - node.Pose.X, y = frame.Y - node.Pose.Y;
-                    frame = frame with { X = node.Pose.X + c * x - s * y,
-                        Y = node.Pose.Y + s * x + c * y, Yaw = frame.Yaw + delta };
-                    break;
-                }
-            if (node.Parent is not { } ancestor) return frame;
-            node = Part(drawing, ancestor);
-        }
+        string? first = layer.Joint ? node.Id : node.Parent;
+        return first == null ? frame : MapJointPose.Adjust(drawing, frame, first, mechanisms);
     }
 
     private static (Vector2 At, double Heading) Placement(MapLayer layer, MapDrawing drawing,

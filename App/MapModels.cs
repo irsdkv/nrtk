@@ -57,7 +57,7 @@ public partial class Battle
     private readonly MapModelCache mapModels = new();
 
     private readonly record struct ModelPick(MapSprite Sprite, Vector2 At, double Heading,
-        float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms);
+        float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms, IReadOnlyDictionary<string, double>? Bearings);
     private readonly Dictionary<string, ModelPick> modelPicks = [];
     private Episode? pickEpisode;
     private string? pickActor;
@@ -84,7 +84,7 @@ public partial class Battle
                 _ => p.X + p.Y <= 10
             };
             if (badge || pick.Sprite.HitMounted(pointer, pick.At, pick.Heading, pick.Scale,
-                pick.Drawing, pick.Mechanisms.AsSpan(), null)) return true;
+                pick.Drawing, pick.Mechanisms.AsSpan(), pick.Bearings)) return true;
         }
         // Preserve the familiar point target for overview symbols and small models.
         var point = MapPoint(at);
@@ -136,8 +136,9 @@ public partial class Battle
         float pixelsPerMetre = Math.Max(ScaleM, readable / longest);
         var tint = stale ? Muted : Team(index);
         var mechanisms = view == null ? ImmutableArray<MechanismStatus>.Empty : row.Sample?.Mechanisms ?? [];
+        var bearings = mapSignals.Directions.For(row.Vehicle);
         bounds = sprite.DrawMounted(mapCanvas, point, pose.Heading, pixelsPerMetre, drawing,
-            mechanisms.AsSpan(), null, stale ? .58f : 1);
+            mechanisms.AsSpan(), bearings, stale ? .58f : 1);
 
         // The team sign sits outside the paint. It stays north-up while the hull
         // turns, so circle/hexagon identity cannot be confused with a component.
@@ -146,7 +147,7 @@ public partial class Battle
         TeamSymbols.Draw(mapCanvas, badge, 10, marker, AtlasUi.White);
         TeamSymbols.Draw(mapCanvas, badge, 8.5f, marker, tint);
         bounds = bounds.Merge(new Rect2(badge - Vector2.One * 10, Vector2.One * 20));
-        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker, drawing, mechanisms);
+        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker, drawing, mechanisms, bearings);
 
         float nose = sprite.BoundsMetres.End.X * pixelsPerMetre + 5;
         mapCanvas.DrawSetTransform(point, (float)pose.Heading);

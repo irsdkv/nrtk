@@ -18,6 +18,7 @@ internal sealed class MapSignalFeed
     private readonly Dictionary<string, long> streams = [];
     internal readonly List<MapSignal> Player = [];
     internal readonly List<MapResearchSignal> Research = [];
+    internal readonly MapShotDirections Directions = new();
 
     private static long Hold(Episode run) => (long)(2_400_000 * Math.Clamp(run.Speed, 1, 4));
 
@@ -35,6 +36,7 @@ internal sealed class MapSignalFeed
             Research.Clear();
             researchNumber = view == null ? run.ResearchActions.LastOrDefault()?.Number ?? 0 : 0;
         }
+        Directions.Read(run, view, reset);
         Player.RemoveAll(c => run.NowUs >= c.UntilUs);
         Research.RemoveAll(c => run.NowUs >= c.UntilUs);
         if (view == null)
@@ -42,7 +44,9 @@ internal sealed class MapSignalFeed
             foreach (var action in run.ResearchActions)
                 if (action.Number > researchNumber)
                 {
-                    Research.Add(new(action, run.NowUs + Hold(run)));
+                    long untilUs = run.NowUs + Hold(run);
+                    Research.Add(new(action, untilUs));
+                    Directions.Released(action, untilUs);
                     researchNumber = action.Number;
                 }
             if (Research.Count > 128) Research.RemoveRange(0, Research.Count - 128);
@@ -55,8 +59,12 @@ internal sealed class MapSignalFeed
             if (!reset && fresh && samples.TryGetValue(sample.Vehicle, out var previous) && sample.Sequence > previous.Sequence)
             {
                 if (BattlePresentation.ConfirmedRelease(previous, sample) is { } shot)
-                    Player.Add(new(MapSignalKind.Shot, receivedUs, shot.TimeUs, receivedUs + Hold(run),
+                {
+                    long untilUs = receivedUs + Hold(run);
+                    Player.Add(new(MapSignalKind.Shot, receivedUs, shot.TimeUs, untilUs,
                         shot.Pose.Position, shot.ErrorM, shot.Pose.Heading));
+                    Directions.Reported(run, view, previous, sample, untilUs);
+                }
                 bool loss = previous.Drive && !sample.Drive && sample.Ground != GroundOrder.Off ||
                     previous.Camera && !sample.Camera || previous.Payload && !sample.Payload && sample.Charges > 0;
                 if (loss && sample.NavigationAvailable)
@@ -99,7 +107,6 @@ public partial class Battle
 
     private void DrawMapActionSignals()
     {
-        mapSignals.Read(episode, view);
         if (view == null) DrawResearchSignals();
         else DrawReportedSignals();
     }

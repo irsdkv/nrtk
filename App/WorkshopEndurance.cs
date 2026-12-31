@@ -178,10 +178,7 @@ public partial class Workshop
         }
         roster.Select(slot);
         roster.EnsureCurrentIsVisible();
-        // A different target starts at its installed build, never an unnoticed old proposal.
-        roster.ItemSelected += i => ShowEnduranceRoster(name, WithOpposition(choice), (int)i, retry: retry, focus: roster.Name);
-
-        ModeText(modes, $"Кандидат на место {slot + 1:00}", 540, 199, 290, 29, 16, true);
+        var candidateSlot = ModeText(modes, $"Кандидат на место {slot + 1:00}", 540, 199, 290, 29, 16, true);
         var purposes = A.Place(modes, new OptionButton { Name = "EndurancePurpose" }, 837, 195, 299, 36);
         A.StyleChoice(purposes);
         foreach (string caption in new[] { "Орудия", "Обзор без орудия", "Обеспечение", "Все подходящие" })
@@ -203,19 +200,25 @@ public partial class Workshop
         models.AddThemeConstantOverride("v_separation", 12);
         models.AddThemeStyleboxOverride("panel", Box(A.White));
         StylePartRows(models, Box(A.Deep));
-        foreach (var entry in options)
+        var emptyModels = ModeText(modes, "В разделе нет сборок.\nВыберите «Все подходящие».", 552, 247, 264, 70, 14, tint: A.Muted);
+        void FillModels()
         {
-            int row = models.AddItem(EnduranceRow(entry));
-            models.SetItemTooltip(row, $"{Caption(entry.Build)} · {(entry.Personal ? "Моя версия" : entry.Build.Origin == null ? "Игровая сборка" : "Игровой аналог")}\n" +
-                $"{entry.Role} · {entry.Price:N0} кр. за сборку\n{entry.Brief}");
+            models.Clear();
+            foreach (var entry in options)
+            {
+                int row = models.AddItem(EnduranceRow(entry));
+                models.SetItemTooltip(row, $"{Caption(entry.Build)} · {(entry.Personal ? "Моя версия" : entry.Build.Origin == null ? "Игровая сборка" : "Игровой аналог")}\n" +
+                    $"{entry.Role} · {entry.Price:N0} кр. за сборку\n{entry.Brief}");
+            }
+            int modelIndex = Array.FindIndex(options, e => ReferenceEquals(e.Build, selected));
+            if (modelIndex >= 0)
+            {
+                models.Select(modelIndex);
+                models.EnsureCurrentIsVisible();
+            }
+            emptyModels.Visible = options.Length == 0;
         }
-        int modelIndex = Array.FindIndex(options, e => ReferenceEquals(e.Build, selected));
-        if (modelIndex >= 0)
-        {
-            models.Select(modelIndex);
-            models.EnsureCurrentIsVisible();
-        }
-        if (options.Length == 0) ModeText(modes, "В разделе нет сборок.\nВыберите «Все подходящие».", 552, 247, 264, 70, 14, tint: A.Muted);
+        FillModels();
         models.TooltipText = "Выбор открывает сравнение, но не покупает машину. Цена строки — сборка без дополнительного запаса. Полная смета показана ниже.";
         var candidatePanel = A.Place(modes, new Control
         {
@@ -304,6 +307,20 @@ public partial class Workshop
                 if (button.Disabled) button.FocusMode = FocusModeEnum.None;
         }
         RefreshCandidate(selected);
+        // A new target starts at its installed build without detaching the emitting list.
+        roster.ItemSelected += i =>
+        {
+            choice = WithOpposition(choice);
+            slot = (int)i;
+            current = choice.Defenders[slot];
+            selected = current;
+            purpose = entries.Single(e => ReferenceEquals(e.Build, current)).Preferred;
+            options = entries.Where(e => e.Matches(purpose.Value)).OrderBy(e => e.Name).ThenBy(e => e.Build.Version).ToArray();
+            purposes.Select((int)purpose.Value);
+            candidateSlot.Text = $"Кандидат на место {slot + 1:00}";
+            FillModels();
+            RefreshCandidate(current);
+        };
         // Keep the list, focus, scroll and incremental-search buffer alive while browsing.
         models.ItemSelected += i => RefreshCandidate(options[i].Build);
 

@@ -36,6 +36,16 @@ static class VehicleVitalsChecks
         var machine = run.Machines.First();
         var state = run.ResearchCondition(machine.Vehicle);
         var drawing = run.ResearchMapDrawing(machine.Vehicle);
+        var weapon = drawing with { PayloadKinds = MapPayloadKind.Point };
+        var utility = drawing with { PayloadKinds = MapPayloadKind.Clearance };
+        var brokenLoad = new VitalsFault("нагрузка", "", VitalsFaultKind.Destroyed);
+        Check.That(VitalsWords.Fault(brokenLoad, weapon) == "орудие разрушено" &&
+            VitalsWords.Fault(brokenLoad with { Kind = VitalsFaultKind.Damaged }, weapon) == "орудие повреждено" &&
+            VitalsWords.Fault(brokenLoad, utility) == "модуль разрушен" &&
+            VitalsWords.Fault(brokenLoad, null) == "модуль разрушен" &&
+            VitalsWords.Payload(weapon with { PayloadKinds = MapPayloadKind.Point | MapPayloadKind.Clearance }) == "модуль" &&
+            VitalsWords.Payload(weapon with { PayloadKinds = MapPayloadKind.Point | MapPayloadKind.SingleUse }) == "модуль",
+            "Only a proven current gun class names a gun; utility, mixed, consumed-carrier and unknown classes stay generic with correct Russian agreement.");
         var intact = VehicleVitals.Research(machine, state, drawing, run.NowUs);
         var fault = new ConditionFault("drive", "Привод", PartKind.Drive, [FunctionKind.Drive], false, false, 5_000_000);
         var outage = VehicleVitals.Research(machine, state with { Faults = [fault] }, drawing, run.NowUs);

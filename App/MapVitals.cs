@@ -20,6 +20,22 @@ public partial class Battle
         return group != null && TryFrameOverviewGroup(group.At);
     }
 
+    private MapDrawing? CurrentVitalsDrawing(VehicleRow row) =>
+        view == null && episode.PlayerSide == null && row.World != null
+            ? episode.ResearchMapDrawing(row.Vehicle) : null;
+
+    private string VitalsSummary(VehicleRow row) => VitalsWords.Summary(Vitals(row), CurrentVitalsDrawing(row));
+    private string VitalsFaultText(VehicleRow row, VitalsFault fault) => VitalsWords.Fault(fault, CurrentVitalsDrawing(row));
+
+    private string MapPayloadMarker(VehicleRow row)
+    {
+        if (row.HasPayload == false) return " · без модуля";
+        if (row.HasPayload != true) return "";
+        var fault = VitalsWords.Primary(Vitals(row).Faults.Where(f => f.Tag == "нагрузка"));
+        if (fault != null) return " · " + VitalsFaultText(row, fault);
+        return (row.World?.Charges ?? row.Sample?.Charges) == 0 ? " · нет зарядов" : "";
+    }
+
     private string MachineVitalsHint(VehicleRow row)
     {
         var reading = Vitals(row);
@@ -43,19 +59,17 @@ public partial class Battle
         {
             var kind = faults[0].Kind;
             var tags = faults.Where(f => f.Kind == kind && (condition == "" || f.Tag != "корпус"))
-                .Select(f => f.Tag == "управл." ? "управление" : f.Tag).Distinct().ToArray();
+                .DistinctBy(f => f.Tag).ToArray();
             if (tags.Length > 0)
-                condition += (condition == "" ? "" : " · ") + (kind switch
-                {
-                    VitalsFaultKind.Destroyed => "разрушено: ", VitalsFaultKind.Damaged => "повреждено: ",
-                    VitalsFaultKind.Temporary => "отказ: ", _ => "недоступно: "
-                }) + string.Join(", ", tags.Take(2)) + (tags.Length > 2 ? $" · ещё {tags.Length - 2}" : "");
+                condition += (condition == "" ? "" : " · ") +
+                    string.Join(" · ", tags.Take(2).Select(f => VitalsFaultText(row, f))) +
+                    (tags.Length > 2 ? $" · ещё {tags.Length - 2}" : "");
         }
         if (condition != "") lines.Add(condition);
         lines.Add(reading.SampleUs is not { } sample ? "Полученных снимков нет" : view == null
             ? "Сейчас " + MapTimestamp(sample)
             : $"{(reading.Stale ? "Архивный замер" : "Замер")} {MapTimestamp(sample)} · {HudAge(sample)} назад");
-        if (ResearchDetectionVisible) lines.Add("Противник: " + ResearchDetectionLabel(row.Vehicle));
+        if (ResearchDetectionVisible) lines.Add(ResearchDetectionLabel(row.Vehicle));
         return string.Join("\n", lines);
     }
 
@@ -72,7 +86,7 @@ public partial class Battle
             var reading = Vitals(row);
             bool old = reading.Stale || row.Sample != null && !row.CurrentFix;
             bool detailed = zoom >= 1.45f && !old;
-            string tag = old ? "арх" : CompactFault(reading.ShortFault);
+            string tag = old ? "арх" : VitalsWords.Compact(reading.ShortFault, CurrentVitalsDrawing(row));
             float stock = ResourceWidth(reading.AmmoShort, reading.EnergyShort);
             float width = detailed ? Math.Max(32, Math.Max(stock, 24 + TextWidth(tag))) : 30;
             detailed &= width <= 60;
@@ -197,10 +211,6 @@ public partial class Battle
         rect = default;
         return false;
     }
-
-    private static string CompactFault(string tag) => tag.Replace("нагрузка", "наг.")
-        .Replace("питание", "пит.").Replace("датчик", "дат.")
-        .Replace("механизм", "мех.").Replace("управл.", "упр.");
 
     private void DrawVitalsRail(Rect2 rail, VehicleVitals reading, bool old)
     {

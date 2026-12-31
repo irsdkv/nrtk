@@ -15,6 +15,7 @@
     <Compile Include="../App/EnduranceSelection.cs" Link="Presentation/EnduranceSelection.cs" />
     <Compile Include="../App/EnduranceCatalogEntry.cs" Link="Presentation/EnduranceCatalogEntry.cs" />
     <Compile Include="../App/VehicleVitals.cs" Link="Presentation/VehicleVitals.cs" />
+    <Compile Include="../App/VitalsWords.cs" Link="Presentation/VitalsWords.cs" />
     <Compile Include="../App/MatchRoster.cs" Link="Presentation/MatchRoster.cs" />
     <Compile Include="../App/BattleFeedText.cs" Link="Presentation/BattleFeedText.cs" />
     <None Include="../App/Scenario/*.json" Link="Scenario/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

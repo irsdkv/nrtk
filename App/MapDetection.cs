@@ -18,13 +18,14 @@ public partial class Battle
     {
         if (!ResearchDetectionVisible) return "";
         var evidence = episode.ResearchDetection(vehicle);
+        string when = evidence.Last is { } last && episode.NowUs - last.SampleUs >= 100_000
+            ? HudAge(last.SampleUs) + " назад" : "только что";
         return DetectionSign(evidence) switch
         {
-            DetectionMark.Fresh => $"Обнаружена · {HudAge(evidence.Last!.SampleUs)} назад",
-            DetectionMark.Past => $"Замечена ранее · {HudAge(evidence.Last!.SampleUs)} назад",
-            DetectionMark.None => "Обнаружений нет",
-            _ => evidence.CoverageSinceUs == 0 ? "История обнаружений неполна"
-                : $"Нет данных до {MapTimestamp(evidence.CoverageSinceUs)}"
+            DetectionMark.Fresh => "Противник заметил · " + when,
+            DetectionMark.Past => "Противник замечал · " + when,
+            DetectionMark.None => "Противник не замечал",
+            _ => "Обнаружение противником неизвестно"
         };
     }
 
@@ -32,7 +33,7 @@ public partial class Battle
     {
         if (!ResearchDetectionVisible) return "";
         var evidence = episode.ResearchDetection(vehicle);
-        string text = "Обнаружение противником · " + ResearchDetectionLabel(vehicle);
+        string text = ResearchDetectionLabel(vehicle);
         if (evidence.Last is { } last)
         {
             string channel = last.Channel switch
@@ -62,7 +63,7 @@ public partial class Battle
     {
         if (!ResearchDetectionVisible) return "";
         var evidence = episode.ResearchDetection(vehicle);
-        return "Обнаружение противником · " + ResearchDetectionLabel(vehicle) +
+        return ResearchDetectionLabel(vehicle) +
             (evidence.Last is { } last ? $"\nЗамер {MapTimestamp(last.SampleUs)} · подробнее в карточке."
                 : "\nПодробнее — карточка машины.");
     }

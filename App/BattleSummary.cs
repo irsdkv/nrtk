@@ -148,7 +148,7 @@ public partial class Battle
         if (row?.Known == true)
         {
             var vitals = Vitals(row);
-            string state = vitals.StructureKnown || vitals.Faults.Length > 0 ? vitals.Summary :
+            string state = vitals.StructureKnown || vitals.Faults.Length > 0 ? VitalsSummary(row) :
                 MovementSummary(row) + " · " + EquipmentName(row, drawing);
             hudEquipment.Text = (stale ? "Было: " : "") + state;
             hudResources.Text = (stale ? "Было: " : "") + vitals.Resources;

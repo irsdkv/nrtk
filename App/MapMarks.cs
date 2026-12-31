@@ -251,9 +251,7 @@ public partial class Battle
         if ((row.World?.Flight ?? row.Sample?.Flight) != null)
             return (title + HeightText(row.World?.Z ?? row.Sample?.AltitudeM), false);
         if (row.Station && row.HasPayload == false) return ($"{title} · станция", false);
-        var state = PayloadState(row.HasPayload == true, row.Payload == true,
-            row.World?.Charges ?? row.Sample!.Charges, row.World?.Durability);
-        return (title + state.Marker, false);
+        return (title + MapPayloadMarker(row), false);
     }
 
     private void MarkMachine(int index, Pose pose, string label,
@@ -278,6 +276,7 @@ public partial class Battle
             model = DrawModel(index, pose, stale, scale, out var bounds, out var modelCaption);
             if (model)
             {
+                modelCaption = modelCaption.Replace("в. ", "в.\u00a0");
                 inset = Math.Max(point.Y - bounds.Position.Y, bounds.End.Y - point.Y);
                 if (selected == index)
                     label += " · " + TeamPresentation.For(row.Side, TeamSides).Name + " · " + modelCaption;

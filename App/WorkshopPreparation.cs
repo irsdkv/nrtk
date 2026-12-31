@@ -64,7 +64,7 @@ public partial class Workshop
             var team = scenario.PlayerSide ?? Side;
             var scout = scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText && a.Division == "Разведка" &&
                 scenario.Vehicles.Any(v => v.Vehicle == a.Vehicle && !InReserve(v) && PreparationKind(v) == FieldDomain.Ground));
-            var actor = scout ?? scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText &&
+            var actor = scout ?? scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText && a.Division == "Разведка" &&
                 scenario.Vehicles.Any(v => v.Vehicle == a.Vehicle && PreparationKind(v) == FieldDomain.Air))
                 ?? scenario.Actors.FirstOrDefault(a => a.Side == team && a.Program.AcceptsText);
             if (scenario.PlayerSide == null)
@@ -75,10 +75,10 @@ public partial class Workshop
             }
             else if (actor != null)
             {
-                bool recon = actor == scout || scenario.Vehicles.Any(v => v.Vehicle == actor.Vehicle && PreparationKind(v) == FieldDomain.Air);
-                text = scout != null ? "Сначала проверьте путь к позиции. Разведчику можно задать другой подход."
-                    : recon ? "Можно изменить исходный маршрут разведчика. Это необязательно."
-                    : "Можно дать участнику команды исходное указание. Это необязательно.";
+                bool recon = actor.Division == "Разведка";
+                text = scout != null ? "Перед стартом проверьте маршруты и задачи отряда. Разведчику можно задать другой подход."
+                    : recon ? "Перед стартом проверьте маршруты и задачи отряда. Можно дать разведчику исходное указание."
+                    : "Перед стартом проверьте маршруты и задачи отряда. Можно дать участнику исходное указание.";
                 action = scout != null ? "Маршрут разведчика…" : $"Указание · {actor.Actor}  →";
                 audience = $"Участник «{actor.Actor}» · машина «{actor.Vehicle}»";
                 open = () => ShowInitialDirective(actor, chooseApproach: scout != null);
@@ -121,11 +121,12 @@ public partial class Workshop
             reserve.TooltipText = "Квадрат отмечает точку входа машины из резерва. Это не её текущее положение.";
         }
         var geography = Link($"{terrain.Name} · {terrain.Width} × {terrain.Height} м  ›",
-            () => ShowPlanDetails(0), 40, 597, 630, 25);
+            () => ShowPlanDetails(0), 40, 597, current == null ? 630 : 350, 25);
         geography.Name = "OverviewMap";
         geography.Alignment = HorizontalAlignment.Left;
         geography.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(geography, AtlasAction.Link);
+        if (current != null) PreparationDestination(current, map);
         var scenarios = Link("Сценарии и сохранения  ›", ShowPreparationScenarios, 36, 632, 259, 32);
         scenarios.Name = "PlanScenarios";
         A.Paint(scenarios, AtlasAction.Secondary);

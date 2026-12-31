@@ -95,6 +95,7 @@ public partial class Battle
     private long conditionUs = -1;
     private Episode? conditionEpisode;
     private static readonly Color ShotGold = new("ffc654"), ImpactOrange = new("f39243"), OutageBlue = new("62ced4");
+    private enum MapCondition { Damaged, Destroyed, Outage, Unknown }
 
     private void DrawMapActionSignals()
     {
@@ -105,50 +106,65 @@ public partial class Battle
 
     private float SignalPhase(long since, long until) =>
         Mathf.Clamp((float)(episode.NowUs - since) / Math.Max(1, until - since), 0, 1);
+    private float ActionSize => Mathf.Clamp(ScaleM / 4, .35f, 1);
 
-    private void Gleam(Vector2 at, float heading, float phase, bool reported, Color tint)
+    private void SignalLine(Vector2 from, Vector2 to, Color tint, float width, float alpha)
     {
-        float glow = 1 - phase;
-        var tip = at + Vector2.FromAngle(heading) * 16;
-        mapCanvas.DrawCircle(tip, 11 + 6 * phase, new Color(tint, .13f * glow), true, -1, true);
+        mapCanvas.DrawLine(from, to, new Color(AtlasUi.Ink, .65f * alpha), width + 1.2f, true);
+        mapCanvas.DrawLine(from, to, new Color(tint, alpha), width, true);
+    }
+
+    private void SignalArc(Vector2 at, float radius, float start, float end, int points, Color tint, float alpha)
+    {
+        mapCanvas.DrawArc(at, radius, start, end, points, new Color(AtlasUi.Ink, .65f * alpha), 3, true);
+        mapCanvas.DrawArc(at, radius, start, end, points, new Color(tint, alpha), 1.3f, true);
+    }
+
+    private void Gleam(Vector2 at, float heading, float phase, Color tint)
+    {
+        float glow = (1 - phase) * (1 - phase), size = ActionSize;
+        mapCanvas.DrawCircle(at, 7 * size, new Color(tint, .12f * glow), true, -1, true);
         for (int i = 0; i < 4; i++)
         {
             float angle = heading + Mathf.Pi / 2 * i;
             var ray = Vector2.FromAngle(angle);
-            mapCanvas.DrawLine(tip + ray * 3, tip + ray * (9 - 4 * phase), new Color(tint, glow), 2, true);
+            SignalLine(at + ray * (2 * size), at + ray * ((6 - 2 * phase) * size), tint, 1.2f, glow);
         }
-        mapCanvas.DrawCircle(tip, 2.5f, new Color("fff4d4", glow), true, -1, true);
-        mapCanvas.DrawArc(at, 22 + phase * 9, heading - .7f, heading + .7f, 12,
-            new Color(tint, glow * .8f), 2, true);
-        if (reported && phase < .8f) SignalTag(at + new Vector2(0, -36), "выстрел · по снимку", tint, glow);
+        mapCanvas.DrawCircle(at, 2.5f * size, new Color(AtlasUi.Ink, glow), true, -1, true);
+        mapCanvas.DrawCircle(at, 1.5f * size, new Color("fff4d4", glow), true, -1, true);
     }
 
     private void ImpactPulse(Vector2 at, float phase, Color tint, bool uncertain)
     {
-        float alpha = 1 - phase;
-        mapCanvas.DrawCircle(at, 9 + phase * 8, new Color(tint, .18f * alpha), true, -1, true);
-        float radius = 12 + 24 * phase;
+        float alpha = (1 - phase) * (1 - phase), size = ActionSize;
+        float radius = Math.Max(3, (4 + 2 * phase) * size);
         if (uncertain)
-            for (int i = 0; i < 8; i++)
-                mapCanvas.DrawArc(at, radius, i * Mathf.Tau / 8, (i + .6f) * Mathf.Tau / 8, 6,
-                    new Color(tint, alpha), 1.5f, true);
-        else mapCanvas.DrawArc(at, radius, 0, Mathf.Tau, 32, new Color(tint, alpha), 2, true);
-        for (int i = 0; !uncertain && i < 6; i++)
+            for (int i = 0; i < 4; i++)
+                SignalArc(at, radius, i * Mathf.Tau / 4, (i + .6f) * Mathf.Tau / 4, 5, tint, alpha);
+        else
         {
-            var ray = Vector2.FromAngle(i * Mathf.Tau / 6 + .3f);
-            mapCanvas.DrawLine(at + ray * (3 + phase * 4), at + ray * (8 + phase * 12),
-                new Color(tint, alpha * .8f), 1.5f, true);
+            mapCanvas.DrawCircle(at, 6 * size, new Color(tint, .16f * alpha), true, -1, true);
+            mapCanvas.DrawCircle(at, Math.Max(2, 3 * size), new Color(AtlasUi.Ink, alpha), true, -1, true);
+            mapCanvas.DrawCircle(at, Math.Max(1, 1.8f * size), new Color(AtlasUi.White, alpha), true, -1, true);
+        }
+        for (int i = 0; !uncertain && i < 4; i++)
+        {
+            var ray = Vector2.FromAngle(i * Mathf.Tau / 4 + .3f);
+            SignalLine(at + ray * (3 * size), at + ray * ((7 + 2 * phase) * size), tint, 1.3f, alpha);
         }
     }
 
     private void SignalTag(Vector2 center, string text, Color tint, float alpha = 1)
     {
-        float width = AtlasUi.Bold.GetStringSize(text, fontSize: 12).X + 12;
+        float width = AtlasUi.Bold.GetStringSize(text, fontSize: 12).X + 17;
         var box = new Rect2(center - new Vector2(width / 2, 10), new(width, 20));
         if (!MapBounds.Encloses(box) || labels.Any(r => r.Intersects(box))) return;
-        mapCanvas.DrawRect(box, new Color(AtlasUi.Deep, .85f * alpha));
-        mapCanvas.DrawString(AtlasUi.Bold, box.Position + new Vector2(6, 14), text, fontSize: 12,
-            modulate: new Color(tint, alpha));
+        alpha = Math.Min(1, alpha * 4);
+        mapCanvas.DrawRect(box, new Color(AtlasUi.Ink, .96f * alpha));
+        mapCanvas.DrawRect(box, new Color(AtlasUi.White, .5f * alpha), false);
+        mapCanvas.DrawRect(new(box.Position + Vector2.One * 2, new(3, box.Size.Y - 4)), new Color(tint, alpha));
+        mapCanvas.DrawString(AtlasUi.Bold, box.Position + new Vector2(9, 14), text, fontSize: 12,
+            modulate: new Color(AtlasUi.White, alpha));
         labels.Add(box.Grow(2));
     }
 
@@ -171,24 +187,21 @@ public partial class Battle
             if (cue.ErrorM > 0) Plane.Region(position, cue.ErrorM, new Color(tint, .08f * (1 - phase)));
             if (cue.Kind == MapSignalKind.Shot)
             {
-                Gleam(at, (float)cue.Heading, phase, true, tint);
+                Gleam(at, (float)cue.Heading, phase, tint);
             }
             else if (cue.Kind == MapSignalKind.Loss)
             {
                 ImpactPulse(at, phase, tint, true);
-                SignalTag(at + new Vector2(0, -36), stale ? "архив состояния" : "система недоступна", tint, 1 - phase);
             }
             else if (cue.Sector is { } sector)
             {
                 float angle = sector * Mathf.Tau / 8;
-                mapCanvas.DrawArc(at, 26 + 17 * phase, angle - Mathf.Pi / 8, angle + Mathf.Pi / 8,
-                    14, new Color(tint, 1 - phase), 3, true);
+                SignalArc(at, 26 + 17 * phase, angle - Mathf.Pi / 8, angle + Mathf.Pi / 8,
+                    14, tint, Math.Min(1, (1 - phase) * 2));
             }
             else
             {
                 ImpactPulse(at, phase, tint, true);
-                string kind = cue.Classified ? "удар" : "звук";
-                SignalTag(at + new Vector2(0, -36), kind + (stale ? " · старый замер" : " · оценка района"), tint, 1 - phase);
             }
         }
         if (unlocated)
@@ -196,12 +209,13 @@ public partial class Battle
                 (classified ? "Удар" : "Звук") + " · место неизвестно", ImpactOrange);
         foreach (var row in roster)
         {
+            if (OverviewGrouped(row.Vehicle)) continue;
             if (row.Sample is not { } sample || !sample.NavigationAvailable || row.Position is not { } position ||
                 !MapBounds.Grow(20).HasPoint(MapPoint(position))) continue;
             bool loss = sample.HasPayload && sample.Charges > 0 && !sample.Payload ||
                 !sample.Drive && sample.Ground is not (null or GroundOrder.Off) ||
                 !sample.Camera && sample.Devices.Any(d => d.Function == FunctionKind.Camera && d.Enabled);
-            if (loss) ConditionMark(MapPoint(position), "!", Stale(sample.SampleUs) ? Muted : ImpactOrange);
+            if (loss) ConditionMark(MapPoint(position), MapCondition.Unknown, Stale(sample.SampleUs) ? Muted : ImpactOrange);
         }
     }
 
@@ -215,19 +229,25 @@ public partial class Battle
             var from = MapPoint(new(action.Origin.X, action.Origin.Y));
             if (action.Kind == BattleActionKind.Release)
             {
-                if (action.DueUs > action.TimeUs)
+                if (action.DueUs > episode.NowUs && action.DueUs > action.TimeUs)
                 {
                     var to = MapPoint(action.Aim);
                     float progress = Mathf.Clamp((float)(episode.NowUs - action.TimeUs) /
                         (action.DueUs - action.TimeUs), 0, 1);
                     var head = from.Lerp(to, progress);
-                    if (from.DistanceTo(head) > 20)
-                        mapCanvas.DrawLine(from.MoveToward(head, 16), head,
-                            new Color(ShotGold, .55f * (1 - phase)), 2, true);
-                    if (progress < 1) mapCanvas.DrawCircle(head, 3, ShotGold, true, -1, true);
+                    float travelled = from.DistanceTo(head);
+                    if (travelled > 3)
+                    {
+                        var direction = (head - from).Normalized();
+                        float length = Math.Min(travelled, 12 + 24 * ActionSize);
+                        SignalLine(head - direction * length, head, ShotGold, 1, .35f);
+                        SignalLine(head - direction * Math.Min(length, 5 + 5 * ActionSize), head, AtlasUi.White, 1.8f, 1);
+                        mapCanvas.DrawCircle(head, 3, AtlasUi.Ink, true, -1, true);
+                        mapCanvas.DrawCircle(head, 1.9f, AtlasUi.White, true, -1, true);
+                    }
                 }
                 if (MapBounds.Grow(30).HasPoint(from)) Gleam(from,
-                    (MapPoint(action.Aim) - from).Angle(), phase, false, ShotGold);
+                    (MapPoint(action.Aim) - from).Angle(), phase, ShotGold);
                 continue;
             }
             var effect = action.Effect!;
@@ -241,11 +261,9 @@ public partial class Battle
                 bool miss = action.Kind == BattleActionKind.Miss;
                 Color tint = outage || action.Kind == BattleActionKind.Area ? OutageBlue : miss ? ShotGold : ImpactOrange;
                 ImpactPulse(at, phase, tint, miss);
-                if (outage) SignalTag(at + new Vector2(0, -36), "временный отказ", tint, 1 - phase);
-                else if (miss) SignalTag(at + new Vector2(0, -36), "пустая точка", tint, 1 - phase);
             }
             else if (action.Kind == BattleActionKind.Miss)
-                SignalTag(from + new Vector2(0, -36), effect.Miss == EffectMiss.Obstructed ? "преграда" : "промах", ShotGold, 1 - phase);
+                ImpactPulse(from, phase, ShotGold, true);
         }
         if (!ReferenceEquals(conditionEpisode, episode) || conditionUs != episode.NowUs)
         {
@@ -255,33 +273,47 @@ public partial class Battle
         }
         foreach (var machine in machines)
         {
+            if (OverviewGrouped(machine.Vehicle)) continue;
             var at = MapPoint(machine.Pose.Position);
             if (!MapBounds.Grow(24).HasPoint(at)) continue;
             if (!mapConditions.TryGetValue(machine.Vehicle, out var state))
                 mapConditions[machine.Vehicle] = state = episode.ResearchCondition(machine.Vehicle);
-            if (state.Destroyed) ConditionMark(at, "×", Red);
+            if (state.Destroyed) ConditionMark(at, MapCondition.Destroyed, Red);
             else
             {
-                if (state.DamagedParts > 0) ConditionMark(at, "!", Red);
+                if (state.DamagedParts > 0) ConditionMark(at, MapCondition.Damaged, Red);
                 if (state.OutageUntilUs > episode.NowUs)
-                    ConditionMark(at, "ϟ", OutageBlue, state.DamagedParts > 0 ? new(-18, 16) : null);
+                    ConditionMark(at, MapCondition.Outage, OutageBlue, state.DamagedParts > 0 ? new(-18, 16) : null);
             }
             if (state.HullFraction is > 0 and < 1)
             {
                 var bar = new Rect2(at + new Vector2(-14, 22), new(28, 4));
-                mapCanvas.DrawRect(bar.Grow(1), AtlasUi.Deep);
+                mapCanvas.DrawRect(bar.Grow(1.5f), AtlasUi.Ink);
                 mapCanvas.DrawRect(bar, new Color("e4d2c0"));
                 mapCanvas.DrawRect(new(bar.Position, new(28 * (float)state.HullFraction, 4)), Red);
             }
         }
     }
 
-    private void ConditionMark(Vector2 at, string text, Color tint, Vector2? offset = null)
+    private void ConditionMark(Vector2 at, MapCondition kind, Color tint, Vector2? offset = null)
     {
         var badge = at + (offset ?? new Vector2(18, 16));
-        mapCanvas.DrawCircle(badge, 8, AtlasUi.Deep, true, -1, true);
-        mapCanvas.DrawArc(badge, 8, 0, Mathf.Tau, 24, tint, 1.5f, true);
-        mapCanvas.DrawString(AtlasUi.Bold, badge + new Vector2(-5, 5), text,
-            HorizontalAlignment.Center, 10, 14, tint);
+        mapCanvas.DrawCircle(badge, 9, AtlasUi.Ink, true, -1, true);
+        mapCanvas.DrawCircle(badge, 8, AtlasUi.White, true, -1, true);
+        mapCanvas.DrawArc(badge, 7.5f, 0, Mathf.Tau, 24, tint, 2, true);
+        if (kind == MapCondition.Damaged)
+        {
+            mapCanvas.DrawPolyline([badge + new Vector2(0, -5), badge + new Vector2(-1, -1),
+                badge + new Vector2(3, 1), badge + new Vector2(1, 5)], AtlasUi.Ink, 2, true);
+            mapCanvas.DrawLine(badge + new Vector2(-1, -1), badge + new Vector2(-4, 1), AtlasUi.Ink, 2, true);
+        }
+        else if (kind == MapCondition.Outage)
+        {
+            mapCanvas.DrawArc(badge, 4, 0, Mathf.Tau, 20, AtlasUi.Ink, 1.4f, true);
+            mapCanvas.DrawPolyline([badge + new Vector2(0, -3), badge, badge + new Vector2(2, 1)], AtlasUi.Ink, 1.5f, true);
+        }
+        else
+            mapCanvas.DrawString(AtlasUi.Bold, badge + new Vector2(-5, 5), kind == MapCondition.Destroyed ? "×" : "?",
+                HorizontalAlignment.Center, 10, 14, AtlasUi.Ink);
     }
 }

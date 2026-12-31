@@ -571,28 +571,39 @@ public partial class Battle
                     mapCanvas.DrawLine(rect.Position + new Vector2(x * 5, 15), rect.Position + new Vector2(x * 5 + 6, 2), Bronze, 1, true);
             MapText(351, top + 17, surfaces[i].Name, 15, Ink);
         }
-        MapText(42, 290, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
-        MapText(42, 317, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
-        MapText(42, 344, "Пустой круг — план или задача. Пунктир ведёт к принятому маршруту.", 14, Ink);
-        MapText(42, 371, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
+        MapText(42, 270, $"Горизонтали через {Relief.Interval} м, утолщённые через {Relief.IndexInterval} м. X вправо, Y вниз.", 14, Ink);
+        MapText(42, 292, "Масштаб · колесо, + и −. Перетащите карту. Высота при наведении.", 14, Ink);
+        MapText(42, 314, "Пустой круг — план или задача. Пунктир ведёт к принятому маршруту.", 14, Ink);
+        MapText(42, 336, "Ромб — публикация. Серая метка с возрастом — архив.", 14, Ink);
         if (view == null)
         {
-            MapText(42, 398, "Контуры · K — габариты в масштабе. Квадрат — отделённая часть.", 14, Ink);
-            MapText(42, 425, "Крест — участок работ или опасность. Ореол — зона эффекта.", 14, Ink);
-            MapText(42, 452, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
-            MapText(42, 479, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
-            MapText(42, 506, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
+            MapText(42, 358, "Контуры · K — габариты в масштабе. Квадрат — отделённая часть.", 14, Ink);
+            MapText(42, 380, "Крест — участок работ или опасность. Ореол — зона эффекта.", 14, Ink);
+            MapText(42, 402, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
+            MapText(42, 424, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
+            MapText(42, 446, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
         }
         else
         {
-            MapText(42, 398, "Круг с точкой — оценка. Заливка — область неопределённости.", 14, Ink);
-            MapText(42, 425, "Лучами показано известное направление без точных координат.", 14, Ink);
-            MapText(42, 452, "Серый пунктир — архив. Наведите курсор на центр оценки.", 14, Ink);
-            MapText(42, 479, "Своя техника — после получения позиции. СТ — стационарное устройство.", 14, Ink);
-            MapText(42, 506, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
+            MapText(42, 358, "Круг с точкой — оценка. Заливка — область неопределённости.", 14, Ink);
+            MapText(42, 380, "Лучами показано известное направление без точных координат.", 14, Ink);
+            MapText(42, 402, "Серый пунктир — архив. Наведите курсор на центр оценки.", 14, Ink);
+            MapText(42, 424, "Своя техника — после получения позиции. СТ — стационарное устройство.", 14, Ink);
+            MapText(42, 446, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
-                MapText(42, 533, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
+                MapText(42, 468, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
         }
+        MapText(42, 490, view == null ? "→ Выстрел   ·   ✦ Попадание   ·   ○ Промах"
+            : "✦ Свой выстрел   ·   ○ Наблюдение   ·   Дуга — направление", 13, Ink);
+        ConditionMark(new(44, 511), MapCondition.Damaged, Red, Vector2.Zero);
+        MapText(60, 516, "Повреждение", 13, Ink);
+        ConditionMark(new(214, 511), MapCondition.Destroyed, Red, Vector2.Zero);
+        MapText(230, 516, "Разрушение", 13, Ink);
+        ConditionMark(new(396, 511), MapCondition.Outage, OutageBlue, Vector2.Zero);
+        MapText(412, 516, "Временный отказ", 13, Ink);
+        ConditionMark(new(44, 533), MapCondition.Unknown, ImpactOrange, Vector2.Zero);
+        MapText(60, 538, "Причина неизвестна", 13, Ink);
+        MapText(230, 538, "Нет зарядов — не повреждение", 13, Ink);
         mapCanvas.DrawSetTransform(Vector2.Zero);
     }
 }

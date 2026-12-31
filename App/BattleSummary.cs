@@ -74,6 +74,7 @@ public partial class Battle
         Paint(hudPrimary, Teal, AtlasUi.White);
         TreeExiting += () => hudPortrait.Texture?.Dispose();
         SetupMapInstructions();
+        SetupHudGoal();
     }
 
     private void LayoutHudSummary()
@@ -83,6 +84,7 @@ public partial class Battle
                      hudSource, hudFeedback, hudRecipient, hudPrimary }.Concat(hudVitalTitles).Concat(hudVitalValues))
             control.Visible = !deskExpanded;
         hudPortraitHint.Visible = !deskExpanded && hudPortrait.Texture == null;
+        hudGoalTask.Visible = !deskExpanded;
     }
 
     private MapDrawing? HudDrawing(VehicleRow row) => view != null
@@ -192,6 +194,7 @@ public partial class Battle
         hudFeedback.TooltipText = "";
         WriteHudFeedback(row);
         ApplyHudReadingLayout(row);
+        RefreshHudGoal(row);
         UpdateRouteChoice();
     }
 

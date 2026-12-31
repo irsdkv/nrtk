@@ -112,12 +112,13 @@ public partial class Battle
             bool old = row.Sample is { } reading && Stale(reading.SampleUs);
             int charges = row.World?.Charges ?? row.Sample?.Charges ?? 0;
             string state = stored != null ? "Резерв · по учёту" : !row.Access ? "Нет новых данных" :
-                row.Known && row.HasPayload == true && charges == 0 ? old ? "Было: нет зарядов" : "Нет зарядов" :
-                row.Known && row.HasPayload == true && row.Payload == false ? old ? "Было: не готово" : "Орудие не готово" :
+                row.Known && row.HasPayload == true && charges == 0 ? old ? "Было 0 зарядов" : "Нет зарядов" :
+                row.Known && row.HasPayload == true && row.Payload == false ? old ? "Было не готово" : "Орудие не готово" :
                 old ? $"Архив · {HudAge(row.Sample!.SampleUs)}" : row.Known ? MovementSummary(row) : "Ждём донесение";
             teamButtons[i].Text = episode.NowUs == 0 && !row.Known && stored == null
                 ? row.Vehicle : $"{row.Vehicle}\n{state}";
             teamButtons[i].TooltipText = $"{row.Vehicle} · {TeamPresentation.Name(row.Side)}\n{state}\nВыбрать для просмотра · ← / →";
+            if (old) teamButtons[i].TooltipText += $"\nПоследний снимок · {HudAge(row.Sample!.SampleUs)} назад. Текущее состояние неизвестно.";
             Paint(teamButtons[i], i == selected ? AtlasUi.Sage : AtlasUi.White, Ink);
         }
         allMachines.Text = $"Вся техника\n{roster.Length}  ›";
@@ -207,7 +208,7 @@ public partial class Battle
         {
             DrawRect(new Rect2(832, 135, 312, 132), AtlasUi.Warm);
             DrawRect(new Rect2(832, 135, 3, 132), AtlasUi.Gold);
-            Text(832, 288, "СМОТРИМ · МАШИНА", 12, Muted, true);
+            Text(832, 288, "МАШИНА", 12, Muted, true);
             if (hudObjectiveProgress is { } progress)
             {
                 DrawRect(new Rect2(846, 251, 284, 4), new Color("d6cda9"));

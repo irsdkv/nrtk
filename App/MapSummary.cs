@@ -63,15 +63,15 @@ public partial class Battle
         List<SummaryMark> symbols = [.. WorldZones(episode)];
         foreach (var machine in episode.Machines)
         {
-            var icon = new MapIcon(machine.Pose.Heading, TeamPresentation.For(machine.Side).Marker, machine is { Flight: null, Ground: null } ? "СТ" : "",
+            var icon = new MapIcon(machine.Pose.Heading, TeamPresentation.For(machine.Side, TeamSides).Marker, machine is { Flight: null, Ground: null } ? "СТ" : "",
                 machine.Flight == null ? null : machine.Wing, Color.FromString(machine.Skin, Colors.White));
-            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, TeamSymbols.Color(machine.Side),
+            symbols.Add(new(SummaryKind.Unit, machine.Pose.Position, 0, machine.Vehicle, TeamSymbols.Color(machine.Side, TeamSides),
                 Icon: icon, Destroyed: destroyed.Contains(machine.Vehicle)));
         }
         return SummaryMap(size, map, episode.NowUs, symbols, worldCarrier: WorldCarrier());
     }
 
-    private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient)
+    private static IEnumerable<SummaryMark> ActorSymbols(ActorView recipient, IEnumerable<string> knownSides)
     {
         var assignment = recipient.Assignment!;
         long lifetime = assignment.MaxAgeUs;
@@ -90,13 +90,13 @@ public partial class Battle
             if (sample == null || PositionTime(sample) is not { } time) continue;
             long age = recipient.NowUs - time;
             bool old = !sample.NavigationAvailable || age >= lifetime;
-            var icon = new MapIcon(sample.Pose.Heading, TeamPresentation.For(assignment.Side).Marker, sample is { Flight: null, Ground: null } ? "СТ" : "",
+            var icon = new MapIcon(sample.Pose.Heading, TeamPresentation.For(assignment.Side, knownSides).Marker, sample is { Flight: null, Ground: null } ? "СТ" : "",
                 sample.Flight == null ? null : sample.Flight.Mode == AirMode.Wing, Colors.White);
             bool flag = ReportedCarrier(recipient)?.Vehicle == sample.Vehicle;
             string label = flag ? $"{sample.Vehicle} · флаг" : sample.Vehicle;
             var position = old ? ArchivedPosition(recipient, time) : null;
             yield return new(SummaryKind.Unit, sample.Pose.Position, sample.ErrorM,
-                $"{label} · {Measurement(age, sample.ErrorM, old, position)}", old ? Muted : TeamSymbols.Color(assignment.Side), old, icon, flag);
+                $"{label} · {Measurement(age, sample.ErrorM, old, position)}", old ? Muted : TeamSymbols.Color(assignment.Side, knownSides), old, icon, flag);
         }
     }
 

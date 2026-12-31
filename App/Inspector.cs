@@ -6,7 +6,8 @@ public partial class Battle
 {
     private static readonly Color Ink = AtlasUi.Ink, Muted = AtlasUi.Muted, Rule = AtlasUi.Rule;
     private static readonly Color Teal = AtlasUi.Teal, Red = AtlasUi.Rust, Mint = new("a6e6cb");
-    private Color Team(int index) => TeamSymbols.Color(roster[index].Side);
+    private IEnumerable<string> TeamSides => episode.Scenario.Goals.Select(g => g.Side);
+    private Color Team(int index) => TeamSymbols.Color(roster[index].Side, TeamSides);
     private const int FastSpeed = 32;
     private static readonly int[] SpeedOptions = [1, 2, 4, 8, FastSpeed];
     private readonly Button[] speeds = new Button[SpeedOptions.Length];

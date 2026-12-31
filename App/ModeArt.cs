@@ -7,6 +7,7 @@ public partial class Battle
 {
     internal static Control MissionMap(Scenario plan, int size)
     {
+        var knownSides = plan.Goals.Select(g => g.Side).ToArray();
         var map = new MapBrief(plan.Map, plan.Environment.StartSecond, plan.DurationUs);
         List<SummaryMark> marks = [];
         foreach (var g in plan.Goals.Where(plan.UsesGoalArea))
@@ -16,14 +17,15 @@ public partial class Battle
         }
         foreach (var v in plan.Vehicles.Where(v => v.Side == plan.PlayerSide && plan.Contest!.Kind != BattleKind.Endurance))
         {
-            var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side).Marker, "", null, Colors.White);
-            marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side), Icon: icon));
+            var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side, knownSides).Marker, "", null, Colors.White);
+            marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon));
         }
         return SummaryMap(new(size, size), map, 0, marks, left: 0);
     }
 
     internal static Control ModeStamp(Scenario plan, Catalog catalog)
     {
+        var knownSides = plan.Goals.Select(g => g.Side).ToArray();
         var art = new TextureRect
         {
             Texture = Relief.Preview(new Terrain(plan.Map)), ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
@@ -46,7 +48,7 @@ public partial class Battle
                     art.DrawCircle(c, 69, new Color("e4ad486e"));
                     for (int i = 0; i < 28; i++)
                         art.DrawArc(c, 69, Mathf.Tau * i / 28, Mathf.Tau * (i + .65f) / 28, 5, Bronze, 3, true);
-                    art.DrawDashedLine(new(57, 152), new(129, 94), TeamSymbols.Color(plan.EndWhen), 4, 9);
+                    art.DrawDashedLine(new(57, 152), new(129, 94), TeamSymbols.Color(plan.EndWhen, knownSides), 4, 9);
                     Unit(new(57, 152), plan.EndWhen!);
                     Unit(new(129, 94), plan.Goals.First(g => g.Side != plan.EndWhen).Side);
                     break;
@@ -70,9 +72,9 @@ public partial class Battle
                         art.DrawCircle(clock + Vector2.Right.Rotated(i * Mathf.Pi / 2) * 34, 2, A.Gold);
                     break;
                 case BattleKind.Flag:
-                    art.DrawDashedLine(new(40, 183), new(84, 141), TeamSymbols.Color(plan.EndWhen), 4, 9);
-                    TeamSymbols.Draw(art, new(40, 183), 16, TeamPresentation.For(plan.EndWhen).Marker,
-                        TeamSymbols.Color(plan.EndWhen));
+                    art.DrawDashedLine(new(40, 183), new(84, 141), TeamSymbols.Color(plan.EndWhen, knownSides), 4, 9);
+                    TeamSymbols.Draw(art, new(40, 183), 16, TeamPresentation.For(plan.EndWhen, knownSides).Marker,
+                        TeamSymbols.Color(plan.EndWhen, knownSides));
                     art.DrawCircle(new(40, 183), 12, A.White, true, -1, true);
                     art.DrawLine(new(84, 145), new(84, 43), Ink, 6, true);
                     Vector2[] cloth = [new(86, 50), new(111, 44), new(146, 54), new(173, 49),
@@ -88,9 +90,9 @@ public partial class Battle
 
         void Unit(Vector2 center, string side)
         {
-            var identity = TeamPresentation.For(side).Marker;
+            var identity = TeamPresentation.For(side, knownSides).Marker;
             TeamSymbols.Draw(art, center, 23, identity, A.White);
-            TeamSymbols.Draw(art, center, 20, identity, TeamSymbols.Color(side));
+            TeamSymbols.Draw(art, center, 20, identity, TeamSymbols.Color(side, knownSides));
             art.DrawRect(new Rect2(center - new Vector2(8, 4), new Vector2(16, 8)), A.White);
             foreach (int y in new[] { -8, 8 })
                 art.DrawLine(center + new Vector2(-11, y), center + new Vector2(11, y), A.White, 3);

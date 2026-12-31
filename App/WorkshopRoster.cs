@@ -22,7 +22,8 @@ public partial class Workshop
         planOverview.AddChild(map);
     }
 
-    private static Color SideColor(string? team) => TeamSymbols.Color(team);
+    private IEnumerable<string> TeamSides => scenario.Goals.Select(g => g.Side);
+    private Color SideColor(string? team) => TeamSymbols.Color(team, TeamSides);
 
     private static Vector2 MapPixel(Terrain terrain, Vector2 size, Point p) =>
         new((float)(p.X * size.X / terrain.Width), (float)(p.Y * size.Y / terrain.Height));
@@ -111,7 +112,7 @@ public partial class Workshop
             marker.AccessibilityName = marker.TooltipText;
             A.Paint(marker, Colors.Transparent, A.White, 0);
             bool reserve = InReserve(v);
-            var identity = TeamPresentation.For(v.Side).Marker;
+            var identity = TeamPresentation.For(v.Side, TeamSides).Marker;
             marker.Draw += () =>
             {
                 var center = marker.Size / 2;
@@ -160,7 +161,7 @@ public partial class Workshop
         {
             string team = scenario.Goals[i].Side;
             int count = showActors ? scenario.Actors.Count(a => a.Side == team) : scenario.Vehicles.Count(v => v.Side == team);
-            var button = Link($"{(Side == team ? "✓  " : "")}{TeamPresentation.For(team).Caption}  ·  {count}", () =>
+            var button = Link($"{(Side == team ? "✓  " : "")}{TeamPresentation.For(team, TeamSides).Caption}  ·  {count}", () =>
             {
                 SelectSide(team);
                 DrawOverview();

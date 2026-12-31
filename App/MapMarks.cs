@@ -269,7 +269,7 @@ public partial class Battle
             Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
             string station = actual != null ? StationSign(actual) :
                 row.Station ? "СТ" : "";
-            var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side).Marker, station,
+            var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side, TeamSides).Marker, station,
                 flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
             DrawIcon(mapCanvas, point, tint, icon, scale);
         }

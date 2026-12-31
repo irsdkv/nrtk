@@ -47,7 +47,7 @@ public partial class Workshop
         fields.AddChild(sides);
         foreach (var goal in scenario.Goals)
         {
-            var sideLabel = A.Text(TeamPresentation.For(goal.Side).Caption, 15, SideColor(goal.Side), true);
+            var sideLabel = A.Text(TeamPresentation.For(goal.Side, TeamSides).Caption, 15, SideColor(goal.Side), true);
             sideLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             sideLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             sides.AddChild(sideLabel);

@@ -406,7 +406,7 @@ public partial class Workshop
         foreach (var v in scenario.Vehicles)
         {
             row = Row();
-            var label = Text($"{TeamPresentation.For(v.Side).Name}  /  {v.Vehicle}", 16, TeamSymbols.Color(v.Side), true);
+            var label = Text($"{TeamPresentation.For(v.Side).Name}  /  {v.Vehicle}", 16, SideColor(v.Side), true);
             label.CustomMinimumSize = new(394, 35);
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(label);

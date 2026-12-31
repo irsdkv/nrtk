@@ -158,7 +158,7 @@ public partial class Workshop
         var budget = plan.Budget!;
         string attack = plan.EndWhen!;
         long cost = Prices.Quote(plan, supplied, attack).Total;
-        ModeText(modes, $"ВАША ЗАДАЧА   /   {TeamPresentation.Name(budget.Side)}", x, 152, w, 26, 14, true, TeamSymbols.Color(budget.Side));
+        ModeText(modes, $"ВАША ЗАДАЧА   /   {TeamPresentation.Name(budget.Side)}", x, 152, w, 26, 14, true, TeamSymbols.Color(budget.Side, plan.Goals.Select(g => g.Side)));
         ModeText(modes, "Удержите позицию до конца боя", x, 178, w, 43, 28);
 
         void Step(int number, int y, string heading, string detail)
@@ -176,10 +176,10 @@ public partial class Workshop
 
         A.Place(modes, new ColorRect { Color = A.Rule }, x, 434, w, 1);
         A.Place(modes, new ColorRect { Color = A.Rule }, x + 283, 453, 1, 104);
-        ModeText(modes, $"ВЫ   ·   {TeamPresentation.Name(budget.Side).ToUpperInvariant()}", x + 4, 449, 266, 26, 14, true, TeamSymbols.Color(budget.Side));
+        ModeText(modes, $"ВЫ   ·   {TeamPresentation.Name(budget.Side).ToUpperInvariant()}", x + 4, 449, 266, 26, 14, true, TeamSymbols.Color(budget.Side, plan.Goals.Select(g => g.Side)));
         ModeText(modes, $"до {budget.Limit} кредитов", x + 4, 475, 266, 37, 25);
         ModeText(modes, "От 1 до 3 машин с оснащением и зарядами", x + 4, 512, 266, 50);
-        ModeText(modes, $"{TeamPresentation.Name(attack).ToUpperInvariant()}   ·   ТРИ ВОЛНЫ", x + 300, 449, 250, 26, 14, true, TeamSymbols.Color(attack));
+        ModeText(modes, $"{TeamPresentation.Name(attack).ToUpperInvariant()}   ·   ТРИ ВОЛНЫ", x + 300, 449, 250, 26, 14, true, TeamSymbols.Color(attack, plan.Goals.Select(g => g.Side)));
         ModeText(modes, $"{plan.Vehicles.Count(v => v.Side == attack)} машин", x + 300, 475, 250, 37, 25);
         ModeText(modes, $"{cost:N0} кредитов\nПополнений нет", x + 300, 512, 250, 50);
 

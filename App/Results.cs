@@ -83,7 +83,7 @@ public partial class Battle
         {
             // A session sheet can clear the desk cache. Resolve this participant afresh.
             var recipient = episode.View(actor.Actor);
-            var marks = ActorSymbols(recipient).ToList();
+            var marks = ActorSymbols(recipient, TeamSides).ToList();
             Put(SummaryMap(mapSize, recipient.Map!, recipient.NowUs, marks), 12, 167, mapSize.X, mapSize.Y);
             ShowActorResult(episode.ActorResult(actor.Actor), actor, text, marks.Any(m => m.Kind == SummaryKind.Unit));
             ResultActions();

@@ -11,16 +11,29 @@ internal readonly record struct TeamStyle(string Name, string Genitive, string C
 // Presentation never changes the side keys used by saves, rights or observations.
 internal static class TeamPresentation
 {
-    public static TeamStyle For(string? side) => side switch
+    public static TeamStyle For(string? side, IEnumerable<string>? knownSides = null)
     {
-        "Север" => new(TeamNames.Name(side), TeamNames.Genitive(side), "b43e36", TeamMarker.Circle),
-        "Юг" => new(TeamNames.Name(side), TeamNames.Genitive(side), "235b99", TeamMarker.Hexagon),
-        null or "" => new("Сторона неизвестна", "неизвестной стороны", "66716e", TeamMarker.Neutral),
-        _ => new(side, side, "66716e", TeamMarker.Neutral)
-    };
+        if (string.IsNullOrEmpty(side))
+            return new("Сторона неизвестна", "неизвестной стороны", "66716e", TeamMarker.Neutral);
+        if (side == "Север") return Known(side, red: true);
+        if (side == "Юг") return Known(side, red: false);
+        if (knownSides == null || !knownSides.Contains(side))
+            return new(side, side, "66716e", TeamMarker.Neutral);
+
+        // The scenario has two teams. A built-in key keeps its style; otherwise
+        // ordinal key order assigns distinct styles independently of goal/view order.
+        string? other = knownSides.FirstOrDefault(key => key != side);
+        bool red = other == null || other == "Юг" ||
+            other != "Север" && StringComparer.Ordinal.Compare(side, other) < 0;
+        return Known(side, red);
+    }
+
+    private static TeamStyle Known(string side, bool red) => new(Name(side), Genitive(side),
+        red ? "b43e36" : "235b99", red ? TeamMarker.Circle : TeamMarker.Hexagon);
 
     public static string Name(string side) => TeamNames.Name(side);
     public static string Genitive(string side) => TeamNames.Genitive(side);
+    public static string PlayerRole(string? side) => side == null ? "Исследователь" : Name(side);
 
     public static string ResolvePlayerSide(string requested, IEnumerable<string> existingKeys)
     {

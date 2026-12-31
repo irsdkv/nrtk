@@ -214,7 +214,7 @@ public partial class Workshop
         for (int i = 0; i < 3; i++)
         {
             string? role = i == 2 ? null : scenario.Goals[i].Side;
-            var choose = Link((scenario.PlayerSide == role ? "✓  " : "") + (role == null ? "Исследователь" : TeamPresentation.For(role).Caption), () =>
+            var choose = Link((scenario.PlayerSide == role ? "✓  " : "") + (role == null ? "Исследователь" : TeamPresentation.For(role, TeamSides).Caption), () =>
             {
                 if (role == scenario.PlayerSide) return;
                 if (role != null) SelectSide(role);
@@ -362,7 +362,7 @@ public partial class Workshop
         var first = scenario.Goals[0];
         var second = scenario.Goals[1];
         bool shared = first.Center == second.Center && first.RadiusM == second.RadiusM && first.Function == second.Function;
-        if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{scenario.EndWhen}».\n");
+        if (scenario.EndWhen != null) goals.AddText($"Досрочное завершение при успехе «{TeamPresentation.Name(scenario.EndWhen)}».\n");
         if (shared)
         {
             goals.AddText($"К концу боя в круге нужна хотя бы одна машина из списка стороны.\nТребуется {Requirement(first)}.\n");
@@ -373,8 +373,8 @@ public partial class Workshop
         {
             string[] ids = g.Vehicles ?? scenario.Vehicles.Where(v => v.Side == g.Side).Select(v => v.Vehicle).ToArray();
             goals.PushFont(A.Bold);
-            goals.PushColor(g == scenario.Goals[0] ? A.Teal : A.Rust);
-            goals.AddText($"{TeamPresentation.Name(g.Side)}  ·  {string.Join(" или ", ids)}");
+            goals.PushColor(SideColor(g.Side));
+            goals.AddText($"{TeamPresentation.For(g.Side, TeamSides).Caption}  ·  {string.Join(" или ", ids)}");
             goals.Pop();
             goals.Pop();
             if (!shared) goals.AddText($"  —  {Requirement(g)}. Центр ({g.Center.X}, {g.Center.Y}) м, радиус {g.RadiusM} м.");

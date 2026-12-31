@@ -4,7 +4,8 @@ namespace Nrtk;
 
 internal static class TeamSymbols
 {
-    public static Color Color(string? side) => new(TeamPresentation.For(side).ColorHex);
+    public static Color Color(string? side, IEnumerable<string>? knownSides = null) =>
+        new(TeamPresentation.For(side, knownSides).ColorHex);
 
     public static void Draw(Control canvas, Vector2 center, float radius, TeamMarker marker, Color tint)
     {

@@ -532,7 +532,7 @@ public partial class Battle
             MapText(42, 425, "Крест — участок работ или опасность. Ореол — зона эффекта.", 14, Ink);
             MapText(42, 452, "Крыло — доступен самолётный режим. Винты — только висение.", 14, Ink);
             MapText(42, 479, "СВ — свет, ЗВ — звук, К — камера, СТ — другая станция.", 14, Ink);
-            MapText(42, 506, "Красные — круг. Синие — шестиугольник.", 14, Ink);
+            MapText(42, 506, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
         }
         else
         {
@@ -540,7 +540,7 @@ public partial class Battle
             MapText(42, 425, "Лучами показано известное направление без точных координат.", 14, Ink);
             MapText(42, 452, "Серый пунктир — архив. Наведите курсор на центр оценки.", 14, Ink);
             MapText(42, 479, "Своя техника — после получения позиции. СТ — стационарное устройство.", 14, Ink);
-            MapText(42, 506, "Красные — круг. Синие — шестиугольник.", 14, Ink);
+            MapText(42, 506, string.Join("   ·   ", TeamSides.Select(s => TeamPresentation.For(s, TeamSides).Caption)), 14, Ink);
             if (view.Objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance)
                 MapText(42, 533, "По метке в круге нельзя определить, кто влияет на захват.", 14, Ink);
         }

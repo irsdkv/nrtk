@@ -251,7 +251,7 @@ public partial class Battle : Control
     }
 
     private BattlePosition CurrentPosition => new($"{episode.NowUs / 1_000_000m:0.######} с",
-        episode.PlayerSide ?? "Исследователь", episode.Terrain.Name);
+        TeamPresentation.PlayerRole(episode.PlayerSide), episode.Terrain.Name);
 
     // Only a completed write or a successful load identifies the personal slot.
     private BattlePosition? savedPosition;

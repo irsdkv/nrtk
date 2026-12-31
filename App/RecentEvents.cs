@@ -59,6 +59,11 @@ public partial class Battle
         if (!recentPanel.IsVisibleInTree() || index >= recent.Count) return;
         // Order is local to the selected timeline. Read once, before later events move the row.
         var item = Entries[recent[^(index + 1)].Order - 1];
+        OpenDeskEvent(item);
+    }
+
+    private void OpenDeskEvent(Entry item)
+    {
         openedOrder = item.Order;
         ShowPage(Page.Event);
         string source = EventSource(item);

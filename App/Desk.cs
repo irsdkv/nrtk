@@ -907,12 +907,14 @@ public partial class Battle
         {
             if (view != null || episode.PlayerSide != null) return;
             Line($"В бою · {row.Vehicle} · сейчас {At(episode.NowUs)}", Teal, true);
+            HudMachineDetails(row);
             Line(PositionText(actual.Pose.Position) + HeightText(actual.Z), Ink, true);
             Line($"{row.Energy} · {PayloadLine(actual.HasPayload, actual.Payload, actual.Charges, actual.Durability)}");
             Line(actual.Guidance is { } route ? $"Принятый маршрут · {PositionText(route)}" : "Активного маршрута нет");
             CompareSnapshot(row);
             Line($"Связь и оборудование · {row.Vehicle}", Teal, true);
         }
+        if (view != null) HudMachineDetails(row);
         var link = Channel(row);
         bool old = row.Sample != null && Stale(row.Sample.SampleUs);
         Line(link.Text, link.Interrupted || old || !row.Access ? Red : !row.Known ? Muted : Teal, true);

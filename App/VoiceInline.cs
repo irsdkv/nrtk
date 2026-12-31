@@ -36,7 +36,7 @@ public partial class VoiceInput
 
     private void ToggleInline()
     {
-        if (draft?.State == VoiceDraftState.Recording) { Finish(); return; }
+        if (draft?.State == VoiceDraftState.Recording) { reveal?.Invoke(); Finish(); return; }
         if (draft is { Busy: true }) return;
         reveal?.Invoke();
         if (!Current()) return;

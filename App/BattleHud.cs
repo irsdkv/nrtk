@@ -5,7 +5,7 @@ namespace Nrtk;
 public partial class Battle
 {
     private bool deskExpanded;
-    private Button deskMore = null!, deskClose = null!, participantMessages = null!, allMachines = null!;
+    private Button deskClose = null!, allMachines = null!;
     private ScrollContainer teamStrip = null!;
     private HBoxContainer teamCards = null!;
     private readonly List<Button> teamButtons = [];
@@ -14,17 +14,6 @@ public partial class Battle
     {
         objective.AddThemeFontSizeOverride("normal_font_size", 14);
         roles.AddThemeFontSizeOverride("font_size", 14);
-        deskMore = MakeButton("Сведения и журнал  ›", 832, 701, 312, 32, () =>
-        {
-            deskExpanded = true;
-            ShowPage(Page.Guide);
-        });
-        deskMore.Name = "DeskMore";
-        Paint(deskMore, AtlasUi.Pale, Ink);
-        participantMessages = MakeButton("Почта и указания…", 832, 660, 312, 34, OpenGeneralCommunication);
-        participantMessages.Name = "ParticipantMessages";
-        participantMessages.TooltipText = "Почта внутри игры и обычные указания игрока. Полученные сообщения — в сведениях и журнале.";
-        Paint(participantMessages, AtlasUi.White, Ink);
         deskClose = MakeButton("К машине  ‹", 832, 143, 312, 32, CloseDesk);
         deskClose.Name = "CloseDesk";
         Paint(deskClose, AtlasUi.Deep, AtlasUi.White);
@@ -51,7 +40,7 @@ public partial class Battle
     {
         deskExpanded = false;
         ShowPage(Page.Guide);
-        deskMore.GrabFocus();
+        hudDetails.GrabFocus();
     }
 
     private void BuildTeamStrip()
@@ -104,10 +93,9 @@ public partial class Battle
 
     private void LayoutBattleDesk()
     {
-        if (deskMore == null) return;
+        if (hudPrimary == null) return;
         objective.Visible = units.Visible = !deskExpanded;
         deskClose.Visible = deskExpanded;
-        deskMore.Visible = participantMessages.Visible = !deskExpanded;
         bool summaryPage = page == Page.Guide;
         bool showingEvent = page == Page.Event;
         for (int i = 0; i < tabs.Length; i++)
@@ -143,21 +131,14 @@ public partial class Battle
         if (battleSidebarFolded) return;
         if (!deskExpanded)
         {
-            DrawRect(new Rect2(side, 56, width, 132), AtlasUi.Warm);
-            DrawRect(new Rect2(side, 56, 3, 132), AtlasUi.Gold);
-            Text(side, 208, "СМОТРИМ", 11, Muted, true);
+            DrawRect(new Rect2(side, 56, width, 64), AtlasUi.Warm);
+            DrawRect(new Rect2(side, 56, 3, 64), AtlasUi.Gold);
             if (hudObjectiveProgress is { } progress)
             {
-                DrawRect(new Rect2(side + 14, 172, width - 28, 4), new Color("d6cda9"));
-                DrawRect(new Rect2(side + 14, 172, (width - 28) * progress, 4), hudObjectiveAttack ? Teal : Red);
+                DrawRect(new Rect2(side + 12, 116, width - 24, 3), new Color("d6cda9"));
+                DrawRect(new Rect2(side + 12, 116, (width - 24) * progress, 3), hudObjectiveAttack ? Teal : Red);
             }
-            if (HudHasReading)
-            {
-                DrawLine(new(side, 298), new(side + width, 298), Rule);
-                DrawLine(new(side, 345), new(side + width, 345), Rule);
-                DrawRect(new Rect2(side, 373, width, 43), AtlasUi.Pale);
-            }
-            else DrawRect(new Rect2(side, 270, width, 148), AtlasUi.Pale);
+            DrawLine(new(side, 290), new(side + width, 290), Rule);
         }
         else
         {

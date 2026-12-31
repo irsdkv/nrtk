@@ -6,12 +6,18 @@ public partial class Battle
 {
     private Action? cancelCommunicationVoice;
 
-    partial void AttachCommunicationVoice(Control actions, TextEdit text, Func<bool> current, Func<string> target,
-        Func<string, string?> suggest)
+    private void AttachBattleInputVoice(TextEdit field, Func<bool> current, Func<string> target,
+        Func<string, string?> suggest, Action reveal, Action<bool> reviewActive)
     {
         cancelCommunicationVoice?.Invoke();
-        cancelCommunicationVoice = VoiceInput.Attach(actions, text, current, target, suggest);
+        foreach (var child in battleVoiceMicHost.GetChildren())
+        {
+            battleVoiceMicHost.RemoveChild(child);
+            child.QueueFree();
+        }
+        cancelCommunicationVoice = VoiceInput.Attach(battleVoiceMicHost, battleVoiceReviewHost,
+            field, current, target, suggest, reveal, reviewActive);
     }
 
-    partial void CancelCommunicationVoice() => cancelCommunicationVoice?.Invoke();
+    private void CancelCommunicationVoice() => cancelCommunicationVoice?.Invoke();
 }

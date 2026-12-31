@@ -20,7 +20,7 @@ public partial class Battle
 
     private void SetupBattleShell()
     {
-        battleSession = new MenuButton { Name = "Session", Text = "Сеанс  ▾" };
+        battleSession = new MenuButton { Name = "Session", Text = "Сеанс  ▾", Flat = false };
         battleSession.AddThemeFontOverride("font", AtlasUi.Bold);
         battleSession.AddThemeFontSizeOverride("font_size", 15);
         Paint(battleSession, AtlasUi.Deep, AtlasUi.White);
@@ -64,10 +64,11 @@ public partial class Battle
         battleSpeed = new OptionButton { Name = "BattleSpeed", FitToLongestItem = false };
         battleSpeed.AddThemeFontOverride("font", AtlasUi.Bold);
         battleSpeed.AddThemeFontSizeOverride("font_size", 15);
+        battleSpeed.AddThemeConstantOverride("modulate_arrow", 1);
         Paint(battleSpeed, AtlasUi.Pale, Ink);
         battleSpeed.ItemSelected += index => SelectSpeed(Array.IndexOf(SpeedOptions, battleSpeed.GetItemId((int)index)));
         AddChild(battleSpeed);
-        battleFold = MakeButton("›", 1120, 8, 32, 32, ToggleBattleSidebar);
+        battleFold = MakeButton("Карта", 1080, 8, 72, 32, ToggleBattleSidebar);
         battleFold.Name = "BattleSidebarToggle";
         Paint(battleFold, AtlasUi.Pale, Ink);
         battleFeedHost = new Control { Name = "BattleFeedHost", MouseFilter = MouseFilterEnum.Ignore };
@@ -80,6 +81,7 @@ public partial class Battle
         battleInputHost.AddChild(battleVoiceReviewHost);
         GetViewport().SizeChanged += RefreshControls;
         RefreshBattleShell();
+        SetupBattleFeed(battleFeedHost);
     }
 
     private void ToggleBattleSidebar()
@@ -106,7 +108,7 @@ public partial class Battle
         RefreshBattleClock();
         battleSession.TooltipText = "Сохранение, загрузка, перезапуск и другие разделы\n" + saveStatus?.Text;
         battleSession.GetPopup().SetItemDisabled(battleSession.GetPopup().GetItemIndex(10), !episode.Finished);
-        battleFold.Text = battleSidebarFolded ? "‹" : "›";
+        battleFold.Text = battleSidebarFolded ? "Панель" : "Карта";
         battleFold.TooltipText = battleSidebarFolded ? "Показать панель боя · Esc" : "Больше карты · свернуть панель боя";
         LayoutBattleShell();
     }
@@ -145,10 +147,10 @@ public partial class Battle
         Place(results, width - 298, 8, 130, 32);
         results.Visible = episode.Finished;
         sideOverview.Visible = !episode.Finished && episode.PlayerSide == null;
-        Place(sessionState, width - 160, 2, 112, 44);
+        Place(sessionState, width - 160, 2, 72, 44);
         sessionState.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         sessionState.AddThemeFontSizeOverride("font_size", 12);
-        Place(battleFold, width - 40, 8, 32, 32);
+        Place(battleFold, width - 80, 8, 72, 32);
         restartBattle.Hide();
         saveBattle.Hide();
         loadBattle.Hide();
@@ -162,7 +164,8 @@ public partial class Battle
         foreach (var button in teamButtons) button.CustomMinimumSize = new(132, 36);
         Place(notice, map.Position.X + 12, map.End.Y - 80, map.Size.X - 24, 64);
 
-        Place(battleFeedHost, side, 296, sideWidth, Math.Max(80, height - (battleInputExpanded ? 612 : 380)));
+        Place(battleFeedHost, side, 336, sideWidth, Math.Max(108, height - (battleInputExpanded ? 652 : 420)));
+        battleFeedHost.Visible = !deskExpanded && !battleSidebarFolded;
         float inputHeight = battleInputExpanded ? 300 : 68;
         Place(battleInputHost, battleSidebarFolded ? 8 : side, height - inputHeight - 8,
             battleSidebarFolded ? width - 16 : sideWidth, inputHeight);
@@ -170,51 +173,38 @@ public partial class Battle
         Place(battleVoiceReviewHost, 8, 68, sideWidth - 16, 232);
 
         LayoutBattleSidebar();
+        battleCommunication?.Layout();
         if (!battleSidebarFolded) return;
-        // Until the inline providers join, keep the ordinary working entries in
-        // the folded footer. The selected machine never becomes a recipient.
-        foreach (var control in new Control[] { objective, hudPortrait, hudPortraitHint, hudModel, hudEquipment,
-                     hudSource, hudFeedback, hudRecipient, hudPrimary, hudGoalTask, routeAlternative,
-                     panel, states, scroll, filter, older, newer, latest, feed, recentPanel, deskClose,
-                     eventSource, eventStamp, backToEvents, newerEvent }.Concat(hudVitalTitles).Concat(hudVitalValues).Concat(tabs))
+        foreach (var control in new Control[] { objective, hudPortrait, hudModel, hudEquipment, hudResources,
+                     hudSource, hudFeedback, hudPrimary, hudGoalTask, hudDetails, routeAlternative,
+                     panel, states, scroll, filter, older, newer, latest, feed, recentPanel, deskClose, units,
+                     eventSource, eventStamp, backToEvents, newerEvent }.Concat(tabs))
             control.Hide();
-        units.Show();
-        Place(units, 8, height - 64, Math.Max(240, width - 650), 40);
-        participantMessages.Show();
-        Place(participantMessages, width - 634, height - 64, 308, 40);
-        deskMore.Show();
-        Place(deskMore, width - 318, height - 64, 310, 40);
     }
 
     private void LayoutBattleSidebar()
     {
         float x = BattleSidebarLeft, w = BattleSidebarWidth;
-        bool known = HudHasReading;
         void Place(Control control, float dx, float y, float width, float height)
         {
             control.Position = new(x + dx, y);
             control.Size = new(width, height);
         }
-        Place(objective, 14, 68, w - 28, 104);
-        Place(hudGoalTask, 84, 191, w - 84, 26);
-        Place(units, known ? 92 : 0, 220, known ? w - 92 : w, 34);
-        Place(hudPortrait, 0, 218, 80, 70);
-        Place(hudPortraitHint, 0, 230, 80, 40);
-        Place(hudModel, 92, 258, w - 92, 36);
-        float cell = w / 3;
-        for (int i = 0; i < 3; i++)
-        {
-            Place(hudVitalTitles[i], i * cell, 300, cell - 6, 20);
-            Place(hudVitalValues[i], i * cell, 320, cell - 6, 24);
-        }
-        Place(hudEquipment, 0, 348, w, 20);
-        Place(hudSource, known ? 10 : 14, known ? 374 : 282, w - (known ? 20 : 28), known ? 41 : 124);
-        Place(hudFeedback, 0, 428, w, 76);
-        Place(hudRecipient, 0, 506, w, 21);
-        Place(routeAlternative, 0, 504, w, 23);
-        Place(hudPrimary, 0, 530, w, 42);
-        Place(participantMessages, 0, 580, w, 34);
-        Place(deskMore, 0, 621, w, 32);
+        Place(objective, 12, 60, w - 24, 56);
+        Place(hudGoalTask, w - 104, 244, 104, 18);
+        bool portrait = hudPortrait.Texture != null;
+        Place(units, portrait ? 56 : 0, 128, w - (portrait ? 120 : 64), 26);
+        Place(hudDetails, w - 60, 128, 60, 26);
+        Place(hudPortrait, 0, 128, 48, 26);
+        Place(hudModel, 0, 154, w, 54);
+        Place(hudEquipment, 0, 208, w, 18);
+        Place(hudResources, 0, 226, w, 18);
+        Place(hudSource, 0, 244, w - 108, 18);
+        Place(hudPrimary, 0, 262, routeAlternative.Visible ? w - 112 : w, 26);
+        Place(hudFeedback, 0, 296, w, 36);
+        Place(routeAlternative, w - 108, 262, 108, 26);
+        routeAlternative.Text = routeChoice?.Point != null ? "Отмена" : "Другая точка";
+        // Deep evidence stays one step away while the live report stream is visible.
         Place(deskClose, 0, 63, w, 32);
         bool summaryPage = page == Page.Guide, showingEvent = page == Page.Event;
         for (int i = 0; i < tabs.Length; i++)

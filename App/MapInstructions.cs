@@ -13,7 +13,7 @@ public partial class Battle
     private (float Scale, Vector2 Offset, Vector2 Size) mapDraftTransform;
 
     // Use the currently drawn map, not another participant's retained label geometry.
-    private bool CanPrepareMapDraft => routeChoice == null && !deskExpanded && sheet == null &&
+    private bool CanPrepareMapDraft => !BattleInputBusy && routeChoice == null && !deskExpanded && sheet == null &&
         diagnostics == null && !legend && !layersOpen && view?.Map != null && roster.Length > 0 &&
         CanHudRoute(Selected) && ReferenceEquals(pickEpisode, episode) && pickActor == view.Actor &&
         mapDraftTransform == (ScaleM, offset, mapCanvas.Size) &&
@@ -142,6 +142,7 @@ public partial class Battle
     private void OpenRouteDraft()
     {
         if (routeChoice is not { Point: not null } choice) return;
+        if (choice.InComposer) { ShowCommunication(); return; }
         if (RouteProblem(choice) is { } problem)
         {
             CancelRouteChoice();
@@ -149,21 +150,18 @@ public partial class Battle
             RefreshControls();
             return;
         }
-        choice = choice with { InComposer = true };
-        routeChoice = choice;
-        ShowCommunication(false, draft: RouteText(choice), recipient: choice.Actor.Actor,
-            draftProblem: () => RouteProblem(choice));
-        var dialog = FindChild("Communication", true, false) as ConfirmationDialog;
-        if (dialog != null)
-        {
-            dialog.Canceled += () => { CancelRouteChoice(); RefreshControls(); };
-            dialog.TreeExiting += CancelRouteChoice;
-        }
+        var editing = choice with { InComposer = true };
+        routeChoice = editing;
+        bool prepared = ShowCommunication(false, draft: RouteText(editing), recipient: editing.Actor.Actor,
+            draftProblem: () => RouteProblem(editing));
+        if (!prepared && ReferenceEquals(routeChoice, editing)) routeChoice = choice;
+        RefreshControls();
     }
 
     private void UpdateRouteChoice()
     {
         if (routeAlternative == null) return;
+        if (routeChoice is { InComposer: true } && !BattleInputBusy) CancelRouteChoice();
         if (routeChoice is { InComposer: false } choice && RouteProblem(choice) is { } problem)
         {
             CancelRouteChoice();
@@ -174,7 +172,6 @@ public partial class Battle
         routeAlternative.Visible = !deskExpanded && (routeChoice?.Point != null || report && routeChoice == null);
         routeAlternative.Text = routeChoice?.Point != null ? "‹ Отменить выбранную точку · Esc" : "Выбрать другое место на карте…";
         routeAlternative.TooltipText = "Карта готовит редактируемый черновик. Выбор точки не передаёт указание.";
-        if (routeAlternative.Visible) hudRecipient.Hide();
         if (routeChoice is { } current)
         {
             hudPrimary.Text = current.Point == null ? "Отменить выбор места · Esc" : $"Проверить указание · {current.Actor.Actor}";
@@ -198,12 +195,6 @@ public partial class Battle
             Paint(hudPrimary, AtlasUi.Gold, Ink);
         }
         else Paint(hudPrimary, Teal, AtlasUi.White);
-    }
-
-    private void OpenGeneralCommunication()
-    {
-        CancelRouteChoice();
-        ShowCommunication(true);
     }
 
     private void DrawInstructionPoint()

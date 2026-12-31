@@ -5,21 +5,28 @@ namespace Nrtk;
 public partial class Battle
 {
     private Button voiceCommands = null!;
-    private ConfirmationDialog? voiceControl;
+    private TextEdit? interfaceText;
+    private Button? interfaceSubmit;
+    private Label? interfaceResult;
+    private VBoxContainer? interfaceExamples;
+    private Button? interfaceHelp;
+    private Episode? interfaceEpisode;
+    private string? interfaceActor, interfaceVehicle;
 
     private void SetupBattleVoice()
     {
         voiceCommands = MakeButton("Команды · F4", 780, 12, 130, 40, ShowVoiceControl);
         voiceCommands.Name = "VoiceCommands";
         voiceCommands.AddThemeFontSizeOverride("font_size", 14);
-        voiceCommands.TooltipText = "Выбор участника и машины, заряд, почта и черновик указания · голосом или с клавиатуры";
+        voiceCommands.TooltipText = "Команды интерфейса голосом или с клавиатуры · выбор сведений, состояние и черновики";
         Paint(voiceCommands, AtlasUi.Deep, AtlasUi.White);
         RefreshBattleVoice();
     }
 
     private void RefreshBattleVoice()
     {
-        if (voiceCommands != null) voiceCommands.Visible = episode.PlayerSide != null;
+        if (voiceCommands != null) voiceCommands.Visible = true;
+        RefreshBattleInterfaceInput();
     }
 
     private VoiceControlContext VoiceContext()
@@ -33,162 +40,217 @@ public partial class Battle
                 ("все " + TeamPresentation.Name(group.Key), group.Select(actor => actor.Actor).ToArray())).ToArray(), view?.Actor);
     }
 
-    private void ShowVoiceControl()
+    private void SetupBattleInterfaceInput(TextEdit field, Control body, Button submit)
     {
-        if (episode == null || diagnostics != null || GodotObject.IsInstanceValid(voiceControl)) return;
-        var active = episode;
-        string? actor = view?.Actor;
-        string? vehicle = roster.Length == 0 ? null : Selected.Vehicle;
-        active.Paused = true;
-        RefreshControls();
-        var dialog = new ConfirmationDialog
-        {
-            Name = "VoiceControl", Title = "Команды интерфейса", OkButtonText = "Открыть / выбрать", CancelButtonText = "Отмена"
-        };
-        voiceControl = dialog;
-        var body = new VBoxContainer { CustomMinimumSize = new(548, 0) };
-        body.AddThemeConstantOverride("separation", 8);
-        body.AddChild(Copy($"Чьи сведения: {actor ?? "Исследователь"} · машина: {vehicle ?? "не выбрана"}", true));
-        body.AddChild(Copy("Введите одну команду, проверьте результат и нажмите «Открыть / выбрать». Указания и письма подтверждаются в отдельном окне."));
-        var inputActions = new HBoxContainer();
-        body.AddChild(inputActions);
-        var entry = new TextEdit
-        {
-            Name = "VoiceControlText", CustomMinimumSize = new(548, 70),
-            WrapMode = TextEdit.LineWrappingMode.Boundary, PlaceholderText = "Например: покажи заряд"
-        };
-        entry.AddThemeFontOverride("font", AtlasUi.Body);
-        entry.AddThemeFontSizeOverride("font_size", 17);
-        entry.AddThemeColorOverride("font_color", Ink);
-        entry.AddThemeColorOverride("font_placeholder_color", Muted);
-        entry.AddThemeColorOverride("caret_color", Teal);
-        StyleTextSelection(entry);
-        var paper = new StyleBoxFlat { BgColor = AtlasUi.White, BorderColor = AtlasUi.Edge };
-        paper.SetBorderWidthAll(1);
-        paper.SetContentMarginAll(10);
-        entry.AddThemeStyleboxOverride("normal", paper);
-        body.AddChild(entry);
-        var result = Copy("Введите команду или выберите пример.", true);
-        result.Name = "VoiceControlResult";
-        result.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        body.AddChild(result);
-        var examples = new VBoxContainer { Name = "VoiceControlExamples" };
-        examples.AddThemeConstantOverride("separation", 4);
-        examples.AddChild(Copy("Примеры · нажатие только подставляет текст"));
-        var context = VoiceContext();
-        var sample = context.Eligible.FirstOrDefault();
-        Example("Покажи заряд", "покажи заряд");
-        if (context.Actors.FirstOrDefault() is { } firstActor) Example($"Выбери участника {firstActor}", "выбери участника " + firstActor);
-        if (sample != null) Example($"{sample}, к точке 45, 82", sample + ", к точке сорок пять, восемьдесят два");
-        if (context.Eligible.Length > 1)
-            Example($"{context.Eligible[0]} и {context.Eligible[1]}, к точке 45, 82",
-                context.Eligible[0] + " и " + context.Eligible[1] + ", к точке сорок пять, восемьдесят два");
-        if (context.Addresses.FirstOrDefault() is { } firstAddress) Example("Открой чат " + firstAddress, "открой чат " + firstAddress);
-        examples.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        body.AddChild(examples);
-        body.AddChild(Copy("Числа: «сорок пять, восемьдесят два». Имена — точно как в списках. «Отменить ввод» закрывает окно; принятый маршрут сохраняется."));
-        Action? cancelVoice = null;
-        dialog.Canceled += Close;
-        dialog.TreeExiting += () => cancelVoice?.Invoke();
-        dialog.Confirmed += Confirm;
-        entry.TextChanged += Preview;
-        entry.TextSet += Preview;
+        interfaceText = field;
+        interfaceSubmit = submit;
+        field.Name = "VoiceControlText";
+        field.PlaceholderText = "Например: покажи заряд";
+        field.AccessibilityName = "Команда интерфейса";
+        submit.Name = "VoiceControlExecute";
+        submit.Text = "Открыть / выбрать";
+        submit.Pressed += ExecuteBattleInterfaceInput;
+        field.TextChanged += RefreshBattleInterfaceInput;
+        field.TextSet += RefreshBattleInterfaceInput;
+
         var contents = new ScrollContainer
         {
-            Name = "VoiceControlContents", CustomMinimumSize = new(548, 400),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
+            Name = "VoiceControlContents", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill
         };
-        body.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        contents.AddChild(body);
-        AtlasUi.ShowDialog(this, dialog, contents, closeOnConfirm: false);
-        cancelVoice = VoiceInput.Attach(inputActions, entry, Current,
-            () => $"Команды интерфейса · сведения «{actor ?? "Исследователь"}» · машина «{vehicle ?? "не выбрана"}»");
-        Preview();
-        entry.GrabFocus();
-
-        Label Copy(string text, bool boldText = false)
+        body.AddChild(contents);
+        contents.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        rows.AddThemeConstantOverride("separation", 4);
+        contents.AddChild(rows);
+        interfaceResult = InterfaceCopy("", true);
+        interfaceResult.Name = "VoiceControlResult";
+        rows.AddChild(interfaceResult);
+        var actions = new HBoxContainer();
+        rows.AddChild(actions);
+        interfaceHelp = AtlasUi.ActionButton("Примеры ▾", () =>
         {
-            var label = AtlasUi.Text(text, boldText ? 15 : 14, boldText ? Teal : Muted, boldText);
-            label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            label.CustomMinimumSize = new(548, 0);
-            return label;
+            interfaceExamples!.Visible = !interfaceExamples.Visible;
+            interfaceHelp!.Text = interfaceExamples.Visible ? "Примеры ▴" : "Примеры ▾";
+        }, AtlasAction.Link);
+        interfaceHelp.Name = "VoiceControlHelp";
+        interfaceHelp.Alignment = HorizontalAlignment.Left;
+        interfaceHelp.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        actions.AddChild(interfaceHelp);
+        var clear = AtlasUi.ActionButton("Очистить", ClearBattleInterfaceInput, AtlasAction.Link);
+        clear.Name = "VoiceControlClear";
+        clear.TooltipText = "Очистить только незавершённый ввод. Принятые указания и маршруты сохранятся.";
+        actions.AddChild(clear);
+        interfaceExamples = new VBoxContainer { Name = "VoiceControlExamples", Visible = false };
+        interfaceExamples.AddThemeConstantOverride("separation", 3);
+        rows.AddChild(interfaceExamples);
+        CaptureBattleInterfaceContext();
+        RefreshBattleInterfaceInput();
+    }
+
+    private static Label InterfaceCopy(string text, bool boldText = false)
+    {
+        var label = AtlasUi.Text(text, 14, boldText ? Teal : Muted, boldText);
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        return label;
+    }
+
+    private string? InterfaceVehicle() => roster.Length == 0 ? null : Selected.Vehicle;
+
+    private bool BattleInterfaceInputCurrent() => BattleInterfaceInputActive && interfaceText != null &&
+        GodotObject.IsInstanceValid(interfaceText) && interfaceText.IsInsideTree() && interfaceEpisode == episode &&
+        interfaceActor == view?.Actor && interfaceVehicle == InterfaceVehicle();
+
+    private string BattleInterfaceInputTarget() =>
+        $"Команды интерфейса · сведения «{interfaceActor ?? "Исследователь"}» · машина «{interfaceVehicle ?? "не выбрана"}»";
+
+    private void CaptureBattleInterfaceContext()
+    {
+        interfaceEpisode = episode;
+        interfaceActor = view?.Actor;
+        interfaceVehicle = InterfaceVehicle();
+        if (interfaceExamples == null) return;
+        foreach (var child in interfaceExamples.GetChildren())
+        {
+            interfaceExamples.RemoveChild(child);
+            child.QueueFree();
         }
+        interfaceExamples.AddChild(InterfaceCopy("Нажатие только подставляет текст:"));
+        var context = VoiceContext();
+        Example("Покажи заряд", "покажи заряд");
+        Example("Открой карту", "открой карту");
+        if (interfaceActor == null) Example("Обзор стороны", "обзор стороны");
+        else Example("Открой сообщения", "открой сообщения");
+        if (context.Actors.FirstOrDefault() is { } firstActor)
+            Example("Выбери участника " + firstActor, "выбери участника " + firstActor);
+        if (interfaceActor != null)
+        {
+            if (context.Eligible.FirstOrDefault() is { } sample)
+                Example(sample + ", к точке 45, 82", sample + ", к точке сорок пять, восемьдесят два");
+            if (context.Eligible.Length > 1)
+                Example(context.Eligible[0] + " и " + context.Eligible[1] + ", к точке 45, 82",
+                    context.Eligible[0] + " и " + context.Eligible[1] + ", к точке сорок пять, восемьдесят два");
+            if (context.Groups.FirstOrDefault() is { Name: not null } group)
+                Example("Выбери " + group.Name, "выбери " + group.Name);
+            if (context.Addresses.FirstOrDefault() is { } address)
+                Example("Открой чат " + address, "открой чат " + address);
+        }
+        interfaceExamples.AddChild(InterfaceCopy("Также: «Выбери машину …», «Открой почту», «Открой указания», «Отменить ввод». " +
+            "Имена — точно как в списках. Числа: «сорок пять, восемьдесят два». Указания и письма подтверждаются отдельно."));
+
         void Example(string caption, string text)
         {
-            var button = AtlasUi.ActionButton(caption, () => { entry.Text = text; entry.GrabFocus(); }, AtlasAction.Link);
+            var button = AtlasUi.ActionButton(caption, () =>
+            {
+                if (!BattleInterfaceInputCurrent() || battleInputReviewActive) { RefreshBattleInterfaceInput(); return; }
+                interfaceText!.Text = text;
+                interfaceText.GrabFocus();
+            }, AtlasAction.Link);
             button.Alignment = HorizontalAlignment.Left;
             button.ClipText = true;
             button.TooltipText = text;
-            examples.AddChild(button);
+            interfaceExamples.AddChild(button);
         }
-        bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.IsInsideTree() && active == episode &&
-            view?.Actor == actor && (roster.Length == 0 ? null : Selected.Vehicle) == vehicle;
-        void Preview()
+    }
+
+    private void RefreshBattleInterfaceInput()
+    {
+        if (interfaceText == null || interfaceResult == null || interfaceSubmit == null) return;
+        bool empty = string.IsNullOrWhiteSpace(interfaceText.Text);
+        if (empty && (interfaceEpisode != episode || interfaceActor != view?.Actor || interfaceVehicle != InterfaceVehicle()))
+            CaptureBattleInterfaceContext();
+        bool current = BattleInterfaceInputCurrent();
+        bool valid = ResolveBattleInterfaceInput(out var request, out string message);
+        interfaceSubmit.Disabled = battleInputReviewActive || !valid;
+        interfaceResult.AddThemeColorOverride("font_color", current && empty ? Muted : Teal);
+        if (!current)
+            interfaceResult.Text = "Сведения изменились. Очистите ввод перед новой командой. Ничего не передано.";
+        else if (empty)
+            interfaceResult.Text = interfaceActor == null
+                ? "«Покажи заряд», «Открой карту», «Обзор стороны». Для указаний выберите участника явно."
+                : "Введите команду голосом или с клавиатуры.";
+        else interfaceResult.Text = valid && request.Kind == VoiceControlKind.Cancel
+            ? "Очистим ввод. Принятые указания и маршруты сохранятся." : message;
+        interfaceResult.TooltipText = BattleInterfaceInputTarget() + "\n" + interfaceResult.Text;
+        if (interfaceExamples != null)
+            foreach (var example in interfaceExamples.GetChildren().OfType<Button>())
+                example.Disabled = !current || battleInputReviewActive;
+    }
+
+    private bool ResolveBattleInterfaceInput(out VoiceControlRequest request, out string message)
+    {
+        request = new(VoiceControlKind.Cancel);
+        message = "Сведения изменились. Очистите ввод перед новой командой. Ничего не передано.";
+        if (!BattleInterfaceInputCurrent()) return false;
+        if (!VoiceControl.Resolve(interfaceText!.Text, VoiceContext(), out request, out message)) return false;
+        if (request.Kind == VoiceControlKind.Overview && episode.PlayerSide != null)
+        { message = "Обзор стороны доступен исследователю. Текущее представление сохранено."; return false; }
+        if (request.Kind is VoiceControlKind.Battery or VoiceControlKind.Vehicle && roster.Length == 0)
+        { message = "Нет машины, доступной для просмотра в текущем представлении."; return false; }
+        if (request.Kind == VoiceControlKind.Messages && view == null)
+        { message = "Сначала выберите участника, чьи сообщения нужно открыть."; return false; }
+        return true;
+    }
+
+    private void ClearBattleInterfaceInput()
+    {
+        CancelCommunicationVoice();
+        if (interfaceText == null) return;
+        interfaceText.Text = "";
+        RefreshBattleInterfaceInput();
+        interfaceText.GrabFocus();
+    }
+
+    private void ShowVoiceControl()
+    {
+        if (episode == null || diagnostics != null) return;
+        episode.Paused = true;
+        if (sheet != null) RemoveSheet();
+        ReturnToMap();
+        SetBattleInputMode(BattleInputMode.Interface);
+    }
+
+    private void ExecuteBattleInterfaceInput()
+    {
+        if (interfaceText == null || interfaceSubmit == null || interfaceSubmit.Disabled || battleInputReviewActive ||
+            !ResolveBattleInterfaceInput(out var request, out _))
+        { RefreshBattleInterfaceInput(); return; }
+        if (request.Kind is VoiceControlKind.Mail or VoiceControlKind.Directive)
         {
-            bool current = Current();
-            bool empty = string.IsNullOrWhiteSpace(entry.Text);
-            bool valid = current && VoiceControl.Resolve(entry.Text, VoiceContext(), out _, out _);
-            dialog.GetOkButton().Disabled = !valid;
-            result.AddThemeColorOverride("font_color", current && empty ? Muted : Teal);
-            if (!current) result.Text = "Сеанс или выбранные сведения изменились. Закройте окно и повторите ввод. Ничего не передано.";
-            else if (empty) result.Text = "Введите команду или выберите пример ниже.";
-            else
-            {
-                VoiceControl.Resolve(entry.Text, VoiceContext(), out _, out string message);
-                result.Text = message;
-            }
+            bool prepared = request.Kind == VoiceControlKind.Mail
+                ? ShowCommunication(mail: true, initialMailAddress: request.Name)
+                : ShowCommunication(draft: request.Draft, initialAudience: request.Actors);
+            if (prepared) interfaceText.Text = "";
+            return;
         }
-        void Close()
+        ClearBattleInterfaceInput();
+        if (request.Kind == VoiceControlKind.Cancel) return;
+        if (sheet != null) RemoveSheet();
+        ReturnToMap();
+        switch (request.Kind)
         {
-            cancelVoice?.Invoke();
-            if (voiceControl == dialog) voiceControl = null;
-            dialog.Hide();
-            var shade = dialog.GetParent();
-            if (GodotObject.IsInstanceValid(shade) && !shade.IsQueuedForDeletion()) shade.QueueFree();
-        }
-        void Confirm()
-        {
-            if (!Current() || !VoiceControl.Resolve(entry.Text, VoiceContext(), out var request, out _)) { Preview(); return; }
-            if (request.Kind == VoiceControlKind.Overview && active.PlayerSide != null)
-            { result.Text = "Обзор стороны доступен исследователю. Текущее представление сохранено."; return; }
-            if (request.Kind is VoiceControlKind.Battery or VoiceControlKind.Vehicle && roster.Length == 0)
-            { result.Text = "Нет машины, доступной для просмотра в текущем представлении."; return; }
-            if (request.Kind == VoiceControlKind.Messages && view == null)
-            { result.Text = "Сначала выберите участника, чьи сообщения нужно открыть."; return; }
-            Close();
-            if (request.Kind == VoiceControlKind.Cancel) return;
-            if (sheet != null) RemoveSheet();
-            ReturnToMap();
-            switch (request.Kind)
-            {
-                case VoiceControlKind.Actor:
-                    ChangeRole(Array.FindIndex(perspectives, profile => profile?.Actor == request.Name));
-                    break;
-                case VoiceControlKind.Vehicle:
-                    Select(Array.FindIndex(roster, row => row.Vehicle == request.Name));
-                    break;
-                case VoiceControlKind.Battery:
-                    deskExpanded = true;
-                    ShowPage(Page.Card);
-                    break;
-                case VoiceControlKind.Map:
-                    deskExpanded = false;
-                    ShowPage(Page.Guide);
-                    break;
-                case VoiceControlKind.Messages:
-                    deskExpanded = true;
-                    ShowPage(Page.Messages);
-                    break;
-                case VoiceControlKind.Mail:
-                    ShowCommunication(mail: true, initialMailAddress: request.Name);
-                    break;
-                case VoiceControlKind.Directive:
-                    ShowCommunication(draft: request.Draft, initialAudience: request.Actors);
-                    break;
-                case VoiceControlKind.Overview:
-                    ShowSideOverview();
-                    break;
-            }
+            case VoiceControlKind.Actor:
+                ChangeRole(Array.FindIndex(perspectives, profile => profile?.Actor == request.Name));
+                break;
+            case VoiceControlKind.Vehicle:
+                Select(Array.FindIndex(roster, row => row.Vehicle == request.Name));
+                break;
+            case VoiceControlKind.Battery:
+                deskExpanded = true;
+                ShowPage(Page.Card);
+                break;
+            case VoiceControlKind.Map:
+                deskExpanded = false;
+                ShowPage(Page.Guide);
+                break;
+            case VoiceControlKind.Messages:
+                deskExpanded = true;
+                ShowPage(Page.Messages);
+                break;
+            case VoiceControlKind.Overview:
+                ShowSideOverview();
+                break;
         }
     }
 }

@@ -6,11 +6,9 @@ public partial class Battle
 {
     private TextureRect hudPortrait = null!;
     private MapDrawing? hudDrawing;
-    private Label hudModel = null!, hudEquipment = null!, hudSource = null!, hudRecipient = null!;
-    private Label hudPortraitHint = null!;
-    private readonly Label[] hudVitalTitles = new Label[3], hudVitalValues = new Label[3];
+    private Label hudModel = null!, hudEquipment = null!, hudSource = null!, hudResources = null!;
     private RichTextLabel hudFeedback = null!;
-    private Button hudPrimary = null!;
+    private Button hudPrimary = null!, hudDetails = null!;
     private float? hudObjectiveProgress;
     private bool hudObjectiveAttack;
 
@@ -37,26 +35,13 @@ public partial class Battle
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             TextureFilter = TextureFilterEnum.LinearWithMipmaps, MouseFilter = MouseFilterEnum.Ignore
         }, 832, 298, 80, 70);
-        hudPortraitHint = Caption("HudPortraitHint", 832, 310, 80, 40, 12);
-        hudPortraitHint.HorizontalAlignment = HorizontalAlignment.Center;
-        hudPortraitHint.Text = "Нет\nснимка";
-        hudModel = Caption("HudModel", 924, 338, 220, 36, 12);
+        hudModel = Caption("HudModel", 924, 338, 220, 36, 14);
         hudModel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        for (int i = 0; i < 3; i++)
-        {
-            hudVitalTitles[i] = Caption($"HudVitalTitle{i}", 832 + i * 106, 380, 100, 20, 12);
-            hudVitalTitles[i].AddThemeColorOverride("font_color", Muted);
-            hudVitalValues[i] = Caption($"HudVitalValue{i}", 832 + i * 106, 400, 100, 24, 14, true);
-        }
-        hudVitalTitles[0].Text = "Движение";
-        hudVitalTitles[1].Text = "Энергия";
-        hudVitalTitles[2].Text = "Оснащение";
+        hudResources = Caption("HudResources", 0, 0, 368, 18, 13, true);
         hudEquipment = Caption("HudEquipment", 832, 428, 312, 20, 12);
         hudSource = Caption("HudSource", 842, 454, 292, 41, 12);
         hudSource.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         hudSource.AddThemeColorOverride("font_color", Muted);
-        hudRecipient = Caption("HudRecipient", 832, 586, 312, 21, 12);
-        hudRecipient.AddThemeColorOverride("font_color", Muted);
         hudFeedback = AtlasUi.Place(this, new RichTextLabel
         {
             Name = "HudFeedback", SelectionEnabled = true, AutowrapMode = TextServer.AutowrapMode.WordSmart
@@ -72,6 +57,16 @@ public partial class Battle
         hudPrimary.ClipText = true;
         hudPrimary.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         Paint(hudPrimary, Teal, AtlasUi.White);
+        hudDetails = MakeButton("Детали", 0, 0, 60, 26, () => ShowPage(Page.Card));
+        hudDetails.Name = "HudDetails";
+        hudDetails.AddThemeFontSizeOverride("font_size", 12);
+        Paint(hudDetails, AtlasUi.Pale, Ink);
+        hudModel.AddThemeFontSizeOverride("font_size", 14);
+        hudEquipment.AddThemeFontSizeOverride("font_size", 13);
+        hudResources.AddThemeFontSizeOverride("font_size", 13);
+        hudPrimary.AddThemeFontSizeOverride("font_size", 13);
+        hudSource.AutowrapMode = TextServer.AutowrapMode.Off;
+        hudFeedback.AddThemeFontSizeOverride("normal_font_size", 13);
         TreeExiting += () => hudPortrait.Texture?.Dispose();
         SetupMapInstructions();
         SetupHudGoal();
@@ -80,10 +75,9 @@ public partial class Battle
     private void LayoutHudSummary()
     {
         if (hudPrimary == null) return;
-        foreach (var control in new Control[] { hudPortrait, hudPortraitHint, hudModel, hudEquipment,
-                     hudSource, hudFeedback, hudRecipient, hudPrimary }.Concat(hudVitalTitles).Concat(hudVitalValues))
+        foreach (var control in new Control[] { hudPortrait, hudModel, hudEquipment, hudResources,
+                     hudSource, hudFeedback, hudPrimary, hudDetails })
             control.Visible = !deskExpanded;
-        hudPortraitHint.Visible = !deskExpanded && hudPortrait.Texture == null;
         hudGoalTask.Visible = !deskExpanded;
     }
 
@@ -144,59 +138,85 @@ public partial class Battle
         var row = roster.ElementAtOrDefault(selected);
         var drawing = row == null ? null : HudDrawing(row);
         UpdateHudPortrait(drawing);
-        hudPortraitHint.Visible = false;
-        hudModel.Text = drawing == null ? "Модель ещё не известна" : MapSprite.Caption(drawing);
-        hudModel.TooltipText = drawing == null ? "Модель появится после первого полученного снимка." :
-            view == null ? "Изображён известный исследователю состав." :
-                "Модель по исходному составу миссии. Изображение не подтверждает исправность или последующие перестройки.";
-        hudPortrait.TooltipText = hudModel.TooltipText;
-        hudVitalValues[0].Text = row == null ? "—" : MovementSummary(row);
-        hudVitalValues[0].TooltipText = "Режим привода и место по указанному источнику. Скорость не передаётся; приём команды сам по себе не подтверждает движение.";
-        hudVitalValues[1].Text = HudEnergy(row);
-        hudVitalValues[1].TooltipText = row?.Known == true ? row.Energy : "Показаний энергии пока нет.";
-        hudVitalValues[2].Text = row?.Known != true ? "—" : row.HasPayload == false ? "Нет орудия" :
-            row.Payload == true ? $"Заряды: {row.World?.Charges ?? row.Sample!.Charges}" :
-            (row.World?.Charges ?? row.Sample!.Charges) == 0 ? "Нет зарядов" : "Недоступно";
-        hudEquipment.Text = row == null ? "Нет источников телеметрии" : EquipmentName(row, drawing);
-        hudEquipment.TooltipText = hudEquipment.Text;
-        hudVitalValues[2].TooltipText = row?.Sample?.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload)?.Problem
-            ?? (row?.HasPayload == false ? "Снимок сообщает об отсутствии орудия." : "Оснащение и запас зарядов по указанному снимку.");
         bool stale = row?.Sample is { } sample && (Stale(sample.SampleUs) || !row.Access);
-        bool weapon = row?.HasPayload == true;
-        hudVitalTitles[0].Text = stale ? "Режим тогда" : "Движение";
-        hudVitalTitles[1].Text = stale ? "Энергия тогда" : "Энергия";
-        hudVitalTitles[2].Text = weapon ? stale ? "Орудие тогда" : "Орудие" : stale ? "Оснащение тогда" : "Оснащение";
-        foreach (var value in hudVitalValues) value.AddThemeColorOverride("font_color", stale ? Muted : Ink);
-        if (stale)
+        string modelScope = drawing == null ? "Модель появится после первого полученного снимка." : view == null
+            ? MapSprite.Caption(drawing) + "\nИзвестный состав модели." :
+                MapSprite.Caption(drawing) + "\nИсходный известный состав.\nИсправность и изменения — по донесениям.";
+        hudModel.Text = EquipmentGuide.LiveUse(drawing);
+        hudModel.TooltipText = modelScope;
+        hudPortrait.TooltipText = modelScope;
+        if (row?.Known == true)
         {
-            if (hudVitalValues[0].Text == "В зоне цели") hudVitalValues[0].Text = "Был в зоне";
-            hudEquipment.Text = "В снимке · " + hudEquipment.Text;
+            var vitals = Vitals(row);
+            string state = vitals.StructureKnown || vitals.Faults.Length > 0 ? vitals.Summary :
+                MovementSummary(row) + " · " + EquipmentName(row, drawing);
+            hudEquipment.Text = (stale ? "Было: " : "") + state;
+            hudResources.Text = (stale ? "Было: " : "") + vitals.Resources;
+            hudEquipment.TooltipText = state + "\nПричины и состояние узлов — в «Деталях».";
+            hudResources.TooltipText = vitals.Resources + "\nРесурсы относятся к тому же указанному снимку.";
+            hudEquipment.AddThemeColorOverride("font_color", stale ? Muted : vitals.Faults.Length > 0 ? Red : Ink);
+            hudResources.AddThemeColorOverride("font_color", stale ? Muted : vitals.EmptyAmmo || vitals.EmptyEnergy ? Red : Ink);
         }
-        hudSource.Text = row == null ? "Сведения о задаче и почта доступны отдельно." : row.World != null
-            ? $"Исследователь · состояние на {HudClock(episode.NowUs)}" : row.Sample is { } reading
-                ? stale ? $"Снимок устарел · {HudAge(reading.SampleUs)} назад\nТекущее состояние неизвестно."
-                    : $"Замер · {HudAge(reading.SampleUs)} назад\nТелеметрия «{row.Vehicle}»"
-                : "";
-        if (row?.Access == false && row.Sample != null) hudSource.Text =
-            $"Новые снимки недоступны.\nПоследний замер · {HudAge(row.Sample.SampleUs)} назад";
+        hudSource.Text = row?.World != null ? $"Состояние на {HudClock(episode.NowUs)}" : row?.Sample is { } reading
+            ? $"Замер {HudAge(reading.SampleUs)} назад" + (stale ? " · устарел" : "") + (!row.Access ? " · нет новых данных" : "")
+            : row?.Access == false ? "Нет новых донесений" : "Ждём первое донесение";
         hudSource.TooltipText = row?.Sample is { } exact && row.ReceivedUs is { } at
-            ? $"Замер {Seconds(exact.SampleUs)} · получен {Seconds(at)}\n{hudSource.Text}" : hudSource.Text;
+            ? $"Замер {HudClock(exact.SampleUs)} · получен {HudClock(at)}\n" +
+                (stale ? "Все показания относятся к прошлому снимку; нынешнее состояние неизвестно." : "Показания из полученного снимка машины.")
+            : hudSource.Text;
+        if (row?.World != null && view == null && episode.PlayerSide == null)
+        {
+            hudSource.Text = ResearchDetectionLabel(row.Vehicle);
+            hudSource.TooltipText = $"Состояние на {HudClock(episode.NowUs)}\n" + hudSource.Text;
+        }
         hudSource.AddThemeColorOverride("font_color", stale || row?.Access == false ? Red : Muted);
-        hudRecipient.Text = view == null ? "Исследователь · без указаний участникам" : $"Получатель указания · {view.Actor}";
-        hudRecipient.TooltipText = view == null ? "Для указаний выберите участника в «Чьи сведения»." :
-            $"Вы смотрите {row?.Vehicle ?? "задачу участника"}. Указание получит {view.Actor}. Выбор машины не меняет адресата и права управления.";
+        string recipientHint = view == null ? "Для указаний выберите участника в «Чьи сведения»." :
+            $"Смотрим «{row?.Vehicle ?? "машина не выбрана"}». Обычный вход в указания — для «{view.Actor}»; существующий черновик сохраняет своего адресата.";
         hudPrimary.Text = episode.Finished ? "Разобрать результат  ›" : view == null ?
             row == null ? "Участники и программы…" : "Оснащение и диагностика…" :
-            perspectives[role]!.Program.AcceptsText ? $"Дать указание · {view.Actor}" : $"Вводные · {view.Actor}";
+            perspectives[role]!.Program.AcceptsText ? "Открыть указание" : "Исходные вводные";
         if (CanStartFromCard) hudPrimary.Text = "Начать бой";
-        hudPrimary.TooltipText = episode.Finished ? "Цели, известные причины и результат боя" : hudRecipient.TooltipText;
-        hudFeedback.Clear();
-        hudFeedback.TooltipText = "";
+        hudPrimary.TooltipText = episode.Finished ? "Цели, известные причины и результат боя" : recipientHint;
+        hudFeedback.Clear(); hudFeedback.TooltipText = "";
         WriteHudFeedback(row);
         ApplyHudReadingLayout(row);
         RefreshHudGoal(row);
+        hudGoalTask.Text = "По задаче  ›";
         UpdateRouteChoice();
+        if (!episode.Finished && !CanStartFromCard && routeChoice == null && !CanHudRoute(row) &&
+            row != null && HudActorView(row, out bool initial) is int target && target >= 0)
+        {
+            string actor = perspectives[target]!.Actor;
+            hudPrimary.Text = initial ? $"Исходный оператор · {actor}  ›" : $"Сведения · {actor}  ›";
+            hudPrimary.TooltipText = (initial ? "Открыть сведения исходного оператора по подготовке. Это не подтверждает нынешние права управления." :
+                "Открыть сведения участника, указанного в доступном назначении управления.") +
+                " Смена представления явная; сохранённый черновик не меняет адресата.";
+        }
+        bool meaningful = routeChoice != null || episode.Finished || view != null &&
+            (view.Brief.Directive != null || FreshHudReport() != null || !HudHasReading || row?.Access == false);
+        hudFeedback.Visible = !deskExpanded && meaningful;
         LayoutBattleShell();
+    }
+
+    private int HudActorView(VehicleRow row, out bool initial)
+    {
+        initial = false;
+        if (view == null) return -1;
+        int known = row.Operator == null ? -1 : Array.FindIndex(perspectives, p => p != null && p.Actor == row.Operator && p.Actor != view.Actor);
+        if (known >= 0) return known;
+        if (row.Operator == view.Actor || view.Assignment?.Vehicle == row.Vehicle) return -1;
+        initial = true;
+        return Array.FindIndex(perspectives, p => p != null && p.Actor != view.Actor && p.Vehicle == row.Vehicle);
+    }
+
+    private void HudMachineDetails(VehicleRow row)
+    {
+        if (!row.Known) return;
+        var vitals = Vitals(row);
+        Line(view == null ? "Состояние узлов" : "Узлы по полученному снимку", Teal, true);
+        Line(vitals.Summary, vitals.Faults.Length > 0 ? Red : Ink);
+        foreach (var fault in vitals.Faults) Line(fault.Detail);
+        if (view == null && episode.PlayerSide == null) Line(ResearchDetectionDetail(row.Vehicle), Muted);
     }
 
     private bool HudHasReading => roster.ElementAtOrDefault(selected)?.Known == true;
@@ -204,32 +224,20 @@ public partial class Battle
         !NeedsProgram && !episode.Cycle.TechnicalPause && view != null && roster.ElementAtOrDefault(selected) is
             { Known: false, Access: true };
 
-    private static string HudEnergy(VehicleRow? row)
-    {
-        if (row?.Known != true) return "—";
-        if ((row.World?.HasBattery ?? row.Sample!.HasBattery) == false) return "Нет батареи";
-        double energy = (row.World?.EnergyUj ?? row.Sample!.EnergyUj) / 3.6e9;
-        return energy >= 1000 ? $"{energy / 1000:0.##} кВт·ч" :
-            energy is > 0 and < .1 ? "<0,1 Вт·ч" : $"{energy:0.#} Вт·ч";
-    }
-
     private void ApplyHudReadingLayout(VehicleRow? row)
     {
-        bool known = row?.Known == true;
-        hudPortrait.Visible = !deskExpanded && known;
-        hudPortraitHint.Hide();
-        hudModel.Visible = hudEquipment.Visible = !deskExpanded && known;
-        foreach (var value in hudVitalTitles.Concat(hudVitalValues)) value.Visible = !deskExpanded && known;
-        hudSource.AddThemeFontSizeOverride("font_size", known ? 13 : 15);
-        if (known) return;
-        if (row == null) return;
-        var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment &&
-            b.Item.Id == row.Vehicle && b.Stored > 0);
-        hudSource.Text = !row.Access ? "Для этой машины доступ к новым донесениям не предоставлен. Положение неизвестно." :
-            stored != null ? "По складскому учёту машина находится в резерве. Это не донесение с поля; сведения с поля появятся после получения данных." :
-            episode.NowUs == 0 ? $"На карте — исходный план.\nПолученные донесения машины «{row.Vehicle}» будут показаны здесь для участника «{view?.Actor}»." :
-            $"Ждём донесение от машины «{row.Vehicle}» для участника «{view?.Actor}».\nПока нет полученных данных.";
-        hudSource.TooltipText = hudSource.Text;
+        bool shown = !deskExpanded, known = row?.Known == true;
+        hudPortrait.Visible = shown && hudPortrait.Texture != null;
+        hudModel.Visible = shown;
+        hudEquipment.Visible = shown && known;
+        hudResources.Visible = shown && known;
+        hudDetails.Visible = shown;
+        if (known || row == null) return;
+        var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment && b.Item.Id == row.Vehicle && b.Stored > 0);
+        if (row.Access == false) hudModel.Text = "В этом представлении новые донесения машины недоступны.";
+        else if (stored != null) hudModel.Text = "По учёту — в резерве. Сведения с поля появятся после получения донесения.";
+        else if (episode.NowUs == 0) hudModel.Text = "Начните бой для первых донесений. Исходная задача доступна выше.";
+        hudModel.TooltipText = hudSource.TooltipText;
     }
 
     private bool CanHudRoute(VehicleRow? row) => !episode.Finished && view != null && row is
@@ -307,8 +315,7 @@ public partial class Battle
             hudFeedback.PushColor(Red);
             say($"Движение не принято · {HudClock(result.AtUs)}", true);
             hudFeedback.Pop();
-            say(result.Reason.Length > 90 ? result.Reason[..87] + "…" : result.Reason, false);
-            say("Уточните указание; полный ответ — в сведениях.", false);
+            say((result.Reason.Length > 36 ? result.Reason[..33] + "…" : result.Reason) + " · уточните указание.", false);
             return;
         }
         string order = request.Ground switch
@@ -321,9 +328,8 @@ public partial class Battle
         if (!sample.Drive && sample.Ground != GroundOrder.Off)
         {
             hudFeedback.PushColor(Red);
-            say("По снимку привод недоступен.", true);
+            say("По снимку ход недоступен; причина не передана.", true);
             hudFeedback.Pop();
-            say("Причина в снимке не указана. Сведения и журнал → Машина.", false);
         }
         else if (sample.Ground is GroundOrder.Go or GroundOrder.Reverse)
         {
@@ -350,6 +356,7 @@ public partial class Battle
             if (FreshHudReport() is { Forwarded: { } mark } && episode.Terrain.Contains(mark.Estimate)) ChooseReportRoute();
             else ArmRouteChoice();
         }
+        else if (roster.Length > 0 && HudActorView(Selected, out _) is int target && target >= 0) ChangeRole(target);
         else if (view != null) ShowBriefing();
         else if (roster.Length > 0) ShowNodes();
         else ShowSession();
@@ -409,7 +416,7 @@ public partial class Battle
         objective.AddText(title + "\n");
         objective.Pop();
         objective.Pop();
-        objective.AddText(detail);
+        objective.AddText(detail.Split('\n')[0]);
         objective.TooltipText = $"{TeamPresentation.Name(goal.Side)} · {ContestRole(contest)}\n{ContestTask(contest)}\n{MissionRule(goal)}\n{ContestStatus(goal, view?.Actor)}";
         if (contest.Kind is BattleKind.Position or BattleKind.Endurance)
             objective.TooltipText += "\nЛичная роль и доступный список — в «По задаче». " +

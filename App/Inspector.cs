@@ -118,6 +118,7 @@ public partial class Battle
         SetupBattleHud();
         SetupBattleVoice();
         SetupBattleShell();
+        SetupBattleCommunication();
         ResetFeed();
     }
 
@@ -347,6 +348,19 @@ public partial class Battle
             return;
         }
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
+        var focused = GetViewport().GuiGetFocusOwner();
+        bool editing = focused is TextEdit or LineEdit && focused.IsVisibleInTree();
+        if (key.Keycode == Key.Escape && (battleInputReviewActive || editing ||
+            battleInputExpanded && (routeChoice == null || routeChoice.InComposer)))
+        {
+            CancelCommunicationVoice();
+            focused?.ReleaseFocus();
+            SetBattleInputExpanded(false);
+            RefreshControls();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+        if (editing) return; // Let text and ordinary GUI navigation reach the editor.
         if (key.Keycode is Key.Up or Key.Down or Key.Pageup or Key.Pagedown &&
             GetViewport().GuiGetFocusOwner() is RichTextLabel text && text.GetVScrollBar().IsVisibleInTree()) return;
         switch (key.Keycode)
@@ -418,6 +432,8 @@ public partial class Battle
         RefreshTeamStrip();
         RefreshHudSummary();
         RefreshBattleShell();
+        RefreshBattleFeed();
+        RefreshBattleCommunication();
         filter.Text = detailed ? "Кратко" : "Все записи";
         filter.TooltipText = detailed ? "Вернуться к сводке событий" :
             "Полный журнал открывается с конца.\nНажмите на событие, чтобы открыть запись.\n" +
@@ -489,6 +505,8 @@ public partial class Battle
         if (episode.Finished || brief?.DirectiveRevision != view?.Brief.DirectiveRevision ||
             view is { Objective: null } && brief?.Tasks != view.Brief.Tasks) RefreshControls();
         else if (view == null ? episode.Scenario.Contest != null : view.Objective?.Contest != null) UpdateObjective();
+        RefreshBattleFeed();
+        RefreshBattleCommunication();
         QueueRedraw();
     }
 

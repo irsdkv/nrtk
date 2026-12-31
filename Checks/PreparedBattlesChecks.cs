@@ -11,9 +11,9 @@ static class PreparedBattlesChecks
         string builds = Scenario.Write(catalog.ForScenario(plan));
         Check.That(pass.Map == "valley-1" && pass.DurationUs == 60_000_000 && pass.Vehicles.Length == 2 &&
             plan.Map == "grove-1" && plan.Actors[0].Actor == "Альфа" && plan.Actors[1].Actor == "Бета" &&
-            plan.Goals.All(g => g.Vehicles is { Length: 11 } selected &&
-                selected.All(id => id is not ("Зоркий" or "Луч") && plan.SideOf(id) == g.Side)),
-            "The full team match preserves the short exercise and declares only its own ground machines for capture.");
+            plan.Goals.Single(g => g.Side == "Север").Vehicles!.SequenceEqual(new[] { "Атлас", "Кедр", "Липа", "Ручей", "Базис" }) &&
+            plan.Goals.Single(g => g.Side == "Юг").Vehicles!.SequenceEqual(new[] { "Вега", "Иней" }),
+            "The full team match preserves the short exercise and names distinct assault and guard groups for capture.");
 
         foreach (var (side, lead) in new[] { ("Север", "Альфа"), ("Юг", "Бета") })
         {
@@ -28,7 +28,19 @@ static class PreparedBattlesChecks
                 "Both playable leads receive their actual allied team without free scout observation streams.");
         }
 
+        var editedPlan = plan with { Goals = [.. plan.Goals.Select(g => g.Side == "Север"
+            ? g with { Vehicles = ["Искра"] } : g)] };
+        using (var edited = Episode.Load(builds, Scenario.Write(editedPlan)))
+            Check.That(edited.View("Альфа").Objective is { Vehicles.IsEmpty: true } &&
+                edited.View("Поддержка").Objective is { Vehicles: ["Искра"] },
+                "Editing the prepared goal changes candidacy while original duty actors retain only their authorized public mission.");
+
         using var game = Episode.Load(builds, Scenario.Write(plan));
+        Check.That(game.View("Гроза").Objective is { Vehicles.IsEmpty: true } &&
+            game.View("Альфа").Objective is { Vehicles.Length: 1 } &&
+            plan.Actors.Where(a => a.Division is "Огневая поддержка" or "Резерв прикрытия")
+                .All(a => a.Destination.DistanceTo(new(320, 320)) > 80),
+            "Non-scoring support knows the public mission and has an outer firing sector instead of a forced place in the circle.");
         game.Advance(30);
         Check.That(new[] { "Зоркий", "Луч" }.All(id => game.Machines.Single(m => m.Vehicle == id) is
                 { Z: > 5, Flight.Mode: AirMode.Hover }) &&

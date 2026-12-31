@@ -77,7 +77,7 @@ public static class PreparedEndurance
             if (payload && !armed) profile = profile with { Charter = profile.Charter + "; Без воздействия" };
             if (build.PayloadOptions().Any(p => build.Design.Installed(p.Part) && p.Effect.Impact.WorkReachM > 0))
                 profile = profile with { InitialInfo = profile.InitialInfo +
-                    " Расчистка — по указанию «Работай X Y Z». Подъезд задайте отдельно; нужен расчищаемый участок." };
+                    " Восточный завал можно обойти или расчистить. Подъедьте к краю и задайте «Работай X Y 0» по свежей отметке: этот участок на уровне земли, 0 м. Участок виден в подготовке; статические руины не расчищаются." };
             if ((scout || air) && actor != Lead(side)) profile = profile with { Charter = profile.Charter + $"; Доложи {Lead(side)}" };
             if (approach != null) profile = profile with
                 { Charter = profile.Charter + "; " + ReferenceProgram.WaypointCharter(approach) };
@@ -157,7 +157,9 @@ public static class PreparedEndurance
             [new(attack, center, 120, FunctionKind.Drive), new(defense, center, 120, FunctionKind.Drive)])
         {
             PlayerSide = playerSide, EndWhen = attack, Contest = new(BattleKind.Endurance, 45),
-            Budget = new(defense, BudgetLimit), Environment = pass.Environment
+            Budget = new(defense, BudgetLimit), Environment = pass.Environment,
+            // Optional local passage, clear of ordinary approaches and receiving gates.
+            Sites = [new("Восточный обход · завал", SiteKind.Rubble, new(new(1700, 1110), 8, 1.5))]
         };
         // Neighbours are legitimate replacement candidates, never automatic ownership changes.
         for (int i = 0; i < defenders.Length; i++)

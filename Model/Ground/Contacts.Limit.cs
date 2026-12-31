@@ -50,12 +50,23 @@ internal static partial class Contacts
         foreach (var unit in units) unit.Hits.Clear();
         if (!units.Any(u => Moving(u) || u.Actuator != null)) return;
         var bodies = Bodies(units, terrain);
+        // Paths stay fixed throughout this pass. Sample each body once for
+        // distance screening instead of repeating it for every distant pair.
+        var starts = new Transform3[bodies.Count];
+        var ends = new Transform3[bodies.Count];
+        var moving = new bool[bodies.Count];
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            starts[i] = bodies[i].At(0);
+            ends[i] = bodies[i].At(1);
+            moving[i] = bodies[i].Moves;
+        }
         for (int i = 0; i < bodies.Count; i++)
         {
             var a = bodies[i];
             var u = a.Unit;
-            var start = a.At(0);
-            var end = a.At(1);
+            var start = starts[i];
+            var end = ends[i];
             var p = new Point(start.X, start.Y);
             double reach = a.Radius + a.Error + p.DistanceTo(new(end.X, end.Y)) + Precision;
             // The actuator proposal already sweeps fixed obstacles and the carrier itself.
@@ -80,9 +91,9 @@ internal static partial class Contacts
             {
                 var b = bodies[j];
                 var other = b.Unit;
-                if (u == other || !a.Moves && !b.Moves) continue;
-                var from = b.At(0);
-                var to = b.At(1);
+                if (u == other || !moving[i] && !moving[j]) continue;
+                var from = starts[j];
+                var to = ends[j];
                 double range = reach + b.Radius + b.Error + double.Hypot(to.X - from.X, to.Y - from.Y);
                 if (Math.Abs(from.X - start.X) > range || Math.Abs(from.Y - start.Y) > range) continue;
                 TestPair(a, b, start, from);

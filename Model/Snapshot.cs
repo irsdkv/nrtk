@@ -61,7 +61,14 @@ public sealed partial class Episode
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(), flag,
             ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs,
             Losses: Scenario.Budget == null ? null : [.. losses.Select(pair => new Loss(pair.Key, pair.Value))])
-        { Detection = CaptureResearchDetection() };
+        {
+            Detection = CaptureResearchDetection(),
+            CommandIntroductions = Scenario.CommandModel ? [.. commandIntroductions] : null,
+            CommandOrganization = CaptureCommandOrganization(),
+            OperatorOrders = CaptureOperatorOrders(),
+            CommandIntelligence = CaptureCommandIntelligence(),
+            PlayerMessages = CapturePlayerMessages()
+        };
     }
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
@@ -114,8 +121,6 @@ public sealed partial class Episode
             u.Pose = state.Pose;
             u.Z = state.Z;
             u.Velocity = state.Velocity;
-            if (state.Launch.Mount != null && state.Launch.Mount != u.Launch.Mount)
-                throw new InvalidDataException("Изменено крепление сохранённого аппарата.");
             u.Launch = state.Launch;
             u.Contact = state.Contact;
             u.Flight = state.Flight;
@@ -165,7 +170,11 @@ public sealed partial class Episode
         }
         foreach (var (actor, view) in Scenario.Actors.Zip(saved.Knowledge))
             KnowledgeOf(actor.Actor).Restore(view, NowUs);
+        RestorePlayerMessages(saved.PlayerMessages);
         units = roster.Where(u => u.Present).ToArray();
+        foreach (var (u, placement) in roster.Zip(Scenario.Vehicles))
+            if (u.Launch.Mount is { } mount && mount != placement.Mount && !Launches.FixedMount(mount, units))
+                throw new InvalidDataException("Изменено крепление сохранённого аппарата.");
         Launches.Validate(units, Terrain);
         Fields.Restore(saved.Fields, NowUs);
         if (saved.Transport.NowUs != NowUs)
@@ -178,6 +187,9 @@ public sealed partial class Episode
         stock.Restore(saved.Inventory, saved.Supply.Trips);
         supply.Restore(saved.Supply);
         ValidatePresence();
+        RestoreCommandOrganization(saved.CommandOrganization);
+        RestoreCommandIntelligence(saved.CommandIntelligence);
+        RestoreCommandContest(saved.CommandIntroductions);
         works.Restore(saved.Works);
         RestoreLosses(saved);
         // An active release keeps the payload unavailable even before a charge is spent.

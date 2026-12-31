@@ -107,7 +107,7 @@ public sealed partial record Scenario(int Format, string Map, int Seed, long Dur
             if (!double.IsFinite(goal.Center.X) || !double.IsFinite(goal.Center.Y) || !double.IsFinite(goal.RadiusM) ||
                 UsesGoalArea(goal) && (goal.RadiusM <= 0 || !terrain.Contains(goal.Center)) ||
                 (goal.Vehicles is { } selected
-                    ? selected.Length == 0 || selected.Any(id => !side.Remove(id))
+                    ? selected.Length == 0 && !CommandModel || selected.Any(id => !side.Remove(id))
                     : side.Count != 1))
                 throw new InvalidDataException($"Проверьте область и список машин для цели стороны «{TeamNames.Name(goal.Side)}».");
         }

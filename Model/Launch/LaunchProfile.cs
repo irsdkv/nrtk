@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public enum LaunchAction { None, Vertical, Runway, Guide, Release, Cancel }
+public enum LaunchAction { None, Vertical, Runway, Guide, Release, Cancel, Receive }
 
 public sealed record StartRun(double Watts, double Acceleration, double Deceleration, double Limit)
 {
@@ -115,13 +115,17 @@ internal static partial class Launches
     public static string? Check(Build build, FlightOrder order)
     {
         if (build.Flight?.Supports(order.Mode) != true || !double.IsFinite(order.Speed + order.Climb) ||
-            order.Speed < 0 || build.Launch is not { } profile) return "Проверьте режим и профиль старта";
+            order.Speed < 0 || build.Launch is not { } profile ||
+            order.ReceiveMount != null && order.Launch != LaunchAction.Receive)
+            return "Проверьте режим и профиль старта";
         return order.Launch switch
         {
             LaunchAction.Vertical when profile.Vertical && order.Mode == AirMode.Hover && order.Climb > 0 => null,
             LaunchAction.Runway when profile.Runway != null && order.Mode == AirMode.Wing && order.Climb > 0 => null,
             LaunchAction.Guide when profile.Guide => null,
             LaunchAction.Release when profile.Release => null,
+            LaunchAction.Receive when profile.Release && order.Speed == 0 && order.Climb == 0 &&
+                order.ReceiveMount != null => null,
             LaunchAction.Cancel => null,
             _ => "Способ старта или запрос подъёма недопустим"
         };

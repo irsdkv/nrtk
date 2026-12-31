@@ -70,7 +70,8 @@ public sealed partial class Episode : IDisposable
         knowledge = scenario.Actors.ToDictionary(a => a.Actor, a => new Knowledge(a));
         mapBrief = new(Terrain.MapId, scenario.Environment.StartSecond, scenario.DurationUs);
         sideGoals = scenario.Goals.ToDictionary(g => g.Side, g => GoalBrief.Declare(scenario, g));
-        objectives = scenario.Actors.ToDictionary(a => a.Actor, a => sideGoals[a.Side].For(a));
+        objectives = scenario.Actors.ToDictionary(a => a.Actor, a => sideGoals[a.Side].For(a, scenario.CommandModel));
+        InitializeCommandContest();
         if (scenario.Contest?.Kind == BattleKind.Flag) flag = new();
         PlaceUnits(draft);
 
@@ -85,7 +86,12 @@ public sealed partial class Episode : IDisposable
         foreach (var u in roster)
             if (u.Build.RemoteNodes != null) u.RemoteProblem = terminals.RadioProblem;
         delivery = new(scenario, transport, journal, () => NowUs, terminals.Resolve, Deliver,
-            (message, _, result) => board!.Reply(message, result), SharedStation);
+            (message, recipient, result) =>
+            {
+                board!.Reply(message, result);
+                ReplyOperatorOrderDelivery(message, recipient);
+                ReplyCommandReports(message, recipient, result);
+            }, SharedStation);
         board = new(scenario, journal, delivery, actor => controls!.KnownPermissions(actor));
         staff = new(scenario, journal, () => NowUs,
             scenario.Stock.Where(i => i.Kind == StockKind.Person).Select(i => i.Id));
@@ -107,9 +113,13 @@ public sealed partial class Episode : IDisposable
         catalog = catalog.ForScenario(scenario);
         stock = new(scenario, catalog, controls.Allowed, staff, journal, () => NowUs,
             (actor, warehouse) => SameStation(warehouse, actor),
-            order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog));
+            order => Supply.Check(scenario, order, catalog), item => scenario.Recipients(item, catalog),
+            CheckCommandStock, AcceptedCommandStock, ValidateOperatorStockAuthority, NotifyOperatorStock);
         supply = new(scenario, stock, Unit, TryEnter, SetReady, TryLeave, journal, () => NowUs);
         works = new(scenario, Unit, staff, stock, journal, () => NowUs, OnPartReplaced);
+        InitializeCommandOrganization();
+        InitializeCommandIntelligence();
+        InitializeOperatorOrders(saved);
         if (scenario.Budget != null) TrackLosses();
         Cycle = new(scenario.Actors, ResolveProgram, scenario.Mode, saved?.Programs, failed: ProgramFailed);
         foreach (var actor in scenario.Actors)
@@ -145,13 +155,18 @@ public sealed partial class Episode : IDisposable
     public bool Finished => Results.Count != 0;
     public bool TechnicallyStopped { get; private set; }
     public bool EndedEarly => Finished && NowUs < Scenario.DurationUs;
-    public bool CanSave => !TechnicallyStopped && !Cycle.Opened && (Finished || NowUs == boundaryUs);
+    public bool CanSave => !TechnicallyStopped && !Cycle.Opened &&
+        CommandRuntimeBusy?.Invoke() != true && !commandIntelligence.Values.Any(s => s.Window != null) &&
+        (Finished || NowUs == boundaryUs);
+    public Action? CommandRuntimePump { get; set; }
+    public Func<bool>? CommandRuntimeBusy { get; set; }
     public bool Paused { get => Cycle.Paused; set => Cycle.Paused = value; }
     public double Speed { get; set; } = 1;
 
     // Rendering contributes a budget. Neither a short frame nor a pause splits a model step.
     public void Advance(double realSeconds, bool stopForSave = false, Func<bool>? yieldAfterStep = null)
     {
+        CommandRuntimePump?.Invoke();
         if (Cycle.Waiting)
         {
             ReleaseGroup();
@@ -188,6 +203,7 @@ public sealed partial class Episode : IDisposable
         if (Paused || TechnicallyStopped) return;
         while (!Finished)
         {
+            CommandRuntimePump?.Invoke();
             if (Cycle.Waiting)
             {
                 ReleaseGroup();
@@ -367,10 +383,12 @@ public sealed partial class Episode : IDisposable
             ReleaseGroup();
         }
         else SettleBoundary();
+        UpdateCommandIntelligence();
     }
 
     private void ReleaseGroup()
     {
+        CommandRuntimePump?.Invoke();
         if (Cycle.Collect() is not { } group) return;
         Apply(group);
         SettleBoundary();
@@ -410,6 +428,7 @@ public sealed partial class Episode : IDisposable
         SetResults(Scenario.Goals.Select(Evaluate).ToArray());
         foreach (var result in actualResults) journal.Add(NowUs, "goal", result.Side, result.Reason);
         if (EndedEarly) journal.Add(NowUs, "end", Scenario.EndWhen!, "Досрочное завершение по цели стороны");
+        CommandRuntimePump?.Invoke();
     }
 
     // The checkpoint and research journal retain both actual assessments.
@@ -457,7 +476,7 @@ public sealed partial class Episode : IDisposable
     private IEnumerable<CandidateResult> Candidates(Goal goal)
     {
         var brief = sideGoals[goal.Side];
-        return brief.Vehicles.Select(vehicle => Assess(brief, vehicle));
+        return ContestVehicles(brief).Select(vehicle => Assess(brief, vehicle));
     }
 
     private Outcome Evaluate(Goal goal)
@@ -488,11 +507,13 @@ public sealed partial class Episode : IDisposable
             detail += !state.HasPayload ? " · нагрузка не установлена" : state.Charges == 0 ? " · заряды закончились" : " · нагрузка недоступна";
         if (result != null) detail += $" · №{Message.Number(result.CommandId)} {result.Reason}";
         journal.Add(NowUs, "telemetry", state.Vehicle, detail, result?.CommandId, actor, change: change);
+        PublishCommandTelemetry(actor, known.Latest(state.Vehicle).Sample!);
     }
 
     private void Admit(BattleUnit u, Command command)
     {
         string? reason = controls.Rejection(u, command);
+        if (reason == null) reason = OperatorControllerRejection(command);
         if (reason == null && command.Function == FunctionKind.Drive && command.Flight == null && u.Build.Flight != null)
             reason = "Для управления полётом укажите режим и скорость";
         var power = u.Allocate();
@@ -521,7 +542,8 @@ public sealed partial class Episode : IDisposable
             else
             {
                 string? refusal = Launches.Request(u, order, command.Target, Terrain, units);
-                string accepted = order.Launch == LaunchAction.Cancel ? "Старт отменён" : "Запрос старта принят";
+                string accepted = order.Launch == LaunchAction.Cancel ? "Старт отменён" :
+                    order.Launch == LaunchAction.Receive ? "Аппарат принят на носитель" : "Запрос старта принят";
                 u.Result = new(command.Id, refusal == null, refusal ?? accepted, NowUs);
             }
         }
@@ -544,6 +566,7 @@ public sealed partial class Episode : IDisposable
                 if (pending.Profile.Delivery.Mode == DeliveryMode.Timed) PresentRelease(pending);
             }
         }
+        if (u.Result.Accepted) RememberOperatorController(command);
         if (command.Function == FunctionKind.Payload && u.Result.Part == null)
             u.Result = u.Result with { Part = command.Part, Load = command.Load };
         journal.Add(NowUs, u.Result.Accepted ? "accepted" : "refused", command.Vehicle,

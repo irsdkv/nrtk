@@ -169,6 +169,7 @@ internal sealed partial class Terminals
         if (a.Vehicle == b.Vehicle) return WiredRate(carriers[a.Vehicle].Design, a, b, link.Line, ports);
         if (!mountWires.TryGetValue(link, out var wire) ||
             carriers[wire.Child].Launch.Mount is not { } mount ||
+            mount.Carrier != (a.Vehicle == wire.Child ? b.Vehicle : a.Vehicle) ||
             mount.Cradle is { } cradle && !carriers[mount.Carrier].CradleReady(cradle) ||
             !carriers[a.Vehicle].Design.Installed(a.Part) || !carriers[b.Vehicle].Design.Installed(b.Part)) return 0;
         ports?.Add(wire.From);

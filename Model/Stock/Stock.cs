@@ -2,7 +2,10 @@ namespace Nrtk;
 
 internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<PermissionKey, bool> allowed, Staff staff, Journal journal,
     Func<long> now, Func<string, string, bool> local, Func<StockOrder, string?>? routeProblem = null,
-    Func<StockItem, IEnumerable<string>>? recipients = null)
+    Func<StockItem, IEnumerable<string>>? recipients = null,
+    Func<string, StockOrder, string?>? commandAdmission = null, Action<string, StockOrder>? commandAccepted = null,
+    Func<string, StockOrder, OperatorStockAuthority, bool, string?>? operatorStockAuthority = null,
+    Action<StockRequest>? operatorStockChanged = null)
 {
     public Catalog Catalog { get; } = catalog;
     private readonly Dictionary<string, StockItem> items = scenario.Stock.ToDictionary(i => i.Id);
@@ -44,6 +47,9 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     private bool MayIssue(string actor, StockItem item) =>
         allowed(new(actor, PermissionKind.IssueStock, item.Warehouse, Scope: item.Scope));
 
+    private bool MayIssue(StockRequest request, StockItem item) =>
+        MayIssue(request.OperatorAuthority?.Commander ?? request.Author, item);
+
     private bool Recipient(StockOrder order, StockItem item)
     {
         string? side = scenario.Boards.FirstOrDefault(b => b.Address == order.Warehouse)?.Side;
@@ -57,14 +63,23 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     // Called only at the warehouse, by a delivered operation or a scheduled request.
     public string? Apply(string author, StockOrder order,
         Func<StockRequest, WorkChange, string?>? reassign = null, Func<StockRequest, string?>? disconnect = null,
-        bool scheduled = false)
+        bool scheduled = false, OperatorStockAuthority? operatorAuthority = null)
     {
-        if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse || !MayIssue(author, item))
+        if (!items.TryGetValue(order.Item, out var item) || item.Warehouse != order.Warehouse)
             return "Нет права на выдачу запаса";
+        if (operatorAuthority != null)
+        {
+            if (operatorStockAuthority == null) return "Нет действующего поручения на эту складскую операцию";
+            if (operatorStockAuthority(author, order, operatorAuthority, true) is { } rejection) return rejection;
+        }
+        string authorizer = operatorAuthority?.Commander ?? author;
+        if (!MayIssue(authorizer, item)) return "Нет права на выдачу запаса";
         if (string.IsNullOrWhiteSpace(order.Id) || order.Quantity <= 0 || !Recipient(order, item))
             return "Проверьте номер заявки, количество и получателя";
         if (Find(order.Key) is { } prior)
         {
+            if (operatorAuthority != null && (prior.Author != author || prior.OperatorAuthority == null))
+                return "Это не собственная делегированная заявка оператора";
             if (prior.Order != order with { Cancel = false, Change = null, WithdrawReturn = null, Disconnect = null })
                 return "Этот номер занят другой заявкой";
             if (order.Disconnect is { } approval)
@@ -95,6 +110,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
         if (order.Cancel || order.Change != null || order.WithdrawReturn != null || order.Disconnect != null)
             return "Заявка не найдена";
         if (RouteProblem(order) is { } problem) return problem;
+        if (commandAdmission?.Invoke(authorizer, order) is { } commandProblem) return commandProblem;
         if (Balance(item).Free < order.Quantity) return "Недостаточно свободного запаса";
         if (item.Kind == StockKind.Person)
         {
@@ -111,7 +127,9 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
             if (spare.Durability >= Maximum(spare)) return "Деталь не требует ремонта";
             serial = spare.Serial;
         }
-        Set(new(order, author, StockStage.Reserved, order.Quantity, now()) { RepairSerial = serial });
+        Set(new(order, author, StockStage.Reserved, order.Quantity, now())
+            { RepairSerial = serial, OperatorAuthority = operatorAuthority });
+        commandAccepted?.Invoke(authorizer, order);
         return null;
     }
 
@@ -140,12 +158,14 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     {
         var r = request with { ChangedUs = now() };
         var o = r.Order;
+        bool existing = requests.ContainsKey(o.Key);
         requests[o.Key] = r;
         journal.Add(r.ChangedUs, "stock", o.Warehouse,
             $"{o.Id} · {r.Author} · {o.Item} → {o.Recipient} · {r.StageLabel(Item(o.Item).Kind)} · " +
             $"{r.Remaining}/{o.Quantity} {Item(o.Item).Unit}" + (r.Reason == null ? "" : $" · {r.Reason}"));
         Publish(Item(o.Item));
         if (r.RepairSerial != null) Publish(BenchSlot(o)!);
+        if (existing && r.OperatorAuthority != null) operatorStockChanged?.Invoke(r);
     }
 
     private StockItem? BenchSlot(StockOrder order) => order.WorkId != null &&
@@ -199,7 +219,7 @@ internal sealed partial class Stock(Scenario scenario, Catalog catalog, Func<Per
     public bool Issue(StockRef key)
     {
         var r = At(key, StockStage.Preparing);
-        if (!MayIssue(r.Author, Item(r.Order.Item))) return false;
+        if (!MayIssue(r, Item(r.Order.Item))) return false;
         Move(r, StockStage.Transit);
         return true;
     }

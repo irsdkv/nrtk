@@ -86,13 +86,14 @@ public sealed partial class Episode
     private readonly Dictionary<string, MapDrawing> initialDrawings = [];
     private readonly Dictionary<string, (AssemblyDesign Design, MapDrawing Drawing)> currentDrawings = [];
 
-    // An initial mission silhouette is available only after this source's telemetry arrived.
+    // An initial silhouette requires received telemetry or explicitly announced own equipment.
     // It deliberately does not claim to show later assembly changes or disclose their timing.
     public MapDrawing? KnownMapDrawing(string actor, string vehicle)
     {
         if (PlayerSide != null && Actor(actor).Side != PlayerSide)
             throw new InvalidOperationException("Представление другой стороны недоступно игроку.");
-        if (KnowledgeOf(actor).Latest(vehicle).Sample == null) return null;
+        if (KnowledgeOf(actor).Latest(vehicle).Sample == null &&
+            (!Scenario.CommandModel || !View(actor).TravelProfiles.Any(p => p.Vehicle == vehicle))) return null;
         if (initialDrawings.TryGetValue(vehicle, out var drawing)) return drawing;
         var build = Unit(vehicle).Build;
         return initialDrawings[vehicle] = MapDrawing.From(build);

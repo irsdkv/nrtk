@@ -16,8 +16,15 @@ public sealed partial record ActorAction
     {
         int count = (Command != null ? 1 : 0) + (Send != null ? 1 : 0) + (Edit != null ? 1 : 0) +
             (Read != null ? 1 : 0) + (PermissionChange != null ? 1 : 0) + (Handover != null ? 1 : 0) +
-            (Task != null ? 1 : 0) + (Stock != null ? 1 : 0) + (StockQuery != null ? 1 : 0);
-        return count == 1 && (Vehicle == null || Command != null);
+            (Task != null ? 1 : 0) + (Stock != null ? 1 : 0) + (StockQuery != null ? 1 : 0) +
+            (OperatorOrder != null ? 1 : 0) + (OperatorProgress != null ? 1 : 0) +
+            (Reparent != null ? 1 : 0) + (TransferVehicle != null ? 1 : 0) +
+            (ReserveRequest != null ? 1 : 0) + (ReserveDecision != null ? 1 : 0) +
+            (PlayerAcknowledgment != null ? 1 : 0) + (CommandNotifications != null ? 1 : 0) +
+            (CommandDecisionCompleted != null ? 1 : 0) + (CommandReportRequest != null ? 1 : 0) +
+            (ReserveAllocationChange != null ? 1 : 0) + (CloseDetachment != null ? 1 : 0);
+        return count == 1 && (Vehicle == null || Command != null) &&
+            (OperatorExecution == null || Command != null || Stock != null);
     }
 }
 
@@ -28,7 +35,7 @@ public sealed partial class Episode
     public DecisionCycle Cycle { get; }
 
     public bool NeedsProgram => !Finished && !TechnicallyStopped &&
-        actors.Values.Any(a => a.Program.External && !programs.ContainsKey(a.Actor));
+        actors.Values.Any(a => CommandActorActive(a.Actor) && a.Program.External && !programs.ContainsKey(a.Actor));
 
     public bool StopForProgramFailure()
     {
@@ -38,7 +45,7 @@ public sealed partial class Episode
         return true;
     }
 
-    public bool UnverifiedOpponent => actors.Values.Any(a => a.Program.External && Opponent(a) &&
+    public bool UnverifiedOpponent => actors.Values.Any(a => CommandActorActive(a.Actor) && a.Program.External && Opponent(a) &&
         (a.OpponentFileSha256 is not { Length: 64 } digest || !digest.All(char.IsAsciiHexDigit)));
 
     private bool Opponent(ActorProfile actor) => PlayerSide != null && PlayerSide != actor.Side;
@@ -46,7 +53,7 @@ public sealed partial class Episode
     public bool CanBind(string actor)
     {
         var profile = Actor(actor);
-        if (Finished || TechnicallyStopped || !profile.Program.External) return false;
+        if (Finished || TechnicallyStopped || !CommandActorActive(actor) || !profile.Program.External) return false;
         if (Opponent(profile) && (programs.ContainsKey(actor) || UnverifiedOpponent)) return false;
         return !Cycle.Opened || Cycle.TechnicalPause && Cycle.Status.Any(s => s.Id.Actor == actor && !s.Ready);
     }
@@ -67,6 +74,7 @@ public sealed partial class Episode
 
     private bool Ready(ActorProfile actor)
     {
+        if (!CommandActorActive(actor.Actor)) return false;
         if (actor.Human && !staff.CanAct(actor.Actor)) return false;
         if (!actor.Local) return true;
         var unit = Unit(actor.Vehicle);
@@ -79,6 +87,19 @@ public sealed partial class Episode
 
     private void Apply(DecisionResult[] group)
     {
+        // Instructions received during thought invalidate only unsent intentions.
+        // Recheck at the committed boundary before even local rights can change.
+        group = [.. group.Select(result =>
+        {
+            var completion = result.Reply?.Actions.Select(a => a.CommandDecisionCompleted).OfType<CommandDecisionCompletion>().LastOrDefault();
+            if (completion == null ||
+                (completion.PlayerRevision == null || completion.PlayerRevision == PlayerMessageRevision(result.Call.Id.Actor)) &&
+                (completion.MandatoryRevision == null || completion.MandatoryRevision == CommandMandatoryRevision(result.Call.Id.Actor)))
+                return result;
+            CompleteCommandDecision(result.Call.Id.Actor, completion.Attempt, false);
+            Cycle.RejectAppliedReply(result.Call);
+            return result with { Reply = new([], "Получены новые обязательные сведения; требуется пересмотр", result.Call.Memory) };
+        })];
         // Only changes applied on board can affect the admission of this
         // group's commands. Remote orders keep their original queue order.
         HashSet<string>? recorded = null;
@@ -143,18 +164,20 @@ public sealed partial class Episode
     private Command? Prepare(ActorView input, ActorAction action)
     {
         if (action.Command is not { } request || !action.Single()) return null;
+        if (!CurrentOperatorExecution(input.Actor, action)) return null;
         var actor = Actor(input.Actor);
         var vehicle = action.Vehicle ?? actor.Vehicle;
         if (!input.Controls.Any(f => f.Vehicle == vehicle && f.Function == request.Function) ||
             !Terrain.Contains(request.Target) || request.TargetZ is double z && !double.IsFinite(z)) return null;
-        return Issue(actor, input, request, vehicle);
+        return Issue(actor, input, request, vehicle) with { OperatorExecution = action.OperatorExecution };
     }
 
     private void Dispatch(ActorView input, ActorAction action, Command? command)
     {
         string actor = input.Actor;
         string? problem = "Проверьте вид, адресата и параметры запроса";
-        if (!Ready(Actor(actor))) problem = "Исполнитель занят, отдыхает или недоступен";
+        if (!CurrentOperatorExecution(actor, action)) problem = "Поручение изменено или отменено до выдачи команды";
+        else if (!Ready(Actor(actor))) problem = "Исполнитель занят, отдыхает или недоступен";
         else if (action.Single())
         {
             if (command != null)
@@ -179,6 +202,71 @@ public sealed partial class Episode
                 problem = SendTask(actor, order);
                 if (problem == null) return;
             }
+            else if (action.OperatorOrder is { } typedOrder)
+            {
+                problem = SendOperatorOrder(actor, typedOrder);
+                if (problem == null) return;
+            }
+            else if (action.OperatorProgress is { } progress)
+            {
+                ApplyOperatorProgress(actor, progress);
+                return;
+            }
+            else if (action.Reparent is { } reparent)
+            {
+                problem = SendReparent(actor, reparent);
+                if (problem == null) return;
+            }
+            else if (action.TransferVehicle is { } transfer)
+            {
+                problem = SendCommandVehicleTransfer(actor, transfer);
+                if (problem == null) return;
+            }
+            else if (action.ReserveRequest is { } reinforcement)
+            {
+                problem = SendReinforcementRequest(actor, reinforcement);
+                if (problem == null) return;
+            }
+            else if (action.ReserveDecision is { } reinforcementDecision)
+            {
+                problem = SendReinforcementDecision(actor, reinforcementDecision);
+                if (problem == null) return;
+            }
+            else if (action.ReserveAllocationChange is { } reserveAllocation)
+            {
+                problem = SendCommandReserveAllocationChange(actor, reserveAllocation);
+                if (problem == null) return;
+            }
+            else if (action.CloseDetachment is { } close)
+            {
+                problem = SendCommandDetachmentClose(actor, close);
+                if (problem == null) return;
+            }
+            else if (action.CommandNotifications is { } notifications)
+            {
+                problem = ApplyCommandNotifications(actor, notifications);
+                if (problem == null) return;
+            }
+            else if (action.CommandReportRequest is { } reportRequest)
+            {
+                problem = SendCommandReportRequest(actor, reportRequest);
+                if (problem == null) return;
+            }
+            else if (action.CommandDecisionCompleted is { } completed)
+            {
+                if (CompleteCommandDecision(actor, completed.Attempt, completed.Success, completed.WakePositions)) return;
+                problem = "Попытка решения закрыта";
+            }
+            else if (action.PlayerAcknowledgment is { } acknowledgment)
+            {
+                try
+                {
+                    AcknowledgePlayerMessages(actor, acknowledgment.ThroughRevision, acknowledgment.Response, acknowledgment.Blocked);
+                    return;
+                }
+                catch (ArgumentException ex) { problem = ex.Message; }
+                catch (InvalidOperationException ex) { problem = ex.Message; }
+            }
             else if (action.StockQuery is { Warehouse: not null, Scope: not null } query &&
                 input.Permissions.Any(p => p.Allowed && p.Key == new PermissionKey(actor,
                     PermissionKind.IssueStock, query.Warehouse, Scope: query.Scope)))
@@ -189,7 +277,7 @@ public sealed partial class Episode
             }
             else if (action.Stock is { } request)
             {
-                problem = SendStock(actor, request);
+                problem = SendStock(actor, request, action.OperatorExecution);
                 if (problem == null) return;
             }
             else if (action.Send is { } send)

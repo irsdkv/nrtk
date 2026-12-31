@@ -33,6 +33,13 @@ public sealed partial class Episode
                 ? state.Mechanisms : [],
             Guidance = visible.Drive.Actor == actor && visible.Drive == Unit(state.Vehicle).Control.Drive
                 ? state.Guidance : null,
+            LastResultFunction = state.LastResult is { } knownResult &&
+                delivery.CommandFunction(actor, state.Vehicle, knownResult) is { } knownFunction &&
+                controls.Allowed(new(actor, PermissionKind.Candidate, state.Vehicle, knownFunction)) ? knownFunction : null,
+            LastResultOperatorExecution = state.LastResult is { } executionResult &&
+                delivery.CommandFunction(actor,state.Vehicle,executionResult) is { } executionFunction &&
+                controls.Allowed(new(actor,PermissionKind.Candidate,state.Vehicle,executionFunction))
+                    ? delivery.CommandExecution(actor,state.Vehicle,executionResult) : null,
             LastResult = state.LastResult is { } result &&
                 delivery.CommandFunction(actor, state.Vehicle, result) is { } function &&
                 controls.Allowed(new(actor, PermissionKind.Candidate, state.Vehicle, function)) ? result : null
@@ -45,7 +52,8 @@ public sealed partial class Episode
         var state = reading.Self with
         {
             Nodes = terminals.Inspect(source), Control = u.Control, CarryingFlag = flag?.Carrier == source,
-            Mechanisms = u.Control.Mechanics.Active ? [.. u.Mechanisms()] : []
+            Mechanisms = u.Control.Mechanics.Active ? [.. u.Mechanisms()] : [],
+            AttachedObjects = [.. u.OperatorAttachments()]
         };
         var radio = u.Build.Radio;
         ObservationSlice? live = null;

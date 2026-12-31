@@ -24,7 +24,9 @@ public sealed record Entry(long TimeUs, int Order, string Kind, string Source,
     DecisionEvidence? Decision = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ObservationSlice? Live = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TaskOrder? Task = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GoalEvidence? Change = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GoalEvidence? Change = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CommandReport? Report = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CommandNotificationChange? Notifications = null);
 
 public sealed partial class Journal : IDisposable
 {
@@ -57,6 +59,7 @@ public sealed partial class Journal : IDisposable
     private FileStream? storage;
 
     public IReadOnlyList<Entry> Entries { get; }
+    internal event Action<Entry>? Appended;
     public Journal() => Entries = new Timeline(this, null);
     public IReadOnlyList<Entry> For(string actor) => recipients.TryGetValue(actor, out var line) ? line : [];
     public void Dispose() => storage?.Dispose();
@@ -114,12 +117,13 @@ public sealed partial class Journal : IDisposable
     public void Add(long timeUs, string kind, string source, string detail,
         long? commandId = null, string? audience = null, ActorView? input = null, Command? request = null,
         DecisionEvidence? decision = null, ObservationSlice? live = null, TaskOrder? task = null,
-        GoalEvidence? change = null)
+        GoalEvidence? change = null, CommandReport? report = null, CommandNotificationChange? notifications = null)
     {
         if (timeUs < 0 || tail.All.Count > 0 && tail.All[^1].TimeUs > timeUs)
             throw new ArgumentOutOfRangeException(nameof(timeUs));
         Append(new Entry(timeUs, Entries.Count + 1, kind, source, detail, commandId, audience, input, request,
-            decision, live, task, change));
+            decision, live, task, change, report, notifications));
+        Appended?.Invoke(Entries[^1]);
     }
 
     private void Append(Entry entry)
@@ -197,12 +201,13 @@ public sealed partial class Journal : IDisposable
     // A fresh sample must not also write the actor's whole profile, tasks and grants.
     private sealed record Measurements(Telemetry? Self, long? SelfReceivedUs, Contact? Contact,
         long? ContactReceivedUs, ImmutableList<Observation> Observations, ImmutableArray<PeerTelemetry> Peers,
-        ImmutableArray<ReceivedSlice> Streams, ImmutableArray<OperationFeedback> Feedback)
+        ImmutableArray<ReceivedSlice> Streams, ImmutableArray<OperationFeedback> Feedback,
+        ImmutableArray<CommandReport> CommandReports)
     {
         public ActorView Apply(ActorView view) => view with
         {
             Self = Self, SelfReceivedUs = SelfReceivedUs, Contact = Contact, ContactReceivedUs = ContactReceivedUs,
-            Observations = Observations, Peers = Peers, Streams = Streams, Feedback = Feedback
+            Observations = Observations, Peers = Peers, Streams = Streams, Feedback = Feedback, CommandReports = CommandReports
         };
     }
 
@@ -235,7 +240,7 @@ public sealed partial class Journal : IDisposable
             Measurements? reading = null;
             if (prior != null && prior != stripped)
                 reading = new(view.Self, view.SelfReceivedUs, view.Contact, view.ContactReceivedUs,
-                    view.Observations, view.Peers, view.Streams, view.Feedback);
+                    view.Observations, view.Peers, view.Streams, view.Feedback, view.CommandReports);
             bool full = prior == null || reading != null && reading.Apply(prior) != stripped;
             return new(entry with { Input = full ? stripped : null }, view.Actor, view.NowUs, view.Inbox.Count,
                 full ? null : reading, before, after);

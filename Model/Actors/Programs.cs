@@ -7,7 +7,16 @@ public enum DecisionMode { Interactive, Comparison }
 public sealed partial record Scenario
 {
     public DecisionMode Mode { get; init; } = DecisionMode.Interactive;
+    // Null permits unrestricted research. Help, readiness and changes paging
+    // never consume this optional pre-battle budget.
+    public int? CommandPreparationResearchCalls { get; init; }
+    public PreparedCommandActions[] CommandPreparedActions { get; init; } = [];
+    public CommandPreparationMessage[] CommandPreparationMessages { get; init; } = [];
 }
+
+public sealed record PreparedCommandActions(string Actor, ActorAction[] Actions,
+    long? PlayerRevision = null, long? MandatoryRevision = null);
+public sealed record CommandPreparationMessage(long Number, string Sender, string Recipient, string Kind, string Text);
 
 public sealed partial record ActorProfile
 {
@@ -41,6 +50,10 @@ public interface IActorProgram
 {
     string? FileSha256 => null;
 
+    // Only a bound in-process implementation can opt in. An external program's
+    // serialized specification cannot remove its execution deadline.
+    bool WaitWithoutDeadline => false;
+
     // Never wait for a process here. A valid empty list explicitly chooses no action.
     ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token);
 }
@@ -48,3 +61,20 @@ public interface IActorProgram
 public sealed record ProgramState(string Actor, string? Memory);
 public sealed record ProgramStatus(CallId Id, bool Ready, string? Error);
 public sealed record DecisionResult(ProgramCall Call, ProgramReply? Reply);
+
+public sealed partial class Episode
+{
+    public void RecordCommandSessionError(string actor, string message, bool disconnected = false)
+    {
+        Actor(actor);
+        journal.Add(NowUs, disconnected ? "command-session-disconnected" : "command-session-error",
+            actor, message, audience: actor);
+    }
+
+    public void RecordPreparedCommandReconsideration(string actor)
+    {
+        Actor(actor);
+        journal.Add(NowUs, "command-prepared-reconsider", actor,
+            "Обязательные вводные изменились после подготовки. Первоначальные запросы не отправлены; требуется пересмотр.", audience: actor);
+    }
+}

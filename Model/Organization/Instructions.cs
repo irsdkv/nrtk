@@ -6,8 +6,10 @@ public sealed partial class Knowledge
 
     private void RestoreBrief(ActorBrief saved, long nowUs)
     {
-        if (saved.Role != brief.Role || saved.Human != brief.Human || saved.Division != brief.Division ||
-            saved.Superior != brief.Superior || saved.InitialInfo != brief.InitialInfo ||
+        if (saved.Role != brief.Role || saved.Human != brief.Human || saved.CommandRevision < 1 ||
+            (!mutableCommandHierarchy || saved.CommandRevision == 1) &&
+                (saved.Division != brief.Division || saved.Superior != brief.Superior || saved.CommandActive != brief.CommandActive) ||
+            saved.InitialInfo != brief.InitialInfo ||
             saved.Charter.Revision < 1 || saved.Charter.ChangedUs < 0 || saved.Charter.ChangedUs > nowUs ||
             saved.DirectiveRevision < brief.DirectiveRevision || saved.Tasks.IsDefault ||
             saved.Tasks.Any(t => t == null || t.Revision < 1 || t.ChangedUs < 0 || t.ChangedUs > nowUs ||

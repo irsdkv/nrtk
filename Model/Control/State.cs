@@ -12,7 +12,9 @@ internal sealed partial class Controls
         foreach (var (p, original) in state.Permissions.Zip(rights.Values.ToArray()))
         {
             if (p?.Key != original.Key || p.Revision < 1 || p.Revision == 1 && p != original ||
-                p.Revision > 1 && !scenario.PermissionAdmins.Any(a => a.Key == p.Key) ||
+                p.Revision > 1 && !scenario.PermissionAdmins.Any(a => a.Key == p.Key) &&
+                    !(scenario.CommandModel && (p.Key.Kind is PermissionKind.AssignTask or PermissionKind.AmendOthers or PermissionKind.ManageFunction ||
+                        actors[p.Key.Actor].Role == ActorRole.Leader)) ||
                 IsData(p.Key) && p.Allowed != readData(p.Key)) throw Invalid();
             rights[p.Key] = p;
         }

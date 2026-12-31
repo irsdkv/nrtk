@@ -12,6 +12,7 @@ public sealed class DecisionCycle
         public string? Error;
         public TimeSpan Received;
         public bool Reported;
+        public bool WaitWithoutDeadline;
     }
 
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
@@ -87,6 +88,15 @@ public sealed class DecisionCycle
 
     public string? Memory(string actor) => states[index[actor]].Memory;
 
+    internal void RejectAppliedReply(ProgramCall call)
+    {
+        lock (gate)
+        {
+            if (Opened) throw new InvalidOperationException("Нельзя отклонить ответ открытого цикла.");
+            states[index[call.Id.Actor]] = new(call.Id.Actor, call.Memory);
+        }
+    }
+
     public ProgramState[] Capture() => Opened || aborted
         ? throw new InvalidOperationException("Сохранение доступно между завершёнными циклами.")
         : [.. states];
@@ -114,7 +124,9 @@ public sealed class DecisionCycle
         string? error = null;
         try
         {
-            reply = await resolve(call.Id.Actor).DecideAsync(call, attempt.Stop.Token).ConfigureAwait(false);
+            var program = resolve(call.Id.Actor);
+            attempt.WaitWithoutDeadline = program.WaitWithoutDeadline;
+            reply = await program.DecideAsync(call, attempt.Stop.Token).ConfigureAwait(false);
             if (reply?.Actions == null || reply.Reason == null || reply.Actions.Any(a =>
                 a == null || a.Command?.Mechanical is { } op && !double.IsFinite(op.Target)))
                 throw new InvalidDataException("Программа вернула некорректный ответ.");
@@ -164,17 +176,20 @@ public sealed class DecisionCycle
             // failure in either mode keeps the whole group open past the deadline.
             bool expired = Waited >= Limit;
             bool missing = calls.Any(a => a is { Reply: null });
-            if (Mode == DecisionMode.Comparison && expired || calls.Any(a => a?.Error != null && a.Received <= Limit))
+            bool finiteMissing = calls.Any(a => a is { Reply: null, WaitWithoutDeadline: false });
+            if (Mode == DecisionMode.Comparison && expired && finiteMissing ||
+                calls.Any(a => a?.Error != null && (a.WaitWithoutDeadline || a.Received <= Limit)))
                 recovering = true;
             TechnicalPause = recovering && missing;
             if (TechnicalPause) ReportFailures();
-            if (paused || TechnicalPause || missing && !expired) return null;
+            bool unboundedMissing = calls.Any(a => a is { Reply: null, WaitWithoutDeadline: true });
+            if (paused || TechnicalPause || missing && (!expired || unboundedMissing)) return null;
 
             var results = new List<DecisionResult>();
             for (int i = 0; i < calls.Length; i++)
             {
                 if (calls[i] is not { } a) continue;
-                var reply = recovering || a.Received <= Limit ? a.Reply : null;
+                var reply = recovering || a.WaitWithoutDeadline || a.Received <= Limit ? a.Reply : null;
                 if (reply != null)
                 {
                     if (reply.Memory != states[i].Memory)

@@ -27,13 +27,14 @@ public sealed record KnownTask(string Id, string Text, Point? Destination, strin
 public sealed record CharterRevision(string Text, TextAuthor Author, long Revision, long ChangedUs);
 public sealed record ActiveDirective(string Text, string? TaskId, TextAuthor Author, long ChangedUs);
 
-public sealed record ActorBrief(ActorRole Role, bool Human, string Division, string? Superior,
+public sealed partial record ActorBrief(ActorRole Role, bool Human, string Division, string? Superior,
     string InitialInfo, CharterRevision Charter, ActiveDirective? Directive, long DirectiveRevision,
     ImmutableArray<KnownTask> Tasks)
 {
     public bool Equals(ActorBrief? other) => ReferenceEquals(this, other) ||
         other != null && Role == other.Role && Human == other.Human && Division == other.Division &&
-        Superior == other.Superior && InitialInfo == other.InitialInfo && Charter == other.Charter &&
+        Superior == other.Superior && CommandRevision == other.CommandRevision && CommandActive == other.CommandActive &&
+        InitialInfo == other.InitialInfo && Charter == other.Charter &&
         Directive == other.Directive && DirectiveRevision == other.DirectiveRevision && Tasks.SequenceEqual(other.Tasks);
 
     public override int GetHashCode() => HashCode.Combine(Role, Division, Charter, DirectiveRevision);

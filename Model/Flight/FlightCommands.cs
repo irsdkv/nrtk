@@ -49,7 +49,8 @@ internal static partial class Flight
         plan.Launch == LaunchAction.Vertical ? plan with { Mode = AirMode.Hover, Speed = 0 } : plan;
 
     private static bool Valid(FlightProfile profile, FlightOrder order) =>
-        profile.Supports(order.Mode) && double.IsFinite(order.Speed) && order.Speed >= 0 && double.IsFinite(order.Climb);
+        profile.Supports(order.Mode) && double.IsFinite(order.Speed) && order.Speed >= 0 && double.IsFinite(order.Climb) &&
+        (order.ReceiveMount == null || order.Launch == LaunchAction.Receive);
 
     public static void Validate(ActorProfile actor, Build build)
     {

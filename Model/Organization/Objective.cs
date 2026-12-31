@@ -39,9 +39,10 @@ public sealed record GoalBrief(string Side, Point Center, double RadiusM, Functi
             scenario.EndWhen == goal.Side);
     }
 
-    internal GoalBrief? For(ActorProfile actor) => actor.Role switch
+    internal GoalBrief? For(ActorProfile actor, bool commandModel = false) => actor.Role switch
     {
         ActorRole.Commander => this,
+        ActorRole.Leader when commandModel && actor.ReceivePublicObjective => this with { Vehicles = [] },
         ActorRole.Operator or ActorRole.Onboard when Vehicles.Contains(actor.Vehicle) =>
             this with { Vehicles = [actor.Vehicle] },
         ActorRole.Operator or ActorRole.Onboard when actor.ReceivePublicObjective => this with { Vehicles = [] },

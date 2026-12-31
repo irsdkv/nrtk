@@ -1,0 +1,411 @@
+using System.Collections.Immutable;
+using System.Reflection;
+
+namespace Nrtk;
+
+static class CommandIntelligenceChecks
+{
+    private sealed class Requester : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) => ValueTask.FromResult(
+            new ProgramReply(call.Id.Cycle == 1 ? [new() { CommandReportRequest = new("Lt", "local-snapshot") }] : [],
+                "Request known facts", call.Memory));
+    }
+
+    private sealed class GroveCommander : IActorProgram
+    {
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token) => ValueTask.FromResult(
+            new ProgramReply(call.Id.Cycle == 1 ? [new() { OperatorOrder = new("Вектор", "grove-return", 1,
+                new(OperatorProgramKind.Move, "Кедр") { Destination = new(185, 294), RadiusM = .5 }) }] : [],
+                "Check ordinary Grove return channel", call.Memory));
+    }
+    private static Journal Journal(Episode battle) => (Journal)typeof(Episode)
+        .GetField("journal", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(battle)!;
+
+    public static void Run()
+    {
+        HopDelivery();
+        PagingAndWakes();
+        MeasurementIdentity();
+        RequestedReports();
+        GroveReturn();
+        NotificationHistory();
+        ObservationTransitions();
+    }
+
+    private static Episode Start(bool secondHopOutage = false, bool requestReports = false)
+    {
+        string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
+        var setup = Scenario.Read<Scenario>(Read("pass.json"));
+        var catalog = Scenario.Read<Catalog>(Read("catalog.json"));
+        var first = setup.Actors[0] with { CanDrive = false, CanUsePayload = false, Superior = "Lt",
+            Feeds = [new(setup.Actors[0].Vehicle, true, false)], Briefing = null, InitialTasks = [], Charter = "" };
+        var lieutenant = first with { Actor = "Lt", Role = ActorRole.Leader, Superior = "HQ",
+            Feeds = [new(first.Vehicle, false, false)], InitialInfo = "Observe and report known facts." };
+        var commander = lieutenant with { Actor = "HQ", Role = ActorRole.Commander, Superior = null,
+            Program = requestReports ? new("report-fixture", "1", External: true) : ProgramSpec.Reference };
+        var second = setup.Actors[1] with { CanDrive = false, CanUsePayload = false, Briefing = null };
+        var ready = setup with { Actors = [first, lieutenant, commander, second] };
+        // ExplicitNetwork freezes distinct remote operator/Lt/HQ stations.
+        ready = ready.ExplicitNetwork(catalog.Builds);
+        string[] ids = ["sample", "first-hop", "second-hop", "enemy-sample", "report-request-hop"];
+        var links = new[] {
+            new TransportLink(ids[0], first.Vehicle, first.Actor, [ids[0]], 100_000, 100_000),
+            new TransportLink(ids[1], first.Actor, lieutenant.Actor, [ids[1]], 100_000, 100_000),
+            new TransportLink(ids[2], lieutenant.Actor, commander.Actor, [ids[2]], 100_000, 100_000),
+            new TransportLink(ids[3], second.Vehicle, second.Actor, [ids[3]], 100_000, 100_000),
+            new TransportLink(ids[4], commander.Actor, lieutenant.Actor, [ids[4]], 100_000, 100_000)
+        };
+        ready = ready with { CommandModel = true, DurationUs = 12_000_000, IntervalUs = 1_000_000,
+            Resources = [.. ids.Select(id => new TransportResource(id, 100_000))], Links = links,
+            Outages = secondHopOutage ? [new("second-hop", 0, 4_000_000)] :
+                requestReports ? [new("report-request-hop", 0, 4_000_000)] : [],
+            Mail = ready.Mail with { LifetimeUs = 10_000_000 } };
+        ready = CommandPreparation.Organize(ready, commander.Actor,
+            [new(lieutenant, [first.Actor], [first.Vehicle], [], Terminal: lieutenant.Actor)]);
+        var battle = Episode.Load(Scenario.Write(catalog), Scenario.Write(ready));
+        if (requestReports) battle.Bind("HQ", new Requester());
+        return battle;
+    }
+
+    private static void AdvanceTo(Episode battle, long timeUs)
+    {
+        int steps = 0;
+        while (battle.NowUs < timeUs && !battle.Finished && steps++ < 1000) battle.Advance(.1);
+        Check.That(battle.NowUs >= timeUs, "The fixture must reach its intended model-time boundary.");
+    }
+
+    private static void HopDelivery()
+    {
+        using var battle = Start(secondHopOutage: true);
+        AdvanceTo(battle, 3_000_000);
+        Check.That(battle.CommandSituationOf("Lt").Reports.Any(r => r.Report.Telemetry != null) &&
+            battle.CommandSituationOf("HQ").Reports.All(r => r.Report.Telemetry == null),
+            "Breaking the second real hop must leave the lieutenant informed and the HQ uninformed; no direct feed bypass.");
+        AdvanceTo(battle, 5_000_000);
+        var report = battle.CommandHistory("HQ", kind: "command-report").Items.Select(e => e.Report)
+            .First(r => r?.Telemetry != null)!;
+        Check.That(report.Receipts is [{ Actor: "Альфа" }, { Actor: "Lt" }, { Actor: "HQ", ReceivedUs: >= 4_000_000 }] &&
+            report.Receipts[0].ReceivedUs < report.Receipts[1].ReceivedUs &&
+            report.Receipts[1].ReceivedUs < report.Receipts[2].ReceivedUs &&
+            report.SampleUs < report.Receipts[0].ReceivedUs,
+            "Upward delivery preserves source measurement time and a later receipt on each actual transport hop.");
+        Check.That(battle.CommandSituationOf("HQ", 3_000_000).Reports.All(r => r.Report.Telemetry == null) &&
+            !Scenario.Write(battle.CommandSituationOf("HQ")).Contains("Вега", StringComparison.Ordinal),
+            "A delayed old measurement appears in historical knowledge only after receipt and never reveals the enemy vehicle identity.");
+    }
+
+    private static void PagingAndWakes()
+    {
+        using var battle = Start();
+        var log = Journal(battle);
+        for (int i = 0; i < 6; i++) log.Add(0, "mail", "known", "row " + i, audience: "HQ");
+        var first = battle.BeginCommandDecision("HQ");
+        var filtered = battle.ReadCommandChanges("HQ", first.Attempt, limit: 1, source: "known");
+        Check.That(filtered.Items.Length == 1, "A filtered page must still be bounded.");
+        battle.CompleteCommandDecision("HQ", first.Attempt, true);
+        var second = battle.BeginCommandDecision("HQ");
+        Check.That(second.From == first.From, "A filtered read must not consume any unread events.");
+        var partial = battle.ReadCommandChanges("HQ", second.Attempt, limit: 2);
+        Check.That(partial.Next != null && !partial.Complete, "A partial diff advertises a continuation and frozen boundary.");
+        battle.CompleteCommandDecision("HQ", second.Attempt, true);
+        var third = battle.BeginCommandDecision("HQ");
+        Check.That(third.From == partial.Next && third.Through == second.Through,
+            "Successful partial reading advances only the contiguous served prefix.");
+        battle.ReadCommandChanges("HQ", third.Attempt);
+        battle.CompleteCommandDecision("HQ", third.Attempt, false);
+        var retry = battle.BeginCommandDecision("HQ");
+        Check.That(retry.From == third.From, "A failed attempt leaves the recipient cursor unchanged.");
+        battle.ReadCommandChanges("HQ", retry.Attempt);
+        log.Add(0, "intervention", "HQ", "new mandatory directive", audience: "HQ");
+        battle.CompleteCommandDecision("HQ", retry.Attempt, true);
+        Check.That(battle.PendingCommandWakes("HQ").Any(w => w.Mandatory && w.Position > retry.Through),
+            "A mandatory instruction arriving during thought stays queued after the prior decision succeeds.");
+        var before = battle.PendingCommandWakes("HQ");
+        log.Add(0, "mail", "secret", "invisible", audience: "Бета");
+        Check.That(battle.PendingCommandWakes("HQ").SequenceEqual(before),
+            "An event addressed to the other side cannot wake the HQ or leave a timeline gap.");
+        battle.SetCommandSubscriptions("HQ", [new("all", "*")]);
+        var beforeOwnDecision = battle.PendingCommandWakes("HQ");
+        log.Add(0, "decision", "HQ", "Own successful decision", audience: "HQ");
+        Check.That(battle.PendingCommandWakes("HQ").SequenceEqual(beforeOwnDecision),
+            "A wildcard subscription cannot turn recording the commander's own decision into a self-triggering call loop.");
+        int beforeDirective = battle.EventsFor("HQ").Count;
+        battle.SetDirective("HQ", new("Keep the reserve"));
+        Check.That(battle.CommandSituationOf("HQ", 0, beforeDirective).Current?.Brief.Directive == null &&
+            battle.CommandSituationOf("HQ", 0).Current?.Brief.Directive?.Text == "Keep the reserve",
+            "Historical structural knowledge honors receipt order even for changes at equal model time.");
+        using var resumed = Episode.Resume(battle.Snapshot());
+        var resumedWindow = resumed.BeginCommandDecision("HQ");
+        Check.That(resumedWindow.From == retry.Through && resumedWindow.Reasons.Any(w => w.Mandatory),
+            "Saved cursors and mandatory wakes survive resume without acknowledging the new instruction.");
+        resumed.CompleteCommandDecision("HQ", resumedWindow.Attempt, false);
+    }
+
+    private static void MeasurementIdentity()
+    {
+        using var battle = Start();
+        var log = Journal(battle);
+        var fresh = new Telemetry("Атлас", 20, 0, new(new(20, 80), 0), 100, 5, true, true, true, null);
+        CommandReport Report(long sequence, Telemetry state) => new($"telemetry:Атлас:{sequence}", "telemetry", "Атлас",
+            sequence, 0, [new("Альфа", 0), new("Lt", 0), new("HQ", 0)], state);
+        log.Add(0, "command-report", "Атлас", "new", audience: "HQ", report: Report(20, fresh));
+        log.Add(0, "command-report", "Атлас", "old", audience: "HQ", report: Report(19, fresh with { Sequence = 19, Drive = false }));
+        var latest = battle.CommandSituationOf("HQ").Reports.Single(r => r.Report.Kind == "telemetry");
+        Check.That(latest.Report.Sequence == 20 && latest.Report.Telemetry?.Drive == true &&
+            battle.CommandHistory("HQ", kind: "command-report").Items.Count(e => e.Report?.Kind == "telemetry") == 2,
+            "A late older report remains in history and cannot replace a newer functional state.");
+        var wakes = battle.PendingCommandWakes("HQ");
+        log.Add(0, "command-report", "Атлас", "duplicate", audience: "HQ", report: Report(20, fresh));
+        Check.That(battle.PendingCommandWakes("HQ").SequenceEqual(wakes),
+            "A second transport copy of one measurement neither confirms it independently nor adds a transition wake.");
+        var failedDrive = fresh with { Sequence = 21, Drive = false };
+        log.Add(0, "command-report", "Атлас", "received changed telemetry without a separate function packet",
+            audience: "HQ", report: Report(21, failedDrive));
+        Check.That(battle.PendingCommandWakes("HQ").Count(w => w.Kind == "function" && w.Source == "Атлас") == 1,
+            "A real upstream telemetry change must notify the HQ even if its separate source function packet was lost.");
+        log.Add(0, "command-report", "Атлас", "later duplicate function packet", audience: "HQ", report:
+            new("function:Атлас:21", "function", "Атлас", 21, 0,
+                [new("Альфа", 0), new("Lt", 0), new("HQ", 0)], Fact:
+                new("function", "Ход False · наблюдение True · нагрузка True")));
+        Check.That(battle.CommandHistory("HQ", kind: "event:function", source: "Атлас").Items.Length == 1,
+            "The separate function packet and the received telemetry must share one measurement identity and one formal notification.");
+        foreach (string original in new[] { "Альфа", "Lt" })
+        {
+            var receipts = original == "Lt" ? ImmutableArray.Create(new ReportReceipt("Lt", 0), new("HQ", 0)) :
+                ImmutableArray.Create(new ReportReceipt("Альфа", 0), new("Lt", 0), new("HQ", 0));
+            log.Add(0, "command-report", "same-author", "fact", audience: "HQ", report:
+                new($"fact:{original}:7", "task", "same-author", 7, 0, receipts, Fact: new("task", original)));
+        }
+        Check.That(battle.CommandSituationOf("HQ").Reports.Count(r => r.Report.Kind == "task") == 2,
+            "Facts from different original recipients with identical local positions and author remain distinct upstream.");
+        foreach (int number in new[] { 1, 2 })
+        {
+            var order = new OperatorOrderRecord("Lt", new("Альфа", "typed-" + number, 1,
+                new(OperatorProgramKind.Move, "Атлас") { Destination = new(20 + number, 80) }), number,
+                0, OperatorOrderStage.Accepted, 0, "accepted", number);
+            log.Add(0, "command-report", "Альфа", "typed", audience: "HQ", report:
+                new("typed:" + number, "operator-order-status", "Альфа", number, 0,
+                    [new("Альфа", 0), new("Lt", 0), new("HQ", 0)], Fact: new("operator-order-status", "accepted", OperatorOrder: order)));
+        }
+        Check.That(battle.CommandSituationOf("HQ").Reports.Where(r => r.Report.Fact?.OperatorOrder != null)
+                .Select(r => r.Report.Fact!.OperatorOrder!.Order.Program?.Destination).Distinct().Count() == 2,
+            "Distinct orders at one recipient retain their typed programs and parameters after upward delivery.");
+        battle.SetCommandInterval("HQ", null);
+        var window = battle.BeginCommandDecision("HQ");
+        battle.ReadCommandChanges("HQ", window.Attempt);
+        battle.CompleteCommandDecision("HQ", window.Attempt, true);
+        AdvanceTo(battle, 3_000_000);
+        int expired = battle.CommandHistory("HQ", kind: "event:freshness", source: "Атлас").Items.Length;
+        AdvanceTo(battle, 3_500_000);
+        Check.That(expired == 1 && battle.CommandHistory("HQ", kind: "event:freshness", source: "Атлас").Items.Length == 1 &&
+            !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "freshness" && w.Source == "Атлас"),
+            "A freshness boundary records exactly one summary event; increasing age does not repeat it or force a default call.");
+        var retained = new Contact("Атлас", 0, new(40, 80), 2);
+        log.Add(battle.NowUs, "command-report", "Атлас", "fresh empty capture with old contact", audience: "HQ", report:
+            new("observation:retained", "observation", "Атлас", 40, battle.NowUs,
+                [new("Альфа", battle.NowUs), new("Lt", battle.NowUs), new("HQ", battle.NowUs)],
+                Observation: new("Атлас", 40, battle.NowUs, []), LastContact: retained, LastContactReceivedUs: 0));
+        var mark = battle.CommandSituationOf("HQ").Reports.Single(r => r.Report.Kind == "observation");
+        Check.That(mark.Report.LastContact == retained && !mark.Stale && mark.ContactStale == true && mark.ContactAgeUs == battle.NowUs,
+            "A fresh empty capture retains the old known contact without refreshing its position age or freshness.");
+        battle.SetCommandSubscriptions("HQ", [new("fast", "freshness", FreshnessUs: 1_000_000)]);
+        int oldPolicy = battle.EventsFor("HQ").Count;
+        battle.SetCommandSubscriptions("HQ", [new("slow", "freshness", FreshnessUs: 10_000_000)]);
+        Check.That(battle.CommandSituationOf("HQ", battle.NowUs, oldPolicy).Reports.Single(r => r.Report.Kind == "telemetry").Stale &&
+            !battle.CommandSituationOf("HQ").Reports.Single(r => r.Report.Kind == "telemetry").Stale,
+            "A historical query applies the source freshness policy known at its boundary, not a later subscription change.");
+    }
+
+    private static void RequestedReports()
+    {
+        using var battle = Start(requestReports: true);
+        Check.That(typeof(Episode).GetMethod("SendCommandReportRequest", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(battle, ["Lt", new CommandReportRequest("HQ", "no-side-wide-import")]) is string,
+            "A lieutenant cannot automatically import HQ knowledge by requesting a report outside its subordinate chain.");
+        AdvanceTo(battle, 2_000_000);
+        Check.That(battle.EventsFor("HQ").Any(e => e.Kind == "report-request") &&
+            !battle.EventsFor("HQ").Any(e => e.Kind == "report-response") &&
+            !battle.EventsFor("Lt").Any(e => e.Kind == "report-request-received"),
+            "Requesting another actor's report cannot return an instant local lookup while the request link is down.");
+        using var resumed = Episode.Resume(battle.Snapshot());
+        resumed.Bind("HQ", new Requester());
+        AdvanceTo(resumed, 6_000_000);
+        var response = resumed.EventsFor("HQ").FirstOrDefault(e => e.Kind == "report-response");
+        Check.That(response is { TimeUs: >= 4_000_000 } && response.Detail.Contains("local-snapshot", StringComparison.Ordinal) &&
+            resumed.EventsFor("Lt").Count(e => e.Kind == "report-request-received") == 1 &&
+            resumed.CommandHistory("HQ", kind: "command-report").Items.Where(e => e.TimeUs >= response.TimeUs)
+                .All(e => e.Report!.SampleUs <= e.Report.Receipts[^2].ReceivedUs) &&
+            !Scenario.Write(resumed.CommandSituationOf("HQ")).Contains("Вега", StringComparison.Ordinal),
+            "A queued requested report survives resume, answers once using only previously received local facts, and travels back over the actual channel.");
+    }
+
+    private static void GroveReturn()
+    {
+        string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
+        var catalog = FieldCatalog.Extend(Scenario.Read<Catalog>(Read("catalog.json")));
+        var plan = CommandScenarios.Prepare(PreparedBattles.Grove(Scenario.Read<Scenario>(Read("pass.json")), catalog, null), catalog);
+        plan = plan with { DurationUs = 180_000_000, Actors = [.. plan.Actors.Select(a => a.Actor == "Альфа"
+            ? a with { Role = ActorRole.Commander, Program = new("grove-channel-fixture", "1", External: true),
+                Feeds = [new(a.Vehicle, true, false)] } : a)] };
+        plan = CommandPreparation.Organize(plan, "Альфа", []);
+        using var battle = Episode.Load(Scenario.Write(catalog), Scenario.Write(plan));
+        battle.Bind("Альфа", new GroveCommander());
+        AdvanceTo(battle, 60_000_000);
+        Check.That(battle.View("Вектор").OperatorOrders.Any(o => o.Order.Id == "grove-return" && o.Stage == OperatorOrderStage.Completed) &&
+            battle.View("Альфа").OperatorReports.Any(r => r.Id == "grove-return" && r.Stage == OperatorOrderStage.Completed),
+            "With ordinary Grove network bandwidth, autonomous generated reports must leave a real return path for an operator's completed order.");
+        Check.That(!battle.View("Альфа").Peers.Any(p => p.State.Vehicle == "Кедр") &&
+            battle.CommandSituationOf("Альфа").Reports.Any(r => r.Report.Telemetry?.Vehicle == "Кедр") &&
+            battle.View("Альфа").CommandReports.Any(r => r.Fact?.OperatorOrder is { Stage: OperatorOrderStage.Completed } order &&
+                order.Order.Id == "grove-return" && order.Order.Program?.Destination == new Point(185, 294)),
+            "The Grove commander learns the subordinate machine through delivered upward reports, without a direct telemetry-feed bypass.");
+        battle.SetDirective("Альфа", new("Future directive at sixty seconds"));
+        using var resumed = Episode.Resume(battle.Snapshot());
+        Check.That(resumed.CommandSituationOf("Альфа", 0).Current is { SentOperatorOrders.Length: 0, OperatorReports.Length: 0, Brief.Directive: null } &&
+            resumed.CommandSituationOf("Вектор", 0).Current?.OperatorOrders.Length == 0,
+            "Restoring a later save cannot put future sent, admitted, confirmed orders or directives into the commander's initial historical view.");
+        Check.That(resumed.CommandSituationOf("Альфа", 1_000_000).Current?.SentOperatorOrders.Any(o => o.Packet.Order.Id == "grove-return") == true,
+            "Historical knowledge includes the actual pending send before any later receipt or structural update.");
+    }
+
+    private static void NotificationHistory()
+    {
+        using var battle = Start();
+        long mandatory = battle.CommandMandatoryRevision("Lt");
+        Journal(battle).Add(0, "task", "HQ", "accepted amendment", audience: "Lt");
+        Journal(battle).Add(0, "task", "HQ", "accepted amendment", audience: "Lt");
+        Check.That(battle.CommandMandatoryRevision("Lt") == mandatory + 2,
+            "Distinct mandatory amendments at the same model instant must each invalidate a previously staged intention even when their display text matches.");
+        Journal(battle).Add(0, "command-report", "Атлас", "retained contact", audience: "HQ", report:
+            new("retained-region", "observation", "Атлас", 90, 0,
+                [new("Альфа", 0), new("Lt", 0), new("HQ", 0)], Observation: new("Атлас", 90, 0, []),
+                LastContact: new("Атлас", 0, new(40, 80), 2), LastContactReceivedUs: 0));
+        battle.SetCommandSubscriptions("HQ", [
+            new("age", "freshness", CommandNotificationMode.Journal, FreshnessUs: 1_000_000),
+            new("box", "region", Minimum: new(0, 0), Maximum: new(100, 100))]);
+        battle.SetCommandInterval("HQ", null);
+        var window = battle.BeginCommandDecision("HQ");
+        battle.ReadCommandChanges("HQ", window.Attempt);
+        battle.CompleteCommandDecision("HQ", window.Attempt, true);
+        AdvanceTo(battle, 1_000_000);
+        Check.That(battle.PendingCommandWakes("HQ").Any(w => w.Kind == "region") &&
+            !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "freshness") &&
+            battle.CommandHistory("HQ", kind: "event:freshness").Items.Length > 0 &&
+            battle.CommandHistory("HQ", kind: "event:region").Items.Length == 1,
+            "A retained contact becoming stale triggers one region transition, while journal-only freshness changes remain in the complete personal history without calling the commander.");
+        AdvanceTo(battle, 1_500_000);
+        Check.That(battle.CommandHistory("HQ", kind: "event:region").Items.Length == 1,
+            "Increasing age after the crossing cannot repeat a formal region transition.");
+    }
+
+    private static void ObservationTransitions()
+    {
+        using var battle = Start();
+        var log = Journal(battle);
+        battle.SetCommandInterval("HQ", null);
+        long sequence = 0;
+        void Publish(Observation[] observations, string actor = "HQ")
+        {
+            long number = ++sequence;
+            var slice = new ObservationSlice("stationary-fixture", number, battle.NowUs, [.. observations]);
+            log.Add(battle.NowUs, "command-report", slice.Source, "visible measurement", audience: actor,
+                report: new("stationary:" + number, "observation", slice.Source, number, battle.NowUs,
+                    [new(actor, battle.NowUs)], Observation: slice));
+        }
+        Observation Mark(int number, double x) => new(SensorChannel.Visual, battle.NowUs, true, "vehicle",
+            new("stationary-fixture", battle.NowUs, new(x, 80), 3), null, number);
+        void Acknowledge()
+        {
+            var window = battle.BeginCommandDecision("HQ");
+            battle.CompleteCommandDecision("HQ", window.Attempt, true, window.Reasons.Select(w => w.Position).Reverse().ToArray());
+        }
+        bool HasObservation()
+        {
+            var window = battle.BeginCommandDecision("HQ");
+            bool found = window.Reasons.Any(w => w.Kind == "observation");
+            battle.CompleteCommandDecision("HQ", window.Attempt, false);
+            return found;
+        }
+        Acknowledge();
+        Publish([Mark(1, 40)]);
+        Check.That(HasObservation() && !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation"),
+            "The first visible mark must remain a pending summary under the ordinary observation policy.");
+        Acknowledge();
+        AdvanceTo(battle, 100_000);
+        Publish([Mark(99, 42)]);
+        Check.That(!battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation") &&
+            battle.View("HQ").CommandReports.Single(r => r.Source == "stationary-fixture").SampleUs == battle.NowUs,
+            "A newer timestamp, renumbered measurement and position inside the same uncertainty update the received data without a repeated default call.");
+        var latest = battle.CommandSituationOf("HQ", battle.NowUs, includeCurrent: false);
+        Check.That(latest.Current == null && latest.Reports.SequenceEqual(battle.CommandSituationOf("HQ", battle.NowUs).Reports),
+            "Report-only freshness must match the frozen full situation while omitting its historical actor-view reconstruction.");
+        AdvanceTo(battle, 200_000);
+        Publish([Mark(3, 60)]);
+        Check.That(HasObservation(), "Movement must remain a visible summary transition.");
+        Acknowledge();
+        AdvanceTo(battle, 300_000);
+        Publish([]);
+        Check.That(HasObservation(),
+            "Disappearance of a mark must remain a formal transition.");
+        Acknowledge();
+        AdvanceTo(battle, 400_000);
+        Publish([]);
+        Check.That(!battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation"),
+            "Repeated empty captures cannot recreate the already considered disappearance.");
+        battle.SetCommandSubscriptions("HQ", [new("fine", "observation")]);
+        AdvanceTo(battle, 500_000);
+        Publish([]);
+        Check.That(battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation") &&
+            battle.CommandHistory("HQ", kind: "command-report", source: "stationary-fixture").Items.Length == 6,
+            "An explicit fine observation policy may call on reconfirmation, and every original capture remains in full history.");
+        battle.SetCommandSubscriptions("HQ", []);
+        Acknowledge();
+        Publish([Mark(1, 40)]);
+        int beforeSmooth = battle.CommandHistory("HQ", kind: "event:observation", source: "stationary-fixture").Items.Length;
+        for (int x = 42; x <= 60; x += 2)
+        {
+            AdvanceTo(battle, battle.NowUs + 100_000);
+            Publish([Mark(1, x)]);
+        }
+        Check.That(battle.CommandHistory("HQ", kind: "event:observation", source: "stationary-fixture").Items.Length == beforeSmooth + 10 &&
+            !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation"),
+            "Successive overlapping uncertain samples cannot hide smooth displacement; every visible geometry change remains selectable summary history.");
+        battle.SetCommandSubscriptions("HQ", [new("box", "region", Source: "stationary-fixture",
+            Minimum: new(0, 0), Maximum: new(50, 100))]);
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 40), Mark(2, 60)]);
+        Acknowledge();
+        int beforeRegion = battle.CommandHistory("HQ", kind: "event:region", source: "stationary-fixture").Items.Length;
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 40), Mark(2, 48)]);
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 40), Mark(2, 60)]);
+        Check.That(battle.CommandHistory("HQ", kind: "event:region", source: "stationary-fixture").Items.Length == beforeRegion + 2 &&
+            battle.PendingCommandWakes("HQ").Count(w => w.Kind == "region") == 2,
+            "A known mark entering and leaving a nonempty region must preserve both 1→2 and 2→1 boundary transitions without hidden target identifiers.");
+        battle.SetCommandSubscriptions("HQ", [new("quiet", "observation", CommandNotificationMode.Journal),
+            new("box", "region", Source: "stationary-fixture", Minimum: new(0, 0), Maximum: new(50, 100))]);
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 40) with { Type = "carrier" }, Mark(2, 60) with { Type = "scout" }]);
+        Acknowledge();
+        int beforeSwap = battle.CommandHistory("HQ", kind: "event:region", source: "stationary-fixture").Items.Length;
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 60) with { Type = "carrier" }, Mark(2, 40) with { Type = "scout" }]);
+        Check.That(battle.CommandHistory("HQ", kind: "event:region", source: "stationary-fixture").Items.Length == beforeSwap + 1 &&
+            battle.PendingCommandWakes("HQ").Any(w => w.Kind == "region") &&
+            !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "observation"),
+            "Distinguishable visible mark classes swapping across a region boundary must notify even at 1→1 with observation journaling; hidden identity is unnecessary.");
+        int beforeFeatures = battle.CommandHistory("HQ", kind: "event:observation", source: "stationary-fixture").Items.Length;
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 60) with { Type = null, Area = null, Sector = 2 }, Mark(2, 40) with { Type = "scout" }]);
+        AdvanceTo(battle, battle.NowUs + 100_000);
+        Publish([Mark(1, 60) with { Type = "carrier" }, Mark(2, 40) with { Type = "scout" }]);
+        Check.That(battle.CommandHistory("HQ", kind: "event:observation", source: "stationary-fixture").Items.Length == beforeFeatures + 2,
+            "Loss and acquisition of classification, localization or bearing remain distinct formal transitions even with an unchanged mark count.");
+        Publish([Mark(1, 40)], "Альфа");
+        Check.That(!battle.PendingCommandWakes("Альфа").Any() &&
+            battle.CommandHistory("Альфа", kind: "event:observation").Items.Length > 0,
+            "A deterministic operator records and forwards its observation transition without accumulating an unused LLM wake queue.");
+    }
+}

@@ -36,7 +36,9 @@ public sealed partial record ActorView
         Inbox.SequenceEqual(other.Inbox) && BoardEquals(other) && Brief == other.Brief &&
         Stock == other.Stock && MailLifetimeUs == other.MailLifetimeUs &&
         Map == other.Map && Objective == other.Objective && DecisionIntervalUs == other.DecisionIntervalUs &&
-        Settings == other.Settings && ControlEquals(other) && Feedback.SequenceEqual(other.Feedback);
+        Settings == other.Settings && ControlEquals(other) && Feedback.SequenceEqual(other.Feedback) &&
+        TravelProfiles.SequenceEqual(other.TravelProfiles) && CommandReports.SequenceEqual(other.CommandReports) && OperatorViewEquals(other) &&
+        CommandOrganization == other.CommandOrganization;
 
     public override int GetHashCode() => HashCode.Combine(Actor, NowUs, Self, SelfReceivedUs, Contact, ContactReceivedUs);
 }

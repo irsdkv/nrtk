@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Nrtk;
 
 public sealed partial record Build
@@ -6,7 +8,11 @@ public sealed partial record Build
 }
 
 public enum AirMode { Hover, Wing }
-public sealed record FlightOrder(AirMode Mode, double Speed, double Climb, LaunchAction Launch = LaunchAction.None);
+public sealed record FlightOrder(AirMode Mode, double Speed, double Climb, LaunchAction Launch = LaunchAction.None)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LaunchMount? ReceiveMount { get; init; }
+}
 
 // Interpolate each node at the current load before interpolating between speeds.
 public sealed record AirValue(double Empty, double Full)

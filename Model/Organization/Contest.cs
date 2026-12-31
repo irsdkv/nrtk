@@ -24,7 +24,7 @@ public sealed record ContestRules(BattleKind Kind, int CaptureSeconds = 0)
         if (Kind == BattleKind.Flag && scenario.Goals[0].Center.DistanceTo(scenario.Goals[1].Center) <=
             scenario.Goals[0].RadiusM + scenario.Goals[1].RadiusM)
             throw new InvalidDataException("Задайте непересекающиеся зоны флага и доставки.");
-        if (EliminateDefenders)
+        if (EliminateDefenders && !scenario.CommandModel)
         {
             // Only warehouse equipment may leave the field. Neither reserve
             // storage nor recall may count as survival or destruction.
@@ -66,7 +66,8 @@ public sealed partial record Scenario
 // The referee announces progress without publishing the participants or their positions.
 public sealed record ContestProgress(long HeldUs, FlagState? Flag = null, Point? DroppedAt = null);
 public sealed record ContestBrief(BattleKind Kind, bool Attacking, int CaptureSeconds, ContestProgress Progress,
-    Point? Home = null, double HomeRadiusM = 0, bool Carrying = false);
+    Point? Home = null, double HomeRadiusM = 0, bool Carrying = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ParticipationRule = null);
 
 public sealed partial class Episode
 {
@@ -80,7 +81,7 @@ public sealed partial class Episode
         {
             if (PositionTaken || FlagStatus == FlagState.Delivered) return true;
             if (Scenario.Contest?.EliminateDefenders != true) return false;
-            foreach (string id in sideGoals[Scenario.DefendedGoal.Side].Vehicles)
+            foreach (string id in ProtectedVehicles)
             {
                 var u = Unit(id);
                 if (!u.Payload.Destroyed(u.Design.Root.Id)) return false;
@@ -114,7 +115,8 @@ public sealed partial class Episode
             NowUs - sample.SampleUs < actor.MaxAgeUs;
         var home = flag == null ? null : Home;
         return goal with { Contest = new(rules.Kind, goal.EndsOnSuccess, rules.CaptureSeconds,
-            Contest!, home?.Center, home?.RadiusM ?? 0, carrying) };
+            Contest!, home?.Center, home?.RadiusM ?? 0, carrying,
+            Scenario.CommandModel ? CommandScenarios.Rule(rules.Kind) : null) };
     }
 
     private GoalBrief? ObjectiveAt(string actor) => objectives[actor] is { } goal ? BriefAt(goal, Actor(actor)) : null;
@@ -134,10 +136,11 @@ public sealed partial class Episode
             ? c with { Problem = "Не выполнено условие опоры на суше" } : c)];
     }
 
-    // Declared candidate order breaks simultaneous ties on one side.
+    // Command mode uses stable placement order, independent of display names.
+    // The control mode retains its authored candidate order.
     private string? Touching(GoalBrief goal, Point point)
     {
-        foreach (string id in goal.Vehicles)
+        foreach (string id in ContestVehicles(goal))
         {
             var u = Unit(id);
             if (u.Pose.Position.DistanceTo(point) <= goal.RadiusM && Eligible(u, goal)) return id;
@@ -207,7 +210,7 @@ public sealed partial class Episode
         if (flag?.Carrier is { } carrier)
             return Math.Min(elapsed, ZoneChange(Unit(carrier).Path, Home.Center, Home.RadiusM));
         foreach (var goal in sideGoals.Values)
-        foreach (string id in goal.Vehicles)
+        foreach (string id in ContestVehicles(goal))
         {
             var u = Unit(id);
             if (!Grounded(u)) continue;

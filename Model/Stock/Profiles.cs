@@ -63,7 +63,7 @@ public sealed record WorkAssignment(long Revision, string WorkId, string? Worker
 public sealed record StockExchange(string InstalledSerial, string RemovedSerial, long AtUs);
 public sealed record WorkCandidate(string Item, string WorkId, string Worker);
 
-public sealed record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
+public sealed partial record StockOrder(string Id, string Warehouse, string Item, string Recipient, int Quantity = 1, bool Cancel = false)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkId { get; init; }
@@ -83,6 +83,9 @@ public enum StockStage { Reserved, Preparing, Transit, Arrived, Ready, Returning
 public sealed record StockRequest(StockOrder Order, string Author, StockStage Stage, int Remaining, long ChangedUs,
     string? Reason = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperatorStockAuthority? OperatorAuthority { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WorkAssignment? Service { get; init; }
 

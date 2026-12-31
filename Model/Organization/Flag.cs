@@ -79,7 +79,7 @@ public sealed partial class Episode
         if ((flag == null) != (saved == null))
             throw new InvalidDataException("Состояние флага не соответствует виду боя.");
         if (saved == null) return;
-        if (saved.Carrier is { } id && (saved.DroppedAt != null || !sideGoals[Scenario.EndWhen!].Vehicles.Contains(id)) ||
+        if (saved.Carrier is { } id && (saved.DroppedAt != null || !ContestVehicles(sideGoals[Scenario.EndWhen!]).Contains(id)) ||
             saved.DroppedAt is { } p && (!Terrain.HasSupport(p) || Terrain.SurfaceAt(p) == SurfaceKind.Water) ||
             SettleFlag(saved) != saved)
             throw new InvalidDataException("Проверьте носителя и положение флага.");

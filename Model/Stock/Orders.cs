@@ -13,7 +13,7 @@ public sealed partial record ActorView
     public long DecisionIntervalUs { get; init; }
 }
 
-public sealed record StockReport(long OperationId, long SentUs, string Id, string Result, StockView? Ledger);
+public sealed partial record StockReport(long OperationId, long SentUs, string Id, string Result, StockView? Ledger);
 public sealed partial record MessageContent
 {
     public StockOrder? Stock { get; init; }
@@ -89,8 +89,18 @@ public sealed partial class Episode
         return problem;
     }
 
-    private string? SendStock(string actor, StockOrder order)
+    private string? SendStock(string actor, StockOrder order, OperatorExecutionRef? execution = null)
     {
+        if (execution != null)
+        {
+            var authority = OperatorStockAuthorityFor(actor, order, execution);
+            if (authority == null) return "Нет действующего точного поручения на складскую операцию";
+            var actual = order with { CommandOwner = authority.Commander };
+            var problem = ValidateOperatorStockAuthority(actor, actual, authority);
+            if (problem != null) return problem;
+            return SubmitStock(actor, actual.Warehouse, actual.Id, new()
+                { Stock = actual, OperatorStockAuthority = authority });
+        }
         // The actor can address a known warehouse, but its current rights and
         // balances are checked only after the message reaches the warehouse.
         if (!controls.KnownPermissions(actor).Any(p => p.Key.Kind == PermissionKind.IssueStock &&
@@ -120,6 +130,21 @@ public sealed partial class Episode
     {
         if (message.Body.StockReport is { } report)
         {
+            if (report.OperatorAuthority is { } authority)
+            {
+                if (authority.Operator != recipient || authority.Request == null ||
+                    message.Sender != authority.Request.Warehouse || report.Ledger != null)
+                    return null;
+                ApplyOperatorStockResult(recipient, report);
+            }
+            if (report.Request is { } own)
+            {
+                if (report.Ledger != null || !stock.AcceptOperatorReport(recipient, message.Sender, own)) return null;
+                stock.AnswerOperatorReport(recipient, message.Sender, own, report.Result);
+                journal.Add(NowUs, "stock-reply", message.Sender, $"{report.Id} · {report.Result}",
+                    report.OperationId == 0 ? message.Id : report.OperationId, recipient);
+                return new();
+            }
             if (report.Ledger != null && !stock.AcceptReport(recipient, message.Sender, report.Ledger))
             {
                 journal.Add(NowUs, "stock-withheld", message.Sender,
@@ -132,11 +157,14 @@ public sealed partial class Episode
             return null;
         }
 
-        void Reply(string id, string result, StockView? ledger)
+        void Reply(string id, string result, StockView? ledger, StockRequest? own = null, bool? accepted = null)
         {
-            var reply = new StockReport(message.Id, message.CreatedUs, id, result, ledger);
+            var reply = new StockReport(message.Id, message.CreatedUs, id, result, ledger)
+                { Request = own, OperatorAuthority = message.Body.OperatorStockAuthority,
+                    Accepted = message.Body.OperatorStockAuthority == null ? null : accepted };
             var mail = Scenario.Mail;
-            delivery.Send(recipient, message.Sender, new() { StockReport = reply }, mail.MessageBytes, mail.LifetimeUs);
+            delivery.Send(recipient, message.Sender, new() { StockReport = reply }, mail.MessageBytes, mail.LifetimeUs,
+                confirm: own != null || message.Body.OperatorStockAuthority != null);
         }
 
         if (message.Body.StockQuery is { } scope)
@@ -153,13 +181,15 @@ public sealed partial class Episode
 
         var order = message.Body.Stock!;
         if (order.Warehouse != recipient) return null;
-        string? reason = stock.Apply(message.Sender, order, works.Reassign, supply.DisconnectAndReturn);
+        string? reason = stock.Apply(message.Sender, order, works.Reassign, supply.DisconnectAndReturn,
+            operatorAuthority: message.Body.OperatorStockAuthority);
         string response = reason ?? (order.Disconnect != null ? "Провода отключены. Машина отправлена на склад" :
             order.WithdrawReturn != null ? "Возврат отменён. Машина остаётся на месте" :
             order.Change != null ? "Изменение работы принято" :
             order.Cancel ? "Отмена принята" : "Заявка принята");
         journal.Add(NowUs, "stock-received", recipient, $"{message.Sender} · {order.Id} · {response}", message.Id);
-        Reply(order.Id, response, stock.ReportFor(message.Sender, order));
+        Reply(order.Id, response, message.Body.OperatorStockAuthority == null ? stock.ReportFor(message.Sender, order) : null,
+            message.Body.OperatorStockAuthority == null ? null : stock.OperatorReportFor(message.Sender, order), reason == null);
         return new(new(message.Id, reason == null, response, NowUs));
     }
 }

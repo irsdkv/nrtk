@@ -54,7 +54,8 @@ public sealed partial class ReferenceProgram : IActorProgram
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PayloadAttempt[]? Payloads = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PositionMemory? Position = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WaypointMemory? Waypoints = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MissionMemory? Mission = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MissionMemory? Mission = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OperatorMemory? Operator = null)
     {
         public Memory WithLast(string vehicle, bool primary, Attempt? attempt)
         {
@@ -72,7 +73,7 @@ public sealed partial class ReferenceProgram : IActorProgram
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
         var state = Scenario.Read<Memory>(memory);
         static bool Invalid(Attempt a) => a.Assignment <= 0 || a.SampleUs < 0 || a.SampleUs > a.SentUs;
-        if (state.Mission is { } mission && !mission.Valid ||
+        if (state.Operator is { } operators && !operators.Valid || state.Mission is { } mission && !mission.Valid ||
             state.Waypoints is { } waypoints && !waypoints.Valid ||
             state.Position is { } position && !position.Valid ||
             state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
@@ -87,6 +88,7 @@ public sealed partial class ReferenceProgram : IActorProgram
     {
         token.ThrowIfCancellationRequested();
         var view = call.Input;
+        if (view.TypedOrdersOnly) return new(DecideOperatorPrograms(call));
         var assignment = view.Assignment!;
         var intent = new ReferenceIntent(view, assignment);
 

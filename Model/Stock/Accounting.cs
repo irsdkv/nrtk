@@ -115,8 +115,7 @@ internal sealed partial class Stock
         {
             var o = r.Order;
             if (!items.TryGetValue(o.Item, out var item) || item.Warehouse != o.Warehouse || !Recipient(o, item) ||
-                !scenario.Permissions.Any(p => p.Key == new PermissionKey(r.Author, PermissionKind.IssueStock,
-                    item.Warehouse, Scope: item.Scope)) || o.Cancel || o.Change != null || o.WithdrawReturn != null ||
+                !ValidRequestOrigin(r, item) || o.Cancel || o.Change != null || o.WithdrawReturn != null ||
                 o.Disconnect != null || r.Disconnect is { } cut && (cut.Revision != r.ReturnRevision ||
                     string.IsNullOrWhiteSpace(cut.Connections)) ||
                 string.IsNullOrWhiteSpace(o.Id) || r.ReturnRevision < 0 || r.ReturnRevision >= long.MaxValue - 1 ||
@@ -179,10 +178,14 @@ internal sealed partial class Stock
                     !scenario.Permissions.Any(p => p.Key == new PermissionKey(actor, PermissionKind.IssueStock,
                         item.Warehouse, Scope: item.Scope))) throw Damage();
             // Reports may lag physical custody, but cannot reference a different order.
-            if (view.Requests.Any(r => !known.Contains(r.Order.Item) || Find(r.Order.Key) is not { } actual ||
-                    actual.Order != r.Order || actual.Author != r.Author || r.ChangedUs > actual.ChangedUs ||
+            if (view.Requests.Any(r => Find(r.Order.Key) is not { } actual ||
+                    !known.Contains(r.Order.Item) && (r.Author != actor || r.OperatorAuthority == null ||
+                        actual.OperatorAuthority != r.OperatorAuthority || !ValidRequestOrigin(r, Item(r.Order.Item))) ||
+                    actual.Order != r.Order || actual.Author != r.Author || actual.OperatorAuthority != r.OperatorAuthority ||
+                    r.ChangedUs > actual.ChangedUs ||
                     r.Exchange != null && (r.Exchange != actual.Exchange || r.ChangedUs < r.Exchange.AtUs ||
-                        r.ChangedUs > view.Balances.Single(b => b.Item.Id == r.Order.Item).ObservedUs ||
+                        (r.OperatorAuthority == null || r.Author != actor) &&
+                            r.ChangedUs > view.Balances.Single(b => b.Item.Id == r.Order.Item).ObservedUs ||
                         r.Service != actual.Service || r.Stage != StockStage.Returning && r != actual)) ||
                 view.Destinations.Any(d => !known.Contains(d.Item)) ||
                 view.Technicians.Any(c => !known.Contains(c.Item) ||

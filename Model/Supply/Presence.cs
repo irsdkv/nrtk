@@ -23,17 +23,26 @@ public sealed partial class Episode
         u.Z = GroundMotion.StandingHeight(pose, Terrain, u.Design);
         u.Path = new(u.Position, u.Position, default, default, 0);
         u.Present = true;
+        RecordCommandIntroduction(vehicle);
         u.LeftLoose = false;
         units = roster.Where(v => v.Present).ToArray();
         ProcessHazards();
         return null;
     }
 
-    private void SetReady(string vehicle, bool ready) => Unit(vehicle).Ready = ready;
+    private void SetReady(string vehicle, bool ready)
+    {
+        var unit = Unit(vehicle);
+        bool wasReady = unit.Ready;
+        unit.Ready = ready;
+        if (ready && !wasReady) RefreshCommandVehicleAuthority(vehicle);
+    }
 
     private DepartureBlock? TryLeave(string vehicle, string? approved)
     {
         var u = Unit(vehicle);
+        if (ProtectedFromWithdrawal(u))
+            return new("Учитываемую уцелевшую платформу обороны нельзя вывести с поля на склад");
         if (u.Velocity != default || u.Contact.Falling || u.Target != null ||
             u.Flight is { Airborne: true } or { Rolling: true } || u.Launch.Occupied ||
             units.Any(v => v.Launch.Mount?.Carrier == vehicle))

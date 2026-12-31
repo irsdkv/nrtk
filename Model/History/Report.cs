@@ -11,8 +11,8 @@ public sealed partial class Episode
     private const string ModelVersion = "nrtk-3";
     private static double GroupWaitSeconds => DecisionCycle.Limit.TotalSeconds;
     public string RunDescription => Cycle.Mode == DecisionMode.Comparison
-        ? FormattableString.Invariant($"модель {ModelVersion} · сравнение · порог {GroupWaitSeconds} с, ждём всех")
-        : FormattableString.Invariant($"модель {ModelVersion} · интерактивная игра · ожидание группы до {GroupWaitSeconds} с");
+        ? FormattableString.Invariant($"модель {ModelVersion} · сравнение · порог {(Scenario.CommandModel ? "обычных программ " : "")}{GroupWaitSeconds} с, ждём всех")
+        : FormattableString.Invariant($"модель {ModelVersion} · интерактивная игра · ожидание группы{(Scenario.CommandModel ? " обычных программ" : "")} до {GroupWaitSeconds} с");
 
     public void WriteSummary(Stream stream) => WriteReport(stream, full: false);
     public void WriteReport(Stream stream) => WriteReport(stream, full: true);

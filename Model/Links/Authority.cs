@@ -34,9 +34,9 @@ public sealed partial record Telemetry
 {
     public Assignments? Control { get; init; }
 
-    internal Telemetry ForPeer() => Control == null && LastResult == null && Guidance == null &&
+    internal Telemetry ForPeer() => Control == null && LastResult == null && LastResultFunction == null && LastResultOperatorExecution == null && Guidance == null &&
         Mechanisms.IsEmpty && !CarryingFlag
-        ? this : this with { Control = null, LastResult = null, Guidance = null, Mechanisms = [], CarryingFlag = false };
+        ? this : this with { Control = null, LastResult = null, LastResultFunction = null, LastResultOperatorExecution = null, Guidance = null, Mechanisms = [], CarryingFlag = false };
 }
 
 internal sealed partial class BattleUnit { public Assignments Control = Assignments.Initial; }
@@ -51,7 +51,8 @@ public sealed partial class Episode
     public Assignments AssignmentsFor(string vehicle) => Unit(vehicle).Control;
     public IEnumerable<Permission> Permissions => controls.Permissions;
     public IReadOnlyList<Preparation> Preparations => controls.Preparations;
-    internal bool Allowed(PermissionKey key) => controls.Allowed(key);
+    internal bool Allowed(PermissionKey key) => controls.Allowed(key) && CommandActorActive(key.Actor) &&
+        (!(key.Kind is PermissionKind.AssignTask or PermissionKind.AmendOthers) || CommandActorActive(key.Endpoint));
 
     public void SetControl(string vehicle, FunctionKind function, bool active)
     {

@@ -59,6 +59,11 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
         command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result
             ? command.Function : null;
 
+    public OperatorExecutionRef? CommandExecution(string actor,string vehicle,ActionResult result) =>
+        received.GetValueOrDefault(result.CommandId) is [{ Message.Body.Command: { } command } receipt] &&
+        command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result
+            ? command.OperatorExecution : null;
+
     public void SetReceiveMail(string actor, bool permitted)
     {
         if (!actors.ContainsKey(actor)) throw new ArgumentException("Неизвестный адресат.");
@@ -72,6 +77,15 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public bool IsLatestStock(string actor, long operationId) =>
         latestStock.TryGetValue(actor, out long latest) && latest == operationId;
+
+    public IEnumerable<OperatorOrderReport> OperatorConfirmations(string actor)
+    {
+        foreach (var receipt in received.Values.SelectMany(rows => rows))
+            if (receipt.Message.Sender == actor && receipt.ConfirmedUs is long confirmed &&
+                receipt.Message.Body.OperatorOrder is { } packet)
+                yield return new(actor,packet.Order.Recipient,packet.Order.Id,packet.Order.Revision,packet.Sequence,
+                    OperatorOrderStage.Delivered,confirmed,null,"Получено транспортное подтверждение доставки",confirmed);
+    }
 
     public long? SendMail(string sender, string address, string text, Contact? forwarded = null, bool confirm = false)
         => SubmitMail(sender, address, text, forwarded, confirm).Number;
@@ -239,7 +253,12 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             Confirm(original, message.Sender, address, now);
             return;
         }
-        if ((message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null) && blocked.Contains(address)) return;
+        if ((message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null ||
+            message.Body.OperatorOrder != null || message.Body.OperatorReport != null || message.Body.CommandReport != null ||
+            message.Body.ReportRequest != null || message.Body.ReportResponse != null ||
+            message.Body.CommandReparent != null || message.Body.CommandVehicleTransfer != null || message.Body.CommandOrganizationNotice != null ||
+            message.Body.CommandReserveAllocationChange != null || message.Body.CommandReserveAllocationResult != null || message.Body.CommandDetachmentClose != null ||
+            message.Body.ReinforcementRequest != null || message.Body.ReinforcementDecision != null || message.Body.ReinforcementReport != null) && blocked.Contains(address)) return;
         var result = receipts == null ? null : Array.Find(receipts, r => r.Recipient == address)?.Result;
         if (result == null)
         {
@@ -248,7 +267,9 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             // Streams, reads and service responses do not retain an episode's worth of snapshots.
             if (message.RetryUs != null || message.Body.Stock != null || message.Body.Edit != null ||
                 message.Body.Command != null || message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null ||
-                message.Body.Handover != null || message.Body.PermissionChange != null)
+                message.Body.Handover != null || message.Body.PermissionChange != null || message.Body.OperatorOrder != null ||
+                message.Body.OperatorReport != null || message.Body.CommandReparent != null || message.Body.CommandVehicleTransfer != null ||
+                message.Body.ReinforcementRequest != null || message.Body.ReinforcementDecision != null)
             {
                 var receipt = new Receipt(message, address, now, result);
                 received[message.Id] = receipts == null ? [receipt] : [.. receipts, receipt];

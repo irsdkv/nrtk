@@ -10,7 +10,7 @@ internal static partial class Launches
             if (!double.IsFinite(state.Distance + state.Speed) || state.Distance < 0 || state.Speed < 0 ||
                 state.Action == LaunchAction.Vertical && state.Speed != 0 ||
                 state.Order is { } order && (Check(u.Build, order) != null || !terrain.Contains(state.Target) ||
-                    state.Action is LaunchAction.Cancel or LaunchAction.None or LaunchAction.Release) ||
+                    state.Action is LaunchAction.Cancel or LaunchAction.None or LaunchAction.Release or LaunchAction.Receive) ||
                 state.Occupied && (u.Flight?.Airborne == true || u.Flight?.Rolling == true))
                 throw new InvalidDataException("Повреждено состояние старта.");
             u.FeedCarrier = null;
@@ -40,15 +40,7 @@ internal static partial class Launches
                     throw new InvalidDataException("Выберите свободный узел отделения без направляющей и проверьте его пределы.");
             }
             mount.Guide?.Validate();
-            var design = u.Design;
-            if (!double.IsFinite(mount.MaxMassKg + mount.MaxSizeM) ||
-                design.ReferenceKg + design.LoadKg > mount.MaxMassKg ||
-                design.Parts.Where(p => design.OnBoard(p.Id)).Any(p =>
-                {
-                    var at = design.PoseOf(p.Id);
-                    return 2 * double.Hypot(at.X, at.Y) + double.Hypot(p.Profile.LengthM, p.Profile.WidthM)
-                        > mount.MaxSizeM || Math.Abs(at.Z) + p.Profile.HeightM / 2 > mount.MaxSizeM;
-                }))
+            if (!Fits(u.Design, mount))
                 throw new InvalidDataException("Аппарат превышает допустимую массу или габарит крепления.");
             var expected = carrier.Position.Then(mount.Offset).Then(new(state.Distance, 0, 0));
             if (!terrain.Contains(u.Pose.Position) || Math.Abs(u.Position.Z - expected.Z) > 1e-6 ||
@@ -56,16 +48,12 @@ internal static partial class Launches
                 Math.Abs(Math.IEEERemainder(u.Position.Yaw - expected.Yaw, Math.Tau)) > 1e-6)
                 throw new InvalidDataException("Положение аппарата не соответствует креплению.");
         }
+        BindRiders(units);
         foreach (var carrier in units)
         {
-            carrier.Riders = units.Where(u => u.Launch.Mount?.Carrier == carrier.Vehicle).ToArray();
             if (carrier.Riders.Where(c => c.Launch.Mount!.Cradle != null)
                     .GroupBy(c => c.Launch.Mount!.Cradle).Any(group => group.Count() > 1))
                 throw new InvalidDataException("Узел отделения уже занят другим аппаратом.");
-            // Guide and controller draws share this order, including any re-proposal after contact.
-            if (carrier.Riders.Length > 1)
-                carrier.Riders = [.. carrier.Riders.OrderBy(r => r.Launch.Mount!.Priority)
-                    .ThenBy(r => r.Vehicle, StringComparer.Ordinal)];
             if (carrier.Riders.Any(r => r.Launch.Mount!.Feed != null))
             {
                 var occupied = new List<Connection>();
@@ -87,6 +75,7 @@ internal static partial class Launches
     {
         var state = u.Launch;
         if (Check(u.Build, order) is { } problem) return problem;
+        if (order.Launch == LaunchAction.Receive) return Receive(u, order.ReceiveMount!, units);
         if (order.Launch == LaunchAction.Cancel)
         {
             if (state.Order == null) return "Нет активного старта";

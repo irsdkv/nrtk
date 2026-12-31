@@ -155,7 +155,7 @@ public sealed partial class Episode
         if (arrivals.Count > 0)
         {
             foreach (var (message, address) in arrivals)
-                if (message.Body.PermissionChange != null) delivery.Receive(message, address);
+                if (message.Body.PermissionChange != null || message.Body.CommandReparent != null) delivery.Receive(message, address);
         }
         AdvanceSupply();
         controls.Advance();
@@ -164,7 +164,7 @@ public sealed partial class Episode
             foreach (var (message, address) in arrivals)
                 if (message.Body.Handover != null) delivery.Receive(message, address);
             foreach (var (message, address) in arrivals)
-                if (message.Body.PermissionChange == null && message.Body.Handover == null)
+                if (message.Body.PermissionChange == null && message.Body.CommandReparent == null && message.Body.Handover == null)
                     delivery.Receive(message, address);
             arrivals.Clear();
             AdvanceSupply();
@@ -214,7 +214,21 @@ public sealed partial class Episode
         }
         // A named inbox can still receive mail. Do not feed a vacant post in-flight readings or reports.
         if (staff.Absent(recipient) && (body.Reading != null || body.Live != null ||
-            body.Revision != null || body.StockReport != null)) return null;
+            body.Revision != null || body.StockReport != null || body.CommandReport != null ||
+            body.ReportRequest != null || body.ReportResponse != null)) return null;
+        if (body.ReportRequest != null) return ReceiveCommandReportRequest(message, recipient);
+        if (body.ReportResponse != null) return ReceiveCommandReportResponse(message, recipient);
+        if (body.CommandReport != null) return ReceiveCommandReport(message, recipient);
+        if (body.CommandOrganizationNotice != null) return ReceiveCommandOrganizationNotice(message, recipient);
+        if (body.CommandReserveAllocationChange != null || body.CommandReserveAllocationResult != null)
+            return ReceiveCommandReserveAllocation(message, recipient);
+        if (body.CommandDetachmentClose != null) return ReceiveCommandDetachmentClose(message, recipient);
+        if (body.CommandReparent != null) return ReceiveReparent(message, recipient);
+        if (body.CommandVehicleTransfer != null) return ReceiveCommandVehicleTransfer(message, recipient);
+        if (body.ReinforcementRequest != null || body.ReinforcementDecision != null || body.ReinforcementReport != null)
+            return ReceiveReinforcement(message, recipient);
+        if (body.OperatorOrder != null) return ReceiveOperatorOrder(message, recipient);
+        if (body.OperatorReport != null) return ReceiveOperatorReport(message, recipient);
         if (body.Stock != null || body.StockQuery != null || body.StockReport != null) return ReceiveStock(message, recipient);
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
@@ -237,6 +251,7 @@ public sealed partial class Episode
                 if (!slice.Observations.IsEmpty) staff.Attend(recipient);
                 journal.Add(NowUs, "live", slice.Source,
                     $"Наблюдение №{slice.Sequence} · отметок {slice.Observations.Length}", audience: recipient, live: slice);
+                PublishCommandObservation(recipient, slice);
             }
         }
         else
@@ -249,11 +264,11 @@ public sealed partial class Episode
         return null;
     }
 
-    public ActorView View(string actor) => board.Project(controls.Project(KnowledgeOf(actor)
+    public ActorView View(string actor) => ProjectCommandIntelligence(ProjectCommandOrganization(ProjectOperatorOrders(board.Project(controls.Project(KnowledgeOf(actor)
         .View(NowUs) with { Map = mapBrief, Objective = ObjectiveAt(actor),
             Addresses = delivery.Addresses(actor),
             Stock = stock.View(actor), MailLifetimeUs = Scenario.Mail.LifetimeUs,
-            DecisionIntervalUs = Scenario.IntervalUs }));
+            DecisionIntervalUs = Scenario.IntervalUs, TravelProfiles = KnownTravel(actor) })))));
 
     // A shared device remains local while offline. Only a ready path can
     // deliver, but losing power must not turn earlier receipts into remote ones.
@@ -262,6 +277,13 @@ public sealed partial class Episode
         if (terminals.Resolve(from) is not { } id || terminals.Resolve(to) != id) return null;
         var node = terminals[id];
         if (node.Station != null) return terminals.State(id);
+        if (Scenario.CommandModel && actors.ContainsKey(from) && actors.ContainsKey(to))
+        {
+            var shared = terminals.State(id);
+            return shared == TerminalState.Ready &&
+                (terminals.ControllerRate(node, true) <= 0 || terminals.ControllerRate(node, false) <= 0)
+                ? TerminalState.Offline : shared;
+        }
 
         bool outgoing = actors.ContainsKey(from);
         string service = outgoing ? to : from;

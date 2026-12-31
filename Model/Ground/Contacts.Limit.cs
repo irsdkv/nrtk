@@ -176,17 +176,20 @@ internal static partial class Contacts
         (hit.Time <= 1e-9 || RetainedAtStart(u, hit.Key, hit.Time, units, terrain, obstacles) ||
             u.Launch.Mount?.Guide != null && WithinGap(hit.Key, u, units, terrain, obstacles, Precision));
 
-    private static bool PressesStationaryBody(BattleUnit u, BattleUnit other, Terrain terrain)
+    private static bool PressesStationaryBody(BattleUnit u, BattleUnit other, Terrain terrain, Touch? key = null)
     {
         BattleUnit[] pair = [u, other];
+        if (key != null && !WithinGap(key, u, pair, terrain, [], Precision)) return false;
         Find(pair, terrain, []);
-        return u.Hits.Any(h => h.Other == other && Presses(u, h, pair, terrain, []));
+        return u.Hits.Any(h => h.Other == other && (key == null || h.Key == key) &&
+            Presses(u, h, pair, terrain, []));
     }
 
     // An arrival or turn that cannot start must not repeatedly shorten the shared step.
     // Only compare a short drive with a body at rest for the whole proposal. Moving
     // pairs still need a common interval before their paths can be compared.
-    internal static void HoldShortDrives(BattleUnit[] units, Terrain terrain, long us)
+    internal static void HoldShortDrives(BattleUnit[] units, Terrain terrain, long us,
+        IReadOnlyDictionary<BattleUnit, Touch[]>? knownHeld = null)
     {
         List<BattleUnit>? held = null;
         foreach (var u in units)
@@ -205,9 +208,73 @@ internal static partial class Contacts
         // A hold must not turn a moving peer into an independent stop in the same pass.
         if (held != null)
             foreach (var u in held) Hold(u, us);
+        if (knownHeld != null && HoldKnownDrives(units, terrain, us, knownHeld))
+            HoldShortDrives(units, terrain, us);
     }
 
-    public static long Limit(BattleUnit[] units, Terrain terrain, long us, IReadOnlyList<Obstacle> obstacles)
+    internal static bool HoldableDrive(BattleUnit u) =>
+        u.Motion.IntervalUs > 0 && !u.Launch.Occupied && u.Launch.Mount == null &&
+        !u.Contact.Falling && !u.Mechanics.RequiresStop && u.Actuator == null && u.Riders.Length == 0;
+
+    private static bool HoldKnownDrives(BattleUnit[] units, Terrain terrain, long us,
+        IReadOnlyDictionary<BattleUnit, Touch[]> knownHeld)
+    {
+        var candidates = units.Where(u => knownHeld.ContainsKey(u) && HoldableDrive(u) && Moving(u)).ToHashSet();
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var u in candidates.ToArray())
+                if (!knownHeld[u].Any(key => Supported(u, key))) changed |= candidates.Remove(u);
+        } while (changed);
+        foreach (var u in units)
+            if (candidates.Contains(u)) Hold(u, us);
+        return candidates.Count != 0;
+
+        bool Supported(BattleUnit u, Touch key)
+        {
+            var other = units.FirstOrDefault(o => o.Vehicle == key.Vehicle);
+            if (other == null || other == u || other.Launch.Occupied || other.Contact.Falling ||
+                other.Mechanics.RequiresStop || other.Riders.Length != 0) return false;
+            bool candidate = candidates.Contains(other);
+            if (!candidate && (other.Path.IntervalUs != us || Moving(other))) return false;
+            var path = other.Path;
+            if (candidate) other.Path = new(other.Position, other.Position, default, default, us);
+            bool inward;
+            try { inward = PressesStationaryBody(u, other, terrain, key); }
+            finally { other.Path = path; }
+            return inward && (!candidate || PressesMovingBody(u, other, terrain, key));
+        }
+    }
+
+    // Reopening may change a completed turn's rounded rate. Check the
+    // actual reopened pair over one common physical prefix before holding it.
+    private static bool PressesMovingBody(BattleUnit u, BattleUnit other, Terrain terrain, Touch key)
+    {
+        var a = u.Path;
+        var b = other.Path;
+        long common = Math.Min(a.IntervalUs, b.IntervalUs);
+        BattleUnit[] pair = [u, other];
+        try
+        {
+            u.Path = Prefix(a);
+            other.Path = Prefix(b);
+            Find(pair, terrain, []);
+            return u.Hits.Any(h => h.Other == other && h.Key == key && Presses(u, h, pair, terrain, []));
+        }
+        finally { u.Path = a; other.Path = b; }
+
+        Trajectory Prefix(Trajectory path)
+        {
+            if (path.IntervalUs == common) return path;
+            double fraction = (double)common / path.IntervalUs;
+            return new(path.Start, path.At(fraction), path.Before, path.Velocity(fraction), common)
+                { GroundArc = path.GroundArc };
+        }
+    }
+
+    public static long Limit(BattleUnit[] units, Terrain terrain, long us, IReadOnlyList<Obstacle> obstacles,
+        Dictionary<BattleUnit, Touch[]>? heldDrives = null)
     {
         // A proposal into an existing obstruction must not generate a stream
         // of 1 µs steps. Hold only the obstructed request, then check the
@@ -215,6 +282,7 @@ internal static partial class Contacts
         bool Pressing(BattleUnit unit) => unit.Hits.Any(h => Presses(unit, h, units, terrain, obstacles));
 
         HashSet<BattleUnit>? heldRails = null;
+        bool firstPass = true;
         while (true)
         {
             Find(units, terrain, obstacles);
@@ -225,6 +293,14 @@ internal static partial class Contacts
                 if (Moving(u))
                 {
                     if (!Pressing(u) && !u.Riders.Any(r => r.Launch.Mount != null && Pressing(r))) continue;
+                    // Later passes depend on provisional stops. They cannot
+                    // provide original relative provenance for a held cycle.
+                    if (firstPass && heldDrives != null && HoldableDrive(u))
+                    {
+                        var keys = u.Hits.Where(h => h.Other != null &&
+                            Presses(u, h, units, terrain, obstacles)).Select(h => h.Key).ToArray();
+                        if (keys.Length != 0) heldDrives[u] = keys;
+                    }
                     Hold(u, us);
                 }
                 else
@@ -243,6 +319,7 @@ internal static partial class Contacts
                 held = true;
             }
             if (!held) break;
+            firstPass = false;
         }
         double first = 1;
         foreach (var u in units)

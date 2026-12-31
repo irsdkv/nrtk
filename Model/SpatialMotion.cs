@@ -62,8 +62,11 @@ public sealed partial class Episode
 
     // Compute all trajectories before settling a single source. A guide can use
     // the carrier's remaining power only after the carrier has proposed its span.
-    private long ProposeMotion(long elapsed, Obstacle[] obstacles)
+    private long ProposeMotion(long elapsed, Obstacle[] obstacles, out bool driveBound,
+        Dictionary<BattleUnit, Touch[]>? held = null, IReadOnlyDictionary<BattleUnit, Touch[]>? knownHeld = null)
     {
+        driveBound = false;
+        held?.Clear();
         foreach (var u in units)
         {
             u.Motion = default;
@@ -93,20 +96,30 @@ public sealed partial class Episode
                 u.Watts = u.Motion.Watts;
             }
         }
-        Contacts.HoldShortDrives(units, Terrain, elapsed);
+        Contacts.HoldShortDrives(units, Terrain, elapsed, knownHeld);
         foreach (var carrier in units)
             if (carrier.Riders.Length != 0) Launches.ProposeRiders(carrier, elapsed);
 
         long limit = elapsed;
         foreach (var u in units)
         {
-            limit = Math.Min(limit, u.Path.IntervalUs);
+            if (u.Path.IntervalUs < limit)
+            {
+                limit = u.Path.IntervalUs;
+                driveBound = Contacts.HoldableDrive(u) && u.Motion.IntervalUs == limit;
+            }
+            else if (u.Path.IntervalUs == limit && limit < elapsed)
+                driveBound &= Contacts.HoldableDrive(u) && u.Motion.IntervalUs == limit;
             u.Actuator = u.Mechanics.RequiresStop && u.Path.Start == u.Path.End
                 ? u.Mechanics.Propose(limit, u.Pose, u.Power.HasPower, obstacles) : null;
-            if (u.Actuator != null) limit = Math.Min(limit, u.Actuator.Us);
+            if (u.Actuator != null && u.Actuator.Us <= limit)
+            {
+                limit = u.Actuator.Us;
+                driveBound = false;
+            }
         }
         if (limit < elapsed) return limit;
-        limit = Contacts.Limit(units, Terrain, elapsed, obstacles);
+        limit = Contacts.Limit(units, Terrain, elapsed, obstacles, held);
         if (limit < elapsed) return limit;
         limit = LimitDrops(elapsed);
         if (limit < elapsed) return limit;

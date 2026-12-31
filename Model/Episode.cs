@@ -248,14 +248,40 @@ public sealed partial class Episode : IDisposable
 
         // A turn, terrain change or battery cutoff on either machine shortens the
         // common step. Recalculate both actual draws for that shorter segment.
-        long proposed;
-        do
+        long reopenTo = elapsed;
+        bool reopened = false;
+        BattleUnit[]? limitedDrives = null;
+        Dictionary<BattleUnit, Touch[]>? held = null;
+        IReadOnlyDictionary<BattleUnit, Touch[]>? knownHeld = null;
+        while (true)
         {
-            proposed = elapsed;
-            elapsed = ProposeMotion(proposed, obstacles);
+            long proposed = elapsed;
+            elapsed = ProposeMotion(proposed, obstacles, out bool driveBound, held, knownHeld);
             if (Scenario.Contest != null && elapsed == proposed) elapsed = LimitContest(elapsed);
-        } while (elapsed < proposed);
-        return elapsed;
+            if (elapsed < proposed)
+            {
+                if (!driveBound) reopenTo = Math.Min(reopenTo, elapsed);
+                else if (!reopened)
+                {
+                    limitedDrives = units.Where(u => u.Path.IntervalUs == elapsed &&
+                        u.Motion.IntervalUs == elapsed && Contacts.HoldableDrive(u)).ToArray();
+                    held ??= [];
+                }
+                continue;
+            }
+            // A cancelled turn is not a completed motion event. Retry once,
+            // retaining every real clock limit and every unheld endpoint.
+            if (!reopened && held is { Count: > 0 } && reopenTo > elapsed &&
+                limitedDrives is { Length: > 0 } && limitedDrives.All(held.ContainsKey))
+            {
+                knownHeld = held;
+                held = null;
+                reopened = true;
+                elapsed = reopenTo;
+                continue;
+            }
+            return elapsed;
+        }
     }
 
     private void Move(long elapsed)

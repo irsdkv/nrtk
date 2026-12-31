@@ -9,16 +9,16 @@ internal sealed partial class PartSkin
     private static readonly int[] sides = [-1, 1];
     private Color paint;
 
-    private void Draw(Build build, Part part)
+    private void Draw(SkinModel build, SkinPart part)
     {
-        var profile = part.Profile;
-        var drive = build.Design.Owner(FunctionKind.Drive);
-        var flight = build.Flight;
-        if (flight != null && (drive == null || !build.Design.Installed(drive.Id) || !build.Design.Installed(part.Id)))
-            flight = null;
+        var profile = part;
+        var drive = build.Owner(FunctionKind.Drive);
+        bool flight = build.Flying;
+        if (flight && (drive is not { } installedDrive || !build.Installed(installedDrive.Id) || !build.Installed(part.Id)))
+            flight = false;
         var frame = build.Appearance?.Frame ?? FrameKind.Tracks;
-        if (flight != null && frame is not (FrameKind.Copter or FrameKind.Helicopter or FrameKind.Wing or FrameKind.Vtol))
-            frame = flight.Wing == null ? FrameKind.Copter : flight.Hover == null ? FrameKind.Wing : FrameKind.Vtol;
+        if (flight && frame is not (FrameKind.Copter or FrameKind.Helicopter or FrameKind.Wing or FrameKind.Vtol))
+            frame = !build.Wing ? FrameKind.Copter : !build.Hover ? FrameKind.Wing : FrameKind.Vtol;
         var kit = build.Appearance?.Kit;
         var style = build.Appearance?.Style ?? BodyStyle.Standard;
         int count = Math.Clamp(build.Appearance?.Count ?? 0, 0, 32);
@@ -27,9 +27,9 @@ internal sealed partial class PartSkin
         paint = Color.FromString(profile.Skin, new Color("608494"));
         // Match the outer housings to the vehicle. The part's own finish remains
         // visible on the removable cover, terminals and lens housing.
-        var hull = Color.FromString(build.Design.Root.Profile.Skin, steel);
+        var hull = Color.FromString(build.Root.Skin, steel);
         var casing = hull.Lerp(paint, .28f);
-        bool compact = flight != null || frame == FrameKind.Handheld;
+        bool compact = flight || frame == FrameKind.Handheld;
 
         void Case()
         {
@@ -40,16 +40,16 @@ internal sealed partial class PartSkin
         }
 
         // A saved design may still have a shallow landing drive entirely below the cabin.
-        if (flight != null && frame == FrameKind.Helicopter && drive != null &&
-            build.Design.PoseOf(drive.Id).Z > build.Design.PoseOf(build.Design.Root.Id).Z)
+        if (flight && frame == FrameKind.Helicopter && drive is { } helicopterDrive &&
+            build.Pose(helicopterDrive.Id).Z > build.Pose(build.Root.Id).Z)
         {
-            if (part == drive) { HelicopterDrive(); return; }
-            if (part.Profile.Kind == PartKind.Platform) { Helicopter(); return; }
+            if (part.Id == helicopterDrive.Id) { HelicopterDrive(); return; }
+            if (part.Kind == PartKind.Platform) { Helicopter(); return; }
         }
 
         switch (profile.Kind)
         {
-            case PartKind.Platform when flight != null:
+            case PartKind.Platform when flight:
                 Aircraft(frame, count, style);
                 break;
             case PartKind.Platform when frame is FrameKind.Handheld or FrameKind.Tripod or
@@ -66,7 +66,7 @@ internal sealed partial class PartSkin
             case PartKind.Platform:
                 Hull(style, frame, build);
                 break;
-            case PartKind.Drive when flight != null && part == drive:
+            case PartKind.Drive when flight && drive is { } flightDrive && part.Id == flightDrive.Id:
                 LandingGear(frame, style);
                 break;
             case PartKind.Drive:
@@ -82,7 +82,7 @@ internal sealed partial class PartSkin
                 Detector(build, antennas, style);
                 break;
             case PartKind.Camera when profile.Functions.Contains(FunctionKind.Camera)
-                && build.Sensors is [{ Channel: SensorChannel.Sound }]:
+                && build.OnlyChannel(SensorChannel.Sound):
                 Drum(paint, new(0, -.39f, 0), .95f, .22f);
                 Drum(dark, new(0, .04f, 0), .66f, .66f);
                 for (int i = -2; i <= 2; i++)
@@ -91,7 +91,7 @@ internal sealed partial class PartSkin
                 Drum(rubber, new(0, .48f, 0), .44f, .04f);
                 break;
             case PartKind.Camera when profile.Functions.Contains(FunctionKind.Camera)
-                && build.Sensors is [{ Channel: SensorChannel.Radio }]:
+                && build.OnlyChannel(SensorChannel.Radio):
                 Drum(dark, new(0, -.42f, 0), .83f, .16f);
                 Box(trim, 0, -.13f, 0, .21f, .43f, .14f);
                 Drum(paint, new(0, .07f, 0), .85f, .11f, Vector3.Right, .73f);
@@ -100,13 +100,13 @@ internal sealed partial class PartSkin
                 break;
             case PartKind.Camera:
                 bool thermal = profile.Functions.Contains(FunctionKind.Camera) &&
-                    build.Sensors.Any(s => s.Channel == SensorChannel.Heat);
-                bool dual = thermal && build.Sensors.Any(s => s.Channel == SensorChannel.Visual);
+                    build.Channel(SensorChannel.Heat);
+                bool dual = thermal && build.Channel(SensorChannel.Visual);
                 Optics(casing, compact, thermal, dual);
                 break;
             // A dedicated radio station has a mast. Relay permission belongs to the scenario.
             case PartKind.Radio when profile.Functions.Contains(FunctionKind.Radio)
-                && (kit == KitKind.Relay || build.Design.Parts.All(p => p.Profile.Kind is PartKind.Platform or PartKind.Controller or PartKind.Battery or PartKind.Radio)):
+                && (kit == KitKind.Relay || build.Parts.All(p => p.Kind is PartKind.Platform or PartKind.Controller or PartKind.Battery or PartKind.Radio)):
                 Box(paint, 0, -.34f, 0, .98f, .32f, .98f);
                 Drum(dark, new(0, -.13f, 0), .59f, .14f);
                 Drum(trim, new(0, .21f, 0), .15f, .58f);
@@ -128,7 +128,7 @@ internal sealed partial class PartSkin
                 }
                 break;
             case PartKind.Payload when profile.Functions.Contains(FunctionKind.Payload)
-                && build.Effect.Impact.Zone is { Light: > 0 }:
+                && build.Light:
                 Drum(dark, new(0, -.42f, 0), .65f, .16f);
                 Box(trim, 0, -.2f, 0, .23f, .32f, .48f);
                 Box(paint, -.06f, .15f, 0, .48f, .7f, .97f);
@@ -142,7 +142,7 @@ internal sealed partial class PartSkin
             case PartKind.Payload when kit is KitKind.Area or KitKind.Engineer:
                 Implement(kit.Value, build);
                 break;
-            case PartKind.Payload when kit == KitKind.Drop || flight != null:
+            case PartKind.Payload when kit == KitKind.Drop || flight:
                 Box(steel, 0, -.437f, 0, .84f, .126f, .51f);
                 bool drop = kit == KitKind.Drop;
                 Plate(casing, -.25f, .26f, [new(-.41f,.29f), new(.28f,.29f), new(.43f,.16f),
@@ -152,7 +152,7 @@ internal sealed partial class PartSkin
                 if (drop)
                 {
                     // Mark the configured slots on the closed module, not the remaining load in a battle.
-                    int slots = Math.Clamp(build.Assembly.Charges, 0, 8);
+                    int slots = build.Slots;
                     for (int i = 0; i < slots; i++)
                         Box(amber, 0, -.106f, .52f * ((i + .5f) / slots - .5f), .236f, .03f, .35f / slots);
                 }
@@ -188,11 +188,11 @@ internal sealed partial class PartSkin
                     Box(amber, -.1f, .42f, .42f * side, .44f, .12f, .14f);
                 }
                 break;
-            case PartKind.Module when profile.Suppression != null && kit is KitKind.Combined or KitKind.Jammer:
+            case PartKind.Module when profile.Suppression && kit is KitKind.Combined or KitKind.Jammer:
                 paint = casing;
                 Antennas(antennas, style);
                 break;
-            case PartKind.Module when profile.Suppression != null:
+            case PartKind.Module when profile.Suppression:
                 Box(dark, 0, -.44f, 0, .88f, .12f, .88f);
                 Box(paint, 0, -.25f, 0, 1, .26f, 1);
                 foreach (int side in sides)
@@ -204,7 +204,7 @@ internal sealed partial class PartSkin
                         Drum(amber, new(x, .47f, z), .12f, .06f);
                     }
                 break;
-            case PartKind.Module when build.RemoteNodes?.Parts.Contains(part.Id) == true:
+            case PartKind.Module when build.Remote(part.Id):
                 Box(dark, 0, -.42f, 0, .92f, .16f, .92f);
                 Box(paint, 0, -.19f, 0, 1, .3f, 1);
                 if (part.Cargo)
@@ -337,24 +337,28 @@ internal sealed partial class PartSkin
         port.Services.Contains(Service.Mount) && port.Direction != PortDirection.In &&
         Math.Abs(port.At.Y) > parent.Profile.WidthM / 2;
 
-    public static List<Face> Supports(Build build, Part part, Transform3D parent, Transform3D child)
+    public static List<Face> Supports(Build build, Part part, Transform3D parent, Transform3D child) =>
+        Supports(new SkinModel(build), new SkinPart(part), parent, child);
+    public static List<Face> Supports(MapDrawing drawing, MapPart part, Transform3D parent, Transform3D child) =>
+        Supports(new SkinModel(drawing), new SkinPart(part), parent, child);
+    internal static List<Face> Supports(SkinModel build, SkinPart part, Transform3D parent, Transform3D child)
     {
-        var carrier = build.Design.Get(part.Parent!);
-        var parentKind = carrier.Profile.Kind;
+        var carrier = build.Get(part.Parent!);
+        var parentKind = carrier.Kind;
         bool suspended = parentKind == PartKind.Winch;
-        bool outrigger = build.Flight != null && parentKind == PartKind.Platform && part.Profile.Kind != PartKind.Drive;
+        bool outrigger = build.Flying && parentKind == PartKind.Platform && part.Kind != PartKind.Drive;
         bool rail = parentKind == PartKind.Platform && build.Appearance?.Frame is FrameKind.Tracks or FrameKind.Wheels or FrameKind.Legs
-            && part.Profile.Kind is PartKind.Battery or PartKind.Controller or PartKind.Camera or PartKind.Radio;
-        bool bracket = outrigger || rail || part.Profile.Suppression != null || build.RemoteNodes?.Parts.Contains(part.Id) == true;
+            && part.Kind is PartKind.Battery or PartKind.Controller or PartKind.Camera or PartKind.Radio;
+        bool bracket = outrigger || rail || part.Suppression || build.Remote(part.Id);
         bool trailer = part.Mount == "tow";
-        if (!bracket && part.Profile.Kind is PartKind.Generator or PartKind.Cargo or PartKind.Module)
+        if (!bracket && part.Kind is PartKind.Generator or PartKind.Cargo or PartKind.Module)
         {
-            var port = build.Design.PortOf(carrier.Id, part.Mount!);
+            var at = build.MountAt(part);
             var local = parent.AffineInverse() * child.Origin;
-            if (SideDeck(carrier, port) && -Math.Sign(port.At.Y) * local.Z > .5f)
-                return Shelf(parent, child, port.At);
+            if (build.SideDeck(part) && -Math.Sign(at.Y) * local.Z > .5f)
+                return Shelf(parent, child, at);
         }
-        if (!suspended && !bracket && !trailer && part.Profile.Kind is not (PartKind.Joint or PartKind.Winch)) return [];
+        if (!suspended && !bracket && !trailer && part.Kind is not (PartKind.Joint or PartKind.Winch)) return [];
         var support = new PartSkin(Vector3.One);
         float width = .2f * Math.Min(child.Basis.Scale.X, child.Basis.Scale.Z);
         if (suspended)

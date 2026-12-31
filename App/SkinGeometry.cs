@@ -15,7 +15,7 @@ internal sealed partial class PartSkin
     // Keep render-only scales invertible and coordinates within float precision.
     // The model and saved catalog retain the exact authored values.
     private const float DrawingLimit = 8192;
-    private static Vector3 SizeOf(PartProfile p)
+    private static Vector3 SizeOf(SkinPart p)
     {
         static float Axis(double value) => (float)Math.Clamp(value, 1e-6, DrawingLimit);
         return new(Axis(p.LengthM), Axis(p.HeightM), Axis(p.WidthM));
@@ -29,16 +29,20 @@ internal sealed partial class PartSkin
         return new(new Basis(Vector3.Up, yaw), new(Position(pose.X), Position(pose.Z), -Position(pose.Y)));
     }
 
-    public static Transform3D Transform(Build build, Part part)
+    public static Transform3D Transform(Build build, Part part) => Transform(new SkinModel(build), new SkinPart(part));
+    public static Transform3D Transform(MapDrawing drawing, MapPart part) => Transform(new SkinModel(drawing), new SkinPart(part));
+    internal static Transform3D Transform(SkinModel model, SkinPart part)
     {
-        var pose = Pose(build.Design.PoseOf(part.Id));
-        return new(pose.Basis * Basis.FromScale(SizeOf(part.Profile)), pose.Origin);
+        var pose = Pose(model.Pose(part.Id));
+        return new(pose.Basis * Basis.FromScale(SizeOf(part)), pose.Origin);
     }
 
-    public static List<Face> Geometry(Build build, Part part)
+    public static List<Face> Geometry(Build build, Part part) => Geometry(new SkinModel(build), new SkinPart(part));
+    public static List<Face> Geometry(MapDrawing drawing, MapPart part) => Geometry(new SkinModel(drawing), new SkinPart(part));
+    internal static List<Face> Geometry(SkinModel model, SkinPart part)
     {
-        var skin = new PartSkin(SizeOf(part.Profile));
-        skin.Draw(build, part);
+        var skin = new PartSkin(SizeOf(part));
+        skin.Draw(model, part);
         return skin.faces;
     }
 

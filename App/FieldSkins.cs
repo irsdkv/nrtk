@@ -4,7 +4,7 @@ namespace Nrtk;
 
 internal sealed partial class PartSkin
 {
-    private void Hull(BodyStyle style, FrameKind frame, Build? build = null)
+    private void Hull(BodyStyle style, FrameKind frame, SkinModel? build = null)
     {
         bool open = style == BodyStyle.Open;
         bool wheels = frame == FrameKind.Wheels;
@@ -102,10 +102,10 @@ internal sealed partial class PartSkin
         }
     }
 
-    private void RunningGear(FrameKind frame, int count, Build? build = null)
+    private void RunningGear(FrameKind frame, int count, SkinModel? build = null)
     {
         bool tracks = frame == FrameKind.Tracks;
-        var hub = (build == null ? steel : Color.FromString(build.Design.Root.Profile.Skin, steel)).Lightened(.31f);
+        var hub = (build == null ? steel : Color.FromString(build.Value.Root.Skin, steel)).Lightened(.31f);
         int perSide = count >= 2 ? count / 2 : tracks ? Math.Clamp(Mathf.RoundToInt(size.X / size.Y), 4, 8) : 2;
         Box(paint, 0, .31f, 0, .84f, .38f, .62f);
         foreach (int s in sides)
@@ -168,9 +168,9 @@ internal sealed partial class PartSkin
         }
     }
 
-    private void Cargo(KitKind kit, Build? build = null)
+    private void Cargo(KitKind kit, SkinModel? build = null)
     {
-        var hull = build == null ? steel : Color.FromString(build.Design.Root.Profile.Skin, steel);
+        var hull = build == null ? steel : Color.FromString(build.Value.Root.Skin, steel);
         var metal = hull.Lerp(paint, .2f).Lightened(.16f);
         if (kit == KitKind.Rescue)
         {
@@ -201,7 +201,7 @@ internal sealed partial class PartSkin
             return;
         }
 
-        bool air = build?.Flight != null;
+        bool air = build?.Flying == true;
         bool enclosed = !air && build?.Appearance?.Style == BodyStyle.Enclosed;
         Box(dark, 0, -.445f, 0, .98f, .11f, .95f);
         if (air || enclosed || size.X < .52f)
@@ -257,10 +257,10 @@ internal sealed partial class PartSkin
         }
     }
 
-    private void Implement(KitKind kit, Build? build = null)
+    private void Implement(KitKind kit, SkinModel? build = null)
     {
         Drum(dark, new(0, -.41f, 0), .77f, .18f);
-        var metal = build == null ? paint : Color.FromString(build.Design.Root.Profile.Skin, paint).Lerp(paint, .25f);
+        var metal = build == null ? paint : Color.FromString(build.Value.Root.Skin, paint).Lerp(paint, .25f);
         if (kit == KitKind.Engineer)
         {
             foreach (int s in sides)

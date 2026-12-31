@@ -4,7 +4,7 @@ namespace Nrtk;
 
 internal sealed partial class PartSkin
 {
-    private void Station(FrameKind frame, BodyStyle style, Build? build = null)
+    private void Station(FrameKind frame, BodyStyle style, SkinModel? build = null)
     {
         int count = Math.Clamp(build?.Appearance?.Count ?? 0, 0, 32);
         if (frame == FrameKind.Handheld)
@@ -103,7 +103,7 @@ internal sealed partial class PartSkin
                 Box(rubber, 0, .358f, -.284f, .46f, .123f, .027f);
                 for (int i = -2; i <= 2; i++)
                     Box(steel, i * .079f, .358f, -.3f, .028f, .123f, .018f);
-                if (tripod && (build == null || build.Sensors.Any(s => s.Channel == SensorChannel.Sound)))
+                if (tripod && (build == null || build.Value.Channel(SensorChannel.Sound)))
                 {
                     Box(steel, 0, .31f, -.212f, .91f, .054f, .102f);
                     foreach (int s in sides)
@@ -200,16 +200,16 @@ internal sealed partial class PartSkin
         }
     }
 
-    private void Detector(Build build, int count, BodyStyle style)
+    private void Detector(SkinModel build, int count, BodyStyle style)
     {
-        bool optics = build.Sensors.Any(s => s.Channel is SensorChannel.Heat or SensorChannel.Visual);
+        bool optics = build.Channel(SensorChannel.Heat) || build.Channel(SensorChannel.Visual);
         if (style == BodyStyle.Dome)
         {
             Drum(dark, new(0, -.36f, 0), .98f, .28f);
             Drum(paint, new(0, .055f, 0), .93f, .55f);
             Drum(paint.Lightened(.13f), new(0, .387f, 0), .69f, .13f);
         }
-        else if (build.Sensors.Any(s => s.Channel is SensorChannel.Radio or SensorChannel.Radar))
+        else if (build.Channel(SensorChannel.Radio) || build.Channel(SensorChannel.Radar))
             Antennas(count, style);
         else
         {

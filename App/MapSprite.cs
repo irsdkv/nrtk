@@ -14,7 +14,9 @@ internal sealed class MapSprite : IDisposable
     public float HeightMetres { get; }
     public string Label { get; }
 
-    public MapSprite(Build drawing)
+    public MapSprite(Build drawing) : this(new SkinModel(drawing)) { }
+    public MapSprite(MapDrawing drawing) : this(new SkinModel(drawing)) { }
+    private MapSprite(SkinModel drawing)
     {
         using var frame = Render(drawing);
         frame.Body.GenerateMipmaps();
@@ -28,7 +30,9 @@ internal sealed class MapSprite : IDisposable
         Label = Caption(drawing);
     }
 
-    public static string Caption(Build drawing)
+    public static string Caption(Build drawing) => Caption(new SkinModel(drawing));
+    public static string Caption(MapDrawing drawing) => Caption(new SkinModel(drawing));
+    private static string Caption(SkinModel drawing)
     {
         string name = drawing.Id.StartsWith("Парк · ", StringComparison.Ordinal) ? drawing.Id[7..] : drawing.Id;
         return $"{name} · в. {drawing.Version}";
@@ -67,7 +71,9 @@ internal sealed class MapSprite : IDisposable
 
     // Rasterize at twice the texture resolution: small optics, tread rails and
     // rotor rims remain clean when the map turns the complete drawing.
-    internal static Frame Render(Build drawing)
+    internal static Frame Render(Build drawing) => Render(new SkinModel(drawing));
+    internal static Frame Render(MapDrawing drawing) => Render(new SkinModel(drawing));
+    private static Frame Render(SkinModel drawing)
     {
         const int detail = 384, margin = 16, sampling = 2;
         var faces = new List<PartSkin.Face>(1600);
@@ -95,22 +101,21 @@ internal sealed class MapSprite : IDisposable
             }
         }
 
-        var design = drawing.Design;
-        foreach (var part in design.Parts)
+        foreach (var part in drawing.Parts)
         {
-            if (!design.OnBoard(part.Id) && !design.Towed(part.Id)) continue;
+            if (!drawing.Body(part.Id)) continue;
             var body = PartSkin.Transform(drawing, part);
             var silhouette = body;
             // Reveal the existing lower running gear at map size. A strict
             // overhead roof hides the wheel cuts, tread links and foot ends.
             // This is a drawing exaggeration; model dimensions stay untouched.
-            if (drawing.Flight == null && part.Profile.Kind == PartKind.Drive &&
+            if (!drawing.Flying && part.Kind == PartKind.Drive &&
                 drawing.Appearance?.Frame is FrameKind.Wheels or FrameKind.Tracks or FrameKind.Legs)
                 silhouette.Basis *= Basis.FromScale(new Vector3(1, 1, 1.24f));
             Add(silhouette, PartSkin.Geometry(drawing, part));
             if (part.Parent is not { } parent) continue;
             Add(Transform3D.Identity, PartSkin.Supports(drawing, part,
-                PartSkin.Transform(drawing, design.Get(parent)), body));
+                PartSkin.Transform(drawing, drawing.Get(parent)), body));
         }
 
         var extent = high - low;

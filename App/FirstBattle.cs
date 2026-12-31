@@ -143,7 +143,10 @@ internal partial class FirstBattle : Control
         file.Title.AddThemeColorOverride("font_color", resume.Disabled ? Muted : Ink);
         string mark = detail == null ? "Файл найден · F9\nОтметка неизвестна" : $"F9 · при последней проверке\n{detail}";
         file.Set("Загрузить из файла", missingSave ?? mark, threeLines: detail != null);
-        resume.TooltipText = detail == null ? file.Detail.Text : $"Последняя подтверждённая отметка · F9\n{detail}\nФайл мог измениться.";
+        string hint = detail == null ? file.Detail.Text : $"Последняя подтверждённая отметка · F9\n{detail}\nФайл мог измениться.";
+        resume.AccessibilityDescription = hint;
+        resume.TooltipText = missingSave != null && file.Detail.GetLineCount() <= file.Detail.GetVisibleLineCount()
+            ? "" : hint;
     }
 
     public void Explain(string message)

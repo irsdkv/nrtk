@@ -251,7 +251,7 @@ public partial class Battle : Control
         public string Detail => $"{Time} · {Role}\n{Map}";
     }
 
-    private BattlePosition CurrentPosition => new($"{episode.NowUs / 1_000_000m:0.######} с",
+    private BattlePosition CurrentPosition => new(HudClock(episode.NowUs),
         TeamPresentation.PlayerRole(episode.PlayerSide), episode.Terrain.Name);
 
     // Only a completed write or a successful load identifies the personal slot.

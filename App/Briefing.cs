@@ -17,14 +17,9 @@ public partial class Battle
         AddChild(sheet);
         Put(new ColorRect { Color = Ink }, 0, 0, 1160, 76);
         CaptionAt(title, 24, 17, 730, 42, Colors.White, 22);
-        if (ShowElapsedClock)
-        {
-            CaptionAt($"{(episode.Finished ? "Завершён" : "Пауза")} · {ElapsedClock}", 766, 13, 210, 24, Mint, 17);
-            CaptionAt($"Прошло {Seconds(episode.NowUs)}", 766, 37, 210, 23, Mint, 15);
-        }
-        else
-            CaptionAt(episode.Finished ? $"Завершён · {Seconds(episode.NowUs)}" : $"Пауза   ·   {At(episode.NowUs)}",
-                766, 17, 210, 42, Mint, 17);
+        var clock = CaptionAt($"{(episode.Finished ? "Завершён" : "Пауза")} · {HudClock(episode.NowUs)}",
+            766, 17, 210, 42, Mint, 17);
+        clock.TooltipText = $"Прошло {Seconds(episode.NowUs)}";
         SheetButton("К карте  ›", 987, 18, 150, CloseSheet);
     }
 

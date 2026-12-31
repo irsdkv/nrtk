@@ -77,7 +77,10 @@ public sealed partial class ReferenceProgram
         foreach (var item in view.Streams) Consider(item.LastContact, item.ContactReceivedUs);
         if (latest == null) return null;
         if (memory.Sent is { } sent && sent.Address == to &&
-            (latest.SampleUs - sent.Contact.SampleUs < view.Assignment!.MaxAgeUs ||
+            (intent.Position != PositionRole.None
+                ? latest.SampleUs <= sent.Contact.SampleUs ||
+                    latest.SampleUs - sent.Contact.SampleUs < view.Assignment!.MaxAgeUs / 2
+                : latest.SampleUs - sent.Contact.SampleUs < view.Assignment!.MaxAgeUs ||
                 latest.Source == sent.Contact.Source &&
                 latest.Estimate.DistanceTo(sent.Contact.Estimate) <= latest.ErrorM + sent.Contact.ErrorM)) return null;
         actions.Add(new() { Send = new(to, "Отметка наблюдателя", latest) });

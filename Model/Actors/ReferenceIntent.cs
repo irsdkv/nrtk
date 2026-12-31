@@ -48,6 +48,11 @@ public sealed partial class ReferenceProgram
 // Only the program interprets the three sources. Free text remains part of the actor's input.
 internal sealed class ReferenceIntent
 {
+    public PositionRole Position { get; private set; }
+    private bool explicitRoute, explicitPayload;
+    public bool PositionRoute => Position != PositionRole.None && !Wait && !explicitRoute && Task == null &&
+        Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
+    public void PositionDestination(Point point) => Destination = point;
     public KnownTask? Task { get; }
     public string? Vehicle { get; private set; }
     public (string Slot, long Revision)? Order { get; private set; }
@@ -88,10 +93,14 @@ internal sealed class ReferenceIntent
             {
                 Destination = point;
                 HasRoute = true;
+                explicitRoute = true;
             }
         }
         if (brief.Directive != null)
             Read(brief.Directive.Text, assignment.Vehicle, "directive", brief.DirectiveRevision);
+
+        if (Position == PositionRole.Scout && !explicitPayload && Device?.Function != FunctionKind.Payload && Work == null)
+            UsePayload = false;
 
         if (!followReport || Wait) return;
         // The recipient only knows the original estimate. Delivery never refreshes its age.
@@ -123,6 +132,7 @@ internal sealed class ReferenceIntent
     {
         void Route(GroundOrder mode, bool report = false)
         {
+            explicitRoute = true;
             Ground = mode;
             HasRoute = true;
             followReport = report;
@@ -147,8 +157,11 @@ internal sealed class ReferenceIntent
                 case "жди": wait = ReferenceWait.Always; break;
                 case "действуй": wait = ReferenceWait.None; break;
                 case "жди задачи": wait = ReferenceWait.WithoutTask; break;
-                case "без воздействия": UsePayload = false; break;
-                case "воздействуй": UsePayload = true; break;
+                case "без воздействия": UsePayload = false; explicitPayload = true; break;
+                case "воздействуй": UsePayload = true; explicitPayload = true; break;
+                case "оспаривай позицию": Position = PositionRole.Contest; break;
+                case "разведывай позицию": Position = PositionRole.Scout; break;
+                case "поддерживай позицию": Position = PositionRole.Support; break;
                 case "к отметке": Route(GroundOrder.Go, report: true); break;
                 case "остановись": Route(GroundOrder.Stop); break;
                 case "выключи привод": Route(GroundOrder.Off); break;
@@ -158,6 +171,7 @@ internal sealed class ReferenceIntent
                         ? phrase[prefix.Length..].Trim() : null;
                     if (After("Машина ") is { } selected)
                     {
+                        explicitRoute = true;
                         // Never redirect a different vehicle to the previous task's point.
                         if (selected != (Vehicle ?? primary))
                         {

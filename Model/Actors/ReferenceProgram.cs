@@ -51,7 +51,8 @@ public sealed partial class ReferenceProgram : IActorProgram
     private sealed record Memory(Attempt? Last = null, Delegation? Delegated = null, Handover? Change = null,
         Report? Sent = null, string? Requested = null, int Read = 0, long? QueryUs = null,
         Dictionary<string, Attempt>? Peers = null, Dictionary<string, long>? Issued = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PayloadAttempt[]? Payloads = null)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PayloadAttempt[]? Payloads = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PositionMemory? Position = null)
     {
         public Memory WithLast(string vehicle, bool primary, Attempt? attempt)
         {
@@ -69,7 +70,8 @@ public sealed partial class ReferenceProgram : IActorProgram
             throw new InvalidDataException("Неизвестная контрольная программа или отсутствует её память.");
         var state = Scenario.Read<Memory>(memory);
         static bool Invalid(Attempt a) => a.Assignment <= 0 || a.SampleUs < 0 || a.SampleUs > a.SentUs;
-        if (state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
+        if (state.Position is { } position && !position.Valid ||
+            state.Read < 0 || state.QueryUs < 0 || state.Last is { } last && Invalid(last) ||
             state.Payloads?.Any(p => p == null || string.IsNullOrWhiteSpace(p.Vehicle) || string.IsNullOrWhiteSpace(p.Part) ||
                 p.Assignment <= 0 || p.SentUs < 0 || p.AcceptedUs <= p.SentUs) == true ||
             state.Issued?.Any(p => string.IsNullOrWhiteSpace(p.Key) || p.Value <= 0) == true ||
@@ -99,8 +101,14 @@ public sealed partial class ReferenceProgram : IActorProgram
         string? operation = null, report = null, reason = null;
         if (!intent.Wait)
         {
+            string? position = PreparePosition(view, intent, ref memory);
             if (view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
+            {
                 operation = Operate(view, assignment, intent, actions, ref memory);
+                if (position != null) operation = $"{position} · {operation}";
+            }
+            string? relay = RelayPosition(view, intent, actions, ref memory);
+            if (relay != null) operation = operation == null ? relay : $"{operation} · {relay}";
             if (view.Brief.Role == ActorRole.Supply)
                 reason = Respond(view, actions, ref memory);
             if (intent.Change != null)

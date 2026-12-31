@@ -206,7 +206,12 @@ public partial class Battle
     private void AdvanceMapCamera(double delta)
     {
         if (!HasSession || !mapCanvas.IsVisibleInTree()) return;
-        if (!initialCamera) FrameKnownBattle();
+        if (!initialCamera)
+        {
+            FrameKnownBattle();
+            mapCanvas.QueueRedraw();
+            mapTools.QueueRedraw();
+        }
         if (Math.Abs(zoom - targetZoom) < .0001f && offset.DistanceSquaredTo(targetOffset) < .01f) return;
         float amount = 1 - MathF.Exp(-20 * (float)delta);
         zoom = Mathf.Lerp(zoom, targetZoom, amount);
@@ -227,6 +232,7 @@ public partial class Battle
 
     private void Pan(Vector2 delta)
     {
+        initialCamera = true;
         offset = ClampMapOffset(offset - delta, zoom);
         targetZoom = zoom;
         targetOffset = offset;

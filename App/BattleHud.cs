@@ -125,28 +125,28 @@ public partial class Battle
     private void DrawBattleHud()
     {
         float side = BattleSidebarLeft, width = BattleSidebarWidth;
-        DrawRect(new Rect2(0, 0, BattleShellSize.X, 48), AtlasUi.White);
-        DrawLine(new(0, 48), new(BattleShellSize.X, 48), Rule);
+        DrawRect(new Rect2(0, 0, BattleShellSize.X, BattleBarHeight), AtlasUi.White);
+        DrawLine(new(0, BattleBarHeight), new(BattleShellSize.X, BattleBarHeight), Rule);
         if (battleSidebarFolded) return;
         if (!deskExpanded)
         {
-            DrawRect(new Rect2(side, 56, width, 64), AtlasUi.Warm);
-            DrawRect(new Rect2(side, 56, 3, 64), AtlasUi.Gold);
+            DrawRect(new Rect2(side, BattleContentTop, width, 64), AtlasUi.Warm);
+            DrawRect(new Rect2(side, BattleContentTop, 3, 64), AtlasUi.Gold);
             if (hudObjectiveProgress is { } progress)
             {
-                DrawRect(new Rect2(side + 12, 116, width - 24, 3), new Color("d6cda9"));
-                DrawRect(new Rect2(side + 12, 116, (width - 24) * progress, 3), hudObjectiveAttack ? Teal : Red);
+                DrawRect(new Rect2(side + 12, 98, width - 24, 3), new Color("d6cda9"));
+                DrawRect(new Rect2(side + 12, 98, (width - 24) * progress, 3), hudObjectiveAttack ? Teal : Red);
             }
-            DrawLine(new(side, 290), new(side + width, 290), Rule);
+            DrawLine(new(side, 272), new(side + width, 272), Rule);
         }
         else
         {
-            DrawRect(new Rect2(side - 8, 56, width + 16, BattleShellSize.Y - 64), AtlasUi.Paper);
+            DrawRect(new Rect2(side - 8, BattleContentTop, width + 16, BattleShellSize.Y - BattleContentTop - 8), AtlasUi.Paper);
             if (page == Page.Guide)
             {
-                if (!detailed) Text(side, 441, "События", 17, Ink, true);
+                if (!detailed) Text(side, 423, "События", 17, Ink, true);
                 if (detailed ? printed == 0 : recent.Count == 0)
-                    Text(side, 482, "Событий пока нет", 14, Muted);
+                    Text(side, 464, "Событий пока нет", 14, Muted);
             }
         }
     }

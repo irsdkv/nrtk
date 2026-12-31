@@ -414,7 +414,9 @@ public partial class Battle
         RefreshSpeeds();
         SelectIdentity(roles, role, perspectives[role]?.Actor,
             "1–9 — выбор из списка, PgUp и PgDn — все доступные представления");
-        roles.Text = perspectives[role] == null ? "Исследователь" : $"Участник · {perspectives[role]!.Actor}";
+        roles.Text = perspectives[role] == null ? "Исследователь" : $"Сведения: {perspectives[role]!.Actor}";
+        roles.AccessibilityName = perspectives[role] == null ? "Чьи сведения: исследователь" : $"Чьи сведения: участник {perspectives[role]!.Actor}";
+        roles.TooltipText = "Чьи сведения\n" + roles.TooltipText;
         Paint(roles, Ink, Colors.White);
         SelectIdentity(units, selected, roster.Length == 0 ? null : Selected.Vehicle,
             "Выбор машины · ← и → или щелчок по карте");
@@ -450,15 +452,19 @@ public partial class Battle
         if (episode.Finished)
         {
             bool reconnect = episode.Scenario.Actors.Any(a => a.Program.External);
-            play.Text = reconnect ? "Повторить бой" : "Повторить сразу";
+            play.Text = "Повторить";
             play.TooltipText = (reconnect
                 ? "Пробел · повторить бой. Для запуска заново подключите внешние программы."
                 : "Пробел · сразу запустить бой с исходными условиями.") + "\nФайл F5 не изменится.";
             return;
         }
-        play.TooltipText = "Запуск и пауза · Пробел";
+        play.TooltipText = (NeedsProgram ? "Подключить недостающие программы. Бой не запускается до готовности." :
+            episode.Cycle.TechnicalPause ? "Открыть восстановление программ. Бой остаётся на технической паузе." :
+            !episode.Paused && episode.Cycle.Waiting ? "Ждём решения программы. Нажатие поставит бой на паузу." :
+            episode.Paused ? episode.NowUs == 0 ? "Начать бой." : "Бой на паузе. Нажатие продолжит бой." :
+            "Бой идёт. Нажатие поставит его на паузу.") + "\nПробел";
         play.Text = NeedsProgram ? "Подключить" :
-            episode.Cycle.TechnicalPause ? "Восстановить" : !episode.Paused ? "Пауза" :
+            episode.Cycle.TechnicalPause ? "Восстановить" : !episode.Paused ? episode.Cycle.Waiting ? "Ждём · пауза" : "Пауза" :
             episode.NowUs == 0 ? "Начать бой" : "Продолжить";
     }
 

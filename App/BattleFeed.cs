@@ -76,6 +76,9 @@ public partial class Battle
             battleNotices.Clear(); battleReportOpen = battleReportHover = null; battleReportUnread = 0;
             foreach (var row in battleReportRows.Values) { row.Root.Hide(); row.Root.QueueFree(); }
             battleReportRows.Clear(); battleReportScroll.ScrollVertical = 0;
+            battleReportEmpty.Text = view == null
+                ? "Лента пуста. Откройте «Журнал», чтобы посмотреть историю боя."
+                : "Полученных сообщений и докладов пока нет.";
         }
         if (!visible)
         {

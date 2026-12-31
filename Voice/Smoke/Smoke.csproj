@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../App/Voice/*.cs" Link="Voice/%(Filename)%(Extension)" />
+    <Compile Include="../../App/Voice/VoiceAssets.cs" Link="Voice/VoiceAssets.cs" />
+    <Compile Include="../../App/Voice/TinyAsrRecognizer.cs" Link="Voice/TinyAsrRecognizer.cs" />
   </ItemGroup>
 </Project>

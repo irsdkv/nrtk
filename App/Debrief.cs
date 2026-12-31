@@ -128,7 +128,7 @@ public partial class Battle
                 evidenceTitle = $"ВАШЕ УКАЗАНИЕ · {DebriefText.Clock(order.ChangedUs)} · {instruction}";
             }
             evidence = sample != null && report.Objective is { } observed
-                ? DebriefText.HistoricalReading(sample, observed.Function)
+                ? DebriefText.HistoricalReading(sample, observed.Function, known.Brief.Directive?.Author == TextAuthor.Player)
                 : report.Objective == null ? "Условия цели этому участнику неизвестны."
                 : LastContestSample(known, compact: true);
             boundary = sample == null ? "Журнал содержит полученные сведения и решения этого участника."
@@ -165,13 +165,17 @@ public partial class Battle
         var evidenceHeading = Text(evidenceTitle, left + 14, 392, width - 28, 22, 11, Muted, true);
         if (known?.Brief.Directive is { Author: TextAuthor.Player } personal)
             evidenceHeading.TooltipText = $"Ваше указание в {AtlasUi.ElapsedClock(personal.ChangedUs)} · {personal.Text}";
-        Text(evidence, left + 14, 416, width - 28, 39, 16, Ink, true).Name = "DebriefEvidence";
+        int evidenceSize = 16;
+        while (evidenceSize > 14 && AtlasUi.Bold.GetMultilineStringSize(evidence, width: width - 28, fontSize: evidenceSize,
+            brkFlags: TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound | TextServer.LineBreakFlag.Adaptive).Y > 39)
+            evidenceSize--;
+        Text(evidence, left + 14, 416, width - 28, 39, evidenceSize, Ink, true).Name = "DebriefEvidence";
         var evidenceNote = Text(boundary, left + 14, 456, width - 28, 46, 13, Muted);
         if (report != null && actor != null)
         {
             var sample = DebriefText.Observation(report, actor.Vehicle);
             evidenceNote.TooltipText = sample?.SampleUs is { } at && sample.ReceivedUs is { } received
-                ? $"{actor.Actor} · замер {AtlasUi.ElapsedClock(at)} → получен {AtlasUi.ElapsedClock(received)}.\n{boundary}"
+                ? $"{actor.Actor} · {sample!.Vehicle} · замер {AtlasUi.ElapsedClock(at)} → получен {AtlasUi.ElapsedClock(received)}.\n{boundary}"
                 : boundary;
         }
 

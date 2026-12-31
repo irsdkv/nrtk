@@ -79,7 +79,7 @@ internal static class DebriefText
         return $"Победа {winner}. {outcome.Reason}";
     }
 
-    internal static string HistoricalReading(GoalEvidence sample, FunctionKind function)
+    internal static string HistoricalReading(GoalEvidence sample, FunctionKind function, bool includeVehicle = false)
     {
         string position = sample.InArea switch
         {
@@ -98,7 +98,8 @@ internal static class DebriefText
         {
             true => available, false => unavailable, null => "готовность неизвестна"
         });
-        return $"{position} · {name}: {state}" +
+        string finding = state.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase) ? state : $"{name}: {state}";
+        return (includeVehicle ? $"{sample.Vehicle} · " : "") + $"{position} · {finding}" +
             (function == FunctionKind.Payload && sample.Charges is { } charges ? $" · зарядов {charges}" : "");
     }
 

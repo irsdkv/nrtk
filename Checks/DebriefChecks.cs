@@ -38,6 +38,50 @@ static class DebriefChecks
             DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("Нагрузка: Заряды закончились") &&
             DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("зарядов 0"),
             "A dated finding names the observed function and keeps actual payload/charge evidence.");
+        string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
+        var comms = Scenario.Read<Scenario>(Read("communications.json"));
+        comms.Actors[0] = comms.Actors[0] with
+        {
+            Role = ActorRole.Commander, Feeds = [new("Атлас", Telemetry: false, Live: false), new("Глаз")], Charter = "Жди"
+        };
+        comms.Goals[0] = comms.Goals[0] with { Vehicles = ["Атлас", "Глаз"] };
+        Episode Commander(Feed[] feeds)
+        {
+            var actors = comms.Actors.ToArray();
+            actors[0] = actors[0] with { Feeds = feeds };
+            var run = Episode.Load(Read("catalog.json"), Scenario.Write(comms with
+                { PlayerSide = "Север", DurationUs = 18_000_000, Actors = actors }));
+            run.SetDirective("Альфа", new("Жди"));
+            run.RunToEnd();
+            return run;
+        }
+        using var peerOnly = Commander(comms.Actors[0].Feeds);
+        var commander = peerOnly.View("Альфа");
+        var peerReport = peerOnly.ActorResult("Альфа");
+        var peerReading = DebriefText.Observation(peerReport, "Атлас")!;
+        var peer = commander.Peers.Single();
+        string namedReading = DebriefText.HistoricalReading(peerReading, peerReport.Objective!.Function,
+            commander.Brief.Directive?.Author == TextAuthor.Player);
+        Check.That(commander.Self == null && commander.Brief.Directive is { Text: "Жди", Author: TextAuthor.Player } &&
+            peerReading.Vehicle == "Глаз" && peerReading.SampleUs == peer.State.SampleUs && peerReading.ReceivedUs == peer.ReceivedUs &&
+            namedReading == "Глаз · Вне зоны · Нагрузка не установлена" &&
+            !DebriefText.EmptyCaptureWeapon(peerReport.Objective, "Атлас", commander.Self, commander.SelfReceivedUs),
+            "A commander's own directive must not remove a different sampled machine's identity or turn its reading into own capture evidence.");
+        Console.WriteLine($"Debrief provenance: Альфа · указание {commander.Brief.Directive!.Text}; primary Атлас has no sample; {namedReading}; sample={peerReading.SampleUs}; received={peerReading.ReceivedUs}");
+        using var ownReading = Commander([new("Атлас"), new("Глаз")]);
+        var ownReport = ownReading.ActorResult("Альфа");
+        var ownSample = DebriefText.Observation(ownReport, "Атлас")!;
+        Check.That(ownReading.View("Альфа").Self != null && ownSample.Vehicle == "Атлас" &&
+            DebriefText.HistoricalReading(ownSample, ownReport.Objective!.Function, true).StartsWith("Атлас · ") &&
+            !DebriefText.HistoricalReading(ownSample, ownReport.Objective.Function).StartsWith("Атлас · "),
+            "Ordinary own telemetry remains preferred, with its name in the directive card or its existing observation heading.");
+        using var noReading = Commander([new("Атлас", Telemetry: false, Live: false), new("Глаз", Telemetry: false, Live: false)]);
+        Check.That(noReading.View("Альфа").Brief.Directive is { Text: "Жди", Author: TextAuthor.Player } &&
+            DebriefText.Observation(noReading.ActorResult("Альфа"), "Атлас") == null,
+            "A genuine directive without delivered telemetry must keep the no-observation path, without inventing a sampled machine.");
+        Check.That(DebriefText.HistoricalReading(peerReading with { Vehicle = "Передовая обзорная камера" },
+                peerReport.Objective.Function, true).StartsWith("Передовая обзорная камера · "),
+            "Longer vehicle names remain intact at the start of the wrapped reading, rather than being lost with the directive heading.");
         CaptureNotice[] attempt = [new(16_647_280, CaptureStage.Started), new(30_123_200, CaptureStage.Reset)];
         var won = DebriefText.CaptureStory([.. attempt, new(129_262_500, CaptureStage.Started),
             new(219_262_500, CaptureStage.Completed)])!;

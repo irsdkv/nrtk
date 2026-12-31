@@ -1,4 +1,5 @@
 using Godot;
+using System.Collections.Immutable;
 
 namespace Nrtk;
 
@@ -22,7 +23,7 @@ internal sealed class MapModelCache : IDisposable
         if (vehicles.TryGetValue(vehicle, out var previous))
         {
             if (ReferenceEquals(previous.Drawing, drawing)) return previous.Shape.Sprite;
-            if (Same(previous.Drawing, drawing))
+            if (previous.Shape.Sprite.MatchesGeometry(drawing))
             {
                 vehicles[vehicle] = (drawing, previous.Shape);
                 return previous.Shape.Sprite;
@@ -35,29 +36,11 @@ internal sealed class MapModelCache : IDisposable
         }
         Shape? shape = null;
         foreach (var candidate in shapes)
-            if (Same(candidate.Drawing, drawing)) { shape = candidate; break; }
+            if (candidate.Sprite.MatchesGeometry(drawing)) { shape = candidate; break; }
         if (shape == null) { shape = new(drawing); shapes.Add(shape); }
         shape.Users++;
         vehicles[vehicle] = (drawing, shape);
         return shape.Sprite;
-    }
-
-    private static bool Same(MapDrawing a, MapDrawing b)
-    {
-        if (a.Id != b.Id || a.Version != b.Version || a.Appearance != b.Appearance || a.Hover != b.Hover ||
-            a.Wing != b.Wing || a.Light != b.Light || a.Slots != b.Slots ||
-            !a.Channels.SequenceEqual(b.Channels) || !a.RemoteParts.SequenceEqual(b.RemoteParts) ||
-            a.Parts.Length != b.Parts.Length) return false;
-        for (int i = 0; i < a.Parts.Length; i++)
-        {
-            var p = a.Parts[i]; var q = b.Parts[i];
-            if (p.Id != q.Id || p.Name != q.Name || p.Kind != q.Kind || p.LengthM != q.LengthM ||
-                p.WidthM != q.WidthM || p.HeightM != q.HeightM || p.Skin != q.Skin ||
-                !p.Functions.SequenceEqual(q.Functions) || p.Suppression != q.Suppression ||
-                p.Parent != q.Parent || p.Mount != q.Mount || p.Cargo != q.Cargo || p.Installed != q.Installed ||
-                p.Towed != q.Towed || p.Pose != q.Pose || p.MountAt != q.MountAt || p.SideDeck != q.SideDeck) return false;
-        }
-        return true;
     }
 
     public void Dispose()
@@ -74,7 +57,7 @@ public partial class Battle
     private readonly MapModelCache mapModels = new();
 
     private readonly record struct ModelPick(MapSprite Sprite, Vector2 At, double Heading,
-        float Scale, Vector2 Badge, TeamMarker Marker);
+        float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms);
     private readonly Dictionary<string, ModelPick> modelPicks = [];
     private Episode? pickEpisode;
     private string? pickActor;
@@ -100,7 +83,8 @@ public partial class Battle
                 TeamMarker.Hexagon => p.Y <= 8.66f && p.X + p.Y * .57735f <= 10,
                 _ => p.X + p.Y <= 10
             };
-            if (badge || pick.Sprite.Hit(pointer, pick.At, pick.Heading, pick.Scale)) return true;
+            if (badge || pick.Sprite.HitMounted(pointer, pick.At, pick.Heading, pick.Scale,
+                pick.Drawing, pick.Mechanisms.AsSpan(), null)) return true;
         }
         // Preserve the familiar point target for overview symbols and small models.
         var point = MapPoint(at);
@@ -151,7 +135,9 @@ public partial class Battle
         float readable = Mathf.Lerp(34, 44, Math.Clamp((zoom - 1.45f) / 3, 0, 1)) * spacing;
         float pixelsPerMetre = Math.Max(ScaleM, readable / longest);
         var tint = stale ? Muted : Team(index);
-        bounds = sprite.Draw(mapCanvas, point, pose.Heading, pixelsPerMetre, stale ? .58f : 1);
+        var mechanisms = view == null ? ImmutableArray<MechanismStatus>.Empty : row.Sample?.Mechanisms ?? [];
+        bounds = sprite.DrawMounted(mapCanvas, point, pose.Heading, pixelsPerMetre, drawing,
+            mechanisms.AsSpan(), null, stale ? .58f : 1);
 
         // The team sign sits outside the paint. It stays north-up while the hull
         // turns, so circle/hexagon identity cannot be confused with a component.
@@ -160,7 +146,7 @@ public partial class Battle
         TeamSymbols.Draw(mapCanvas, badge, 10, marker, AtlasUi.White);
         TeamSymbols.Draw(mapCanvas, badge, 8.5f, marker, tint);
         bounds = bounds.Merge(new Rect2(badge - Vector2.One * 10, Vector2.One * 20));
-        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker);
+        modelPicks[row.Vehicle] = new(sprite, point, pose.Heading, pixelsPerMetre, badge, marker, drawing, mechanisms);
 
         float nose = sprite.BoundsMetres.End.X * pixelsPerMetre + 5;
         mapCanvas.DrawSetTransform(point, (float)pose.Heading);

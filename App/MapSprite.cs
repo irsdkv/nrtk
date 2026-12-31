@@ -4,22 +4,34 @@ namespace Nrtk;
 
 // An overhead drawing of the installed assembly, with the vehicle's actual
 // origin retained as its pivot. Its paint never encodes the team's identity.
-internal sealed class MapSprite : IDisposable
+internal sealed partial class MapSprite : IDisposable
 {
-    public ImageTexture Body { get; }
-    public ImageTexture Shadow { get; }
+    public ImageTexture Body { get; private set; } = null!;
+    public ImageTexture Shadow { get; private set; } = null!;
     private readonly Bitmap hitMask = new();
-    public Vector2 Pivot { get; }
-    public float PixelsPerMetre { get; }
-    public Rect2 BoundsMetres { get; }
-    public float HeightMetres { get; }
+    public Vector2 Pivot { get; private set; }
+    public float PixelsPerMetre { get; private set; }
+    public Rect2 BoundsMetres { get; private set; }
+    public float HeightMetres { get; private set; }
     public string Label { get; }
 
     public MapSprite(Build drawing) : this(new SkinModel(drawing)) { }
-    public MapSprite(MapDrawing drawing) : this(new SkinModel(drawing)) { }
+    public MapSprite(MapDrawing drawing) : this(new SkinModel(drawing)) { CreateLayers(drawing); }
     private MapSprite(SkinModel drawing)
     {
         using var frame = Render(drawing);
+        Load(frame);
+        Label = Caption(drawing);
+    }
+
+    private MapSprite(Frame frame)
+    {
+        Load(frame);
+        Label = "";
+    }
+
+    private void Load(Frame frame)
+    {
         hitMask.CreateFromImageAlpha(frame.Body, .12f);
         frame.Body.GenerateMipmaps();
         frame.Shadow.GenerateMipmaps();
@@ -29,7 +41,6 @@ internal sealed class MapSprite : IDisposable
         PixelsPerMetre = frame.PixelsPerMetre;
         BoundsMetres = frame.BoundsMetres;
         HeightMetres = frame.HeightMetres;
-        Label = Caption(drawing);
     }
 
     public static string Caption(Build drawing) => Caption(new SkinModel(drawing));
@@ -45,6 +56,8 @@ internal sealed class MapSprite : IDisposable
         Body.Dispose();
         Shadow.Dispose();
         hitMask.Dispose();
+        mapHull?.Dispose();
+        foreach (var layer in mapLayers) layer.Sprite.Dispose();
     }
 
     public bool Hit(Vector2 cursor, Vector2 at, double heading, float pixelsPerMetre)
@@ -84,7 +97,7 @@ internal sealed class MapSprite : IDisposable
     // rotor rims remain clean when the map turns the complete drawing.
     internal static Frame Render(Build drawing) => Render(new SkinModel(drawing));
     internal static Frame Render(MapDrawing drawing) => Render(new SkinModel(drawing));
-    private static Frame Render(SkinModel drawing)
+    private static Frame Render(SkinModel drawing, HashSet<string>? include = null, Transform3D? frame = null, HashSet<string>? barrels = null)
     {
         const int detail = 384, margin = 16, sampling = 2;
         var faces = new List<PartSkin.Face>(1600);
@@ -114,7 +127,7 @@ internal sealed class MapSprite : IDisposable
 
         foreach (var part in drawing.Parts)
         {
-            if (!drawing.Body(part.Id)) continue;
+            if (!drawing.Body(part.Id) || include != null && !include.Contains(part.Id)) continue;
             var body = PartSkin.Transform(drawing, part);
             var silhouette = body;
             // Reveal the existing lower running gear at map size. A strict
@@ -123,9 +136,21 @@ internal sealed class MapSprite : IDisposable
             if (!drawing.Flying && part.Kind == PartKind.Drive &&
                 drawing.Appearance?.Frame is FrameKind.Wheels or FrameKind.Tracks or FrameKind.Legs)
                 silhouette.Basis *= Basis.FromScale(new Vector3(1, 1, 1.24f));
-            Add(silhouette, PartSkin.Geometry(drawing, part));
-            if (part.Parent is not { } parent) continue;
-            Add(Transform3D.Identity, PartSkin.Supports(drawing, part,
+            var geometry = PartSkin.Geometry(drawing, part);
+            if (barrels?.Contains(part.Id) == true)
+            {
+                // Lengthen the existing front barrel in the map drawing only.
+                // Its base, housing and actual assembly dimensions stay intact.
+                static Vector3 Muzzle(Vector3 p) => p.X > .2f ? p with { X = .2f + (p.X - .2f) * 2.2f } : p;
+                for (int i = 0; i < geometry.Count; i++)
+                {
+                    var f = geometry[i];
+                    geometry[i] = f with { A = Muzzle(f.A), B = Muzzle(f.B), C = Muzzle(f.C) };
+                }
+            }
+            Add((frame ?? Transform3D.Identity) * silhouette, geometry);
+            if (part.Parent is not { } parent || include != null && !include.Contains(parent)) continue;
+            Add(frame ?? Transform3D.Identity, PartSkin.Supports(drawing, part,
                 PartSkin.Transform(drawing, drawing.Get(parent)), body));
         }
 

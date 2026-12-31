@@ -83,6 +83,14 @@ static class MapDrawingChecks
             MapDrawing.From(FieldCatalog.Create(FieldCatalog.All.First(p => p.Kit == KitKind.Engineer))).PayloadKinds == MapPayloadKind.Clearance &&
             MapDrawing.From(catalog.Get("Свет", 1)).PayloadKinds == MapPayloadKind.Light,
             "Typed presentation distinguishes ordinary fire, a consumed aircraft, a dropped item, clearance and light without resource claims.");
+        foreach (var b in new[] { basis, Field("air-vampire"), Field("air-vt40") })
+        {
+            var drawing = MapDrawing.From(b);
+            Check.That(drawing.Parts.Aggregate(MapPayloadKind.None, (k, p) => k | p.PayloadKinds) == drawing.PayloadKinds &&
+                drawing.Parts.All(p => p.JointAxis == b.Design.Get(p.Id).Profile.Joint?.Axis &&
+                    p.JointOffset == b.Design.Get(p.Id).Offset && p.LaunchCradle == b.Design.Get(p.Id).Profile.LaunchCradle),
+                "A part carries only its actual visual joint/cradle facts and its own typed installed payload, preserving aggregate roles.");
+        }
         var light = catalog.Get("Свет", 1);
         var screen = light with { Effect = light.Effect with { Impact = light.Effect.Impact with
             { Zone = new(8_000_000, 0, .3) } } };

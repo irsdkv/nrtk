@@ -7,7 +7,13 @@ public sealed record MapPart(string Id, string Name, PartKind Kind,
     double LengthM, double WidthM, double HeightM, string Skin,
     ImmutableArray<FunctionKind> Functions, bool Suppression,
     string? Parent, string? Mount, bool Cargo, bool Installed, bool Towed,
-    Transform3 Pose, Transform3? MountAt, bool SideDeck);
+    Transform3 Pose, Transform3? MountAt, bool SideDeck)
+{
+    public JointAxis? JointAxis { get; init; }
+    public double JointOffset { get; init; }
+    public MapPayloadKind PayloadKinds { get; init; }
+    public bool LaunchCradle { get; init; }
+}
 
 [Flags]
 public enum MapPayloadKind
@@ -28,6 +34,25 @@ public sealed record MapDrawing(string Id, int Version, FieldAppearance? Appeara
 
     internal static MapDrawing From(Build build, AssemblyDesign design)
     {
+        var payloads = build.PayloadOptions();
+        MapPayloadKind Kinds(string part)
+        {
+            var kinds = MapPayloadKind.None;
+            foreach (var payload in payloads.Where(p => p.Part == part))
+            {
+                var effect = payload.Effect;
+                if (effect.Impact.Zone is { } zone)
+                {
+                    if (zone.Light > 0) kinds |= MapPayloadKind.Light;
+                    if (zone.Visibility < 1) kinds |= MapPayloadKind.Obscurant;
+                }
+                else if (effect.Impact.WorkReachM > 0) kinds |= MapPayloadKind.Clearance;
+                else kinds |= effect.Impact.RadiusM > 0 ? MapPayloadKind.Area : MapPayloadKind.Point;
+                if (effect.Delivery.Mode == DeliveryMode.Drop) kinds |= MapPayloadKind.Drop;
+                if (effect.Delivery.Mode == DeliveryMode.SingleUse) kinds |= MapPayloadKind.SingleUse;
+            }
+            return kinds;
+        }
         MapPart PartDrawing(Part part)
         {
             var p = part.Profile;
@@ -37,29 +62,22 @@ public sealed record MapDrawing(string Id, int Version, FieldAppearance? Appeara
                 mount.Direction != PortDirection.In && Math.Abs(mount.At.Y) > design.Get(part.Parent!).Profile.WidthM / 2;
             return new(part.Id, p.Name, p.Kind, p.LengthM, p.WidthM, p.HeightM, p.Skin,
                 [.. p.Functions], p.Suppression != null, part.Parent, part.Mount, part.Cargo,
-                design.Installed(part.Id), design.Towed(part.Id), design.PoseOf(part.Id), mount?.At, sideDeck);
+                design.Installed(part.Id), design.Towed(part.Id), design.PoseOf(part.Id), mount?.At, sideDeck)
+            {
+                JointAxis = p.Joint?.Axis, JointOffset = part.Offset,
+                PayloadKinds = design.Installed(part.Id) ? Kinds(part.Id) : MapPayloadKind.None,
+                LaunchCradle = p.LaunchCradle
+            };
         }
 
-        var payloadKinds = MapPayloadKind.None;
-        foreach (var payload in build.PayloadOptions().Where(p => design.Installed(p.Part)))
-        {
-            var effect = payload.Effect;
-            if (effect.Impact.Zone is { } zone)
-            {
-                if (zone.Light > 0) payloadKinds |= MapPayloadKind.Light;
-                if (zone.Visibility < 1) payloadKinds |= MapPayloadKind.Obscurant;
-            }
-            else if (effect.Impact.WorkReachM > 0) payloadKinds |= MapPayloadKind.Clearance;
-            else payloadKinds |= effect.Impact.RadiusM > 0 ? MapPayloadKind.Area : MapPayloadKind.Point;
-            if (effect.Delivery.Mode == DeliveryMode.Drop) payloadKinds |= MapPayloadKind.Drop;
-            if (effect.Delivery.Mode == DeliveryMode.SingleUse) payloadKinds |= MapPayloadKind.SingleUse;
-        }
+        var parts = design.Parts.Select(PartDrawing).ToImmutableArray();
+        var payloadKinds = parts.Aggregate(MapPayloadKind.None, (k, p) => k | p.PayloadKinds);
         return new(build.Id, build.Version, build.Appearance, build.Flight?.Hover != null, build.Flight?.Wing != null,
             [.. build.Sensors.Where(s => design.Providers(FunctionKind.Camera).Any(p =>
                 p.Id == build.SensorPart(s) && design.SensorPosition(p.Id))).Select(s => s.Channel)],
             build.Effect.Impact.Zone?.Light > 0,
             Math.Clamp(build.Assembly.Charges, 0, 8), [.. build.RemoteNodes?.Parts ?? []],
-            [.. design.Parts.Select(PartDrawing)]) { PayloadKinds = payloadKinds };
+            parts) { PayloadKinds = payloadKinds };
     }
 }
 

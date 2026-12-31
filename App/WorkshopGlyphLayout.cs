@@ -2,8 +2,11 @@ using Godot;
 
 namespace Nrtk;
 
-public partial class Workshop
+internal sealed class DeploymentGlyphLayout
 {
+    private static Vector2 MapPixel(Terrain terrain,Vector2 size,Point p) =>
+        new((float)(p.X*size.X/terrain.Width),(float)(p.Y*size.Y/terrain.Height));
+
     private Scenario? glyphPlan;
     private Vector2 glyphMapSize;
     private readonly Dictionary<string,Vector2> glyphHomes = [];
@@ -14,7 +17,7 @@ public partial class Workshop
         new(36,0),new(-36,0),new(0,36),new(0,-36)
     ];
 
-    private Dictionary<string,Vector2> DeploymentGlyphPositions(Terrain terrain,Vector2 size,
+    public Dictionary<string,Vector2> Positions(Scenario plan,Terrain terrain,Vector2 size,
         Placement[] vehicles,string? selection)
     {
         static Rect2 Box(Vector2 center) => new(center-Vector2.One*12.5f,Vector2.One*25);
@@ -38,9 +41,9 @@ public partial class Workshop
         }
 
         var ordered=vehicles.OrderBy(v=>v.Vehicle,StringComparer.Ordinal).ToArray();
-        if(!ReferenceEquals(glyphPlan,scenario)||glyphMapSize!=size)
+        if(!ReferenceEquals(glyphPlan,plan)||glyphMapSize!=size)
         {
-            glyphPlan=scenario;glyphMapSize=size;glyphHomes.Clear();
+            glyphPlan=plan;glyphMapSize=size;glyphHomes.Clear();
             List<Rect2> occupied=[];
             foreach(var vehicle in ordered)
             {
@@ -68,4 +71,13 @@ public partial class Workshop
         }
         return result;
     }
+}
+
+public partial class Workshop
+{
+    private readonly DeploymentGlyphLayout deploymentGlyphLayout = new();
+
+    private Dictionary<string,Vector2> DeploymentGlyphPositions(Terrain terrain,Vector2 size,
+        Placement[] vehicles,string? selection) =>
+        deploymentGlyphLayout.Positions(scenario,terrain,size,vehicles,selection);
 }

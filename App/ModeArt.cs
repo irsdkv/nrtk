@@ -15,14 +15,16 @@ public partial class Battle
             if (g.Side == plan.EndWhen) marks.Add(HomeZone(g.Center, g.RadiusM));
             else marks.AddRange(Site(g.Center, g.RadiusM, plan.Contest!.Kind, new(0, FlagState.AtBase)));
         }
-        foreach (var v in plan.Vehicles.Where(v => (plan.PlayerSide == null || v.Side == plan.PlayerSide) &&
-                     !MatchRoster.Stored(plan, v) && plan.Contest!.Kind != BattleKind.Endurance))
+        var vehicles = plan.Vehicles.Where(v => (plan.PlayerSide == null || v.Side == plan.PlayerSide) &&
+            !MatchRoster.Stored(plan, v) && plan.Contest!.Kind != BattleKind.Endurance).ToArray();
+        var homes = new DeploymentGlyphLayout().Positions(plan,new Terrain(plan.Map),new(size,size),vehicles,null);
+        foreach (var v in vehicles)
         {
             var build = catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
             var glyph = build == null ? new MapGlyph(null, MapGlyph.Domain.Unknown, MapGlyph.Tool.Unknown)
                 : MapGlyph.From(MapDrawing.From(build));
-            var icon = new MapIcon(TeamPresentation.For(v.Side, knownSides).Marker, glyph);
-            marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon));
+            var icon = new MapIcon(TeamPresentation.For(v.Side, knownSides).Marker, glyph, 22);
+            marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon, DisplayAt: homes[v.Vehicle]));
         }
         return SummaryMap(new(size, size), map, 0, marks, left: 0);
     }

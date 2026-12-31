@@ -300,10 +300,10 @@ public partial class Battle
     }
 
     private const float IconRadius = 16;
-    private readonly record struct MapIcon(TeamMarker Marker, MapGlyph Glyph);
+    private readonly record struct MapIcon(TeamMarker Marker, MapGlyph Glyph, float Size = 28);
 
     private static Rect2 DrawIcon(Control canvas, Vector2 point, Color tint, MapIcon icon, float scale = 1) =>
-        icon.Glyph.Draw(canvas, point, 28 * scale, tint, icon.Marker);
+        icon.Glyph.Draw(canvas, point, icon.Size * scale, tint, icon.Marker);
 
     // Place captions after all visible symbols. The selected vehicle and objective
     // get first choice; coincident vehicles keep their actual positions.

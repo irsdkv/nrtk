@@ -8,7 +8,7 @@ public partial class Battle
 
     private sealed record SummaryMark(SummaryKind Kind, Point Center, double Radius, string Text,
         Color Tint, bool Old = false, MapIcon? Icon = null, bool Flag = false, bool? Destroyed = null,
-        MapGlyph? ContactGlyph = null);
+        MapGlyph? ContactGlyph = null, Vector2? DisplayAt = null);
 
     private static string Measurement(long ageUs, double error, bool old, string? position = null)
     {
@@ -136,9 +136,11 @@ public partial class Battle
             if (mark.Kind == SummaryKind.Estimate)
                 canvas.Archives.Add((plane.At(mark.Center), $"{mark.Text}\n{PositionText(mark.Center)}"));
             if (mark.Icon is { } icon)
-                canvas.Equipment.Add((plane.At(mark.Center), mark.Text + " · " + icon.Glyph.Caption +
+                canvas.Equipment.Add((mark.DisplayAt ?? plane.At(mark.Center), mark.Text + " · " + icon.Glyph.Caption +
                     (mark.Destroyed is { } destroyed ? destroyed ? " · основа разрушена" : " · основа не разрушена" :
-                        now > 0 ? " · известная сборка на старте" : "")));
+                        now > 0 ? " · известная сборка на старте" : "") +
+                    (mark.DisplayAt is { } display && display.DistanceTo(plane.At(mark.Center)) > 4
+                        ? "\n" + PositionText(mark.Center) + " · исходная точка у штриха" : "")));
         }
         if (canvas.Archives.Count > 0 || canvas.Equipment.Count > 0) canvas.MouseFilter = MouseFilterEnum.Pass;
 
@@ -152,8 +154,8 @@ public partial class Battle
             foreach (var s in symbols)
             {
                 if (!ground.Contains(s.Center)) continue;
-                float r = s.Kind == SummaryKind.Unit ? 22 : 11;
-                occupied.Add(new Rect2(plane.At(s.Center) - Vector2.One * r, Vector2.One * 2 * r));
+                float r = s.Kind == SummaryKind.Unit ? s.DisplayAt != null ? 12.5f : 22 : 11;
+                occupied.Add(new Rect2((s.DisplayAt ?? plane.At(s.Center)) - Vector2.One * r, Vector2.One * 2 * r));
             }
             plane.DrawGrid(occupied);
             if (worldCarrier is { } carrier) DrawPennant(plane, carrier, occupied);
@@ -201,7 +203,16 @@ public partial class Battle
                     continue;
                 }
                 if (!ground.Contains(s.Center)) continue;
-                var p = plane.At(s.Center);
+                var actual = plane.At(s.Center);
+                var p = s.DisplayAt ?? actual;
+                if (s.DisplayAt != null && p.DistanceTo(actual) > 4)
+                {
+                    var end = p.MoveToward(actual, 12);
+                    canvas.DrawLine(actual, end, AtlasUi.White, 3, true);
+                    canvas.DrawLine(actual, end, s.Tint, 1, true);
+                    canvas.DrawCircle(actual, 2, AtlasUi.White, true, -1, true);
+                    canvas.DrawCircle(actual, 1, s.Tint, true, -1, true);
+                }
                 if (s.Icon is { } icon)
                 {
                     if (s.Flag) DrawPennant(plane, s.Center, occupied);
@@ -220,7 +231,7 @@ public partial class Battle
                 }
                 int priority = s.Icon != null ? 3 : s.Kind == SummaryKind.Estimate && s.Old ? ArchivedEstimate : 0;
                 string label = s.Destroyed == true ? $"{s.Text} · разрушена" : s.Text;
-                tags.Add(new(p, label, s.Tint, priority, ShortText: s.Kind == SummaryKind.Unit ? s.Text.Split(" · ")[0] : null));
+                tags.Add(new(p, label, s.Tint, priority, Inset: s.DisplayAt != null ? 12.5f : null, ShortText: s.Kind == SummaryKind.Unit ? s.Text.Split(" · ")[0] : null));
             }
             DrawCaptions(canvas, occupied, tags);
             // Keep the destruction mark above overlapping units and their leaders.

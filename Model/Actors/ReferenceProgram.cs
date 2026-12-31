@@ -106,7 +106,9 @@ public sealed partial class ReferenceProgram : IActorProgram
         if (!intent.Wait)
         {
             string? mission = PrepareMission(view, intent, ref memory);
-            string? position = PrepareWaypoints(view, intent, ref memory) ?? mission ?? PreparePosition(view, intent, ref memory);
+            string? route = PrepareWaypoints(view, intent, ref memory);
+            string? position = PrepareElimination(view, intent, ref memory) ?? route ?? mission ??
+                PreparePosition(view, intent, ref memory);
             if (view.Brief.Role is ActorRole.Operator or ActorRole.Onboard)
             {
                 operation = Operate(view, assignment, intent, actions, ref memory);

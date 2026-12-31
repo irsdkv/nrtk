@@ -63,6 +63,11 @@ internal sealed class ReferenceIntent
     public bool MissionRoute => Mission != MissionRole.None && !Wait && !explicitRoute && Task == null &&
         Vehicle == null && Device == null && Work == null && Change == null && DelegateTo == null && !Cancel;
     public void PositionDestination(Point point) => Destination = point;
+    public void MissionDestination(Point point)
+    {
+        Destination = point;
+        Ground = null;
+    }
     public void WaypointDestination(Point point)
     {
         Destination = point;
@@ -191,6 +196,8 @@ internal sealed class ReferenceIntent
                 case "доставляй флаг": Mission = MissionRole.Courier; break;
                 case "сопровождай флаг": Mission = MissionRole.Escort; break;
                 case "перехватывай флаг": Mission = MissionRole.Interceptor; break;
+                case "ищи противника": Mission = MissionRole.Hunter; break;
+                case "сохраняй машину": Mission = MissionRole.Survivor; break;
                 case "повторяй маршрут": RepeatRoute = true; break;
                 case "к отметке": Route(GroundOrder.Go, report: true); break;
                 case "остановись": Route(GroundOrder.Stop); break;

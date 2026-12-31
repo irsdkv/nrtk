@@ -8,12 +8,15 @@ internal enum BattleNoticeKind { Mail, Reply, Observation, Event }
 internal sealed record BattleNotice(string Key, BattleNoticeKind Kind, long TimeUs, string Source,
     string Title, string Gist, long? SampleUs = null, string? Group = null, int? Order = null,
     long? MailId = null, string? Recipient = null, ObservationSlice? Live = null, string? Detail = null,
-    BattleFeedLane Lane = BattleFeedLane.Common, string? SourceCaption = null);
+    BattleFeedLane Lane = BattleFeedLane.Common, string? SourceCaption = null, bool GoalEvent = false);
 
 internal static class BattleFeedText
 {
     internal static string Preview(string text) => string.Join(" ", text.Split((char[]?)null,
         StringSplitOptions.RemoveEmptyEntries));
+
+    internal static string CommonPreview(BattleNotice notice) => notice.GoalEvent
+        ? notice.Gist : $"{notice.Title}: {notice.Gist}";
 
     internal static BattleNotice Mail(InboxItem mail, string actor)
     {
@@ -87,7 +90,7 @@ internal static class BattleFeedText
             "effect.hit" => Notice(BattleNoticeKind.Event, "Зафиксировано попадание"),
             "effect.miss" => Notice(BattleNoticeKind.Event, "Воздействие без попадания"),
             "depleted" => Notice(BattleNoticeKind.Event, "Ресурс исчерпан"),
-            "position" or "flag" => Notice(BattleNoticeKind.Event, "Событие цели"),
+            "position" or "flag" => Notice(BattleNoticeKind.Event, "Событие цели") with { GoalEvent = true },
             "work.done" or "service-report" => Notice(BattleNoticeKind.Event, "Результат работы"),
             _ => null
         };

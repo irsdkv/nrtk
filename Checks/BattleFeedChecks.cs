@@ -61,5 +61,10 @@ static class BattleFeedChecks
             BattleFeedTeams.For(boards, Event("mail") with { Source = "Альфа" }) == BattleFeedLane.Common &&
             BattleFeedTeams.For(boards, Event("service-report") with { Source = "Штаб" }) == BattleFeedLane.Common,
             "Explicit board affiliation is usable, conflicting identities and shared service facts remain neutral.");
+        var goalEvent = BattleFeedText.Event(Event("position", "Начался захват позиции"), true)!;
+        var authored = BattleFeedText.Event(Event("mail", "Событие цели: Начался захват позиции"), true)!;
+        Check.That(BattleFeedText.CommonPreview(goalEvent) == "Начался захват позиции" &&
+            BattleFeedText.CommonPreview(authored) == "Письмо: Событие цели: Начался захват позиции",
+            "Only typed goal notices omit redundant template words in the shared strip; authored mail remains intact.");
     }
 }

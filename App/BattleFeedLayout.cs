@@ -103,6 +103,8 @@ public partial class Battle
         bool research = ResearchBattleFeed, reading = research && battleReportReader.Visible;
         battleReportActorColumn.Root.Visible = !research;
         battleReportTeams.Visible = research && !reading;
+        foreach (var column in new[] { battleReportRed, battleReportBlue })
+            column.Empty.Text = battleResearchRecovering ? "Ищем последние доклады…" : "Лента пуста. История — в журнале.";
         var common = battleNotices.Where(n => n.Lane == BattleFeedLane.Common).ToArray();
         bool commonVisible = research && !reading && common.Length > 0 && battleReportHost.Size.Y >= 164;
         battleReportCommon.Visible = commonVisible;
@@ -111,15 +113,18 @@ public partial class Battle
             var notice = !battleReportAuto.ButtonPressed && battleReportCommonKey is { } key
                 ? common.FirstOrDefault(n => n.Key == key) ?? common[0] : common[0];
             battleReportCommonKey = notice.Key;
-            battleReportCommon.Text = $"Общие ({common.Length}) · {HudClock(notice.TimeUs)} · {notice.SourceCaption ?? notice.Source} · {notice.Title}: {notice.Gist}";
+            battleReportCommon.Text = $"Общие ({common.Length}) · {HudClock(notice.TimeUs)} · {notice.SourceCaption ?? notice.Source} · {BattleFeedText.CommonPreview(notice)}";
             battleReportCommon.TooltipText = $"{notice.SourceCaption ?? notice.Source} · {notice.Title}: {notice.Gist}\n" +
                 $"Получено/зафиксировано {At(notice.TimeUs)}\nПоказано одно из {common.Length} последних общих сообщений. Остальная история — в «Журнале».";
         }
         else if (!reading) battleReportCommonKey = null;
         battleReportScope.Text = research ? "Исследователь" : $"Сведения: {view?.Actor}";
         if (research && common.Length > 0 && !commonVisible && !reading) battleReportScope.Text += $" · общие {common.Length}";
-        if (battleReportCursor < Entries.Count) battleReportScope.Text += " · ещё события";
-        battleReportScope.TooltipText = (research ? "Исследователь · события мира. Красные слева, синие справа; неизвестная сторона и общие события отдельно." : battleReportScope.Text) +
+        if (research && (battleResearchRecovering || battleResearchLiveCursor < Entries.Count))
+            battleReportScope.Text = "Исследователь · загрузка";
+        else if (battleReportCursor < Entries.Count) battleReportScope.Text += " · ещё события";
+        battleReportScope.TooltipText = (research && (battleResearchRecovering || battleResearchLiveCursor < Entries.Count)
+            ? "Восстанавливаем последние доклады небольшими шагами. Уже найденные сведения сохраняют исходное время.\n" : "") + (research ? "Исследователь · события мира. Красные слева, синие справа; неизвестная сторона и общие события отдельно." : battleReportScope.Text) +
             "\nЭто краткая лента последних сведений. Полная история — в журнале.\nСтарые доклады остаются датированными сведениями; принятие команды не подтверждает действие.";
     }
 

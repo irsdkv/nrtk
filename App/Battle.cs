@@ -241,7 +241,11 @@ public partial class Battle : Control
         {
             UpdateSession();
             updateMailBoundary?.Invoke();
-            if (episode.Finished || NeedsProgram || episode.Paused && !episode.Cycle.Waiting) return;
+            if (episode.Finished || NeedsProgram || episode.Paused && !episode.Cycle.Waiting)
+            {
+                RefreshPendingBattleResearchFeed();
+                return;
+            }
             int count = episode.Events.Count;
             long previous = episode.NowUs;
             bool recovering = episode.Cycle.TechnicalPause;
@@ -253,6 +257,7 @@ public partial class Battle : Control
             if (saveRequested && episode.CanSave) Save();
             else if (saveRequested && !recovering && episode.Cycle.TechnicalPause) SavePending();
             if (previous != episode.NowUs || count != episode.Events.Count) Refresh();
+            else RefreshPendingBattleResearchFeed();
             if (episode.Finished) Finish();
         }
         catch (Exception error)

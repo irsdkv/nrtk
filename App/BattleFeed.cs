@@ -89,10 +89,11 @@ public partial class Battle
     private void RefreshBattleFeed()
     {
         if (battleReportHost == null) return;
+        bool lostResearchPermission = CheckBattleResearchSource();
         var entries = Entries;
         bool visible = battleReportHost.IsVisibleInTree();
         bool newEpisode = !ReferenceEquals(battleReportEpisode, episode);
-        bool reset = newEpisode || battleReportActor != view?.Actor;
+        bool reset = newEpisode || battleReportActor != view?.Actor || lostResearchPermission;
         if (reset)
         {
             CloseBattleReportReader();
@@ -101,7 +102,9 @@ public partial class Battle
             if (newEpisode) { battleReportAuto.SetPressedNoSignal(true); UpdateBattleFeedAuto(); }
             battleReportCursor = Math.Max(0, entries.Count - PageSize * 2);
             battleMailCursor = Math.Max(0, (view?.Inbox.Count ?? 0) - 8);
-            battleNotices.Clear(); battleReportOpen = battleReportHover = battleReportCommonKey = null; battleReportUnread = 0;
+            battleNotices.Clear();
+            if (ResearchBattleFeed) battleNotices.AddRange(battleResearchCandidates);
+            battleReportOpen = battleReportHover = battleReportCommonKey = null; battleReportUnread = 0;
             foreach (var row in battleReportRows.Values) { row.Root.Hide(); row.Root.QueueFree(); }
             battleReportRows.Clear();
             foreach (var column in new[] { battleReportActorColumn, battleReportRed, battleReportBlue }) column.Scroll.ScrollVertical = 0;
@@ -120,7 +123,7 @@ public partial class Battle
         bool resumed = !battleReportWasVisible; battleReportWasVisible = true;
         if (resumed)
         {
-            battleReportCursor = Math.Max(battleReportCursor, entries.Count - PageSize * 2);
+            if (!ResearchBattleFeed) battleReportCursor = Math.Max(battleReportCursor, entries.Count - PageSize * 2);
             battleMailCursor = Math.Max(battleMailCursor, (view?.Inbox.Count ?? 0) - 8);
         }
         bool following = battleReportAuto.ButtonPressed;
@@ -131,16 +134,11 @@ public partial class Battle
         }
         if (following) battleReportUnread = 0;
         bool changed = reset;
-        for (int end = Math.Min(entries.Count, battleReportCursor + PageSize * 2); battleReportCursor < end;)
+        if (ResearchBattleFeed) changed |= ReadBattleResearchFeed(entries, reset || resumed, following);
+        else for (int end = Math.Min(entries.Count, battleReportCursor + PageSize * 2); battleReportCursor < end;)
         {
-            var entry = entries[battleReportCursor++];
-            var notice = BattleFeedText.Event(entry, view == null);
-            if (notice != null)
-            {
-                if (ResearchBattleFeed) notice = notice with { Lane = BattleFeedTeams.For(episode.Scenario, entry),
-                    SourceCaption = BattleFeedTeams.SourceCaption(episode.Scenario, entry) };
-                changed |= AddBattleNotice(notice, following);
-            }
+            var notice = BattleFeedText.Event(entries[battleReportCursor++], view == null);
+            if (notice != null) changed |= AddBattleNotice(notice, following);
         }
         if (view is { } actor)
         {
@@ -207,6 +205,9 @@ public partial class Battle
     private bool AddBattleNotice(BattleNotice notice, bool following)
     {
         if (battleNotices.Any(n => n.Key == notice.Key)) return false;
+        // Recovery reads newest first: an older sample must not replace a newer known group.
+        if (ResearchBattleFeed && notice.Group != null && battleNotices.Any(n => n.Group == notice.Group &&
+            (n.TimeUs > notice.TimeUs || n.TimeUs == notice.TimeUs && (n.Order ?? -1) > (notice.Order ?? -1)))) return false;
         if (notice.Group != null) battleNotices.RemoveAll(n => n.Group == notice.Group && !ProtectedBattleReport(n.Key));
         battleNotices.Add(notice);
         foreach (var kind in Enum.GetValues<BattleNoticeKind>())
@@ -214,7 +215,7 @@ public partial class Battle
             {
                 int limit = ResearchBattleFeed ? lane == BattleFeedLane.Common ? 2 : 4 : 8;
                 var ordinary = battleNotices.Where(n => n.Kind == kind && (!ResearchBattleFeed || n.Lane == lane) &&
-                    !ProtectedBattleReport(n.Key)).OrderBy(n => n.TimeUs).ToArray();
+                    !ProtectedBattleReport(n.Key)).OrderBy(n => n.TimeUs).ThenBy(n => n.Order ?? int.MaxValue).ToArray();
                 foreach (var old in ordinary.Take(Math.Max(0, ordinary.Length - limit))) battleNotices.Remove(old);
             }
         if ((!following || battleReportHost?.IsVisibleInTree() != true) && notice.Kind != BattleNoticeKind.Observation)

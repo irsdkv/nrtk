@@ -458,7 +458,8 @@ public partial class Workshop
         var cancelVoice = VoiceInput.Attach(voiceActions, directive,
             () => ReferenceEquals(source, scenario),
             () => $"Исходное указание · участник «{a.Actor}» · техника «{a.Vehicle}» · " +
-                (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"));
+                (link.Selected == 0 ? "без привязки к задаче" : $"задача «{a.InitialTasks[link.Selected - 1].Id}»"),
+            suggest: a.Program == ProgramSpec.Reference ? RussianVoice.SuggestCommand : null);
         link.ItemSelected += _ => cancelVoice();
         directive.TextSet += MarkFields;
         if (a.Program == ProgramSpec.Reference)

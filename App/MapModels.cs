@@ -175,7 +175,7 @@ public partial class Battle
         KeepMapUnitBounds(row.Vehicle, envelope);
         labels.Add(bounds);
         string name = drawing.Id.StartsWith("Парк · ", StringComparison.Ordinal) ? drawing.Id[7..] : drawing.Id;
-        caption = (zoom < 4 ? name : MapSprite.Caption(drawing)) + (view == null ? "" : " · на старте");
+        caption = (zoom < 4 ? name : MapSprite.Caption(drawing)) + (view == null ? "" : " · исходная сборка");
         return true;
     }
 }

@@ -145,7 +145,7 @@ public partial class Workshop
         ModePage(name, $"{TeamPresentation.For(plan.PlayerSide).Name}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     Лимит {ModeTime(plan)}",
             endurance == null ? () => ShowExercises(rules.Kind) : () => ShowModes(rules.Kind));
         const int size = 522, x = 586, w = 550;
-        A.Place(modes, Battle.MissionMap(plan, size), 24, 152, size, size);
+        A.Place(modes, Battle.MissionMap(plan, MatchCatalog, size), 24, 152, size, size);
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         if (rules.Kind == BattleKind.Endurance)
         {

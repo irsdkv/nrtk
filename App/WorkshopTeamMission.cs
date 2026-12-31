@@ -30,7 +30,7 @@ public partial class Workshop
         string red = TeamPresentation.Name(attack.Side), blue = TeamPresentation.Name(defense.Side);
         ModePage(name, $"Исходный план · {terrain.Name} · {terrain.Width} × {terrain.Height} м · до {ModeTime(plan)}",
             () => ShowModes(rules.Kind));
-        A.Place(modes, Battle.MissionMap(plan, 522), 24, 152, 522, 522);
+        A.Place(modes, Battle.MissionMap(plan, MatchCatalog, 522), 24, 152, 522, 522);
         const int x = 586, w = 550;
 
         foreach (var (side, label, index) in new (string? Side, string Label, int Index)[]

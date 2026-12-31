@@ -312,10 +312,12 @@ public partial class Battle
     }
 
     private const float IconRadius = 16;
-    private readonly record struct MapIcon(double Heading, TeamMarker Marker, string Station, bool? Wing, Color Skin);
+    private readonly record struct MapIcon(double Heading, TeamMarker Marker, string Station, bool? Wing, Color Skin,
+        MapGlyph? Glyph = null);
 
     private static Rect2 DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
     {
+        if (icon.Glyph is { } glyph) return glyph.Draw(mapCanvas, point, 28 * scale, tint, icon.Marker);
         var size = Vector2.One * scale;
         mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
         TeamSymbols.Draw(mapCanvas, Vector2.Zero, IconRadius, icon.Marker, Colors.White);

@@ -135,6 +135,8 @@ public partial class Battle
             if (mark.Destroyed is { } destroyed)
                 canvas.Equipment.Add((plane.At(mark.Center), mark.Text +
                     (destroyed ? " · основа разрушена" : " · основа не разрушена")));
+            else if (mark.Icon?.Glyph is { } glyph)
+                canvas.Equipment.Add((plane.At(mark.Center), mark.Text + " · " + glyph.Caption));
         }
         if (canvas.Archives.Count > 0 || canvas.Equipment.Count > 0) canvas.MouseFilter = MouseFilterEnum.Pass;
 
@@ -200,8 +202,8 @@ public partial class Battle
                 if (s.Icon is { } icon)
                 {
                     if (s.Flag) DrawPennant(plane, s.Center, occupied);
-                    Ring(canvas, p, 19, s.Tint, s.Old);
-                    DrawIcon(canvas, p, s.Destroyed == true ? Muted : s.Tint, icon);
+                    if (s.Old || icon.Glyph == null) Ring(canvas, p, 19, s.Tint, s.Old);
+                    occupied.Add(DrawIcon(canvas, p, s.Destroyed == true ? Muted : s.Tint, icon));
                 }
                 else if (s.Kind == SummaryKind.Publication)
                     canvas.DrawColoredPolygon([p + new Vector2(0,-9), p + new Vector2(9,0),

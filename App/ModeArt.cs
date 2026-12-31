@@ -5,7 +5,7 @@ namespace Nrtk;
 
 public partial class Battle
 {
-    internal static Control MissionMap(Scenario plan, int size)
+    internal static Control MissionMap(Scenario plan, Catalog catalog, int size)
     {
         var knownSides = plan.Goals.Select(g => g.Side).ToArray();
         var map = new MapBrief(plan.Map, plan.Environment.StartSecond, plan.DurationUs);
@@ -18,7 +18,10 @@ public partial class Battle
         foreach (var v in plan.Vehicles.Where(v => (plan.PlayerSide == null || v.Side == plan.PlayerSide) &&
                      !MatchRoster.Stored(plan, v) && plan.Contest!.Kind != BattleKind.Endurance))
         {
-            var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side, knownSides).Marker, "", null, Colors.White);
+            var build = catalog.Builds.FirstOrDefault(b => b.Id == v.BuildId && b.Version == v.Version);
+            var glyph = build == null ? new MapGlyph(null, MapGlyph.Domain.Device, MapGlyph.Tool.Unknown)
+                : MapGlyph.From(MapDrawing.From(build));
+            var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side, knownSides).Marker, "", null, Colors.White, glyph);
             marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon));
         }
         return SummaryMap(new(size, size), map, 0, marks, left: 0);
@@ -94,9 +97,7 @@ public partial class Battle
             var identity = TeamPresentation.For(side, knownSides).Marker;
             TeamSymbols.Draw(art, center, 23, identity, A.White);
             TeamSymbols.Draw(art, center, 20, identity, TeamSymbols.Color(side, knownSides));
-            art.DrawRect(new Rect2(center - new Vector2(8, 4), new Vector2(16, 8)), A.White);
-            foreach (int y in new[] { -8, 8 })
-                art.DrawLine(center + new Vector2(-11, y), center + new Vector2(11, y), A.White, 3);
+
         }
     }
 }

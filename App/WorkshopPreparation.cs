@@ -138,7 +138,11 @@ public partial class Workshop
         objective.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var clock = CaptionAt(DurationCaption(scenario.DurationUs), 780, 217, 119, 27, 14, true);
         clock.Name = "PlanClock";
-        var details = Link("Правила и зачёт  ›", ShowPreparationGoal, 910, 216, 210, 29);
+        var goal = scenario.Goals.FirstOrDefault(g => g.Side == scenario.PlayerSide) ?? scenario.Goals[side];
+        int members = scenario.Vehicles.Count(v => v.Side == goal.Side && (goal.Vehicles == null || goal.Vehicles.Contains(v.Vehicle)));
+        string caption = scenario.Contest?.Kind == BattleKind.Elimination && goal.Side == scenario.EndWhen
+            ? "Кому дана задача" : "Машины для цели";
+        var details = Link($"{caption} · {members}  ›", () => ShowPreparationRoster(null, goal), 910, 216, 210, 29);
         details.Name = "PlanRules";
         details.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(details, AtlasAction.Link);
@@ -290,10 +294,27 @@ public partial class Workshop
         A.ShowDialog(this, dialog, body);
     }
 
-    private void ShowPreparationRoster(FieldDomain? kind)
+    private void ShowPreparationRoster(FieldDomain? kind, Goal? goal = null)
     {
-        var vehicles = scenario.Vehicles.Where(v => v.Side == Side && (kind == null || PreparationKind(v) == kind)).ToArray();
-        var dialog = new AcceptDialog { Title = "Команда · " + TeamPresentation.Name(Side), OkButtonText = "Закрыть" };
+        string team = goal?.Side ?? Side;
+        var vehicles = scenario.Vehicles.Where(v => v.Side == team && (kind == null || PreparationKind(v) == kind) &&
+            (goal?.Vehicles == null || goal.Vehicles.Contains(v.Vehicle))).ToArray();
+        var dialog = new AcceptDialog
+        {
+            Name = goal == null ? "PreparationRoster" : "PreparationGoalRoster",
+            Title = (goal == null ? "Команда" : PreparationGoalRosterTitle(goal)) + " · " + TeamPresentation.Name(team),
+            OkButtonText = "Закрыть"
+        };
+        var body = new VBoxContainer { CustomMinimumSize = new(650, 0) };
+        body.AddThemeConstantOverride("separation", 10);
+        if (goal != null)
+        {
+            var purpose = A.Text(PreparationGoalRosterHint(goal), 15, A.Ink);
+            purpose.Name = "GoalRosterHint";
+            purpose.CustomMinimumSize = new(650, 0);
+            purpose.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            body.AddChild(purpose);
+        }
         var scroll = new ScrollContainer
         {
             CustomMinimumSize = new(650, 360), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true
@@ -302,6 +323,8 @@ public partial class Workshop
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(list);
+        body.AddChild(scroll);
+        if (vehicles.Length == 0) list.AddChild(A.Text("В текущем плане список пуст. Укажите машины в настройках цели.", 15, A.Rust));
         foreach (var group in vehicles.GroupBy(InReserve).OrderBy(g => g.Key))
         {
             list.AddChild(A.Text(group.Key ? $"Резерв · {group.Count()}" : $"На старте · {group.Count()}", 15, A.Ink, true));
@@ -323,17 +346,44 @@ public partial class Workshop
                 });
                 A.Paint(button, vehicle.Vehicle == placementId ? AtlasAction.Selected : AtlasAction.Choice);
                 button.Name = "Machine" + Array.IndexOf(scenario.Vehicles, vehicle);
-                button.CustomMinimumSize = new(625, 66);
+                button.CustomMinimumSize = new(625, goal == null ? 66 : 104);
                 button.AccessibilityName = button.TooltipText = vehicle.Vehicle + " · " + duties;
                 list.AddChild(button);
                 if (build != null) A.Place(button, MachinePortrait.Create(build), 8, 5, 68, 56);
                 A.Place(button, A.Text(vehicle.Vehicle, 17, A.Ink, true), 88, 6, 515, 24);
-                var description = A.Place(button, A.Text(duties, 13, A.Muted), 88, 32, 515, 24);
+                string detail = goal == null || build == null ? duties : PreparationBuildName(build) + " · " + PreparationController(vehicle);
+                var description = A.Place(button, A.Text(detail, 13, A.Muted), 88, 32, 515, 24);
                 description.ClipText = true;
                 description.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                if (goal != null)
+                {
+                    var readiness = build == null ? ("Нет выбранной сборки. Нужна правка.", A.Rust)
+                        : PreparationEligibility(vehicle, build, PlacementAssessment.Inspect(scenario, vehicle, build, ReadyBuilds));
+                    var state = A.Place(button, A.Text(readiness.Item1, 13, readiness.Item2), 88, 57, 515, 42);
+                    state.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    state.MaxLinesVisible = 2;
+                    state.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+                    button.TooltipText += "\n" + detail + "\n" + readiness.Item1;
+                }
             }
         }
-        A.ShowDialog(this, dialog, scroll, "ПЛАН РАЗВЁРТЫВАНИЯ");
+        if (goal != null)
+        {
+            var actions = new HBoxContainer();
+            actions.AddThemeConstantOverride("separation", 12);
+            foreach (var item in new (string Text, Action Open)[]
+            {
+                ("Правила боя…", ShowPreparationGoal),
+                ("Изменить список…", () => { SelectSide(team); ShowPlanDetails(0, 5); })
+            })
+            {
+                var button = Act(item.Text, () => { ClosePreparationDialog(dialog); item.Open(); });
+                button.CustomMinimumSize = new(280, 38);
+                actions.AddChild(button);
+            }
+            body.AddChild(actions);
+        }
+        A.ShowDialog(this, dialog, body, "ПЛАН РАЗВЁРТЫВАНИЯ");
     }
 
     private void ShowPreparationActors()
@@ -354,7 +404,14 @@ public partial class Workshop
         if (assessment.Rejection != null) return ("Нужна правка сборки или исходного состояния.", A.Rust);
         var goal = scenario.Goals.FirstOrDefault(g => g.Side == vehicle.Side);
         if (goal?.Vehicles?.Contains(vehicle.Vehicle) == false)
-            return ("Не входит в список машин для зачёта цели.", A.Muted);
+            return (scenario.Contest?.Kind switch
+            {
+                BattleKind.Position or BattleKind.Endurance => "Эта машина не влияет на отсчёт захвата. Она поддерживает отряд.",
+                BattleKind.Flag => "Эта машина не подбирает и не возвращает флаг. Она поддерживает отряд.",
+                BattleKind.Elimination when vehicle.Side == scenario.EndWhen => "Не назначена получателем задачи уничтожения. Может участвовать в бою.",
+                BattleKind.Elimination => "Эта машина не входит в число защищаемых целей.",
+                _ => "Не входит в список машин для зачёта цели."
+            }, A.Muted);
         if (EquipmentGuide.StartupConsequence(build, assessment) is { } consequence)
             return (consequence, assessment.GoalAvailableAtStart == false ? A.Rust : A.Teal);
         string part = goal == null ? "устройство" : build.Design.Owner(goal.Function)?.Profile.Name ?? goal.Function switch

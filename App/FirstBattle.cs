@@ -130,14 +130,21 @@ internal partial class FirstBattle : Control
         }
         int hold = opening.Contest!.CaptureSeconds;
         long minutes = opening.DurationUs / 60_000_000;
+        var attack = opening.Goals.First(g => g.Side == opening.EndWhen);
+        var candidates = opening.Vehicles.Where(v => v.Side == attack.Side &&
+            (attack.Vehicles == null || attack.Vehicles.Contains(v.Vehicle))).ToArray();
+        string? firstMachine = candidates.FirstOrDefault(v => !opening.Stock.Any(s =>
+            s.Kind == StockKind.Equipment && s.Id == v.Vehicle))?.Vehicle ?? candidates.FirstOrDefault()?.Vehicle;
+        string capture = firstMachine == null ? "Назначьте машину для захвата в подготовке."
+            : $"Займите круг на «{firstMachine}»" + (candidates.Length > 1 ? " или другой машине из списка." : ".");
         objective.Text = Side == null
             ? $"Красные захватывают рощу за {hold} с подряд. Синие выигрывают, если к концу {minutes} мин захват не завершён."
             : Side == opening.EndWhen
-                ? $"Займите круг наземной машиной. Удерживайте его {hold} секунд подряд без защитников."
+                ? $"{capture} Удерживайте его {hold} с подряд без защитников из списка."
                 : $"Не дайте Красным удержать круг {hold} секунд подряд. Если время выйдет, вы победите.";
         explanation.Text = Side == null
             ? "Вы видите обе стороны. Выберите участника, чтобы изучить его решения и доступные ему сведения."
-            : "Выберите путь для разведчика. Его доклады помогут решить, куда вести отряд.";
+            : "В подготовке видно, чьи машины учитываются в круге. Выберите путь разведчика. Его доклады помогут вести отряд.";
         launch.Text = "    " + (Side == null ? "Подготовить наблюдение" : $"Подготовить бой за {TeamPresentation.Genitive(Side)}");
         Explain("");
     }

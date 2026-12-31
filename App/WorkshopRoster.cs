@@ -192,23 +192,26 @@ public partial class Workshop
     private void SelectedMachine(Placement current)
     {
         var build = PinnedBuild(current);
-        var name = CaptionAt(current.Vehicle + (InReserve(current) ? " · резерв" : ""), 780, 398, 340, 31, 25);
+        var name = CaptionAt(current.Vehicle + (InReserve(current) ? " · резерв" : ""), 780, 398, 202, 31, 25);
         name.Name = "SelectedVehicle";
         name.AddThemeFontOverride("font", A.Display);
         name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        var mission = CaptionAt(PreparationGoalRole(current), 984, 400, 136, 29, 12, true);
+        mission.Name = "SelectedGoalRole";
+        mission.HorizontalAlignment = HorizontalAlignment.Right;
+        mission.AddThemeColorOverride("font_color", SideColor(current.Side));
+        mission.TooltipText = "Назначение по текущему списку цели. Готовность оборудования оценивается отдельно.";
         if (build != null)
         {
             A.Place(planOverview, MachinePortrait.Create(build), 780, 434, 106, 84);
-            string buildName = build.Origin is { } origin && build.Id == origin.BuildId ? origin.Name : build.Id;
+            string buildName = PreparationBuildName(build);
             var version = CaptionAt($"{buildName} · версия {build.Version}", 897, 433, 223, 43, 16, true);
             version.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             version.MaxLinesVisible = 2;
             version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             version.TooltipText = AssignmentCaption(build);
             var duties = InitialDuties(current);
-            var controllers = scenario.Functions.Where(f => f.Vehicle == current.Vehicle && f.Actor != null)
-                .Select(f => f.Actor).Distinct().ToArray();
-            string controller = controllers.Length == 1 ? $"Управляет · {controllers[0]}" : duties.Summary;
+            string controller = PreparationController(current);
             var control = CaptionAt(controller, 897, 477, 223, 38, 13);
             control.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             control.MaxLinesVisible = 2;

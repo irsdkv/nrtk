@@ -112,14 +112,17 @@ static NSMutableData *Convert(NSMutableData *mono, double rate, NSError **error)
         }];
         [_lock lock];
         if (_state == Cancelled) { [_lock unlock]; [self stopEngine]; return; }
-        _started = NSProcessInfo.processInfo.systemUptime;
-        _state = Recording;
         [_lock unlock];
         NSError *error = nil;
         if (![_engine startAndReturnError:&error]) {
             [self fail:@"Не удалось начать запись. Проверьте микрофон и разрешение macOS или введите текст вручную."]; return;
         }
+        [_lock lock];
+        if (_state == Cancelled) { [_lock unlock]; [self stopEngine]; return; }
+        _started = NSProcessInfo.processInfo.systemUptime;
         [self armLimit];
+        _state = Recording;
+        [_lock unlock];
     } @catch (NSException *exception) {
         [self fail:@"Не удалось открыть микрофон. Проверьте устройство или введите текст вручную."];
     }

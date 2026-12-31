@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../App/Voice/VoiceAssets.cs" Link="Voice/VoiceAssets.cs" />
+    <Compile Include="../../App/Voice/MacVoiceCapture.cs" Link="Voice/MacVoiceCapture.cs" />
+    <Compile Include="../../App/Voice/VoiceSession.cs" Link="Voice/VoiceSession.cs" />
+    <Compile Include="../../App/Voice/TinyAsrRecognizer.cs" Link="Voice/TinyAsrRecognizer.cs" />
+  </ItemGroup>
+</Project>

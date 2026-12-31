@@ -24,9 +24,26 @@ static class PreparedEnduranceLayoutChecks
             var placement = plan.Vehicles.Single(v => v.Vehicle == actor.Vehicle);
             var build = catalog.Builds.Single(b => b.Id == placement.BuildId && b.Version == placement.Version);
             if (build.Flight != null) continue;
-            Check.That(Reaches(map, placement.Start.Position, actor.Destination, build.Drive),
-                $"The actual paid ground machine has a clear first approach: {actor.Vehicle}.");
+            Point at = placement.Start.Position;
+            foreach (var waypoint in actor.Charter.Split(';', StringSplitOptions.TrimEntries)
+                .Where(p => p.StartsWith("Через точку ", StringComparison.Ordinal))
+                .Select(p => p[12..].Split(' ')).Select(p => new Point(
+                    double.Parse(p[0], System.Globalization.CultureInfo.InvariantCulture),
+                    double.Parse(p[1], System.Globalization.CultureInfo.InvariantCulture)))
+                .Append(actor.Destination))
+            {
+                Check.That(Reaches(map, at, waypoint, build.Drive),
+                    $"The actual paid ground machine has a clear authored approach: {actor.Vehicle}.");
+                at = waypoint;
+            }
         }
+        var west = plan.Actors.Single(a => a.Vehicle == "Атака 011");
+        var east = plan.Actors.Single(a => a.Vehicle == "Атака 021");
+        Check.That(west.Destination.X < plan.Goals[0].Center.X && east.Destination.X > plan.Goals[0].Center.X &&
+            plan.Actors.Where(a => a.Side == "Север").Take(10).All(a => !a.Charter.Contains("Через точку")) &&
+            west.Charter.Contains("Поддерживай позицию") && east.Charter.Contains("Поддерживай позицию") &&
+            plan.Vehicles.Length == 88 && Prices.Quote(plan, catalog, "Юг").Total == 4316,
+            "Later finite groups receive real west/east sectors while the initial force, roles and full paid quote stay intact.");
         var widest = PreparedEndurance.DefenseOptions(catalog)
             .OrderByDescending(b => b.Drive.RadiusM).ThenByDescending(b => b.Design.Root.Profile.LengthM).First();
         var full = PreparedEndurance.Create(pass, catalog, null,
@@ -67,6 +84,33 @@ static class PreparedEnduranceLayoutChecks
         Check.That(admitted.Pose.Position.DistanceTo(receiving) > 25 &&
             run.EventsFor(reserveActor).Any(e => e.Input?.Self is { SampleUs: >= 4 * second }),
             "An ordinary finite reserve arrival leaves the clear rear receiving gate under its own program.");
+
+        // Start one ordinary later arrival just before its first street turn.
+        // The short fixture changes only placement and dispatch logistics.
+        var later = plan.Deliveries.Single(d => d.Order.Recipient == west.Vehicle);
+        var turning = fixture with
+        {
+            Actors = [.. plan.Actors.Select(a => a.Actor == west.Actor ? a : a with { Charter = "Жди" })],
+            Vehicles = [.. plan.Vehicles.Select(v => v.Vehicle == west.Vehicle
+                ? v with { Start = new(new(1190, 600), 0) } : v)],
+            Deliveries = [later with { AtUs = second }],
+            SupplyRoutes = [.. plan.SupplyRoutes.Select(r => r.Recipient == west.Vehicle
+                ? r with { PreparationUs = second, TransportUs = 2 * second } : r)]
+        };
+        using var turn = Episode.Load(Scenario.Write(catalog.ForScenario(turning)), Scenario.Write(turning));
+        turn.Advance(20);
+        Check.That(turn.Machines.Single(m => m.Vehicle == west.Vehicle) is
+            { Guidance: { X: 1200, Y: 1000 }, Pose.Position.Y: > 610 } &&
+            turn.EventsFor(west.Actor).Any(e => e.Input?.Self is { SampleUs: >= 4 * second }),
+            "An admitted later group turns down the actual cross street using fresh delivered samples.");
+        using var continued = Episode.Resume(turn.Snapshot());
+        turn.SetDirective(west.Actor, new("Жди"));
+        continued.SetDirective(west.Actor, new("Жди"));
+        turn.Advance(2);
+        continued.Advance(2);
+        Check.That(turn.Snapshot() == continued.Snapshot() &&
+            turn.EventsFor(west.Actor).Last(e => e.Input != null).Decision!.Reply!.Actions.Length == 0,
+            "The authored approach resumes identically and still obeys an ordinary player hold.");
     }
 
     private static bool Reaches(Terrain map, Point start, Point target, DriveProfile drive)

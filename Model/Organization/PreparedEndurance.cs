@@ -53,7 +53,7 @@ public static class PreparedEndurance
         var defenseDispatches = new List<ReserveDispatch>();
 
         PreparedMachine Add(string side, string name, Build build, Point start, Point target,
-            bool scoring = true, string? charter = null, string? actorName = null)
+            bool scoring = true, string? charter = null, string? actorName = null, Point[]? approach = null)
         {
             string actor = actorName ?? name + " · борт";
             bool air = build.Flight != null;
@@ -71,6 +71,8 @@ public static class PreparedEndurance
                 CruiseAltitudeM = air ? 14 : 0
             };
             if (scout || air) profile = profile with { Charter = profile.Charter + $"; Доложи {Lead(side)}" };
+            if (approach != null) profile = profile with
+                { Charter = profile.Charter + "; " + ReferenceProgram.WaypointCharter(approach) };
             var machine = new PreparedMachine(profile, build, new(start, side == attack ? 0 : Math.PI), scoring);
             machines.Add(machine);
             return machine;
@@ -93,6 +95,18 @@ public static class PreparedEndurance
             // sectors. The ordinary position duty then turns towards the circle.
             int lane = i / 2 % 5;
             double y = i % 2 == 0 ? 600 : 1400;
+            Point target = new(1500 + lane * 50, y);
+            Point[]? approach = null;
+            // Successive paid groups use the real western and eastern cross
+            // streets as well. Their ordinary duties keep these distinct sectors.
+            int sector = i / 10 % 3;
+            if (sector != 0)
+            {
+                double crossStreet = sector == 1 ? 1200 : 1800;
+                target = new(sector == 1 ? 1400 : 1750, 880 + i % 10 * 240d / 9);
+                approach = [new(crossStreet, y), new(crossStreet,
+                    sector == 1 ? 1000 : y == 600 ? 900 : 1100)];
+            }
             Build build = (i % 6) switch
             {
                 0 => Pick(catalog, "Кремень Вышка"),
@@ -101,9 +115,9 @@ public static class PreparedEndurance
             };
             var machine = Add(attack, $"Атака {i + 1:000}", build,
                 new(initial ? 200 - (i + 1) % 3 * 15 : 100, y + (lane - 2) * 8),
-                new(1500 + lane * 50, y),
+                target,
                 actorName: i == 0 ? Lead(attack) : null,
-                charter: i == 0 ? "Оспаривай позицию" : null);
+                charter: i == 0 ? "Оспаривай позицию" : null, approach: approach);
             if (!initial)
             {
                 // Two support machines below belong to the initial active force.

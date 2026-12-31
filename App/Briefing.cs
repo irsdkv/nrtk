@@ -127,6 +127,8 @@ public partial class Battle
         var brief = actor.Brief;
         var program = profile.Program;
         bool writable = !episode.Finished && program.AcceptsText;
+        var directiveSource = episode;
+        int directiveRole = role;
         var sheetTitle = ShowSheet($"Вводные   /   {actor.Actor}   ·   {TeamPresentation.Name(profile.Side)}");
         sheet!.Color = AtlasUi.Paper;
         Put(new ColorRect { Color = AtlasUi.Pale }, 0, 76, 420, 684);
@@ -238,6 +240,15 @@ public partial class Battle
             ReferenceHints.Bind(directive, hint, episode.Terrain, live: true, directiveRole: brief.Role);
             ReferenceHints.Bind(charter, charterHint, episode.Terrain, live: true);
         }
+        var voiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 380, width, 28);
+        bool voiceBusy = false;
+        var voice = Put(new FieldVoiceRow(voiceStatus)
+        {
+            ReviewActive = active => { voiceBusy = active; UpdateActions(); },
+            StatusVisible = visible => { if (GodotObject.IsInstanceValid(editExplanation)) editExplanation.Visible = !visible; }
+        }, 682, 18, 72, 36);
+        sheetTitle.Size = new(650, 42);
+
         string? TaskId() => binding.Selected == 0 ? null : tasks[binding.Selected - 1].Id;
         void Edited() => Update();
 
@@ -248,22 +259,19 @@ public partial class Battle
         binding.ItemSelected += _ => Edited();
         apply.Pressed += () => Change(() => episode.SetCharter(actor.Actor, charter.Text), "Устав изменён");
         give.Pressed += () => Change(() => episode.SetDirective(actor.Actor, new(directive.Text, TaskId())), "Указание записано");
-        clear.Pressed += () => Change(() =>
+        clear.Pressed += () =>
         {
-            episode.SetDirective(actor.Actor, null);
-            binding.Select(0);
-            directive.Text = "";
-        }, "Указание снято");
-        apply.Disabled = give.Disabled = binding.Disabled = !writable;
+            voice.CancelDictation();
+            Change(() =>
+            {
+                episode.SetDirective(actor.Actor, null);
+                binding.Select(0);
+                directive.Text = "";
+                voice.RefreshSelection();
+            }, "Указание снято");
+        };
+        binding.Disabled = !writable;
         Update();
-        var voiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 380, width, 28);
-        bool voiceBusy = false;
-        var voice = Put(new FieldVoiceRow(voiceStatus)
-        {
-            ReviewActive = active => voiceBusy = active,
-            StatusVisible = visible => { if (GodotObject.IsInstanceValid(editExplanation)) editExplanation.Visible = !visible; }
-        }, 682, 18, 72, 36);
-        sheetTitle.Size = new(650, 42);
         Func<(Func<bool> Current, string Target)> Context(string caption, bool taskBound) => () =>
         {
             var source = episode;
@@ -277,9 +285,7 @@ public partial class Battle
         voice.Register(charter, "Личный устав", Context("Личный устав", false),
             reference ? RussianVoice.SuggestCommand : null);
         binding.ItemSelected += _ => voice.RefreshSelection();
-        var directiveSource = episode;
-        int directiveRole = role;
-        BindTextSubmit(directive, give, () => ReferenceEquals(directiveSource, episode) && role == directiveRole && view?.Actor == actor.Actor && !voiceBusy);
+        BindTextSubmit(directive, give, CanApply);
 
         TextEdit Editor(string name, int y, int height, string text)
         {
@@ -302,6 +308,15 @@ public partial class Battle
             return edit;
         }
 
+        bool WriteCurrent() => ReferenceEquals(directiveSource, episode) && role == directiveRole &&
+            view?.Actor == actor.Actor && !episode.Finished && program.AcceptsText;
+        bool CanApply() => WriteCurrent() && !voiceBusy;
+        void UpdateActions()
+        {
+            apply.Disabled = give.Disabled = !CanApply();
+            clear.Disabled = !WriteCurrent() || brief.Directive == null;
+        }
+
         void Update(string? confirmation = null)
         {
             var rule = brief.Charter;
@@ -320,7 +335,7 @@ public partial class Battle
             directiveTitle.TooltipText = !draft ? receiptHint : saved == null ? orderReceipt :
                 $"Сохранено указание {orderReceipt}\n{saved.Text}\n" +
                 (saved.TaskId == null ? "Без привязки к задаче" : $"Задача · {saved.TaskId}");
-            clear.Disabled = !writable || saved == null;
+            UpdateActions();
             give.Text = saved == null ? "Дать указание" : "Заменить указание";
             cancel.Text = draft || draftCharter ? "Отмена" : "К карте";
             status.AddThemeColorOverride("font_color", Teal);
@@ -333,6 +348,7 @@ public partial class Battle
 
         void Change(Action action, string message)
         {
+            if (!CanApply()) return;
             try
             {
                 action();

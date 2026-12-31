@@ -47,6 +47,8 @@ internal partial class FieldVoiceRow : VBoxContainer
 
     internal void Reset() { ClearSelection(); Hide(); }
 
+    internal void CancelDictation() => cancel?.Invoke();
+
     internal void ClearSelection()
     {
         cancel?.Invoke();

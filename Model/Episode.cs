@@ -505,7 +505,11 @@ public sealed partial class Episode : IDisposable
             var origin = u.World(option.Part);
             u.Result = u.Payload.TryApply(command, NowUs, new(origin.X, origin.Y), Terrain,
                 u.Equipment, out var pending, Fields, origin.Z);
-            if (pending != null) effects.Add(pending);
+            if (pending != null)
+            {
+                effects.Add(pending);
+                if (pending.Profile.Delivery.Mode == DeliveryMode.Timed) PresentRelease(pending);
+            }
         }
         if (command.Function == FunctionKind.Payload && u.Result.Part == null)
             u.Result = u.Result with { Part = command.Part, Load = command.Load };

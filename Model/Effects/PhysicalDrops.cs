@@ -88,6 +88,7 @@ public sealed partial class Episode
         if (!u.Payload.Operational(part.Id) || !u.Equipment.TryFire(option))
             return "Нет доступного груза или ресурса для сброса";
         u.Drop = effect with { Origin = new(at.X, at.Y), OriginZ = at.Z };
+        PresentRelease(u.Drop);
         journal.Add(NowUs, "drop.release", u.Vehicle,
             $"Отделён груз «{part.Id}» · осталось зарядов {u.Equipment.Stock(option)}", effect.Command.Id);
         return null;

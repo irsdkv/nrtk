@@ -33,6 +33,7 @@ public sealed class Payload(EffectProfile singleEffect, AssemblyDesign design)
 
     public bool Operational(string id) => parts[id] is { Durability: > 0, OutageUntilUs: 0 };
     internal bool Destroyed(string id) => parts[id].Durability <= 0;
+    internal PartHealth Health(string id) => parts[id];
 
     internal bool CarrierSpent { get; private set; }
 

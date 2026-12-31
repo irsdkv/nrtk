@@ -21,7 +21,8 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
     internal (string Vehicle, string Part)? Surface { get; init; }
 
     public void Resolve(IEnumerable<ImpactTarget> targets, Terrain terrain, Random random, Journal journal,
-        FieldEffects? fields = null, Action<Transform3, string, string>? onImpact = null)
+        FieldEffects? fields = null, Action<Transform3, string, string>? onImpact = null,
+        Action<EffectPresentation>? present = null)
     {
         Point point = Command.Target;
         double startZ = OriginZ ?? terrain.HeightAt(Origin) + 1;
@@ -30,7 +31,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
         bool blocked = DropPart == null && !terrain.ClearRay(Origin, startZ, point, endZ, fields?.Obstacles);
         if (blocked || !hit)
         {
-            Miss(blocked ? "Помешало препятствие" : "Промах");
+            Miss(blocked ? "Помешало препятствие" : "Промах", blocked ? EffectMiss.Obstructed : EffectMiss.Spread);
             return;
         }
 
@@ -40,6 +41,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
             fields!.AddZone(new(point, endZ, Profile.Impact.RadiusM, untilUs, zone, Command.Vehicle, Command.Id));
             journal.Add(DueUs, "zone.start", Command.Vehicle,
                 FormattableString.Invariant($"{Profile.Load.Name} · до {untilUs / 1e6:0.######} с"), Command.Id);
+            present?.Invoke(new(BattleActionKind.Area, new(point.X, point.Y, endZ)));
             return;
         }
 
@@ -52,6 +54,7 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
             bool drive = part.Profile.Functions.Contains(FunctionKind.Drive);
             bool module = part.Profile.Functions.Contains(FunctionKind.Payload);
             bool survivedBeforeHit = (platform || drive || module) && !target.Payload.Destroyed(part.Id);
+            var before = target.Payload.Health(part.Id);
             string detail = target.Payload.Receive(part,
                 energy * Profile.Impact.DamagePerEnergy, Profile.Impact.OutageUs, DueUs, Profile.Impact.Material, Command);
             if (platform)
@@ -68,11 +71,17 @@ public sealed record PendingEffect(Command Command, Point Origin, long DueUs, Ef
             }
             if (!affected && energy * Profile.Impact.DamagePerEnergy > 0)
                 onImpact?.Invoke(new(point.X, point.Y, endZ), target.Id, part.Id);
+            present?.Invoke(new(BattleActionKind.Impact, new(point.X, point.Y, endZ), target.Id, part.Id,
+                target.World(part.Id), before, target.Payload.Health(part.Id)));
             affected = true;
         }
-        if (!affected) Miss("Точка пуста");
+        if (!affected) Miss("Точка пуста", EffectMiss.Empty, new(point.X, point.Y, endZ));
 
-        void Miss(string reason) => journal.Add(DueUs, "effect.miss", Command.Vehicle, reason, Command.Id);
+        void Miss(string reason, EffectMiss cause, Transform3? at = null)
+        {
+            journal.Add(DueUs, "effect.miss", Command.Vehicle, reason, Command.Id);
+            present?.Invoke(new(BattleActionKind.Miss, at, Miss: cause));
+        }
     }
 
     // The aim is fixed. Query each current oriented box at delivery, including loose parts.

@@ -71,6 +71,7 @@ public sealed partial class Episode
             string detail = unit.Payload.SpendCarrier(NowUs);
             journal.Add(NowUs, "carrier.spent", unit.Vehicle, $"Одноразовый носитель израсходован · {detail}", command.Id);
             effect = effect with { Origin = origin, OriginZ = at.Z };
+            PresentRelease(effect);
         }
         ResolveImpact(effect);
     }
@@ -78,7 +79,7 @@ public sealed partial class Episode
     private void ResolveImpact(PendingEffect effect, bool contactObserved = false)
     {
         effect.Resolve(ImpactTargets(), Terrain, random, journal, Fields,
-            contactObserved ? null : ObserveMaterialImpact);
+            contactObserved ? null : ObserveMaterialImpact, result => PresentEffect(effect, result));
     }
 
     private void Interrupted(PendingEffect effect, string reason) =>

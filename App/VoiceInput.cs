@@ -126,12 +126,20 @@ public partial class VoiceInput : HBoxContainer
         controls.AddThemeConstantOverride("separation", 10);
         start = AtlasUi.ActionButton("Начать запись", Start, AtlasAction.Secondary);
         start.Name = "VoiceStart";
+        start.CustomMinimumSize = new(180, 42);
+        start.AddThemeFontSizeOverride("font_size", 16);
+        AtlasUi.Paint(start, AtlasAction.Primary, 12);
         stop = AtlasUi.ActionButton("Остановить", Finish, AtlasAction.Secondary);
         stop.Name = "VoiceStop";
+        stop.CustomMinimumSize = new(148, 42);
+        stop.AddThemeFontSizeOverride("font_size", 16);
+        AtlasUi.Paint(stop, AtlasAction.Secondary, 12);
         controls.AddChild(start);
         controls.AddChild(stop);
         clock = AtlasUi.Text("00:00 / 02:00", 15, AtlasUi.Ink, true);
         clock.Name = "VoiceElapsed";
+        clock.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        clock.HorizontalAlignment = HorizontalAlignment.Right;
         controls.AddChild(clock);
         body.AddChild(controls);
         status = AtlasUi.Text(draft.Message, 15, AtlasUi.Ink);
@@ -195,6 +203,14 @@ public partial class VoiceInput : HBoxContainer
         preview.TextSet += PreviewEdited;
         body.AddChild(preview);
         replace = new CheckBox { Name = "VoiceReplace", Text = "Заменить прежний текст поля", Visible = scalar == null && FieldText.Length > 0 };
+        replace.AddThemeFontOverride("font", AtlasUi.Body);
+        replace.AddThemeFontSizeOverride("font_size", 15);
+        replace.AddThemeColorOverride("font_color", AtlasUi.Ink);
+        replace.AddThemeColorOverride("font_focus_color", AtlasUi.Ink);
+        replace.AddThemeColorOverride("font_hover_color", AtlasUi.Teal);
+        replace.AddThemeColorOverride("font_pressed_color", AtlasUi.Ink);
+        replace.AddThemeColorOverride("font_hover_pressed_color", AtlasUi.Ink);
+        replace.AddThemeColorOverride("font_disabled_color", AtlasUi.Muted);
         body.AddChild(replace);
         var hint = AtlasUi.Text(scalar != null
             ? "Вставка заменит значение поля. Затем подтвердите изменение обычным способом."
@@ -208,10 +224,22 @@ public partial class VoiceInput : HBoxContainer
         overlay = new Control { Name = "VoiceOverlay", Size = field.GetWindow().Size };
         field.GetWindow().AddChild(overlay);
         var opened = dialog;
+        var viewport = GetTree().Root;
+        void Center()
+        {
+            if (ReferenceEquals(dialog, opened) && opened.Visible) opened.MoveToCenter();
+        }
         opened.Canceled += () => { if (ReferenceEquals(dialog, opened)) Cancel(); };
         opened.Confirmed += () => { if (ReferenceEquals(dialog, opened)) Insert(); };
-        opened.TreeExiting += () => { if (ReferenceEquals(dialog, opened)) Cancel(); };
+        opened.TreeExiting += () =>
+        {
+            viewport.SizeChanged -= Center;
+            if (ReferenceEquals(dialog, opened)) Cancel();
+        };
+        opened.SizeChanged += Center;
+        viewport.SizeChanged += Center;
         AtlasUi.ShowDialog(overlay, dialog, body, closeOnConfirm: false);
+        Center();
         Render();
         start.GrabFocus();
     }

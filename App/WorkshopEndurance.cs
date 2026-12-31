@@ -108,12 +108,26 @@ public partial class Workshop
         }, 432, 151, 92, 36);
         opposition.TooltipText = $"От 12 до {choice.MaximumAttackers}. Вместе с вашими платформами и обеспечением — не более 300 машин. Резерв входит в число.";
         A.StyleField(opposition.GetLineEdit());
-        opposition.AddThemeColorOverride("up_icon_modulate", A.Ink);
-        opposition.AddThemeColorOverride("down_icon_modulate", A.Ink);
-        foreach (string state in new[] { "up_hover", "up_pressed", "down_hover", "down_pressed" })
-            opposition.AddThemeColorOverride(state + "_icon_modulate", A.Ink);
-        foreach (string state in new[] { "up_disabled", "down_disabled" })
-            opposition.AddThemeColorOverride(state + "_icon_modulate", A.Muted);
+        // Recolor local copies of the engine's DPI icons; never mutate shared theme resources.
+        var arrowIcons = new Dictionary<(ulong, Color), DpiTexture>();
+        foreach (string state in new[] { "up", "up_hover", "up_pressed", "up_disabled",
+                     "down", "down_hover", "down_pressed", "down_disabled" })
+        {
+            var original = (DpiTexture)opposition.GetThemeIcon(state);
+            var color = state.EndsWith("_disabled", StringComparison.Ordinal) ? A.Muted : A.Ink;
+            var key = (original.GetInstanceId(), color);
+            if (!arrowIcons.TryGetValue(key, out var icon))
+            {
+                var colors = original.ColorMap.Duplicate();
+                colors[Colors.White] = color;
+                icon = DpiTexture.CreateFromString(original.GetSource(), original.BaseScale, original.Saturation, colors);
+                icon.FixAlphaBorder = original.FixAlphaBorder;
+                icon.PremultAlpha = original.PremultAlpha;
+                arrowIcons.Add(key, icon);
+            }
+            opposition.AddThemeIconOverride(state, icon);
+            opposition.AddThemeColorOverride(state + "_icon_modulate", Colors.White);
+        }
         // Keep the emitter alive until its native input handling has finished.
         opposition.GetLineEdit().TextChanged += _ => oppositionEdited = true;
         opposition.GetLineEdit().GuiInput += input =>

@@ -57,6 +57,10 @@ internal sealed record Signal(SensorChannel Channel, long SampleUs, double Raw, 
     Transform3 Source, Transform3 Receiver, double ErrorM, bool BearingOnly, bool Altitude, string? Part = null,
     bool DetectionOnly = false, bool Environmental = false)
 {
+    // World provenance belongs to the sampled signal, never to an actor's report.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetVehicle { get; init; }
+
     public static bool Succeeds(double probability, Random random) =>
         probability >= 1 || probability > 0 && random.NextDouble() < probability;
 

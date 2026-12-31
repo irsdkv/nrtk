@@ -5,7 +5,7 @@ namespace Nrtk;
 public sealed partial class Episode
 {
     // The only legal checkpoint is after a complete group, before any next call.
-    private sealed record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority,
+    private sealed partial record SavedBattle(int Format, ProgramState[] Programs, Controls.State Authority,
         Staff.State People, Stock.State Inventory, Supply.State Supply, Works.State Works,
         Scenario Scenario, Catalog Catalog,
         long? CutReturnUs, long NowUs, int[] Random, SavedUnit[] Units, PendingEffect[] Effects,
@@ -60,7 +60,8 @@ public sealed partial class Episode
             terminals.Capture(), transport.Capture(), delivery.Capture(), board.Capture(),
             Scenario.Actors.Select(a => feedback.GetValueOrDefault(a.Actor)?.Committed ?? 0).ToArray(), flag,
             ModelVersion, GroupWaitSeconds, HeldSinceUs: heldSinceUs,
-            Losses: Scenario.Budget == null ? null : [.. losses.Select(pair => new Loss(pair.Key, pair.Value))]);
+            Losses: Scenario.Budget == null ? null : [.. losses.Select(pair => new Loss(pair.Key, pair.Value))])
+        { Detection = CaptureResearchDetection() };
     }
 
     private static Episode RestoreBattle(SavedBattle saved, Journal history)
@@ -75,6 +76,7 @@ public sealed partial class Episode
     private void Restore(SavedBattle saved)
     {
         NowUs = saved.NowUs;
+        RestoreResearchDetection(saved.Detection);
         bool ended = NowUs == Scenario.DurationUs || Scenario.EndWhen != null && saved.Results.Length > 0;
         if (NowUs < 0 || NowUs > Scenario.DurationUs || !ended && NowUs % Scenario.IntervalUs != 0 ||
             saved.FeedbackOffsets?.Length != actors.Count || saved.FeedbackOffsets.Any(offset => offset < 0) ||

@@ -231,7 +231,8 @@ public sealed partial class Episode
         {
             var owner = Actor(recipient);
             var interpretation = owner.Human && !staff.CanAct(recipient) ? null : owner.Interpretation;
-            if (KnowledgeOf(recipient).ReceiveLive(live, NowUs, body.Signals, interpretation, random) is { } slice)
+            if (KnowledgeOf(recipient).ReceiveLive(live, NowUs, body.Signals, interpretation, random,
+                    (signal, report) => RecordResearchDetection(live.Source, signal, report)) is { } slice)
             {
                 if (!slice.Observations.IsEmpty) staff.Attend(recipient);
                 journal.Add(NowUs, "live", slice.Source,

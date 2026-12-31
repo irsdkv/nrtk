@@ -110,7 +110,7 @@ public sealed partial class Knowledge
     }
 
     internal ObservationSlice? ReceiveLive(ObservationSlice slice, long receivedUs, Signal[]? signals = null,
-        Processing? interpretation = null, Random? random = null)
+        Processing? interpretation = null, Random? random = null, Action<Signal, Observation>? detected = null)
     {
         if (Access(slice.Source)?.Live != true) return null;
         var previous = streams.FirstOrDefault(s => s.Slice.Source == slice.Source);
@@ -124,7 +124,10 @@ public sealed partial class Knowledge
             ArgumentNullException.ThrowIfNull(random);
             for (int i = 0; i < signals.Length; ++i)
                 if (signals[i].Process(vehicle, i, true, interpretation, random) is { } report)
+                {
                     detections.Add(report);
+                    detected?.Invoke(signals[i], report);
+                }
         }
         NumberVisible(detections);
         slice = slice with { Observations = [.. detections] };

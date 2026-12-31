@@ -72,7 +72,9 @@ public sealed partial class Episode
                     u.DeviceProblem(FunctionKind.Camera, u.Power, id) != null) continue;
                 paths ??= new(units, Obstacles());
                 if (CaptureSignal(u, receiver, source.Position, source.Signature.Radio, "Передача данных",
-                    paths.Between(u, id, source.Unit, source.Part)) is not { } signal) continue;
+                    paths.Between(u, id, source.Unit, source.Part), targetVehicle:
+                        source.Unit is { } unit && unit.Design.OnBoard(source.Part) ? unit.Vehicle : null)
+                    is not { } signal) continue;
                 if (signals == null) u.Intercepts[id] = signals = [];
                 signals.Add(source.Id, signal);
             }
@@ -119,7 +121,11 @@ public sealed partial class Episode
                 if (sensor == u.Build.Sensors[0]) raw = Math.Max(raw, signal.Raw);
                 if (!sensor.Active && Scenario.Actors.Any(a => a.Vehicle == u.Vehicle && a.Interpretation != null)) signals.Add(signal);
                 if (signal.Process(u.Vehicle, measurement++, false, sensor.EffectiveProcessing, random)
-                    is { } report) detections.Add(report);
+                    is { } report)
+                {
+                    detections.Add(report);
+                    RecordResearchDetection(u.Vehicle, signal, report);
+                }
             }
 
             if (problem == null)
@@ -140,7 +146,8 @@ public sealed partial class Episode
                                 if (other.Build.Sensors.Any(s => s.Active && s.Band == sensor.Band &&
                                     other.Build.SensorPart(s) == emitter))
                                     Record(sensor, CaptureSignal(u, sensor, other.World(emitter), 1, "Измерительное излучение",
-                                        paths.Between(u, id, other, emitter)));
+                                        paths.Between(u, id, other, emitter), targetVehicle:
+                                            other.Design.OnBoard(emitter) ? other.Vehicle : null));
                         }
                         continue;
                     }
@@ -160,7 +167,8 @@ public sealed partial class Episode
                             var profile = source.Build.Signature;
                             double level = sensor.Channel == SensorChannel.Sound ? profile.Sound : profile.Vibration;
                             Record(sensor, CaptureSignal(u, sensor, source.World(part), level, kind,
-                                paths.Between(u, id, source, part), altitude: !grounded));
+                                paths.Between(u, id, source, part), altitude: !grounded,
+                                targetVehicle: source.Design.OnBoard(part) ? source.Vehicle : null));
                         }
                     }
                     if (Fields.Obstacles.Count > 0 && (sensor.Channel == SensorChannel.Visual || sensor.Active))
@@ -279,7 +287,8 @@ public sealed partial class Episode
                 level = signature.Vibration;
                 break;
         }
-        return CaptureSignal(observer, sensor, source, level, type, cover, root.Profile.HeightM, airborne || sensor.Active);
+        return CaptureSignal(observer, sensor, source, level, type, cover, root.Profile.HeightM, airborne || sensor.Active,
+            targetVehicle: target.Vehicle);
     }
 
     private Signal? Measure(BattleUnit observer, SensorProfile sensor, FieldSite site, Obstacle[] cover)
@@ -301,7 +310,8 @@ public sealed partial class Episode
     }
 
     private Signal? CaptureSignal(BattleUnit observer, SensorProfile sensor, Transform3 source, double level,
-        string kind, Obstacle[] cover, double height = 0, bool altitude = false, bool environmental = false)
+        string kind, Obstacle[] cover, double height = 0, bool altitude = false, bool environmental = false,
+        string? targetVehicle = null)
     {
         var camera = observer.Build.Camera;
         var origin = Aperture(observer, sensor);
@@ -351,6 +361,6 @@ public sealed partial class Episode
         return raw > 0 ? new(sensor.Channel, NowUs, raw, kind, source, origin,
             sensor.ErrorM ?? camera.ErrorMeters, sensor.BearingOnly || sensor.RadioFix == RadioFix.Bearing,
             altitude, observer.Build.SensorPart(sensor), DetectionOnly: sensor.RadioFix == RadioFix.None,
-            Environmental: environmental) : null;
+            Environmental: environmental) { TargetVehicle = PlayerSide == null ? targetVehicle : null } : null;
     }
 }

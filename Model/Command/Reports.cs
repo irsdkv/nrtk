@@ -11,12 +11,14 @@ public sealed record CommandFact(string Kind, string Detail, long? CommandId = n
 public sealed record CommandReport(string Id, string Kind, string Source, long Sequence, long SampleUs,
     ImmutableArray<ReportReceipt> Receipts, Telemetry? Telemetry = null,
     ObservationSlice? Observation = null, CommandFact? Fact = null,
-    Contact? LastContact = null, long? LastContactReceivedUs = null)
+    Contact? LastContact = null, long? LastContactReceivedUs = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    bool? CarryingFlag = null)
 {
     public bool Equals(CommandReport? other) => other != null && Id == other.Id && Kind == other.Kind &&
         Source == other.Source && Sequence == other.Sequence && SampleUs == other.SampleUs &&
         Telemetry == other.Telemetry && Observation == other.Observation && Fact == other.Fact &&
-        LastContact == other.LastContact && LastContactReceivedUs == other.LastContactReceivedUs &&
+        LastContact == other.LastContact && LastContactReceivedUs == other.LastContactReceivedUs && CarryingFlag == other.CarryingFlag &&
         Receipts.SequenceEqual(other.Receipts);
     public override int GetHashCode() => HashCode.Combine(Id, Kind, Source, Sequence, SampleUs);
 }
@@ -29,8 +31,11 @@ public sealed partial class Episode
     {
         if (!Scenario.CommandModel) return;
         if (state.LastResult is { } result) state = state with { LastResult = result with { CommandId = Message.Number(result.CommandId) } };
+        // Preserve only the receiver's sampled own-machine cue.
+        bool ownCue = Scenario.Contest?.Kind == BattleKind.Flag && OwnFlagCueAllowed(recipient, state.Vehicle);
         PublishCommandReport(recipient, new($"telemetry:{state.Vehicle}:{state.Sequence}", "telemetry",
-            state.Vehicle, state.Sequence, state.SampleUs, [new(recipient, NowUs)], state));
+            state.Vehicle, state.Sequence, state.SampleUs, [new(recipient, NowUs)], state,
+            CarryingFlag: ownCue ? state.CarryingFlag : null));
     }
 
     private void PublishCommandObservation(string recipient, ObservationSlice slice)
@@ -45,7 +50,8 @@ public sealed partial class Episode
     private void PublishCommandReport(string recipient, CommandReport report)
     {
         journal.Add(NowUs, "command-report", report.Source,
-            $"{report.Kind} · №{report.Sequence} · измерено {report.SampleUs} мкс",
+            $"{report.Kind} · №{report.Sequence} · измерено {report.SampleUs} мкс" +
+            (report.CarryingFlag is bool carrying ? $" · свой статус флага: {(carrying ? "несёт" : "не несёт")}" : ""),
             audience: recipient, report: report);
     }
 
@@ -84,8 +90,12 @@ public sealed partial class Episode
             bool changed = previous == null || report.Sequence > previous.Sequence;
             if (changed) state.Latest[key] = report;
             if (previous?.Id == report.Id) return;
-            if (changed) ReportTransitions(recipient, previous, report);
-            if (CommandParent(recipient) is { } parent)
+            if (changed)
+            {
+                ReportTransitions(recipient, previous, report);
+                ForwardOperatorEscortReport(recipient, report);
+            }
+            if (CommandParent(recipient) is { } parent && !report.Receipts.Any(r => r.Actor == parent))
                 delivery.Send(recipient, parent, new() { CommandReport = report with { Telemetry = report.Telemetry?.ForPeer() } },
                     CommandReportBytes(report), Scenario.Mail.LifetimeUs);
             return;
@@ -107,7 +117,7 @@ public sealed partial class Episode
 
     private static bool StructuralKnowledge(string kind) => kind is "task" or "intervention" or "command-parent" or
         "assignment-notice" or "permission-notice" or "control-answer" or "stock-reply" or "board-reply" or
-        "operator-order-sent" or "operator-order-admitted" or "operator-order-status" or "operator-order-report" or "reinforcement-report" or "mail" or "objective" or "command-organization-notice" or
+        "operator-order-sent" or "operator-order-admitted" or "operator-order-status" or "operator-order-report" or "operator-escort-report" or "reinforcement-report" or "mail" or "objective" or "command-organization-notice" or
         "command-reserve-result" or "command-detachment-close";
 
     private static bool Reportable(string kind) => kind is

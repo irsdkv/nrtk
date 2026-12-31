@@ -45,7 +45,7 @@ static class TerraIntelToolsChecks
                 decision: new(i, 1, text, new ProgramReply([], "reason " + i, text)));
         log.Add(0, "command-report", plan.Actors[0].Vehicle, "received measurement", audience: actor,
             report: new("measurement", "telemetry", plan.Actors[0].Vehicle, 77, 0, [new(actor, 0)],
-                new(plan.Actors[0].Vehicle, 77, 0, new(new(20, 80), 0), 11, 3, true, true, false, null)));
+                new(plan.Actors[0].Vehicle, 77, 0, new(new(20, 80), 0), 11, 3, true, true, false, null), CarryingFlag: true));
         log.Add(0, "fixture", plan.Actors[1].Actor, "OTHER_SIDE_SECRET", audience: plan.Actors[1].Actor,
             input: episode.View(plan.Actors[1].Actor));
         var module = new TerraIntelTools();
@@ -102,7 +102,8 @@ static class TerraIntelToolsChecks
             positions.AddRange(page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("position").GetInt32()));
             measurement |= page.GetProperty("items").EnumerateArray().Any(row => row.GetProperty("kind").GetString() == "command-report" &&
                 row.GetProperty("sampleUs").GetInt64() == 0 && row.GetProperty("sequence").GetInt64() == 77 &&
-                row.GetProperty("receivedUs").GetInt64() == 0 && row.GetProperty("receiptCount").GetInt32() == 1);
+                row.GetProperty("receivedUs").GetInt64() == 0 && row.GetProperty("receiptCount").GetInt32() == 1 &&
+                row.GetProperty("carryingFlag").GetBoolean());
             if (page.GetProperty("complete").GetBoolean()) break;
             int following = page.GetProperty("next").GetInt32();
             Check.That(following > afterRow, "A compact history page must make forward progress.");

@@ -31,9 +31,10 @@ static class CommandIntelligenceChecks
         GroveReturn();
         NotificationHistory();
         ObservationTransitions();
+        OwnFlagReports();
     }
 
-    private static Episode Start(bool secondHopOutage = false, bool requestReports = false)
+    private static Episode Start(bool secondHopOutage = false, bool requestReports = false, bool flagReports = false)
     {
         string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
         var setup = Scenario.Read<Scenario>(Read("pass.json"));
@@ -57,6 +58,10 @@ static class CommandIntelligenceChecks
             new TransportLink(ids[4], commander.Actor, lieutenant.Actor, [ids[4]], 100_000, 100_000)
         };
         ready = ready with { CommandModel = true, DurationUs = 12_000_000, IntervalUs = 1_000_000,
+            Contest = flagReports ? new(BattleKind.Flag) : ready.Contest,
+            EndWhen = flagReports ? ready.Goals[0].Side : ready.EndWhen,
+            Goals = flagReports ? [.. ready.Goals.Select((g, i) => g with
+                { Center = new(40 + 40 * i, 80), RadiusM = 3, Function = FunctionKind.Drive })] : ready.Goals,
             Resources = [.. ids.Select(id => new TransportResource(id, 100_000))], Links = links,
             Outages = secondHopOutage ? [new("second-hop", 0, 4_000_000)] :
                 requestReports ? [new("report-request-hop", 0, 4_000_000)] : [],
@@ -407,5 +412,89 @@ static class CommandIntelligenceChecks
         Check.That(!battle.PendingCommandWakes("Альфа").Any() &&
             battle.CommandHistory("Альфа", kind: "event:observation").Items.Length > 0,
             "A deterministic operator records and forwards its observation transition without accumulating an unused LLM wake queue.");
+    }
+
+    private static void OwnFlagReports()
+    {
+        // Fixed received samples isolate report permissions and transport. The
+        // independent judge fixture supplies the physical incidental pickup.
+        using var battle = Start(secondHopOutage: true, flagReports: true);
+        var publish = typeof(Episode).GetMethod("PublishCommandTelemetry", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var carrying = new Telemetry("Атлас", 20_000, 0, new(new(40, 80), 0), 100, 5, true, true, true, null)
+            { CarryingFlag = true };
+        Journal(battle).Add(0, "command-report", "Атлас", "permitted generic feed arrived first", audience: "HQ", report:
+            new("telemetry:Атлас:20000", "telemetry", "Атлас", 20_000, 0, [new("HQ", 0)], carrying.ForPeer()));
+        publish.Invoke(battle, ["Альфа", carrying]);
+        AdvanceTo(battle, 3_000_000);
+        Check.That(battle.View("Lt").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null && r.CarryingFlag != null) is
+            { CarryingFlag: true, Telemetry.CarryingFlag: false } &&
+            !battle.View("HQ").CommandReports.Any(r => r.CarryingFlag == true),
+            "An own sampled carrier cue survives the first real upward hop separately from scrubbed peer telemetry, without bypassing the second-hop outage.");
+        AdvanceTo(battle, 5_000_000);
+        var delivered = battle.View("HQ").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null && r.CarryingFlag != null);
+        Check.That(delivered is { CarryingFlag: true, Telemetry.CarryingFlag: false } &&
+            delivered.Receipts is [{ Actor: "Альфа" }, { Actor: "Lt" }, { Actor: "HQ", ReceivedUs: >= 4_000_000 }] &&
+            battle.PendingCommandWakes("HQ").Any(w => w.Kind == "flag-carrier" && w.Source == "Атлас") &&
+            battle.CommandSituationOf("HQ", 3_000_000).Reports.All(r => r.Report.CarryingFlag != true) &&
+            !battle.View("Бета").CommandReports.Any(r => r.Source == "Атлас" && r.CarryingFlag != null),
+            "Only the actual delayed HQ receipt identifies its own named carrier; the prior historical boundary and other side cannot see that cue.");
+        var known = battle.CommandSituationOf("HQ").Reports.Single(r => r.Report.Id == delivered.Id && r.Report.CarryingFlag != null);
+        Check.That(known.AgeUs == battle.NowUs && known.Stale && delivered.SampleUs == 0,
+            "A delayed carrier report retains its original age and stale status rather than asserting a current moving carrier.");
+        var dropped = carrying with { Sequence = 20_001, SampleUs = battle.NowUs, CarryingFlag = false };
+        publish.Invoke(battle, ["Альфа", dropped]);
+        Check.That(battle.View("HQ").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null && r.CarryingFlag != null).CarryingFlag == true,
+            "A newly sampled loss cannot change remote HQ knowledge before delivery.");
+        AdvanceTo(battle, 6_500_000);
+        var afterDrop = battle.View("HQ").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null && r.CarryingFlag != null);
+        Check.That(afterDrop is { CarryingFlag: false, Sequence: 20_001 } &&
+            battle.CommandHistory("HQ", kind: "event:flag-carrier", source: "Атлас").Items.Length == 2,
+            "The later negative own sample clears the named carrier and preserves both acquisition and loss transitions.");
+        Journal(battle).Add(battle.NowUs, "command-report", "Атлас", "newer permitted generic peer sample", audience: "HQ", report:
+            new("telemetry:Атлас:20002", "telemetry", "Атлас", 20_002, battle.NowUs, [new("HQ", battle.NowUs)],
+                carrying.ForPeer() with { Sequence = 20_002, SampleUs = battle.NowUs }));
+        Journal(battle).Add(battle.NowUs, "command-report", delivered.Source, "late old carrying sample", audience: "HQ", report: delivered);
+        Check.That(battle.View("HQ").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null && r.CarryingFlag != null).CarryingFlag == false &&
+            battle.CommandHistory("HQ", kind: "event:flag-carrier", source: "Атлас").Items.Length == 2 &&
+            afterDrop != (afterDrop with { CarryingFlag = null }),
+            "An old positive sample cannot replace a newer loss or add a duplicate wake; unknown and confirmed false have distinct value semantics.");
+        AdvanceTo(battle, 7_000_000);
+        using var resumed = Episode.Resume(battle.Snapshot());
+        Check.That(resumed.View("HQ").CommandReports.SequenceEqual(battle.View("HQ").CommandReports) &&
+            resumed.CommandSituationOf("HQ", 5_000_000).Reports.Any(r => r.Report.CarryingFlag == true) &&
+            resumed.CommandSituationOf("HQ").Reports.Any(r => r.Report.CarryingFlag == false),
+            "Saved and historical recipient knowledge preserves sampled carrier acquisition and the later loss.");
+        using var ordinary = Start();
+        publish.Invoke(ordinary, ["Альфа", carrying]);
+        Check.That(ordinary.View("Альфа").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null).CarryingFlag == null &&
+            !carrying.ForPeer().CarryingFlag,
+            "The report cue cannot invent flag access in another mode or weaken the ordinary peer telemetry filter.");
+        var filter = typeof(Episode).GetMethod("Filter", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string catalog = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", "catalog.json"));
+        foreach (var role in new[] { ActorRole.Supply, ActorRole.Observer })
+        {
+            var plan = battle.Scenario with { Actors = [.. battle.Scenario.Actors.Select(a => a.Actor == "Альфа"
+                ? a with { Role = role, TypedOrdersOnly = true } : a)] };
+            using var converted = Episode.Load(catalog, Scenario.Write(plan));
+            var own = (Telemetry)filter.Invoke(converted, ["Альфа", carrying])!;
+            Check.That(own.CarryingFlag && !((Telemetry)filter.Invoke(converted, ["Бета", carrying])!).CarryingFlag &&
+                !((Telemetry)filter.Invoke(converted, ["HQ", carrying])!).CarryingFlag &&
+                !((Telemetry)filter.Invoke(converted, ["Lt", carrying])!).CarryingFlag,
+                "A converted deterministic supply/observer operator may read only its own sampled cue; peer, HQ and leader bindings cannot acquire it.");
+            publish.Invoke(converted, ["Альфа", own]);
+            Check.That(converted.View("Альфа").CommandReports.Any(r => r.CarryingFlag == true),
+                "A permitted converted support operator can report its own sampled carrier status through the same path.");
+            using var unconverted = Episode.Load(catalog, Scenario.Write(plan with
+                { Actors = [.. plan.Actors.Select(a => a.Actor == "Альфа" ? a with { TypedOrdersOnly = false } : a)] }));
+            using var ordinaryMode = Episode.Load(catalog, Scenario.Write(plan with { CommandModel = false }));
+            Check.That(!((Telemetry)filter.Invoke(unconverted, ["Альфа", carrying])!).CarryingFlag &&
+                !((Telemetry)filter.Invoke(ordinaryMode, ["Альфа", carrying])!).CarryingFlag,
+                "The own-cue extension applies only to converted command operators, preserving ordinary observer/supply filtering.");
+            using var noAccess = Episode.Load(catalog, Scenario.Write(plan with { Actors = [.. plan.Actors.Select(a => a.Actor == "Альфа"
+                ? a with { Feeds = [new("Атлас", false, false)] } : a)] }));
+            noAccess.Advance(1);
+            Check.That(noAccess.View("Альфа").Self == null && noAccess.View("Альфа").CommandReports.All(r => r.CarryingFlag == null),
+                "An own binding and converted role do not create a telemetry feed or reveal a flag cue without actual source access.");
+        }
     }
 }

@@ -18,12 +18,18 @@ public sealed partial class Episode
             audience: actor);
     }
 
+    private bool OwnFlagCueAllowed(string actor, string source)
+    {
+        var receiver = Actor(actor);
+        return receiver.Vehicle == source && (receiver.Role is ActorRole.Operator or ActorRole.Onboard ||
+            Scenario.CommandModel && receiver.TypedOrdersOnly && receiver.Role is not (ActorRole.Commander or ActorRole.Leader));
+    }
+
     private Telemetry Filter(string actor, Telemetry state)
     {
         // Filter only the sampled value, including at receipt. Telemetry rights
         // and control grants are independent; other machines never expose the cue.
-        bool carrying = state.CarryingFlag && Actor(actor) is { Role: ActorRole.Operator or ActorRole.Onboard } receiver &&
-            receiver.Vehicle == state.Vehicle;
+        bool carrying = state.CarryingFlag && OwnFlagCueAllowed(actor, state.Vehicle);
         if (state.Control == null || controls.Visible(actor, state.Vehicle, state.Control) is not { } visible)
             return carrying ? state.ForPeer() with { CarryingFlag = true } : state.ForPeer();
         return state with
@@ -40,6 +46,9 @@ public sealed partial class Episode
                 delivery.CommandFunction(actor,state.Vehicle,executionResult) is { } executionFunction &&
                 controls.Allowed(new(actor,PermissionKind.Candidate,state.Vehicle,executionFunction))
                     ? delivery.CommandExecution(actor,state.Vehicle,executionResult) : null,
+            LastResultExpired = state.LastResult is { Accepted: false } expiredResult &&
+                delivery.CommandForResult(actor,state.Vehicle,expiredResult) is { } expiredCommand &&
+                controls.Allowed(new(actor,PermissionKind.Candidate,state.Vehicle,expiredCommand.Function)) && expiredResult.AtUs >= expiredCommand.ExpiresUs,
             LastResult = state.LastResult is { } result &&
                 delivery.CommandFunction(actor, state.Vehicle, result) is { } function &&
                 controls.Allowed(new(actor, PermissionKind.Candidate, state.Vehicle, function)) ? result : null

@@ -51,7 +51,7 @@ public sealed record OperatorProgram(OperatorProgramKind Kind, string Vehicle)
 
 public sealed record OperatorOrder(string Recipient, string Id, long Revision,
     OperatorProgram? Program = null, OperatorOrderOperation Operation = OperatorOrderOperation.Issue, int Priority = 0);
-public sealed record OperatorPacket(OperatorOrder Order, long Sequence);
+public sealed record OperatorPacket(OperatorOrder Order, long Sequence, OperatorEscortFix? EscortFix = null);
 public sealed record OperatorOrderError(string Code, string Field, string Message, string Suggestion, string Help);
 public sealed record OperatorOrderRecord(string Sender, OperatorOrder Order, long Sequence,
     long DeliveredUs, OperatorOrderStage Stage, long UpdatedUs, string Reason, long MessageId)
@@ -65,11 +65,11 @@ public sealed record OperatorOrderReport(string Sender, string Recipient, string
 }
 public sealed record OperatorTransmission(string Sender, OperatorPacket Packet, long SentUs, long? MessageId);
 public sealed record OperatorOrderState(OperatorTransmission[] Sent, OperatorOrderRecord[] Orders,
-    OperatorOrderReport[] Reports, string[]? PreparedActors = null, OperatorControllerCursor[]? ControllerCursors = null);
+    OperatorOrderReport[] Reports, string[]? PreparedActors = null, OperatorControllerCursor[]? ControllerCursors = null, OperatorEscortKnowledge[]? Escorts = null);
 public sealed record OperatorControllerCursor(string Vehicle, FunctionKind Function, string Actor,
     long Assignment, long Number, long IssuedUs);
 public sealed record OperatorProgress(string Id, long Revision, OperatorOrderStage Stage, string Reason);
-public sealed record OperatorExecutionRef(string Id, long Revision);
+public sealed record OperatorExecutionRef(string Id, long Revision, long? Attempt = null);
 public sealed record OperatorStockAuthority(string Commander,string Operator,string ProgramId,long ProgramRevision,StockOrder Request);
 public sealed record OperatorProgramDescription(OperatorProgramKind Kind, string Name, string Parameters,
     FunctionKind[] Functions, string Starts, string Completes, string Failure);
@@ -99,6 +99,7 @@ public sealed partial record ActorView
     public ImmutableArray<OperatorEquipment> OperatorEquipment { get; init; } = [];
     private bool OperatorViewEquals(ActorView other) => TypedOrdersOnly == other.TypedOrdersOnly &&
         OperatorOrders.SequenceEqual(other.OperatorOrders) && OperatorReports.SequenceEqual(other.OperatorReports) &&
+        OperatorEscorts.SequenceEqual(other.OperatorEscorts) &&
         OperatorEquipment.SequenceEqual(other.OperatorEquipment) && SentOperatorOrders.SequenceEqual(other.SentOperatorOrders);
 }
 public sealed partial record ActorAction
@@ -122,7 +123,7 @@ public static class OperatorPrograms
         FunctionKind[] functions, string completes) => new(kind, name, parameters, functions,
             "Доставка, действующее право, назначение функций и проверка параметров.", completes,
             "Отказ допуска возвращается отправителю. При потере данных или функции выполняется Reactions.Failure; " +
-            "Wait ждёт восстановления, Stop запрашивает остановку занимаемой функции движения, Fail завершает поручение как невыполнимое. " +
+            "Wait ждёт восстановления; подтверждённо просроченную и не выполненную команду можно выдать снова после срока свежести оператора. Физический отказ ждёт изменения готовности; неизвестный исход разового действия не повторяется. Stop запрашивает остановку занимаемой функции движения, Fail завершает поручение как невыполнимое. " +
             "Принятая бортом команда не отзывается отменой поручения.");
 
     public static IReadOnlyList<OperatorProgramDescription> Descriptions { get; } =
@@ -146,7 +147,7 @@ public static class OperatorPrograms
         D(OperatorProgramKind.Service,"Обслужить объект","Stock: разрешённая складская заявка с WorkId/Change",[],"Складской доклад подтверждает готовность обслуживания; выдача не означает ремонт."),
         D(OperatorProgramKind.Supply,"Снабжение по заявке","Stock: разрешённая заявка и реальный маршрут доставки",[],"Складской доклад подтверждает готовность получателя."),
         D(OperatorProgramKind.DeliverFlag,"Доставлять флаг","Route или Destination: подход; ReturnRoute: явный возврат; RadiusM",[FunctionKind.Drive],"Судья публично подтвердил доставку; возврат включается только своим сигналом подбора."),
-        D(OperatorProgramKind.EscortFlag,"Сопровождать флаг","TargetVehicle: известный носитель; Route: заданный путь; RadiusM",[FunctionKind.Drive],"Публичное завершение либо отмена; скрытые координаты носителя не используются.")
+        D(OperatorProgramKind.EscortFlag,"Сопровождать флаг","TargetVehicle: свой подтверждённый носитель; Route: упорядоченный подход, затем следование; RadiusM",[FunctionKind.Drive],"Публичное завершение либо отмена. Подбор и положение должны быть свежими доставленными сведениями этого поручения. При потере или устаревании запрос остановки и Failure; фактическая остановка требует доставки и допуска команды. Wait возобновляет работу по свежему подтверждению. Подтверждённая остановка не повторяется из-за погрешности положения; без свежего подтверждения запрос повторяется по сроку свежести оператора, при новом принятом движении — сразу. Нового носителя автомат не выбирает.")
     ];
 
     public static FunctionKind[] Functions(OperatorProgram program) => Descriptions.Single(d => d.Kind == program.Kind).Functions;

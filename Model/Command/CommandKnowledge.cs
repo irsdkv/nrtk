@@ -100,6 +100,7 @@ public sealed partial class Episode
         ? "operator-order:" + Scenario.Write(new[] { order.Order.Recipient, order.Order.Id })
         : report.Fact?.OperatorStatus is { } status
             ? "operator-status:" + Scenario.Write(new[] { status.Recipient, status.Id, report.Receipts[0].Actor })
+            : report.Telemetry != null && report.CarryingFlag != null ? "own-flag:" + report.Source
             : report.Kind + ":" + report.Source +
               (report.Telemetry != null || report.Observation != null || report.Kind == "function" ? "" : ":" + report.Receipts[0].Actor);
 

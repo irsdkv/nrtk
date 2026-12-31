@@ -73,6 +73,7 @@ internal static class TerraIntelOutput
             firstReceivedUs = entry.Report?.Receipts.FirstOrDefault()?.ReceivedUs,
             receivedUs = entry.Report?.Receipts.LastOrDefault()?.ReceivedUs,
             receiptCount = entry.Report?.Receipts.Length,
+            carryingFlag = entry.Report?.CarryingFlag,
             orderStage = entry.Report?.Fact?.OperatorOrder?.Stage ?? entry.Report?.Fact?.OperatorStatus?.Stage,
             orderId = OptionalText(entry.Report?.Fact?.OperatorOrder?.Order.Id ?? entry.Report?.Fact?.OperatorStatus?.Id, 64),
             recipient = OptionalText(entry.Task?.Recipient ?? entry.Report?.Fact?.OperatorOrder?.Order.Recipient ?? entry.Report?.Fact?.OperatorStatus?.Recipient, 64),

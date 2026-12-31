@@ -29,7 +29,7 @@ internal sealed class TerraProgramTools : ITerraToolModule
             "Повтор того же содержания/id/revision идемпотентен. Новая редакция меняет только данное поручение. " +
             "Приоритет выше вытесняет конфликтующую функцию; при равенстве действует более поздняя выдача того же командира. " +
             "Запрос входит в решение, затем проходит реальную связь. staged не означает отправлено, доставлено или исполнено. " +
-            "Передавайте явные программы; текст задачи не исполняется автоматом. Число запросов в решении не ограничено.",
+            "Передавайте явные программы; текст задачи не исполняется автоматом. Число запросов в решении не ограничено. EscortFlag: Route задаёт подход по порядку, затем следование; TargetVehicle выбирается из своего полученного доклада. Только сведения этого поручения о носителе, положении и времени поступают по обычной связи. Устаревание или потеря подбора вызывает запрос Stop и Failure; фактическая остановка требует доставки и допуска; Wait ждёт свежих данных. При Wait подтверждённая просроченная не выполненная команда допускает повтор после срока свежести оператора. Неизвестный исход разового действия не повторяется. Новый носитель требует нового приказа.",
             TerraToolJson.Schema(OrderSchema),Mutates:true),
         new("cancel","Отменить конкретное поручение новой редакцией: recipient,id,revision. " +
             "Старая редакция не возобновляет отменённую работу. Уже принятая машиной команда продолжает или заканчивает работу по правилам функции; " +
@@ -57,6 +57,7 @@ internal sealed class TerraProgramTools : ITerraToolModule
             }
             if (name == "orders") return TerraToolJson.Success(new
                 { context.View.SentOperatorOrders,context.View.OperatorOrders,context.View.OperatorReports,
+                    context.View.OperatorEscorts,
                     subordinateOrders = context.View.CommandReports.Where(r => r.Fact?.OperatorOrder != null || r.Fact?.OperatorStatus != null) });
             OperatorOrder order;
             if (name == "cancel")

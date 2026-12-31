@@ -34,9 +34,9 @@ public sealed partial record Telemetry
 {
     public Assignments? Control { get; init; }
 
-    internal Telemetry ForPeer() => Control == null && LastResult == null && LastResultFunction == null && LastResultOperatorExecution == null && Guidance == null &&
+    internal Telemetry ForPeer() => Control == null && LastResult == null && LastResultFunction == null && LastResultOperatorExecution == null && !LastResultExpired && Guidance == null &&
         Mechanisms.IsEmpty && !CarryingFlag
-        ? this : this with { Control = null, LastResult = null, LastResultFunction = null, LastResultOperatorExecution = null, Guidance = null, Mechanisms = [], CarryingFlag = false };
+        ? this : this with { Control = null, LastResult = null, LastResultFunction = null, LastResultOperatorExecution = null, LastResultExpired = false, Guidance = null, Mechanisms = [], CarryingFlag = false };
 }
 
 internal sealed partial class BattleUnit { public Assignments Control = Assignments.Initial; }

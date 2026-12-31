@@ -8,6 +8,7 @@ public sealed partial record Telemetry
     public System.Collections.Immutable.ImmutableArray<AttachedObject> AttachedObjects { get; init; } = [];
     public FunctionKind? LastResultFunction { get; init; }
     public OperatorExecutionRef? LastResultOperatorExecution { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool LastResultExpired { get; init; }
 }
 public sealed partial record Contact
 {
@@ -25,11 +26,11 @@ public sealed partial class ReferenceProgram
     private sealed record OperatorRun(string Id,long Revision,int Index = 0,bool Returning = false,
         bool Sent = false,long SentUs = 0,Request? Last = null,int? InitialCharges = null,
         Point? Cover = null,Point[]? Path = null,int PathIndex = 0,bool Held = false,long LastReportUs = -1,
-        string? BlockedSignature = null,string? BlockedReason = null,Point? BlockedPosition = null,double BlockedErrorM = 0);
+        string? BlockedSignature = null,string? BlockedReason = null,Point? BlockedPosition = null,double BlockedErrorM = 0,bool BlockedExpired = false,long Attempt = 0);
     private sealed record OperatorMemory(OperatorRun[] Runs)
     {
         [JsonIgnore] public bool Valid => Runs != null && Runs.All(r => r != null && !string.IsNullOrWhiteSpace(r.Id) &&
-            r.Revision > 0 && r.Index >= 0 && r.PathIndex >= 0 && r.SentUs >= 0 && r.LastReportUs >= -1);
+            r.Revision > 0 && r.Attempt >= 0 && r.Index >= 0 && r.PathIndex >= 0 && r.SentUs >= 0 && r.LastReportUs >= -1);
     }
 
     private static ProgramReply DecideOperatorPrograms(ProgramCall call)
@@ -59,6 +60,8 @@ public sealed partial class ReferenceProgram
         var run = state;
         void Status(OperatorOrderStage stage,string reason)
         {
+            // Keep one final state, replacing this step's provisional generic Running status.
+            actions.RemoveAll(a => a.OperatorProgress is { } progress && progress.Id == order.Id && progress.Revision == order.Revision);
             if (record.Stage != stage || record.Reason != reason)
                 actions.Add(new() { OperatorProgress = new(order.Id,order.Revision,stage,reason) });
         }
@@ -78,12 +81,25 @@ public sealed partial class ReferenceProgram
             received <= view.NowUs && view.NowUs - self.SampleUs < (view.Assignment?.MaxAgeUs ?? 10_000_000);
         void Send(Request request,bool continuous = false)
         {
+            if (p.Kind == OperatorProgramKind.EscortFlag && request.Ground == GroundOrder.Stop &&
+                run.Sent && run.Last is { Ground: GroundOrder.Stop } previousStop)
+            {
+                var own = OperatorPrograms.State(view,p.Vehicle);
+                bool known = own != null && Fresh(own);
+                if (known && own!.SampleUs >= run.SentUs && own.Ground is GroundOrder.Stop or GroundOrder.Off) return;
+                bool conflicting = known && own!.Ground is GroundOrder.Go or GroundOrder.Reverse &&
+                    own.LastResult is { Accepted: true } applied && applied.AtUs > run.SentUs && own.LastResultFunction == FunctionKind.Drive;
+                if (!conflicting && view.NowUs-run.SentUs < (view.Assignment?.MaxAgeUs ?? 10_000_000)) return;
+                request = previousStop;
+                run = run with { Sent = false };
+            }
             bool same = run.Last == request;
             // Retry transport with the same message is Delivery's job. A discrete operation
             // is never repeated merely because its result disappeared from a later sample.
             if (run.Sent && (!continuous || same)) return;
-            actions.Add(new() { Vehicle = p.Vehicle,Command = request,OperatorExecution = new(order.Id,order.Revision) });
-            run = run with { Sent = true,SentUs = view.NowUs,Last = request };
+            long attempt = checked(run.Attempt+1);
+            actions.Add(new() { Vehicle = p.Vehicle,Command = request,OperatorExecution = new(order.Id,order.Revision,attempt) });
+            run = run with { Sent = true,SentUs = view.NowUs,Last = request,Attempt = attempt };
         }
         void Drive(Telemetry self,Point target)
         {
@@ -145,7 +161,17 @@ public sealed partial class ReferenceProgram
             return;
         }
         var self = OperatorPrograms.State(view,p.Vehicle);
-        if (self == null || !Fresh(self)) { Failure("Нет свежей телеметрии машины"); state = run; return; }
+        void StopEscort()
+        {
+            var map = CommandMap.For(view);
+            Point stop = self?.Pose.Position ?? new Point((map?.Width ?? 0)/2,(map?.Height ?? 0)/2);
+            Send(new(FunctionKind.Drive,stop) { Ground = GroundOrder.Stop },true);
+        }
+        if (self == null || !Fresh(self))
+        {
+            if (p.Kind == OperatorProgramKind.EscortFlag) StopEscort();
+            Failure(p.Kind == OperatorProgramKind.EscortFlag ? "Нет свежей телеметрии машины; запрошена остановка сопровождения" : "Нет свежей телеметрии машины"); state = run; return;
+        }
         string ReadySignature() => Scenario.Write(new
         {
             self.Drive,self.Payload,self.Camera,self.Control,
@@ -156,21 +182,27 @@ public sealed partial class ReferenceProgram
         {
             bool moved = run.BlockedPosition is { } stopped && self.Pose.Position.DistanceTo(stopped) >
                 Math.Max(p.RadiusM,self.ErrorM+run.BlockedErrorM);
-            if (blocked == ReadySignature() && !moved) { Failure(run.BlockedReason!); state = run; return; }
-            run = run with { BlockedSignature = null,BlockedReason = null,Sent = false,Last = null };
+            bool retryExpired = run.BlockedExpired && p.Reactions.Failure == ProgramFailureReaction.Wait &&
+                view.NowUs-run.SentUs >= (view.Assignment?.MaxAgeUs ?? 10_000_000);
+            if (blocked == ReadySignature() && !moved && !retryExpired) { Failure(run.BlockedReason!); state = run; return; }
+            run = run with { BlockedSignature = null,BlockedReason = null,BlockedExpired = false,Sent = false,Last = null };
         }
         if (OperatorPrograms.Functions(p).Contains(FunctionKind.Drive) && !self.NavigationAvailable)
-        { Failure("Нет текущей оценки положения"); state = run; return; }
+        {
+            if (p.Kind == OperatorProgramKind.EscortFlag) StopEscort();
+            Failure("Нет текущей оценки положения"); state = run; return;
+        }
         if (OperatorPrograms.Functions(p).Contains(FunctionKind.Drive) && !self.Drive && p.Kind != OperatorProgramKind.Stop)
         { Failure("Функция движения недоступна"); state = run; return; }
         if (OperatorPrograms.Functions(p).Contains(FunctionKind.Payload) && p.Fire != FireSelection.Forbidden && !self.Payload)
         { Failure("Нагрузка недоступна"); state = run; return; }
         if (run.Sent && self.LastResult is { Accepted: false } rejection && rejection.AtUs > run.SentUs &&
-            self.LastResultFunction == run.Last?.Function && self.LastResultOperatorExecution == new OperatorExecutionRef(order.Id,order.Revision) &&
+            self.LastResultFunction == run.Last?.Function && self.LastResultOperatorExecution is { } execution &&
+            execution.Id == order.Id && execution.Revision == order.Revision && execution.Attempt == run.Attempt &&
             (rejection.Part == null || rejection.Part == p.Part || rejection.Part == p.Mechanical?.PartId))
         {
             string reason = $"Контроллер отклонил команду: {rejection.Reason}";
-            run = run with { BlockedSignature = ReadySignature(),BlockedReason = reason,Sent = false,
+            run = run with { BlockedSignature = ReadySignature(),BlockedReason = reason,BlockedExpired = self.LastResultExpired,Sent = false,
                 BlockedPosition = self.Pose.Position,BlockedErrorM = self.ErrorM };
             Failure(reason); state = run; return;
         }
@@ -235,10 +267,29 @@ public sealed partial class ReferenceProgram
                 if (self.Pose.Position.DistanceTo(p.Destination!.Value) > p.RadiusM) Drive(self,p.Destination.Value);
                 else Send(StopRequest(self),true);
                 break;
-            case OperatorProgramKind.Follow:
             case OperatorProgramKind.EscortFlag:
-                if (p.Kind == OperatorProgramKind.EscortFlag && view.Objective?.Contest?.Progress.Flag == FlagState.Delivered)
+                if (view.Objective?.Contest?.Progress.Flag == FlagState.Delivered)
                 { Status(OperatorOrderStage.Completed,"Судья подтвердил доставку флага"); break; }
+                var fix = view.OperatorEscorts.FirstOrDefault(k => k.Id == order.Id && k.Revision == order.Revision)?.Fix;
+                long maxAge = view.Assignment?.MaxAgeUs ?? 10_000_000;
+                string? unavailable = fix == null ? "Нет доставленного подтверждения выбранного носителя" :
+                    !fix.Carrying ? "Своё донесение не подтверждает наличие флага у выбранной машины" :
+                    fix.SampleUs > view.NowUs || view.NowUs-fix.SampleUs >= maxAge ? "Подтверждение носителя устарело" :
+                    fix.PositionUs is not long positionUs || positionUs > view.NowUs || view.NowUs-positionUs >= maxAge
+                        ? "Нет свежего известного положения носителя" : null;
+                if (unavailable != null)
+                {
+                    Send(StopRequest(self),true);
+                    Failure(unavailable);
+                    break;
+                }
+                while (run.Index < p.Route.Length && self.Pose.Position.DistanceTo(p.Route[run.Index]) <= p.RadiusM)
+                    run = run with { Index = run.Index+1,Path = null };
+                if (run.Index < p.Route.Length) Drive(self,p.Route[run.Index]);
+                else if (self.Pose.Position.DistanceTo(fix!.Position) <= p.RadiusM) Send(StopRequest(self),true);
+                else Drive(self,fix!.Position);
+                break;
+            case OperatorProgramKind.Follow:
                 var followed = OperatorPrograms.State(view,p.TargetVehicle!);
                 long? followedReceived = OperatorPrograms.Received(view,p.TargetVehicle!);
                 if (followed == null || followedReceived == null || view.NowUs-followed.SampleUs >= (view.Assignment?.MaxAgeUs ?? 10_000_000))
@@ -350,7 +401,11 @@ public sealed partial class ReferenceProgram
             case OperatorProgramKind.DeliverFlag:
                 if (view.Objective?.Contest is not { Kind: BattleKind.Flag } flag) { Failure("Нет доступных вводных флага"); break; }
                 if (flag.Progress.Flag == FlagState.Delivered) { Status(OperatorOrderStage.Completed,"Судья подтвердил доставку флага"); break; }
-                if (self.CarryingFlag && !run.Returning) run = run with { Returning = true,Index = 0,Path = null };
+                if (self.CarryingFlag && !run.Returning)
+                {
+                    run = run with { Returning = true,Index = 0,Path = null };
+                    Status(OperatorOrderStage.Running,"Собственная телеметрия подтвердила подбор; начат явный ReturnRoute");
+                }
                 if (run.Returning && !self.CarryingFlag) { Failure("Свой сигнал носителя флага потерян"); break; }
                 var points = run.Returning ? p.ReturnRoute : p.Route.Length > 0 ? p.Route : [p.Destination!.Value];
                 int current = Math.Min(run.Index,points.Length-1);

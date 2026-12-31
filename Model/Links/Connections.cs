@@ -215,7 +215,7 @@ public sealed partial class Episode
         // A named inbox can still receive mail. Do not feed a vacant post in-flight readings or reports.
         if (staff.Absent(recipient) && (body.Reading != null || body.Live != null ||
             body.Revision != null || body.StockReport != null || body.CommandReport != null ||
-            body.ReportRequest != null || body.ReportResponse != null)) return null;
+            body.ReportRequest != null || body.ReportResponse != null || body.OperatorEscort != null)) return null;
         if (body.ReportRequest != null) return ReceiveCommandReportRequest(message, recipient);
         if (body.ReportResponse != null) return ReceiveCommandReportResponse(message, recipient);
         if (body.CommandReport != null) return ReceiveCommandReport(message, recipient);
@@ -227,6 +227,7 @@ public sealed partial class Episode
         if (body.CommandVehicleTransfer != null) return ReceiveCommandVehicleTransfer(message, recipient);
         if (body.ReinforcementRequest != null || body.ReinforcementDecision != null || body.ReinforcementReport != null)
             return ReceiveReinforcement(message, recipient);
+        if (body.OperatorEscort != null) return ReceiveOperatorEscort(message, recipient);
         if (body.OperatorOrder != null) return ReceiveOperatorOrder(message, recipient);
         if (body.OperatorReport != null) return ReceiveOperatorReport(message, recipient);
         if (body.Stock != null || body.StockQuery != null || body.StockReport != null) return ReceiveStock(message, recipient);

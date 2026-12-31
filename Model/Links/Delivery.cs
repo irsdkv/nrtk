@@ -54,15 +54,14 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
 
     public ImmutableArray<MailAddress> Addresses(string actor) => addresses[actor];
 
-    public FunctionKind? CommandFunction(string actor, string vehicle, ActionResult result) =>
+    public Command? CommandForResult(string actor,string vehicle,ActionResult result) =>
         received.GetValueOrDefault(result.CommandId) is [{ Message.Body.Command: { } command } receipt] &&
-        command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result
-            ? command.Function : null;
+        command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result ? command : null;
 
+    public FunctionKind? CommandFunction(string actor,string vehicle,ActionResult result) =>
+        CommandForResult(actor,vehicle,result)?.Function;
     public OperatorExecutionRef? CommandExecution(string actor,string vehicle,ActionResult result) =>
-        received.GetValueOrDefault(result.CommandId) is [{ Message.Body.Command: { } command } receipt] &&
-        command.Actor == actor && command.Vehicle == vehicle && receipt.Result.Action == result
-            ? command.OperatorExecution : null;
+        CommandForResult(actor,vehicle,result)?.OperatorExecution;
 
     public void SetReceiveMail(string actor, bool permitted)
     {
@@ -254,7 +253,7 @@ internal sealed class Delivery(Scenario scenario, Transport transport, Journal j
             return;
         }
         if ((message.Body.Text != null || message.Body.Forwarded != null || message.Body.Task != null ||
-            message.Body.OperatorOrder != null || message.Body.OperatorReport != null || message.Body.CommandReport != null ||
+            message.Body.OperatorOrder != null || message.Body.OperatorReport != null || message.Body.OperatorEscort != null || message.Body.CommandReport != null ||
             message.Body.ReportRequest != null || message.Body.ReportResponse != null ||
             message.Body.CommandReparent != null || message.Body.CommandVehicleTransfer != null || message.Body.CommandOrganizationNotice != null ||
             message.Body.CommandReserveAllocationChange != null || message.Body.CommandReserveAllocationResult != null || message.Body.CommandDetachmentClose != null ||

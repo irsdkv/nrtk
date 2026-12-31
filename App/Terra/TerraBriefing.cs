@@ -59,7 +59,7 @@ internal static class TerraBriefing
         var r = k.Report;
         return new
         {
-            r.Id, r.Kind, r.Source, r.Sequence, r.SampleUs, receivedUs = r.Receipts.LastOrDefault()?.ReceivedUs, k.AgeUs, k.Stale,
+            r.Id, r.Kind, r.Source, r.Sequence, r.SampleUs, receivedUs = r.Receipts.LastOrDefault()?.ReceivedUs, k.AgeUs, k.Stale, r.CarryingFlag,
             telemetry = r.Telemetry is { } t ? new { t.Pose.Position, t.ErrorM, t.Drive, t.Camera, t.Payload, t.EnergyUj, t.Charges, t.NavigationAvailable } : null,
             observations = r.Observation?.Observations.Where(o => o.Area != null).Select(o => new { o.Measurement, o.SampleUs, o.Type, o.Area, o.Environmental }),
             retainedContact = r.Observation?.Observations.Any(o => o.Area != null) == true ? null : r.LastContact,

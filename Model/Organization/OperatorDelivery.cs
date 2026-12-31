@@ -34,6 +34,7 @@ public sealed partial class Episode
         foreach (string actor in state.PreparedActors ?? [])
             if (!actors.ContainsKey(actor) || !preparedOperatorActors.Add(actor))
                 throw new InvalidDataException("Повреждено состояние предстартовых поручений.");
+        RestoreOperatorEscorts(state.Escorts,restoredUs);
         foreach (var cursor in state.ControllerCursors ?? [])
         {
             if (cursor == null) throw new InvalidDataException("Повреждён порядок принятых команд оператора.");
@@ -50,7 +51,8 @@ public sealed partial class Episode
     }
 
     private OperatorOrderState CaptureOperatorOrders() => new([.. operatorSent], [.. operatorOrders], [.. operatorReports], [.. preparedOperatorActors],
-        operatorControllerCursors.Count == 0 ? null : [.. operatorControllerCursors.Values.OrderBy(c => c.Vehicle,StringComparer.Ordinal).ThenBy(c => c.Function)]);
+        operatorControllerCursors.Count == 0 ? null : [.. operatorControllerCursors.Values.OrderBy(c => c.Vehicle,StringComparer.Ordinal).ThenBy(c => c.Function)],
+        operatorEscorts.Count == 0 ? null : [.. operatorEscorts.Values]);
 
     private string? OperatorControllerRejection(Command command)
     {
@@ -84,6 +86,7 @@ public sealed partial class Episode
     private ActorView ProjectOperatorOrders(ActorView view) => view with
     {
         TypedOrdersOnly = Actor(view.Actor).TypedOrdersOnly,
+        OperatorEscorts = [.. operatorEscorts.Values.Where(k => k.Actor == view.Actor)],
         OperatorOrders = [.. operatorOrders.Where(o => o.Order.Recipient == view.Actor)
             .Select(o => o with { MessageId = Message.Number(o.MessageId) })],
         OperatorReports = [.. operatorReports.Where(o => o.Sender == view.Actor).Concat(delivery.OperatorConfirmations(view.Actor))
@@ -134,7 +137,8 @@ public sealed partial class Episode
             s.Packet.Order.Id == order.Id && s.Packet.Order.Revision == order.Revision);
         if (same != null && !SameOrder(same.Packet.Order,order)) return "Под тем же идентификатором и редакцией передано другое содержание";
         var packet = same?.Packet ?? new OperatorPacket(order,
-            operatorSent.Where(s => s.Sender == sender).Select(s => s.Packet.Sequence).DefaultIfEmpty().Max() + 1);
+            operatorSent.Where(s => s.Sender == sender).Select(s => s.Packet.Sequence).DefaultIfEmpty().Max() + 1,
+            order.Program is { Kind: OperatorProgramKind.EscortFlag,TargetVehicle: { } target } ? KnownEscortFix(sender,target) : null);
         var sent = same ?? new OperatorTransmission(sender,packet,NowUs,null);
         // Install before Send: a local recipient may reply synchronously inside it.
         if (same == null)
@@ -196,6 +200,9 @@ public sealed partial class Episode
             previous != null && previous.Order.Revision >= order.Revision ? "Опоздавшая редакция поручения" :
             order.Operation == OperatorOrderOperation.Cancel && previous == null ? "Нет поручения для отмены" : null;
         if (reason == null && order.Program is { } program) reason = AdmitOperatorProgram(recipient,program,message.Sender);
+        if (reason == null && order.Program is { Kind: OperatorProgramKind.EscortFlag,TargetVehicle: { } target } &&
+            (target == order.Program.Vehicle || !ValidEscortFix(packet.EscortFix,message.Sender,target,message.CreatedUs) ||
+                packet.EscortFix?.Carrying != true)) reason = "Нет полученного своего подтверждения выбранного носителя";
         var conflicts = reason == null && order.Program is { } candidate
             ? operatorOrders.Where(o => o.Order.Recipient == recipient && !OperatorPrograms.Terminal(o.Stage) &&
                 o.Order.Program is { } active && active.Vehicle == candidate.Vehicle &&
@@ -217,6 +224,8 @@ public sealed partial class Episode
                     OperatorOrderStage.Superseded,"Принята новая редакция поручения");
         }
         operatorOrders.Add(record);
+        if (reason == null && order.Program?.Kind == OperatorProgramKind.EscortFlag && packet.EscortFix is { } fix)
+            AcceptEscortFix(record,fix);
         JournalOperatorOrder(record);
         return new();
     }
@@ -337,6 +346,7 @@ public sealed partial class Episode
         if (at < 0) return;
         var updated = record with { Stage = stage,UpdatedUs = NowUs,Reason = reason,StatusVersion = checked(record.StatusVersion+1) };
         operatorOrders[at] = updated;
+        if (OperatorPrograms.Terminal(stage)) operatorEscorts.Remove((record.Order.Recipient,record.Order.Id,record.Order.Revision));
         ReplyOperatorOrder(updated);
     }
 
@@ -392,6 +402,12 @@ public sealed partial class Episode
             journal.Add(NowUs,"operator-order-report",message.Sender,
                 $"{report.Id} · редакция {report.Revision} · {report.Stage} · {report.Reason}",message.Id,recipient);
             PublishCommandOperatorStatus(recipient,report with { ReceivedUs = NowUs });
+            var sent = operatorSent.First(s => s.Sender == recipient && s.Packet.Order.Recipient == message.Sender &&
+                s.Packet.Order.Id == report.Id && s.Packet.Order.Revision == report.Revision);
+            if (report.Stage is OperatorOrderStage.Accepted or OperatorOrderStage.Running && sent.Packet.Order.Program is
+                { Kind: OperatorProgramKind.EscortFlag,TargetVehicle: { } target } &&
+                View(recipient).CommandReports.Where(r => r.Source == target && r.CarryingFlag != null && r.Telemetry != null)
+                    .MaxBy(r => r.Sequence) is { } latest) ForwardOperatorEscortReport(recipient,latest);
         }
         return new();
     }

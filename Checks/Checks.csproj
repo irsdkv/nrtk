@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../App/TeamPresentation.cs" Link="TeamPresentation.cs" />
     <ProjectReference Include="../Model/Model.csproj" />
+    <Compile Include="../App/EquipmentGuide*.cs" Link="Presentation/%(Filename)%(Extension)" />
     <None Include="../App/Scenario/*.json" Link="Scenario/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

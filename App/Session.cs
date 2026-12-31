@@ -180,6 +180,7 @@ public partial class Battle
         path.AddThemeColorOverride("font_uneditable_color", Muted);
         StyleTextSelection(path);
         path.AddThemeColorOverride("caret_color", Teal);
+        var result = CaptionAt("", x, 643, width, 92, Teal, 17);
         var browse = SheetButton("Выбрать", x + 550, 443, 114, () =>
         {
             var dialog = new FileDialog
@@ -191,8 +192,13 @@ public partial class Battle
             var selected = actors[choice.Selected].Actor;
             var source = episode;
             FieldVoiceRow.BindFileName(dialog, () => ReferenceEquals(source, episode) && actors[choice.Selected].Actor == selected,
-                $"Имя файла · программа участника «{selected}»");
-            dialog.FileSelected += file => { path.Text = file; dialog.QueueFree(); };
+                $"Имя файла · программа участника «{selected}»",
+                file => { path.Text = file; dialog.QueueFree(); },
+                () =>
+                {
+                    result.AddThemeColorOverride("font_color", Red);
+                    result.Text = "Диктовка отменена. Файл не выбран. Повторите выбор.";
+                });
             dialog.Canceled += dialog.QueueFree;
             dialog.PopupCenteredRatio(.75f);
             AtlasUi.KeepDialogFocus(this, dialog, dialog.GetCancelButton());
@@ -200,7 +206,6 @@ public partial class Battle
         var warning = CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
             x, 493, width, 84, Muted);
         var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
-        var result = CaptionAt("", x, 643, width, 92, Teal, 17);
         var end = SheetButton("Завершить бой с ошибкой", 26, 532, 332, () => ConfirmProgramStop(result));
         var pathVoiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, x, 643, width, 28);
         var pathVoice = Put(new FieldVoiceRow(pathVoiceStatus)
@@ -216,6 +221,7 @@ public partial class Battle
         });
         path.VisibilityChanged += () => { if (!path.Visible) pathVoice.ClearSelection(); pathVoice.Visible = path.Visible; };
         choice.ItemSelected += _ => pathVoice.ClearSelection();
+        pathVoice.ActivityChanged += () => updatePrograms?.Invoke();
 
         Paint(end, Red, Colors.White);
 
@@ -237,6 +243,7 @@ public partial class Battle
         };
         connect.Pressed += async () =>
         {
+            if (pathVoice.Busy) return;
             var actor = actors[choice.Selected];
             bool reconnect = actor.Program == TerraGame.Spec && terraGame != null;
             if (checking != null || (reconnect ? !terraGame!.CanReconnect(actor.Actor) : !episode.CanBind(actor.Actor))) return;
@@ -314,8 +321,8 @@ public partial class Battle
                 : "Доверяю файлу · подключить";
             path.Editable = !terra && !disabled && episode.CanBind(actor.Actor);
             browse.Disabled = !path.Editable;
-            connect.Disabled = terra ? disabled || (terraGame == null ? !Missing(actor) : !terraGame.CanReconnect(actor.Actor))
-                : !path.Editable || string.IsNullOrWhiteSpace(path.Text);
+            connect.Disabled = pathVoice.Busy || (terra ? disabled || (terraGame == null ? !Missing(actor) : !terraGame.CanReconnect(actor.Actor))
+                : !path.Editable || string.IsNullOrWhiteSpace(path.Text));
             detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён."
                 : terra && Missing(actor) ? "Подтвердите подключение обоих штабов для продолжения."
                 : Missing(actor) && !VisibleToUser(actor) ? "Для продолжения нужен исходный файл без изменений. Подтвердите доверие повторно."

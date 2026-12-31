@@ -264,6 +264,7 @@ public partial class Battle
                 : "В подготовке нового боя задайте ремонт в разделе «Запасы и снабжение» → «Работы».");
         }
 
+        FieldVoiceRow? idVoice = null;
         void Dispatch()
         {
             var balance = SelectedBalance();
@@ -271,11 +272,12 @@ public partial class Battle
             destination.TooltipText = target?.Label ?? destination.Text;
             var spare = RepairTarget(target);
             bool broken = target?.Replacement == true && balance?.Item.Spare?.Durability == 0;
-            send.Disabled = episode.Finished || issuer.Disabled || target == null || balance is not { Free: > 0 } ||
+            bool disabled = episode.Finished || issuer.Disabled || target == null || balance is not { Free: > 0 } ||
                 target.RepairSlot != null && spare?.Free != 1;
-            id.Editable = !send.Disabled;
+            send.Disabled = disabled || idVoice?.Busy == true;
+            id.Editable = !disabled;
             id.TooltipText = id.Text + "\nНомер заполнен автоматически; его можно изменить перед отправкой. Повтор с тем же номером не создаёт вторую поставку.";
-            count.Editable = !send.Disabled && balance?.Item.Quantity > 1 && target?.RepairSlot == null;
+            count.Editable = !disabled && balance?.Item.Quantity > 1 && target?.RepairSlot == null;
             if (target?.RepairSlot != null) count.Text = "1";
             status.Text = episode.Finished ? "Бой завершён. Доступен только просмотр."
                 : actor == null && balance == null ? "Без запасов отправка заявок недоступна."
@@ -416,6 +418,7 @@ public partial class Battle
         };
         send.Pressed += () =>
         {
+            if (idVoice?.Busy == true) return;
             var item = SelectedBalance()!.Item;
             if (!int.TryParse(count.Text, out int amount) || amount < 1 || string.IsNullOrWhiteSpace(id.Text))
             {
@@ -475,10 +478,12 @@ public partial class Battle
         destination.ItemSelected += _ => Dispatch();
         count.TextChanged += _ => Dispatch();
         var idVoiceStatus = Put(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 24, (int)status.Position.Y, 418, 28);
-        var idVoice = Put(new FieldVoiceRow(idVoiceStatus)
+        idVoice = Put(new FieldVoiceRow(idVoiceStatus)
         {
             StatusVisible = visible => { if (GodotObject.IsInstanceValid(status)) status.Visible = !visible; }
         }, 362, (int)numberLabel.Position.Y - 4, 72, 36);
+        idVoice.ActivityChanged += Dispatch;
+        id.TreeExiting += () => idVoice.ActivityChanged -= Dispatch;
         numberLabel.ItemRectChanged += () => idVoice.Position = numberLabel.Position + new Vector2(174, -4);
         status.ItemRectChanged += () => idVoiceStatus.Position = status.Position;
         idVoice.Register(id, "Номер заявки", () =>

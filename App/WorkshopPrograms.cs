@@ -41,13 +41,14 @@ public partial class Workshop
             AddChild(picker);
             var source = scenario;
             FieldVoiceRow.BindFileName(picker, () => ReferenceEquals(source, scenario) && person == actor.Actor,
-                $"Имя файла · программа участника «{actor.Actor}»");
-            picker.FileSelected += file =>
-            {
-                path.Text = file;
-                Chosen();
-                picker.QueueFree();
-            };
+                $"Имя файла · программа участника «{actor.Actor}»",
+                file =>
+                {
+                    path.Text = file;
+                    Chosen();
+                    picker.QueueFree();
+                },
+                () => Alert("Диктовка отменена. Файл не выбран. Повторите выбор.", true));
             picker.Canceled += picker.QueueFree;
             picker.PopupCentered(new(820, 500));
             AtlasUi.KeepDialogFocus(this, picker, picker.GetCancelButton());
@@ -61,8 +62,9 @@ public partial class Workshop
         Note("Проверка запускает файл. Программа получит права пользователя компьютера. Выбирайте только доверенные программы.");
         Note("При успешной проверке назначаются версия и возможности выбранной программы. Сценарий сохраняет их без пути к файлу и разрешения на запуск.");
         var actions = Row();
-        actions.AddChild(Act("Доверяю файлу · проверить и назначить", () =>
+        var trust = Act("Доверяю файлу · проверить и назначить", () =>
         {
+            if (planNumberVoice.Busy) return;
             if (string.IsNullOrWhiteSpace(path.Text)) throw new InvalidDataException("Сначала выберите файл.");
             string file = path.Text;
             CheckPrograms(async token =>
@@ -74,7 +76,11 @@ public partial class Workshop
                 trusted[actor.Actor] = (actor.Role, offered, file, digest);
                 UpdatePlan(WithActor(actor with { Program = offered }), approvedActor: actor.Actor);
             });
-        }, Teal, true));
+        }, Teal, true);
+        actions.AddChild(trust);
+        void Admission() => trust.Disabled = planNumberVoice.Busy;
+        planNumberVoice.ActivityChanged += Admission;
+        trust.TreeExiting += () => planNumberVoice.ActivityChanged -= Admission;
         actions.AddChild(Act("Сбросить выбор", () =>
         {
             RefreshPlan();
@@ -109,6 +115,7 @@ public partial class Workshop
 
     private void StartPlan(bool terra)
     {
+        if (planNumberVoice.Busy) return;
         if (scenario.Budget is { } budget)
         {
             var quote = PlanQuote(scenario, budget.Side);

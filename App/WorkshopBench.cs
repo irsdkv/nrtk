@@ -66,11 +66,11 @@ public partial class Workshop
         sourceVersion = Line(A.Heading("", 24), 474, 75, 252, 43);
         subtitle = Line(A.Text("", 15, A.Muted), 24, 119, 719, 25);
         var titleVoiceStatus = Place(new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 24, 119, 719, 28);
-        var titleVoice = Place(new FieldVoiceRow(titleVoiceStatus)
+        buildNameVoice = Place(new FieldVoiceRow(titleVoiceStatus)
         {
             StatusVisible = visible => { if (GodotObject.IsInstanceValid(subtitle)) subtitle.Visible = !visible; }
         }, 386, 78, 72, 36);
-        titleVoice.Register(title, "Имя сборки", () =>
+        buildNameVoice.Register(title, "Имя сборки", () =>
         {
             var captured = draft;
             return (() => trial == null && ReferenceEquals(captured, draft), $"Имя сборки · «{draft.Id}»");
@@ -79,7 +79,8 @@ public partial class Workshop
         address = Line(A.Text("", 15, A.Deep, true), 755, 119, 381, 25);
         address.HorizontalAlignment = HorizontalAlignment.Right;
         checkCopy = Place(BenchButton("Проверить", Check), 736, 78, 104, 40);
-        Place(BenchButton("В черновики", () => Save(false)), 849, 78, 120, 40).TooltipText =
+        var saveDraft = Place(BenchButton("В черновики", () => Save(false)), 849, 78, 120, 40);
+        saveDraft.TooltipText =
             "Сохранить работу, чтобы продолжить позже.\nОткройте «Каталог» → «Черновики». Для боя нужна версия.";
         returnButton = Place(BenchButton("", Back), 980, 78, 156, 40);
 
@@ -180,6 +181,14 @@ public partial class Workshop
         message.MouseFilter = MouseFilterEnum.Pass;
         publish = Place(BenchButton("", () => Save(true), true), 855, 700, 281, 46);
         publish.AddThemeFontSizeOverride("font_size", 16);
+        void Admission() => saveDraft.Disabled = publish.Disabled = buildNameVoice.Busy || propertyNumberVoice.Busy;
+        buildNameVoice.ActivityChanged += Admission;
+        propertyNumberVoice.ActivityChanged += Admission;
+        saveDraft.TreeExiting += () =>
+        {
+            buildNameVoice.ActivityChanged -= Admission;
+            propertyNumberVoice.ActivityChanged -= Admission;
+        };
     }
 
     private void LayoutEditor()

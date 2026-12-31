@@ -111,6 +111,7 @@ public partial class Workshop
 
     private void Save(bool ready)
     {
+        if (buildNameVoice.Busy || propertyNumberVoice.Busy) return;
         if (!Clean()) return;
         if (ready && CanAssignCopy)
         {

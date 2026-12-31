@@ -7,6 +7,7 @@ internal enum NumericVoiceKind { Number, Seconds, Clock }
 public partial class Workshop
 {
     private FieldVoiceRow planNumberVoice = null!, propertyNumberVoice = null!;
+    private FieldVoiceRow buildNameVoice = null!, planNameVoice = null!;
 
     private void RegisterPlanNumber(LineEdit field, string label, NumericVoiceKind kind = NumericVoiceKind.Number)
     {

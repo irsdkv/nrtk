@@ -53,7 +53,7 @@ public partial class Workshop
 
     private void RefreshEditorBudget()
     {
-        editorLaunch.Disabled = false;
+        editorLaunch.Disabled = planNumberVoice.Busy;
         editorLaunch.TooltipText = "";
         if (!planEditor.Visible || scenario.Budget is not { } budget) return;
         _ = PreviewCost(() =>

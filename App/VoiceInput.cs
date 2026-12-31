@@ -18,6 +18,7 @@ public partial class VoiceInput : HBoxContainer
     private VoiceDraft? draft;
     private bool replaceValue, wasDeselectOnFocusLoss, notifyingActive;
     private int[] carets = [];
+    internal bool Busy => notifyingActive;
 
     private Action Bind(Control actions, Control field, Func<bool> current, Func<string> target,
         Func<string, string?>? normalize)

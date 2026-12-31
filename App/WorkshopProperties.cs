@@ -96,6 +96,7 @@ public partial class Workshop
 
     private void Apply()
     {
+        if (propertyNumberVoice.Busy) return;
         var next = read();
         if (page == 0 && ReferenceEquals(next, draft))
         {

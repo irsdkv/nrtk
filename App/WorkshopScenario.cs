@@ -90,8 +90,8 @@ public partial class Workshop
             button.TooltipText = hint;
             return button;
         }
-        FileAction("Сохранить", () => SavePlan(false), 258, 116, "Сохранить сценарий под указанным именем");
-        FileAction("Копия", () => SavePlan(true), 383, 85, "Сохранить отдельный сценарий с новым именем");
+        var savePlan = FileAction("Сохранить", () => SavePlan(false), 258, 116, "Сохранить сценарий под указанным именем");
+        var copyPlan = FileAction("Копия", () => SavePlan(true), 383, 85, "Сохранить отдельный сценарий с новым именем");
         back = FileAction("Отменить правку", Undo, 477, 161, "Вернуть предыдущие настройки или сценарий");
         var overview = Put(Act("← Обзор", ShowPlanOverview), 1004, 88, 134, 36);
         overview.TooltipText = "К обзору сценария · Esc";
@@ -105,11 +105,11 @@ public partial class Workshop
         status.AddThemeFontOverride("normal_font", AtlasUi.Bold);
         status.AddThemeFontSizeOverride("normal_font_size", 15);
         planNameVoiceStatus = AtlasUi.Place(setup, new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }, 22, 702, 798, 28);
-        var nameVoice = AtlasUi.Place(filing, new FieldVoiceRow(planNameVoiceStatus)
+        planNameVoice = AtlasUi.Place(filing, new FieldVoiceRow(planNameVoiceStatus)
         {
             StatusVisible = visible => { if (GodotObject.IsInstanceValid(status)) status.Visible = !visible; }
         }, 173, 0, 72, 36);
-        nameVoice.Register(planName, "Имя сценария", () =>
+        planNameVoice.Register(planName, "Имя сценария", () =>
         {
             var captured = scenario;
             return (() => ReferenceEquals(captured, scenario), "Имя для сохранения сценария");
@@ -146,13 +146,23 @@ public partial class Workshop
         planNumberVoice.VisibilityChanged += LayoutNumericVoice;
         planNumberVoice.MinimumSizeChanged += LayoutNumericVoice;
 
-        submit = Put(Act("Применить", () => readPlan!(), edit: true), 842, 706, 144, 38);
+        submit = Put(Act("Применить", () => { if (!planNumberVoice.Busy) readPlan!(); }, edit: true), 842, 706, 144, 38);
         reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
             996, 706, 142, 38);
         submit.AddThemeFontSizeOverride("font_size", 16);
         submit.AddThemeFontOverride("font", A.Bold);
         A.Paint(submit, AtlasAction.Primary);
         A.Paint(reset, AtlasAction.Link);
+        void FilingAdmission() => savePlan.Disabled = copyPlan.Disabled = planNameVoice.Busy || planNumberVoice.Busy;
+        planNameVoice.ActivityChanged += FilingAdmission;
+        planNumberVoice.ActivityChanged += FilingAdmission;
+        planNumberVoice.ActivityChanged += RefreshEditorBudget;
+        savePlan.TreeExiting += () =>
+        {
+            planNameVoice.ActivityChanged -= FilingAdmission;
+            planNumberVoice.ActivityChanged -= FilingAdmission;
+            planNumberVoice.ActivityChanged -= RefreshEditorBudget;
+        };
 
         string? fileError = null;
         try { savedPlans = ReadPlans(); }
@@ -246,6 +256,7 @@ public partial class Workshop
 
     private void SavePlan(bool copy)
     {
+        if (planNameVoice.Busy || planNumberVoice.Busy) return;
         var name = planName.Text.Trim();
         if (name.Length == 0) throw new InvalidDataException("Укажите имя сценария.");
         var existing = ReadPlans();

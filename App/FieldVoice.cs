@@ -15,6 +15,8 @@ internal partial class FieldVoiceRow : VBoxContainer
     internal Action<bool>? ReviewActive { get; init; }
     internal Action<Control>? RevealField { get; init; }
     internal Action<bool>? StatusVisible { get; init; }
+    internal event Action? ActivityChanged;
+    internal bool Busy => actions.GetChildren().OfType<VoiceInput>().Any(input => input.Busy);
 
     public FieldVoiceRow() : this(null) { }
 
@@ -125,6 +127,7 @@ internal partial class FieldVoiceRow : VBoxContainer
                 Status();
                 example.Visible = !compact && !active;
                 ReviewActive?.Invoke(active);
+                ActivityChanged?.Invoke();
                 if (active) Callable.From(() => { if (Current()) RevealField?.Invoke(field); }).CallDeferred();
             }
             cancel = field is TextEdit paragraph
@@ -145,14 +148,43 @@ internal partial class FieldVoiceRow : VBoxContainer
         select?.Invoke();
     }
 
-    internal static bool BindFileName(FileDialog dialog, Func<bool> current, string target)
+    internal static bool BindFileName(FileDialog dialog, Func<bool> current, string target,
+        Action<string>? selected = null, Action? refused = null)
     {
-        if (dialog.UseNativeDialog || dialog.GetOkButton().GetParent() is not Container actions) return false;
+        if (dialog.UseNativeDialog || dialog.GetOkButton().GetParent() is not Container actions)
+        {
+            if (selected != null) dialog.FileSelected += file => selected(file);
+            return false;
+        }
         var status = new VBoxContainer { Visible = false };
         dialog.GetVBox().AddChild(status);
         var voice = new FieldVoiceRow(status);
         actions.AddChild(voice);
-        voice.Register(dialog.GetLineEdit(), "Имя файла", () => (() => dialog.Visible && current(), target));
+        var field = dialog.GetLineEdit();
+        voice.Register(field, "Имя файла", () => (() => dialog.Visible && current(), target));
+        bool hiddenWhileBusy = false;
+        dialog.VisibilityChanged += () => hiddenWhileBusy = !dialog.Visible && voice.Busy;
+        field.GuiInput += input =>
+        {
+            if (voice.Busy && input is InputEventKey { Keycode: Key.Enter or Key.KpEnter }) field.AcceptEvent();
+        };
+        var ok = dialog.GetOkButton();
+        ok.GuiInput += input =>
+        {
+            if (voice.Busy && (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } ||
+                input is InputEventKey { Keycode: Key.Enter or Key.KpEnter or Key.Space })) ok.AcceptEvent();
+        };
+        dialog.FileSelected += file =>
+        {
+            if (voice.Busy || hiddenWhileBusy)
+            {
+                voice.CancelDictation();
+                refused?.Invoke();
+                dialog.QueueFree();
+                return;
+            }
+            selected?.Invoke(file);
+        };
         return true;
     }
 

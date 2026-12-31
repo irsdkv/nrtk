@@ -224,6 +224,7 @@ public partial class Battle : Control
         try
         {
             UpdateSession();
+            updateMailBoundary?.Invoke();
             if (episode.Finished || NeedsProgram || episode.Paused && !episode.Cycle.Waiting) return;
             int count = episode.Events.Count;
             long previous = episode.NowUs;
@@ -231,7 +232,8 @@ public partial class Battle : Control
             // Limit fast playback to one model second per frame. PlanStep can
             // carry less than 0.1 s of unused time from the preceding frame.
             if (episode.Speed == FastSpeed) delta = Math.Min(delta, 0.9 / FastSpeed);
-            episode.Advance(delta, saveRequested);
+            episode.Advance(delta, saveRequested || updateMailBoundary != null);
+            updateMailBoundary?.Invoke();
             if (auto) RequireProgress();
             if (saveRequested && episode.CanSave) Save();
             else if (saveRequested && !recovering && episode.Cycle.TechnicalPause) SavePending();

@@ -4,6 +4,8 @@ namespace Nrtk;
 
 public partial class Battle
 {
+    private Action? updateMailBoundary;
+
     // Voice only edits this normal field. Changes of audience, binding or mode cancel its draft.
     partial void AttachCommunicationVoice(Control actions, TextEdit text, Func<bool> current, Func<string> target,
         Func<string, string?> suggest);
@@ -111,6 +113,10 @@ public partial class Battle
         AtlasUi.StyleDetails(detailScroll, "Текущие указания и привязки участников");
         var meaning = Label("", 14, Muted);
         body.AddChild(meaning);
+        var boundary = AtlasUi.ActionButton("К моменту отправки", () => { }, AtlasAction.Secondary);
+        boundary.Name = "MailBoundary";
+        boundary.CustomMinimumSize = new(0, 38);
+        body.AddChild(boundary);
         var status = Label("Ничего не передано. Проверьте адресатов и текст.", 15, Teal, true, 520);
         status.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         status.Name = "CommunicationStatus";
@@ -127,6 +133,7 @@ public partial class Battle
         tabs.AddChild(personal);
 
         bool submitted = false;
+        (string Sender, string Address, string Text)? boundaryDraft = null;
         string instructionDraft = text.Text, mailDraft = "";
         var recipients = new OptionButton { Name = "DirectiveRecipients", FitToLongestItem = false, ClipText = true };
         foreach (var choice in choices) recipients.AddItem(choice.Label);
@@ -151,6 +158,7 @@ public partial class Battle
         instructionTab.Pressed += () => Mode(false);
         mailTab.Pressed += () => Mode(true);
         personal.Pressed += Personal;
+        boundary.Pressed += ReachMailBoundary;
         recipients.ItemSelected += _ =>
         {
             CancelCommunicationVoice();
@@ -169,8 +177,8 @@ public partial class Battle
         text.TextChanged += Validity;
         text.TextSet += Validity;
         dialog.Confirmed += Submit;
-        dialog.Canceled += () => { CancelCommunicationVoice(); if (active == episode) Refresh(); };
-        dialog.TreeExiting += () => CancelCommunicationVoice();
+        dialog.Canceled += () => { CancelMailBoundary(); CancelCommunicationVoice(); if (active == episode) Refresh(); };
+        dialog.TreeExiting += () => { CancelMailBoundary(); CancelCommunicationVoice(); };
         dialog.TreeExiting += () =>
         {
             foreach (var choice in new Control[] { recipients, sender, address, confirm })
@@ -178,8 +186,8 @@ public partial class Battle
         };
         Mode(mail, initial: true);
         AtlasUi.ShowDialog(this, dialog, body, closeOnConfirm: false);
-        AttachCommunicationVoice(fieldActions, text, () => Current() && !submitted && (mail || !routeRetargeted) && text.Editable &&
-            (mail ? addresses.Length > 0 : Targets().Length > 0), TargetCaption,
+        AttachCommunicationVoice(fieldActions, text, () => Current() && !submitted && boundaryDraft == null &&
+            (mail || !routeRetargeted) && text.Editable && (mail ? SelectedAddress() != null : Targets().Length > 0), TargetCaption,
             value => !mail && Targets().Length > 0 && Targets().All(id =>
                 eligible.First(actor => actor.Actor == id).Program == ProgramSpec.Reference)
                 ? RussianVoice.SuggestCommand(value) : null);
@@ -198,13 +206,14 @@ public partial class Battle
         string[] Candidates() => choices.Count == 0 ? [] : choices[recipients.Selected].Actors;
         string[] Targets() => CustomAudience() ? Candidates().Where(selectedAudience.Contains).ToArray() : Candidates();
         string? Sender() => visible.Length == 0 ? null : visible[sender.Selected].Actor;
+        MailAddress? SelectedAddress() => (uint)address.Selected < (uint)addresses.Length ? addresses[address.Selected] : null;
         string TargetCaption()
         {
             if (mail)
                 return Sender() is not { } id ? "Текст письма · отправитель не выбран"
-                    : addresses.Length == 0 ? $"Текст письма · от «{id}» · нет разрешённого адреса"
-                    : $"Текст письма · от «{id}» → «{addresses[address.Selected].Address}»" +
-                        (addresses[address.Selected].Group ? " · группа; состав фиксируется при отправке" : "");
+                    : SelectedAddress() is not { } target ? $"Текст письма · от «{id}» · выберите разрешённый адрес"
+                    : $"Текст письма · от «{id}» → «{target.Address}»" +
+                        (target.Group ? " · группа; состав фиксируется при отправке" : "");
             var targets = Targets();
             return targets.Length == 0 ? "Текст указания · никто не выбран"
                 : targets.Length == 1 && !CustomAudience() ? $"Текст указания · участник «{targets[0]}»"
@@ -236,6 +245,7 @@ public partial class Battle
         void Mode(bool next, bool initial = false)
         {
             if (submitted) return;
+            CancelMailBoundary();
             CancelCommunicationVoice();
             if (!initial) { if (mail) mailDraft = text.Text; else instructionDraft = text.Text; }
             if (!mail && next)
@@ -276,7 +286,7 @@ public partial class Battle
             }
             dialog.OkButtonText = mail ? "Отправить письмо" : "Применить указание";
             status.Text = "Ничего не передано. Проверьте адресатов и текст.";
-            if (mail && !active.CanSave) status.Text = "Письмо доступно между циклами решений. Закройте окно, продолжите бой и повторите отправку.";
+            if (mail && !active.CanSave) status.Text = "Бой продолжится и сам встанет на паузу. Проверьте текст и нажмите «Отправить письмо». Письмо ещё не отправлено.";
             if (!mail && routeRetargeted) status.Text = "Этот черновик подготовлен для другого участника. Верните его адресата или откройте новое указание.";
             personal.Visible = !mail && Targets().Length == 1;
             Validity();
@@ -363,7 +373,7 @@ public partial class Battle
             if (addresses.Length > 0)
             {
                 string? previous = Sender() is { } actor ? chosenAddresses.GetValueOrDefault(actor) : null;
-                address.Select(Math.Max(0, Array.FindIndex(addresses, a => a.Address == previous)));
+                address.Select(previous == null ? 0 : Array.FindIndex(addresses, a => a.Address == previous));
             }
             details.AddChild(confirm);
             details.AddChild(Label("Подтверждение тоже передаётся по игровой связи. Оно подтверждает получение письма, а не исполнение текста.", 14, Muted, width: 520));
@@ -372,6 +382,82 @@ public partial class Battle
         void MailIdentity()
         {
             identity.Text = identity.TooltipText = TargetCaption();
+        }
+        void CancelMailBoundary()
+        {
+            if (updateMailBoundary != CheckMailBoundary) return;
+            updateMailBoundary = null;
+            boundaryDraft = null;
+            if (active == episode) active.Paused = true;
+        }
+        void ReachMailBoundary()
+        {
+            CancelCommunicationVoice();
+            if (boundaryDraft != null)
+            {
+                CancelMailBoundary();
+                status.Text = "Бой остановлен. Текст и адрес письма остались в поле; ничего не отправлено.";
+                RefreshControls();
+                Validity();
+                return;
+            }
+            if (!Current() || submitted || !mail || active.Finished || active.TechnicallyStopped ||
+                Sender() is not { } id || SelectedAddress() is not { } target)
+                return;
+            if (NeedsProgram || active.Cycle.TechnicalPause && active.Cycle.Status.Any(s => !s.Ready))
+            {
+                status.Text = "Сначала восстановите программы в «Сеансе». Бой на паузе; текст остался в поле, письмо не отправлено.";
+                return;
+            }
+            if (active.CanSave) { Validity(); return; }
+            chosenAddresses[id] = target.Address;
+            boundaryDraft = (id, target.Address, text.Text);
+            updateMailBoundary = CheckMailBoundary;
+            active.Paused = false;
+            RefreshControls();
+            CheckMailBoundary();
+            Validity();
+        }
+        void CheckMailBoundary()
+        {
+            if (boundaryDraft is not { } retained) return;
+            if (!Current())
+            {
+                CancelMailBoundary();
+                if (GodotObject.IsInstanceValid(dialog) && dialog.IsInsideTree())
+                    status.Text = "Сеанс или представление изменились. Письмо не отправлено; текст остался в поле.";
+                return;
+            }
+            string? interruption = active.Finished ? "Бой завершился до отправки."
+                : active.TechnicallyStopped ? "Бой прерван."
+                : NeedsProgram ? "Нужно подключить программу участника."
+                : active.Cycle.TechnicalPause && active.Cycle.Status.Any(s => !s.Ready) ? "Техническая пауза: проверьте программы в «Сеансе»."
+                : active.Paused ? "Бой остановлен."
+                : !mail || Sender() != retained.Sender || SelectedAddress()?.Address != retained.Address || text.Text != retained.Text
+                    ? "Черновик или адресаты изменились; бой остановлен." : null;
+            if (interruption != null)
+            {
+                CancelMailBoundary();
+                CancelCommunicationVoice();
+                status.Text = interruption + " Текст остался в поле; письмо не отправлено.";
+                RefreshControls();
+                Validity();
+                return;
+            }
+            if (!active.CanSave)
+            {
+                status.Text = $"Бой идёт · {HudClock(active.NowUs)} · {GroupState()}. Остановимся после цикла; письмо не отправлено.";
+                return;
+            }
+            bool changed = senderSnapshot == null || !SameContext(senderSnapshot, active.View(retained.Sender));
+            CancelMailBoundary();
+            CancelCommunicationVoice();
+            MailAddresses();
+            Refresh();
+            status.Text = SelectedAddress() == null ? $"Бой на паузе. Адрес «{retained.Address}» больше недоступен; выберите адрес явно. Текст остался в поле."
+                : (changed ? "Вводные или полномочия отправителя изменились. " : "Бой на паузе. ") +
+                    $"Проверьте отправителя «{retained.Sender}», адрес «{retained.Address}» и текст. Нажмите «Отправить письмо»; пока ничего не отправлено.";
+            Validity();
         }
         void Validity()
         {
@@ -388,8 +474,19 @@ public partial class Battle
                 feedback.TooltipText = preview.Tooltip;
                 feedback.AddThemeColorOverride("font_color", preview.Warning ? AtlasUi.Rust : Muted);
             }
-            dialog.GetOkButton().Disabled = submitted || !Current() || active.Finished || active.TechnicallyStopped ||
-                string.IsNullOrWhiteSpace(text.Text) || (mail ? addresses.Length == 0 || !active.CanSave : Targets().Length == 0 || routeRetargeted);
+            bool waiting = boundaryDraft != null;
+            bool locked = submitted || waiting;
+            text.Editable = !locked;
+            instructionTab.Disabled = mailTab.Disabled = recipients.Disabled = sender.Disabled = address.Disabled = confirm.Disabled = locked;
+            foreach (var (id, binding) in bindings)
+                binding.Disabled = locked || recipientChecks.TryGetValue(id, out var pick) && !pick.ButtonPressed;
+            foreach (var pick in recipientChecks.Values) pick.Disabled = locked;
+            boundary.Visible = mail && !submitted && !active.Finished && (!active.CanSave || waiting);
+            boundary.Text = waiting ? "Пауза сейчас" : "К моменту отправки";
+            boundary.Disabled = !waiting && (!Current() || active.TechnicallyStopped || SelectedAddress() == null);
+            boundary.TooltipText = "Бой продолжится до конца текущего цикла и встанет на паузу. Письмо нужно отправить отдельно.";
+            dialog.GetOkButton().Disabled = locked || !Current() || active.Finished || active.TechnicallyStopped ||
+                string.IsNullOrWhiteSpace(text.Text) || (mail ? SelectedAddress() == null || !active.CanSave : Targets().Length == 0 || routeRetargeted);
             string? contextProblem = !mail && !submitted ? draftProblem?.Invoke() : null;
             if (contextProblem != null)
             {
@@ -398,8 +495,8 @@ public partial class Battle
             }
             bool invalidBinding = Targets().Any(id => bindings.TryGetValue(id, out var b) && b.IsItemDisabled(b.Selected));
             if (!mail && invalidBinding) dialog.GetOkButton().Disabled = true;
-            personal.Disabled = !Current() || submitted || invalidBinding;
-            dialog.GetOkButton().TooltipText = mail && !active.CanSave ? "Отправка доступна между циклами решений. Продолжите бой и откройте почту снова."
+            personal.Disabled = !Current() || locked || invalidBinding;
+            dialog.GetOkButton().TooltipText = mail && !active.CanSave ? "Нажмите «К моменту отправки»: бой продолжится и сам встанет на паузу; текст и адрес сохранятся."
                 : !mail && routeRetargeted ? "Подготовленный черновик относится к другому участнику. Верните исходного адресата."
                 : string.IsNullOrWhiteSpace(text.Text) ? "Добавьте текст перед передачей." : "Передать выбранным адресатам один раз.";
         }
@@ -409,7 +506,7 @@ public partial class Battle
         void Submit()
         {
             CancelCommunicationVoice();
-            if (submitted) return;
+            if (submitted || boundaryDraft != null) return;
             if (!Current()) { status.Text = "Сеанс или представление изменились. Закройте окно и проверьте адресата. Ничего не передано."; Validity(); return; }
             if (!mail && draftProblem?.Invoke() is { } problem)
             {
@@ -422,7 +519,7 @@ public partial class Battle
             if (!mail && routeRetargeted) { status.Text = "Верните адресата подготовленного черновика или откройте новое указание. Ничего не передано."; return; }
             if (mail)
             {
-                if (Sender() is not { } id || addresses.Length == 0) return;
+                if (Sender() is not { } id || SelectedAddress() is not { } target) return;
                 if (senderSnapshot == null || !SameContext(senderSnapshot, active.View(id)))
                 {
                     MailAddresses();
@@ -431,7 +528,7 @@ public partial class Battle
                 }
                 try
                 {
-                    var result = active.SendPlayerMail(id, addresses[address.Selected].Address, text.Text, confirm: confirm.ButtonPressed);
+                    var result = active.SendPlayerMail(id, target.Address, text.Text, confirm: confirm.ButtonPressed);
                     if (!result.Accepted) { status.Text = "Письмо не принято к передаче. Отправитель может быть недоступен, адрес запрещён или очередь заполнена. Текст сохранён."; return; }
                     var evidence = active.SenderMailEvidence(id, result.Number!.Value);
                     var facts = new List<string>();

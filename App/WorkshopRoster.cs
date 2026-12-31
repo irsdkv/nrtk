@@ -201,19 +201,16 @@ public partial class Workshop
             button.TooltipText = group.Kind == FieldDomain.Device
                 ? "Наблюдение, связь и другие стационарные устройства" : $"Показать {group.Name.ToLowerInvariant()} · {count}";
         }
-        A.Place(planOverview, new ColorRect { Color = A.Pale }, 764, 394, 372, 232);
+        A.Place(planOverview, new ColorRect { Color = A.Pale }, 764, 394, 372, 280);
         if (current != null) SelectedMachine(current);
         else
         {
             CaptionAt("В этом составе пока нет техники", 780, 410, 340, 48, 17, true);
             Link("Добавить машину  ›", () => ShowPlanDetails(0, 3), 780, 475, 340, 40);
         }
-        var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 764, 637, 181, 37);
+        var settings = Link("Все настройки  ›", () => ShowPlanDetails(0), 306, 632, 236, 32);
         settings.Name = "PlanSettings";
         A.Paint(settings, AtlasAction.Secondary);
-        var placement = Link("Размещение  ›", () => ShowPlanDetails(0, 3), 955, 637, 181, 37);
-        placement.Name = "PlanPlacement";
-        A.Paint(placement, AtlasAction.Link);
         if (focusMachine) planOverview.GetNodeOrNull<Button>("OverviewVersion")?.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -231,48 +228,62 @@ public partial class Workshop
         mission.TooltipText = "Назначение по текущему списку цели. Готовность оборудования оценивается отдельно.";
         if (build != null)
         {
-            A.Place(planOverview, MachinePortrait.Create(build), 780, 434, 106, 84);
-            string buildName = PreparationBuildName(build);
-            var version = CaptionAt($"{buildName} · версия {build.Version}", 897, 433, 223, 43, 16, true);
-            version.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            version.MaxLinesVisible = 2;
-            version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-            version.TooltipText = AssignmentCaption(build);
+            A.Place(planOverview, MachinePortrait.Create(build), 780, 434, 64, 56);
             var duties = InitialDuties(current);
-            string controller = PreparationController(current);
-            var control = CaptionAt(controller, 897, 477, 223, 38, 13);
+            var controllers = scenario.Functions.Where(f => f.Vehicle == current.Vehicle && f.Actor != null)
+                .Select(f => f.Actor).Distinct().ToArray();
+            string controller = controllers.Length > 1 ? $"Управляют · {string.Join(", ", controllers)}" : PreparationController(current);
+            var control = CaptionAt(controller, 854, 472, 266, 20, 13);
+            control.Name = "SelectedController";
             control.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             control.MaxLinesVisible = 2;
             control.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             control.TooltipText = duties.Summary + "\n" + duties.Hint;
             var assessment = PlacementAssessment.Inspect(scenario, current, build, ReadyBuilds);
+            var use = CaptionAt(EquipmentGuide.PreparationUse(build, assessment.EquipmentAtStart), 780, 494, 340, 110, 13);
+            use.Name = "SelectedEquipmentUse";
+            use.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            use.VerticalAlignment = VerticalAlignment.Top;
             var (caption, color) = PreparationEligibility(current, build, assessment);
-            var goal = CaptionAt(caption, 780, 523, 340, 40, 14, true);
+            if (assessment.Rejection != null) caption = assessment.Rejection;
+            else if (assessment.Warnings.FirstOrDefault() is { } warning) { caption = warning; color = A.Rust; }
+            else if (scenario.Goals.FirstOrDefault(g => g.Side == current.Side)?.Vehicles?.Contains(current.Vehicle) == false) caption = "";
+            else if (assessment.GoalFunction == FunctionKind.Drive && assessment.GoalAvailableAtStart == true)
+                caption = "На старте может двигаться.";
+            var goal = CaptionAt(caption, 780, 604, 340, 36, 12, true);
             goal.Name = "MachineGoal";
             goal.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            goal.MaxLinesVisible = 2;
+            goal.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             goal.AddThemeColorOverride("font_color", color);
             goal.TooltipText = assessment.Rejection ?? string.Join("\n", [assessment.GoalHint ?? caption, LocalPreview, .. assessment.Warnings]);
         }
         else
         {
             var missing = CaptionAt($"Не найдена сборка «{current.BuildId}» в. {current.Version}. Выберите доступную версию.",
-                780, 435, 340, 122, 15, true);
+                780, 492, 340, 140, 15, true);
             missing.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             missing.AddThemeColorOverride("font_color", A.Rust);
         }
         string? operatorId = scenario.Functions.FirstOrDefault(f => f.Vehicle == current.Vehicle && f.Actor != null)?.Actor;
         var participant = scenario.Actors.FirstOrDefault(a => a.Actor == operatorId)
             ?? scenario.Actors.FirstOrDefault(a => a.Vehicle == current.Vehicle);
-        var role = Link("Роли и управление  ›", () => ShowPlanDetails(1, actor: participant), 780, 563, 205, 24);
+        var role = Link("Управление  ›", () => ShowPlanDetails(1, actor: participant), 780, 640, 126, 34);
         role.Name = "SelectedRoles";
         role.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(role, AtlasAction.Link);
-        var state = Link("Состояние  ›", () => ShowPlanDetails(0, 4), 990, 563, 130, 24);
+        var state = Link("Состояние  ›", () => ShowPlanDetails(0, 4), 912, 640, 103, 34);
         state.Name = "SelectedCondition";
         state.AddThemeFontSizeOverride("font_size", 13);
         A.Paint(state, AtlasAction.Link);
-        A.Place(planOverview, BuildPicker("OverviewVersion", current, overview: true), 780, 591, 340, 34);
+        var placement = Link("Размещение  ›", () => ShowPlanDetails(0, 3), 1021, 640, 99, 34);
+        placement.Name = "PlanPlacement";
+        placement.AddThemeFontSizeOverride("font_size", 13);
+        A.Paint(placement, AtlasAction.Link);
+        var version = A.Place(planOverview, BuildPicker("OverviewVersion", current, overview: true), 854, 430, 266, 40);
+        version.Text = (build == null ? "Выбрать сборку" : $"{PreparationBuildName(build)} · версия {build.Version}") + "\nСменить сборку  ›";
+        version.AddThemeFontSizeOverride("font_size", 14);
+        version.ClipText = true;
+        version.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
     }
 
     private (string Summary, string? Hint) InitialDuties(Placement v)

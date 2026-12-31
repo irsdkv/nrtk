@@ -344,6 +344,8 @@ public partial class Workshop
         var goal = scenario.Goals.FirstOrDefault(g => g.Side == vehicle.Side);
         if (goal?.Vehicles?.Contains(vehicle.Vehicle) == false)
             return ("Не входит в список машин для зачёта цели.", A.Muted);
+        if (EquipmentGuide.StartupConsequence(build, assessment) is { } consequence)
+            return (consequence, assessment.GoalAvailableAtStart == false ? A.Rust : A.Teal);
         string part = goal == null ? "устройство" : build.Design.Owner(goal.Function)?.Profile.Name ?? goal.Function switch
         {
             FunctionKind.Payload => "орудие",
@@ -353,10 +355,6 @@ public partial class Workshop
             FunctionKind.Controller => "контроллер",
             _ => "устройство"
         };
-        if (assessment.GoalAvailableAtStart == false)
-            return ($"На старте не работает «{part}». Для зачёта это необходимо.", A.Rust);
-        if (assessment.GoalAvailableAtStart == true)
-            return ($"На старте работает «{part}». Готовность оценена предварительно.", A.Teal);
         if (scenario.Contest?.Kind == BattleKind.Elimination)
             return ("Машина указана в задаче стороны.", A.Muted);
         return ($"Готовность «{part}» на старте пока не оценена.", A.Muted);

@@ -160,18 +160,37 @@ public partial class Battle
 
     private void DrawEstimates(ActorView recipient)
     {
-        foreach (var (contact, type) in KnownEstimates(recipient))
+        bool distant = zoom < 1.45f, visibleArchive = false;
+        // Paint fresh reports above the archive, without combining their identities.
+        foreach (var (contact, type) in KnownEstimates(recipient).OrderBy(c => !Stale(c.Area.SampleUs)))
         {
             bool old = Stale(contact.SampleUs);
-            var tint = old ? Muted : Bronze;
-            Plane.Region(contact.Estimate, contact.ErrorM, new Color(tint, .27f));
+            // Opaque light ink cannot accumulate into a dark band where old rings meet.
+            var tint = old ? new Color("8c978e") : Bronze;
+            Plane.Region(contact.Estimate, contact.ErrorM, new Color(tint, old ? .055f : .27f));
             if (!episode.Terrain.Contains(contact.Estimate)) continue;
             var center = MapPoint(contact.Estimate);
-            mapCanvas.DrawCircle(center, 2, tint);
-            Ring(mapCanvas, center, 10, tint, old);
+            if (old)
+            {
+                float radius = distant ? 6 : 8;
+                mapCanvas.DrawCircle(center, 1, tint);
+                for (int i = 0; i < 6; i++)
+                    mapCanvas.DrawArc(center, radius, i * Mathf.Tau / 6, (i + .55f) * Mathf.Tau / 6, 4, tint, 1, true);
+                if (distant)
+                {
+                    visibleArchive |= MapBounds.Grow(radius).HasPoint(center);
+                    continue;
+                }
+            }
+            else
+            {
+                mapCanvas.DrawCircle(center, 2, tint);
+                Ring(mapCanvas, center, 10, tint, false);
+            }
             Caption(center, $"{type} · {(old ? "архив · " : "")}{Age(contact.SampleUs)}{HeightText(contact.AltitudeM)}",
                 tint, old ? ArchivedEstimate : 0);
         }
+        if (visibleArchive) MapNote("Архивные оценки · возраст и источник — при наведении");
 
         var unanchored = new List<Observation>();
         foreach (int index in Enumerable.Range(0, roster.Length).OrderBy(i => i == selected))

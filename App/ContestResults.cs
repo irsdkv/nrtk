@@ -155,12 +155,14 @@ public partial class Workshop
         // The draft may already be different. Use the lineup and catalog that launched the match.
         var plan = played.Scenario;
         var budget = plan.Budget!;
-        var roster = plan.Vehicles.Where(v => v.Side == budget.Side).Select(v =>
+        var catalog = quickDefenseCatalog ?? supplied;
+        var targets = plan.Goals.Single(g => g.Side == budget.Side).Vehicles;
+        var roster = plan.Vehicles.Where(v => v.Side == budget.Side && (targets == null || targets.Contains(v.Vehicle))).Select(v =>
         {
-            var model = supplied.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version);
-            return (v.Vehicle, model.Origin!.Name);
+            var model = catalog.Builds.Single(b => b.Id == v.BuildId && b.Version == v.Version);
+            return (v.Vehicle, model.Origin?.Name ?? model.Id);
         });
         return new(played.Results.Single().Achieved, played.NowUs, plan.DurationUs,
-            Prices.Quote(plan, supplied, budget.Side).Total, budget.Limit, played.PlayerScore!, [.. roster]);
+            Prices.Quote(plan, catalog, budget.Side).Total, budget.Limit, played.PlayerScore!, [.. roster]);
     }
 }

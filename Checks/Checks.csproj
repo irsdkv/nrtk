@@ -11,6 +11,7 @@
     <Compile Include="../App/Voice/*.cs" Link="Voice/%(Filename)%(Extension)" />
     <Compile Include="../App/EquipmentGuide*.cs" Link="Presentation/%(Filename)%(Extension)" />
     <Compile Include="../App/DebriefText.cs" Link="Presentation/DebriefText.cs" />
+    <Compile Include="../App/EnduranceSelection.cs" Link="Presentation/EnduranceSelection.cs" />
     <None Include="../App/Scenario/*.json" Link="Scenario/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

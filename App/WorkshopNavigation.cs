@@ -89,7 +89,12 @@ public partial class Workshop
                 RefreshCopy();
                 break;
             case AtlasPage.Setup:
-                if (selection == null) Prepare();
+                if (selection == null)
+                {
+                    // A home/mode detour can reopen an existing form. Refreshing
+                    // it would discard uncommitted fields before the load guard.
+                    if (!pendingFields) Prepare();
+                }
                 else
                 {
                     // Keep the live form, including the name, location and radio of a new placement.

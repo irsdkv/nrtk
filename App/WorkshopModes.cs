@@ -56,8 +56,9 @@ public partial class Workshop
         {
             if (kind == null) continue;
             bool endurance = kind == BattleKind.Endurance;
-            var plan = ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[endurance ? 1 : 0].Side);
-            var card = A.Place(modes, A.ActionButton("", () => ShowMission(name, plan), AtlasAction.Secondary),
+            var choice = endurance ? enduranceSelection ??= new(PreparedEndurance.DefaultDefenders(MatchCatalog)) : null;
+            var plan = choice?.Prepare(pass, MatchCatalog) ?? ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[0].Side);
+            var card = A.Place(modes, A.ActionButton("", () => ShowMission(name, plan, choice), AtlasAction.Secondary),
                 24 + n % 2 * 564, 152 + n / 2 * 254, 548, 238);
             card.Name = $"Mode{kind}";
             card.AccessibilityName = name;
@@ -79,12 +80,13 @@ public partial class Workshop
         }
 
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
-        ModeText(modes, "Классический сценарий", 24, 703, 204, 42, 16, true);
-        ModeText(modes, "Готовые машины и своя цель у каждой стороны.", 235, 703, 705, 42, 15, tint: A.Muted);
-        A.Place(modes, A.ActionButton("К первому бою   →", () => Go(AtlasPage.Home), AtlasAction.Secondary), 965, 704, 171, 42);
+        ModeText(modes, "Короткая тренировка", 24, 703, 204, 42, 16, true);
+        ModeText(modes, "Оборона на истощение · 1–3 машины · 3 мин 40 с.", 235, 703, 590, 42, 15, tint: A.Muted);
+        A.Place(modes, A.ActionButton("Открыть упражнение   →", () => ShowMission("Короткая оборона",
+            ContestPresets.Create(pass, supplied, BattleKind.Endurance, pass.Goals[1].Side)), AtlasAction.Secondary), 855, 704, 281, 42);
     }
 
-    private void ShowMission(string name, Scenario plan)
+    private void ShowMission(string name, Scenario plan, EnduranceSelection? endurance = null)
     {
         bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) == false;
         var rules = plan.Contest!;
@@ -98,6 +100,11 @@ public partial class Workshop
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         if (rules.Kind == BattleKind.Endurance)
         {
+            if (endurance != null)
+            {
+                ShowPreparedEndurance(name, plan, endurance, hideFocus);
+                return;
+            }
             ShowEndurance(name, plan, hideFocus);
             return;
         }
@@ -190,12 +197,14 @@ public partial class Workshop
         FocusChoice(choose, hideFocus);
     }
 
-    private void ModeActions(string name, Scenario? plan, int x, int y, int w, Action<Episode>? launched = null)
+    private void ModeActions(string name, Scenario? plan, int x, int y, int w, Action<Episode>? launched = null,
+        EnduranceSelection? endurance = null, bool canLaunch = true)
     {
         var edit = A.Place(modes, A.ActionButton("В подготовку", () =>
         {
             if (plan == null) return;
             Go(AtlasPage.Setup);
+            if (!setup.Visible || !FieldsReady()) return;
             LoadPlan(new(name, plan));
         }, AtlasAction.Secondary), x, y, 165, 47);
         edit.Name = "EditMission";
@@ -204,11 +213,12 @@ public partial class Workshop
         {
             if (plan == null) return;
             // A canceled or rebuilt roster no longer owns the launch callback.
-            if (launched != null && (!IsInstanceValid(edit) || !edit.IsVisibleInTree())) return;
+            if (!IsInstanceValid(edit) || !edit.IsVisibleInTree()) return;
+            var catalog = MatchCatalog;
             Episode next;
             try
             {
-                next = Episode.Load(Scenario.Write(supplied.ForScenario(plan)), Scenario.Write(plan), cutReturnUs);
+                next = Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan), cutReturnUs);
             }
             catch (Exception error)
             {
@@ -217,10 +227,13 @@ public partial class Workshop
             }
             trusted.Clear();
             quickDefense = plan.Contest?.Kind == BattleKind.Endurance ? next.Scenario : null;
+            quickDefenseCatalog = quickDefense == null ? null : catalog.ForScenario(plan);
+            quickEndurance = endurance;
             Started!.Invoke(next, []);
             launched?.Invoke(next);
         }), AtlasAction.Primary), x + 176, y, w - 176, 47);
         play.Name = "LaunchMission";
-        play.Disabled = edit.Disabled = plan == null;
+        edit.Disabled = plan == null;
+        play.Disabled = plan == null || !canLaunch;
     }
 }

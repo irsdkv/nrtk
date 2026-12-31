@@ -17,6 +17,16 @@ public partial class Workshop
     internal void ChangeDefense(Scenario original, Action results, Action<Episode> launched)
     {
         string name = PlanKinds.Single(p => p.Kind == BattleKind.Endurance).Name;
+        if (ReferenceEquals(original, quickDefense) && quickEndurance != null)
+        {
+            if (!ReferenceEquals(original, retryEnduranceSource))
+            {
+                retryEnduranceSource = original;
+                retryEndurance = quickEndurance;
+            }
+            ShowEnduranceRoster(name, retryEndurance!, retry: (() => { Go(AtlasPage.Session); results(); }, launched));
+            return;
+        }
         ShowBudget(name, original, retry: (() => { Go(AtlasPage.Session); results(); }, launched));
     }
 

@@ -115,6 +115,14 @@ static class EquipmentGuideChecks
         Build Named(string name) => fields.First(b => b.Origin!.Name == name);
         var galo = Named("Гало");
         string post = EquipmentGuide.PreparationUse(galo);
+        var compound = galo with { Sensors = [.. Enum.GetValues<SensorChannel>().Select(c => new SensorProfile(c))] };
+        compound.Validate();
+        string compoundCopy = EquipmentGuide.PreparationUse(compound);
+        Check.That(compoundCopy.Length <= 260 && compoundCopy.Contains("радиоприёмником") &&
+            compoundCopy.Contains("район работающего передатчика") && compoundCopy.Contains("в том числе своей") &&
+            post == "Неподвижный пост с радаром, камерой, тепловизором и подавителем. Помогает находить цели при слабом свете. Подавитель может мешать радиосвязи поблизости, в том числе своей.",
+            "A valid many-channel custom build keeps its main tools, radio result and interference consequence compact while the ordinary combined post stays unchanged.");
+        Console.WriteLine($"Prep custom compound {compoundCopy.Length} · {compoundCopy}");
         Check.That(post.Contains("радаром") && post.Contains("тепловизором") && post.Contains("радиосвяз") &&
             !post.Contains("Доложи") && !post.Contains("Альфа") && !post.Contains("пеленг") && post.Length <= 220,
             "The actual combined post explains both observation and radio interference without inventing an actor order or radio bearing.");

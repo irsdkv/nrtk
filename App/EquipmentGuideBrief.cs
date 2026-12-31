@@ -47,20 +47,27 @@ internal static partial class EquipmentGuide
                 "Можно перемещать по карте и оснащать под свою задачу.");
         else text.Add("На платформе можно собирать оборудование под свою задачу.");
 
+        string purpose = text.Count > 1 ? text[1] : "";
         if (kinds != MapPayloadKind.None && sensors.Any(s => s.Channel == SensorChannel.Heat))
             text.Add("Тепловизор помогает находить цели при слабом свете.");
 
         string? unavailable = BriefUnavailable(equipment, drawing, startup);
+        string? suppression = drawing.Parts.Any(p => p.Installed && p.Suppression) ? BriefSuppression(equipment) : null;
         if (unavailable != null) text.Add(unavailable);
-        if (drawing.Parts.Any(p => p.Installed && p.Suppression))
-            text.Add(BriefSuppression(equipment));
+        if (suppression != null) text.Add(suppression);
         else if (unavailable == null && kinds != MapPayloadKind.None && !Has(MapPayloadKind.SingleUse | MapPayloadKind.Drop))
             text.Add("Запас зарядов расходуется при применении.");
         else if (unavailable == null && kinds == MapPayloadKind.None && sensors.Length > 0 && !cradle &&
             !drawing.Parts.Any(p => p.Cargo && (OnBoard(drawing, p) || p.Towed)) && drawing.RemoteParts.Length == 0 &&
             !sensors.Any(s => s.Channel is SensorChannel.Radio or SensorChannel.Sound or SensorChannel.Vibration))
             text.Add("Для передачи находок отряду нужны связь и настроенный поток или доклад.");
-        return string.Join(" ", text);
+        string paragraph = string.Join(" ", text);
+        if (paragraph.Length <= 260 || tools.Count <= 3) return paragraph;
+
+        // Many channels can share a single edited sensor. Keep the primary card
+        // useful without turning it into the complete catalogue inventory.
+        string concise = BriefPlatform(drawing) + " с " + JoinTools(BriefTools(drawing, compact: true)) + ".";
+        return string.Join(" ", new[] { concise, purpose, unavailable, suppression }.Where(s => !string.IsNullOrEmpty(s)));
     }
 
     private static bool Equipped(MapDrawing drawing, FunctionKind kind) =>
@@ -91,7 +98,7 @@ internal static partial class EquipmentGuide
         return platform + " " + role;
     }
 
-    private static List<string> BriefTools(MapDrawing drawing)
+    private static List<string> BriefTools(MapDrawing drawing, bool compact = false)
     {
         var kinds = drawing.PayloadKinds;
         List<string> tools = [];
@@ -99,9 +106,16 @@ internal static partial class EquipmentGuide
         else if ((kinds & MapPayloadKind.Drop) != 0) tools.Add("зарядами для сброса");
         else if ((kinds & MapPayloadKind.Clearance) != 0) tools.Add("инструментом для расчистки");
         else if ((kinds & (MapPayloadKind.Point | MapPayloadKind.Area)) != 0) tools.Add("орудием");
-        if ((kinds & MapPayloadKind.Light) != 0) tools.Add("осветительным зарядом");
-        if ((kinds & MapPayloadKind.Obscurant) != 0) tools.Add("зарядом завесы");
-        foreach (var channel in drawing.Channels.Distinct())
+        if ((kinds & MapPayloadKind.Light) != 0 && (!compact || tools.Count == 0)) tools.Add("осветительным зарядом");
+        if ((kinds & MapPayloadKind.Obscurant) != 0 && (!compact || tools.Count == 0)) tools.Add("зарядом завесы");
+        IEnumerable<SensorChannel> channels = drawing.Channels.Distinct();
+        if (compact) channels = channels.OrderBy(c => c switch
+        {
+            SensorChannel.Radio => kinds == MapPayloadKind.None ? 0 : 3,
+            SensorChannel.Heat => 1, SensorChannel.Visual => 2, SensorChannel.Radar => 4,
+            _ => 5 + (int)c
+        }).Take(3 - tools.Count);
+        foreach (var channel in channels)
             tools.Add(channel switch
             {
                 SensorChannel.Visual => "камерой", SensorChannel.Heat => "тепловизором",
@@ -110,10 +124,10 @@ internal static partial class EquipmentGuide
                 SensorChannel.Sound => "микрофонами", SensorChannel.Vibration => "датчиком вибрации",
                 _ => throw new ArgumentOutOfRangeException(nameof(channel))
             });
-        if (drawing.Parts.Any(p => p.Installed && p.Suppression)) tools.Add("подавителем");
-        if (drawing.RemoteParts.Length > 0 && Equipped(drawing, FunctionKind.Controller)) tools.Add("выносными узлами связи");
-        if (drawing.Parts.Any(p => p.Cargo && p.Towed)) tools.Add("прицепом");
-        else if ((kinds & MapPayloadKind.Drop) == 0 && drawing.Parts.Any(p => p.Cargo && OnBoard(drawing, p))) tools.Add("грузом");
+        if ((!compact || tools.Count < 3) && drawing.Parts.Any(p => p.Installed && p.Suppression)) tools.Add("подавителем");
+        if ((!compact || tools.Count < 3) && drawing.RemoteParts.Length > 0 && Equipped(drawing, FunctionKind.Controller)) tools.Add("выносными узлами связи");
+        if ((!compact || tools.Count < 3) && drawing.Parts.Any(p => p.Cargo && p.Towed)) tools.Add("прицепом");
+        else if ((!compact || tools.Count < 3) && (kinds & MapPayloadKind.Drop) == 0 && drawing.Parts.Any(p => p.Cargo && OnBoard(drawing, p))) tools.Add("грузом");
         if (tools.Count == 0 && Equipped(drawing, FunctionKind.Radio)) tools.Add("радиостанцией");
         return tools;
     }

@@ -119,9 +119,40 @@ public sealed partial record AssemblyDesign(Part[] Parts, Connection[] Connectio
     }
 
     private bool IsTow(Part p) => p.Parent != null && PortOf(p.Parent, p.Mount!).Mode == "tow";
-    public bool Towed(string id) => Branch(id).Any(IsTow);
-    public bool OnBoard(string id) => Branch(id).Last().Id == Root.Id && !Towed(id);
-    public bool InCargo(string id) => Branch(id).Any(p => p.Cargo);
+    public bool Towed(string id)
+    {
+        var part = Get(id);
+        for (int depth = 0; depth < Parts.Length; depth++)
+        {
+            if (IsTow(part)) return true;
+            if (part.Parent == null) return false;
+            part = Get(part.Parent);
+        }
+        throw new ArgumentException($"Цикл размещения части «{id}».");
+    }
+
+    public bool OnBoard(string id)
+    {
+        var part = Get(id);
+        for (int depth = 0; depth < Parts.Length; depth++)
+        {
+            if (part.Parent == null) return part.Id == Root.Id && !Towed(id);
+            part = Get(part.Parent);
+        }
+        throw new ArgumentException($"Цикл размещения части «{id}».");
+    }
+
+    public bool InCargo(string id)
+    {
+        var part = Get(id);
+        for (int depth = 0; depth < Parts.Length; depth++)
+        {
+            if (part.Cargo) return true;
+            if (part.Parent == null) return false;
+            part = Get(part.Parent);
+        }
+        throw new ArgumentException($"Цикл размещения части «{id}».");
+    }
     public bool Installed(string id) => OnBoard(id) && !InCargo(id);
 
     // A tether can keep an off-board sensor connected. Cargo never grants a function.

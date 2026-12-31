@@ -35,6 +35,15 @@ static class AssemblyChecks
         Reject(() => (loaded with { CapacityKg = 10 }).Validate(), "нагрузка всей");
         Reject(() => loaded.Move("box", "box", "top", default), "Цикл");
 
+        var cycle = design with
+        {
+            Parts = [.. design.Parts.Select(p => p.Id == "camera"
+                ? p with { Parent = p.Id, Mount = "rail" } : p)]
+        };
+        Reject(() => cycle.OnBoard("camera"), "Цикл");
+        Reject(() => cycle.Towed("camera"), "Цикл");
+        Reject(() => cycle.InCargo("camera"), "Цикл");
+
         // A tiny positive load still exceeds an even smaller stated capacity.
         var tiny = new Part("dust", box.Profile with { MassKg = 1e-7 }, "hull", "deck", default);
         var minimal = new AssemblyDesign([design.Root, tiny], [], ["hull"], 12, 1e-9);

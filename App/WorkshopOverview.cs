@@ -70,14 +70,16 @@ public partial class Workshop
 
         bool? affordable = null;
         string? budgetProblem = null;
+        PriceQuote? budgetQuote = null;
+        string? budgetAmount = null;
         if (scenario.Budget is { } budget)
         {
-            _ = PreviewCost(() =>
+            budgetAmount = PreviewCost(() =>
             {
-                var quote = PlanQuote(scenario, budget.Side);
+                var quote = budgetQuote = PlanQuote(scenario, budget.Side);
                 affordable = quote.Affordable;
                 if (!quote.Affordable)
-                    budgetProblem = $"«{TeamPresentation.Name(budget.Side)}» · {PlanTotal(quote)} кр. Уменьшите состав или запас.";
+                    budgetProblem = $"«{TeamPresentation.Name(budget.Side)}» · {PlanTotal(quote)}. Уменьшите состав или запас.";
                 return PlanTotal(quote);
             });
         }
@@ -88,6 +90,7 @@ public partial class Workshop
         Roster(current, focusMachine);
 
         A.Place(planOverview, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
+        if (scenario.Budget is { } priced) PlanCostButton(priced, budgetQuote, budgetAmount!);
         var launch = Link("Открыть бой на паузе   →", StartPlan, 887, 702, 249, 46);
         launch.Name = "LaunchPlan";
         launch.AddThemeFontSizeOverride("font_size", 16);

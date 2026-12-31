@@ -40,20 +40,15 @@ public partial class Workshop
         return new(team, before, after, previous, selected.Total);
     }
 
-    private void PlanCostButton(Budget budget)
+    private void PlanCostButton(Budget budget, PriceQuote? quote, string detail)
     {
-        bool? affordable = null;
-        string amount = PreviewCost(() =>
-        {
-            var quote = PlanQuote(scenario, budget.Side);
-            affordable = quote.Affordable;
-            return PlanTotal(quote);
-        });
-        var button = Link($"Смета · {TeamPresentation.Name(budget.Side)}  ›\n{(affordable == null ? "Нет расчёта" : amount)}", ShowPlanCosts, 538, 375, 246, 42);
-        if (affordable == null) button.TooltipText = amount;
+        string amount = quote == null ? "Нет расчёта" : quote.Limit is { } limit
+            ? $"{quote.Total} / {limit} кр." : $"{quote.Total} кр.";
+        var button = Link($"Смета · {TeamPresentation.Name(budget.Side)}  ›\n{amount}", ShowPlanCosts, 632, 702, 243, 46);
+        button.TooltipText = $"Смета текущего плана · {TeamPresentation.Name(budget.Side)}\n{detail}\nМашины, оборудование и запас на один бой.";
         button.Name = "PlanCosts";
         button.AddThemeFontSizeOverride("font_size", 14);
-        A.Paint(button, affordable == true ? AtlasAction.Secondary : AtlasAction.Danger);
+        A.Paint(button, quote?.Affordable == true ? AtlasAction.Secondary : AtlasAction.Danger);
     }
 
     private void ShowPlanCosts()

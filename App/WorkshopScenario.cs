@@ -375,6 +375,7 @@ public partial class Workshop
         readPlan = null;
         submit.Visible = reset.Visible = false;
         planOverview.Visible = !planEditor.Visible;
+        status.Size = new(!planEditor.Visible && scenario.Budget != null ? 598 : 798, 52);
         editorRole.Text = $"Ваша роль в бою   ·   {(scenario.PlayerSide == null ? "Исследователь" : TeamPresentation.Name(scenario.PlayerSide))}" +
             (sessionReturn != null ? "       /       Изменения относятся к новому бою" : "");
         planName.AddThemeFontOverride("font", planEditor.Visible ? A.Body : A.Display);

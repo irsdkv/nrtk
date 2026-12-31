@@ -198,7 +198,7 @@ public partial class Battle
         }
 
         public void ChooseAudience() { if (submitted) NewDraft(); page = mail ? Page.Senders : Page.Recipients; Render(); }
-        public void ShowEditor() { if (page != Page.Editor) { page = Page.Editor; Render(); } }
+        public void ShowEditor() { if (page != Page.Editor) { page = Page.Editor; Render(); panel.Layout(); } }
         private void Edited()
         {
             if (loading) return;
@@ -400,7 +400,11 @@ public partial class Battle
                 if (!active.Finished && !active.TechnicallyStopped) Button("Проверить текущие вводные", Recheck);
             }
             if (status.Length > 0) Note(status, AtlasUi.Teal, true, "CommunicationStatus");
-            if (page != Page.Editor) Button("← К тексту", ShowEditor);
+            if (page != Page.Editor) Button("← К тексту", () =>
+            {
+                ShowEditor();
+                if (Field.Editable) Field.GrabFocus();
+            });
             switch (page)
             {
                 case Page.Recipients: Recipients(); break;

@@ -2,3 +2,6 @@
 **/obj/
 .godot/
 .DS_Store
+
+/App/VoiceData/*
+!/App/VoiceData/.gdignore

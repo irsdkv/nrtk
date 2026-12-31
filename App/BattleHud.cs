@@ -109,10 +109,14 @@ public partial class Battle
             var row = roster[i];
             var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment &&
                 b.Item.Id == row.Vehicle && b.Stored > 0 && b.ObservedUs >= (row.Sample?.SampleUs ?? 0));
-            string state = stored != null ? "Резерв · по учёту" : !row.Access ? "Нет новых данных" : row.Sample is { } sample
-                ? Stale(sample.SampleUs) ? "Данные устарели" : $"Замер {HudAge(sample.SampleUs)} назад"
-                : row.World != null ? MovementSummary(row) : "Ждём донесение";
-            teamButtons[i].Text = $"{row.Vehicle}\n{state}";
+            bool old = row.Sample is { } reading && Stale(reading.SampleUs);
+            int charges = row.World?.Charges ?? row.Sample?.Charges ?? 0;
+            string state = stored != null ? "Резерв · по учёту" : !row.Access ? "Нет новых данных" :
+                row.Known && row.HasPayload == true && charges == 0 ? old ? "Было: нет зарядов" : "Нет зарядов" :
+                row.Known && row.HasPayload == true && row.Payload == false ? old ? "Было: не готово" : "Орудие не готово" :
+                old ? $"Архив · {HudAge(row.Sample!.SampleUs)}" : row.Known ? MovementSummary(row) : "Ждём донесение";
+            teamButtons[i].Text = episode.NowUs == 0 && !row.Known && stored == null
+                ? row.Vehicle : $"{row.Vehicle}\n{state}";
             teamButtons[i].TooltipText = $"{row.Vehicle} · {TeamPresentation.Name(row.Side)}\n{state}\nВыбрать для просмотра · ← / →";
             Paint(teamButtons[i], i == selected ? AtlasUi.Sage : AtlasUi.White, Ink);
         }
@@ -209,9 +213,13 @@ public partial class Battle
                 DrawRect(new Rect2(846, 251, 284, 4), new Color("d6cda9"));
                 DrawRect(new Rect2(846, 251, 284 * progress, 4), hudObjectiveAttack ? Teal : Red);
             }
-            DrawLine(new(832, 378), new(1144, 378), Rule);
-            DrawLine(new(832, 425), new(1144, 425), Rule);
-            DrawRect(new Rect2(832, 453, 312, 43), AtlasUi.Pale);
+            if (HudHasReading)
+            {
+                DrawLine(new(832, 378), new(1144, 378), Rule);
+                DrawLine(new(832, 425), new(1144, 425), Rule);
+                DrawRect(new Rect2(832, 453, 312, 43), AtlasUi.Pale);
+            }
+            else DrawRect(new Rect2(832, 350, 312, 148), AtlasUi.Pale);
         }
         else
         {

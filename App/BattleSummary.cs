@@ -128,7 +128,12 @@ public partial class Battle
         var device = row.Sample?.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload);
         var part = drawing?.Parts.FirstOrDefault(p => device != null ? p.Id == device.Part :
             p.Functions.Contains(FunctionKind.Payload));
-        return part?.Name ?? device?.Load ?? (row.HasPayload == false ? "Без орудия" : "Оснащение неизвестно");
+        return part?.Name switch
+        {
+            "Точечная" => "Точечное орудие", "Площадная" => "Площадное орудие",
+            { } name => name,
+            _ => device?.Load ?? (row.HasPayload == false ? "Без орудия" : "Оснащение неизвестно")
+        };
     }
 
     private void RefreshHudSummary()
@@ -137,7 +142,7 @@ public partial class Battle
         var row = roster.ElementAtOrDefault(selected);
         var drawing = row == null ? null : HudDrawing(row);
         UpdateHudPortrait(drawing);
-        hudPortraitHint.Visible = !deskExpanded && drawing == null;
+        hudPortraitHint.Visible = false;
         hudModel.Text = drawing == null ? "Модель ещё не известна" : MapSprite.Caption(drawing);
         hudModel.TooltipText = drawing == null ? "Модель появится после первого полученного снимка." :
             view == null ? "Изображён известный исследователю состав." :
@@ -145,20 +150,33 @@ public partial class Battle
         hudPortrait.TooltipText = hudModel.TooltipText;
         hudVitalValues[0].Text = row == null ? "—" : MovementSummary(row);
         hudVitalValues[0].TooltipText = "Режим привода и место по указанному источнику. Скорость не передаётся; приём команды сам по себе не подтверждает движение.";
-        hudVitalValues[1].Text = row?.Known == true ? row.Energy : "—";
+        hudVitalValues[1].Text = HudEnergy(row);
         hudVitalValues[1].TooltipText = row?.Known == true ? row.Energy : "Показаний энергии пока нет.";
         hudVitalValues[2].Text = row?.Known != true ? "—" : row.HasPayload == false ? "Нет орудия" :
-            row.Payload == true ? $"Готово · {row.World?.Charges ?? row.Sample!.Charges}" :
+            row.Payload == true ? $"Заряды: {row.World?.Charges ?? row.Sample!.Charges}" :
             (row.World?.Charges ?? row.Sample!.Charges) == 0 ? "Нет зарядов" : "Недоступно";
         hudEquipment.Text = row == null ? "Нет источников телеметрии" : EquipmentName(row, drawing);
         hudEquipment.TooltipText = hudEquipment.Text;
-        bool stale = row?.Sample is { } sample && Stale(sample.SampleUs);
+        hudVitalValues[2].TooltipText = row?.Sample?.Devices.FirstOrDefault(d => d.Function == FunctionKind.Payload)?.Problem
+            ?? (row?.HasPayload == false ? "Снимок сообщает об отсутствии орудия." : "Оснащение и запас зарядов по указанному снимку.");
+        bool stale = row?.Sample is { } sample && (Stale(sample.SampleUs) || !row.Access);
+        bool weapon = row?.HasPayload == true;
+        hudVitalTitles[0].Text = stale ? "Режим тогда" : "Движение";
+        hudVitalTitles[1].Text = stale ? "Энергия тогда" : "Энергия";
+        hudVitalTitles[2].Text = weapon ? stale ? "Орудие тогда" : "Орудие" : stale ? "Оснащение тогда" : "Оснащение";
+        foreach (var value in hudVitalValues) value.AddThemeColorOverride("font_color", stale ? Muted : Ink);
+        if (stale)
+        {
+            if (hudVitalValues[0].Text == "В зоне цели") hudVitalValues[0].Text = "Был в зоне";
+            hudEquipment.Text = "В снимке · " + hudEquipment.Text;
+        }
         hudSource.Text = row == null ? "Сведения о задаче и почта доступны отдельно." : row.World != null
-            ? $"Исследователь · состояние на {HudClock(episode.NowUs)}" : row.Sample is { } reading && row.ReceivedUs is { } received
-                ? $"{(stale ? "Устарело · " : "")}замер {HudAge(reading.SampleUs)} назад · получен {HudAge(received)} назад\nИсточник · телеметрия «{row.Vehicle}»"
-                : "Телеметрия ещё не получена.\nМаршрут на карте — исходный план.";
-        if (row?.Access == false) hudSource.Text = "Нет доступа к новым снимкам.\n" + (row.Sample != null
-            ? $"Последний замер {HudAge(row.Sample.SampleUs)} назад." : "Состояние машины неизвестно.");
+            ? $"Исследователь · состояние на {HudClock(episode.NowUs)}" : row.Sample is { } reading
+                ? stale ? $"Снимок устарел · {HudAge(reading.SampleUs)} назад\nТекущее состояние неизвестно."
+                    : $"Замер · {HudAge(reading.SampleUs)} назад\nТелеметрия «{row.Vehicle}»"
+                : "";
+        if (row?.Access == false && row.Sample != null) hudSource.Text =
+            $"Новые снимки недоступны.\nПоследний замер · {HudAge(row.Sample.SampleUs)} назад";
         hudSource.TooltipText = row?.Sample is { } exact && row.ReceivedUs is { } at
             ? $"Замер {Seconds(exact.SampleUs)} · получен {Seconds(at)}\n{hudSource.Text}" : hudSource.Text;
         hudSource.AddThemeColorOverride("font_color", stale || row?.Access == false ? Red : Muted);
@@ -168,11 +186,50 @@ public partial class Battle
         hudPrimary.Text = episode.Finished ? "Разобрать результат  ›" : view == null ?
             row == null ? "Участники и программы…" : "Оснащение и диагностика…" :
             perspectives[role]!.Program.AcceptsText ? $"Дать указание · {view.Actor}" : $"Вводные · {view.Actor}";
+        if (CanStartFromCard) hudPrimary.Text = "Начать бой";
         hudPrimary.TooltipText = episode.Finished ? "Цели, известные причины и результат боя" : hudRecipient.TooltipText;
         hudFeedback.Clear();
         hudFeedback.TooltipText = "";
         WriteHudFeedback(row);
+        ApplyHudReadingLayout(row);
         UpdateRouteChoice();
+    }
+
+    private bool HudHasReading => roster.ElementAtOrDefault(selected)?.Known == true;
+    private bool CanStartFromCard => !episode.Finished && episode.Paused && episode.NowUs == 0 &&
+        !NeedsProgram && !episode.Cycle.TechnicalPause && view != null && roster.ElementAtOrDefault(selected) is
+            { Known: false, Access: true };
+
+    private static string HudEnergy(VehicleRow? row)
+    {
+        if (row?.Known != true) return "—";
+        if ((row.World?.HasBattery ?? row.Sample!.HasBattery) == false) return "Нет батареи";
+        double energy = (row.World?.EnergyUj ?? row.Sample!.EnergyUj) / 3.6e9;
+        return energy >= 1000 ? $"{energy / 1000:0.##} кВт·ч" :
+            energy is > 0 and < .1 ? "<0,1 Вт·ч" : $"{energy:0.#} Вт·ч";
+    }
+
+    private void ApplyHudReadingLayout(VehicleRow? row)
+    {
+        bool known = row?.Known == true;
+        hudPortrait.Visible = !deskExpanded && known;
+        hudPortraitHint.Hide();
+        hudModel.Visible = hudEquipment.Visible = !deskExpanded && known;
+        foreach (var value in hudVitalTitles.Concat(hudVitalValues)) value.Visible = !deskExpanded && known;
+        units.Position = new(known ? 924 : 832, 300);
+        units.Size = new(known ? 220 : 312, 34);
+        hudSource.Position = new(known ? 842 : 846, known ? 454 : 362);
+        hudSource.Size = new(known ? 292 : 284, known ? 41 : 124);
+        hudSource.AddThemeFontSizeOverride("font_size", known ? 13 : 15);
+        if (known) return;
+        if (row == null) return;
+        var stored = view?.Stock.Balances.FirstOrDefault(b => b.Item.Kind == StockKind.Equipment &&
+            b.Item.Id == row.Vehicle && b.Stored > 0);
+        hudSource.Text = !row.Access ? "Для этой машины доступ к новым донесениям не предоставлен. Положение неизвестно." :
+            stored != null ? "По складскому учёту машина находится в резерве. Это не донесение с поля; сведения с поля появятся после получения данных." :
+            episode.NowUs == 0 ? $"На карте — исходный план.\nПолученные донесения машины «{row.Vehicle}» будут показаны здесь для участника «{view?.Actor}»." :
+            $"Ждём донесение от машины «{row.Vehicle}» для участника «{view?.Actor}».\nПока нет полученных данных.";
+        hudSource.TooltipText = hudSource.Text;
     }
 
     private bool CanHudRoute(VehicleRow? row) => !episode.Finished && view != null && row is
@@ -216,7 +273,9 @@ public partial class Battle
             hudFeedback.TooltipText = report.Text ?? $"Отметка · {PositionText(mark.Estimate)} ±{Measure(mark.ErrorM)} м";
         }
         else if (row?.Sample == null && row?.World == null)
-            Say(episode.NowUs == 0 ? "Начните бой для первого донесения или задайте участнику указание до старта." : "Ждём донесение. Отсутствие снимка не означает потерю машины.");
+            Say(row == null ? "Задачи и вводные участника доступны через «Почта и указания…»." :
+                episode.NowUs == 0 ? "Начните бой для первых донесений. Указание можно подготовить через «Почта и указания…»." :
+                "Отсутствие донесения не подтверждает потерю машины.");
         else if (row != null && !ControlsFunction(view, row.Vehicle, FunctionKind.Drive))
             Say($"Просмотр «{row.Vehicle}». Право «{view.Actor}» управлять её движением не подтверждено.");
         else Say($"«{view.Actor}» решает, как действовать. Вы можете уточнить его задачу.");
@@ -225,6 +284,7 @@ public partial class Battle
     private void RunHudPrimary()
     {
         if (episode.Finished) ShowResults();
+        else if (CanStartFromCard) Play();
         else if (routeChoice is { Point: not null }) OpenRouteDraft();
         else if (routeChoice != null) { CancelRouteChoice(); RefreshControls(); }
         else if (roster.Length > 0 && CanHudRoute(Selected))
@@ -242,7 +302,7 @@ public partial class Battle
         if (HudGoal is not { Contest: { } contest } goal) return false;
         string title = contest.Kind switch
         {
-            BattleKind.Position => contest.Attacking ? "Удержать позицию" : "Не дать захватить позицию",
+            BattleKind.Position => contest.Attacking ? "Захватите позицию" : "Не дайте захватить позицию",
             BattleKind.Endurance => contest.Attacking ? "Захватить или уничтожить" : "Удержаться до конца боя",
             BattleKind.Elimination => contest.Attacking ? "Уничтожить цели" : "Сохранить машину",
             _ => contest.Attacking ? "Доставить флаг на базу" : "Не дать унести флаг"
@@ -251,8 +311,8 @@ public partial class Battle
         if (episode.Finished)
         {
             var outcome = episode.Results.Single(r => r.Side == goal.Side);
-            title = outcome.Achieved ? "Цель достигнута" : "Цель не достигнута";
-            detail = outcome.Reason;
+            title = outcome.Achieved ? "Победа" : "Поражение";
+            detail = DebriefText.Referee(outcome, goal, TeamSides);
         }
         else if (contest.Kind is BattleKind.Position or BattleKind.Endurance)
         {
@@ -260,9 +320,19 @@ public partial class Battle
             hudObjectiveProgress = Math.Clamp((float)(contest.Progress.HeldUs / 1_000_000d / contest.CaptureSeconds), 0, 1);
             string count = $"{contest.Progress.HeldUs / 100_000 / 10m:0.#} / {contest.CaptureSeconds} с подряд";
             var notice = episode.CaptureHistory(view?.Actor).LastOrDefault();
-            string state = notice?.Stage == CaptureStage.Started ? "Судья · идёт отсчёт" :
-                notice?.Stage == CaptureStage.Reset ? "Судья · отсчёт сброшен" : "Судья · отсчёт ещё не идёт";
-            detail = $"{(contest.Attacking ? "Удержание" : "Захват атакующих")} · {count}\n{state}";
+            string state = notice?.Stage == CaptureStage.Started ? contest.Attacking ? "Захват идёт" : "Соперник захватывает" :
+                notice?.Stage == CaptureStage.Reset ? "Захват прерван" : contest.Attacking ? "Захват не начат" : "Захват соперника";
+            string requirement = goal.Function switch
+            {
+                FunctionKind.Drive => "с рабочим приводом", FunctionKind.Camera => "с рабочим датчиком",
+                FunctionKind.Payload => "с готовым оснащением и зарядом", FunctionKind.Controller => "с рабочим контроллером",
+                _ => "с доступной связью"
+            };
+            string scorer = goal.Vehicles.Length == 1 ? $"«{goal.Vehicles[0]}»" : "Машина из задания";
+            string rule = goal.Vehicles.Length == 0 ? "В сведениях этого участника нет зачётных машин. См. исходную задачу." :
+                contest.Attacking ? $"{scorer} {requirement} в круге, без соперников." :
+                    $"{scorer} {requirement} в круге сбрасывает захват.";
+            detail = $"{state} · {count}\n{rule}";
         }
         else detail = ContestTask(contest) + "\n" + ContestStatus(goal, view?.Actor);
         objective.Clear();
@@ -274,7 +344,8 @@ public partial class Battle
         objective.AddText(detail);
         objective.TooltipText = $"{TeamPresentation.Name(goal.Side)} · {ContestRole(contest)}\n{ContestTask(contest)}\n{GoalCondition(goal.Function)}\n{ContestStatus(goal, view?.Actor)}";
         if (contest.Kind is BattleKind.Position or BattleKind.Endurance)
-            objective.TooltipText += "\nВ круге нужна подходящая машина атаки и ни одной машины обороны. Иначе отсчёт сбрасывается. " +
+            objective.TooltipText += "\nВ зачёте: " + (goal.Vehicles.Length == 0 ? "в сведениях участника не перечислены" : string.Join(", ", goal.Vehicles)) +
+                "\nВ круге нужна подходящая машина атаки и ни одной машины обороны. Иначе отсчёт сбрасывается. " +
                 "Для обороны нулевой отсчёт — желаемый результат; её задача не допустить захвата до конца боя.";
         return true;
     }

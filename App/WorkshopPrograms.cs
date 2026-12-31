@@ -81,7 +81,30 @@ public partial class Workshop
 
     public Action<Action> ConfirmStart { get; init; } = null!;
 
-    private void StartPlan()
+    internal event Action<Episode, TerraGame>? TerraStarted;
+
+    private void ConfirmTerra()
+    {
+        if (!FieldsReady()) return;
+        var dialog = new ConfirmationDialog
+        {
+            Title = "Командиры красных и синих · Terra medium",
+            DialogText = "Оба штаба получают свои сводки и ставят задачи через игровую связь.\n" +
+                "Операторы остаются встроенными. Назначения программ в редакторе не изменятся.\n\n" +
+                "Codex CLI отправит в модель состав, игровые сводки, сообщения и указания.\n" +
+                "Нужны вход через codex login, сеть и доступ к Terra. Расходуются лимиты аккаунта.",
+            OkButtonText = "Подключить и открыть на паузе", CancelButtonText = "Отмена"
+        };
+        AddChild(dialog);
+        dialog.Confirmed += () => { dialog.QueueFree(); StartPlan(true); };
+        dialog.Canceled += dialog.QueueFree;
+        dialog.PopupCentered();
+        AtlasUi.KeepDialogFocus(this, dialog, dialog.GetCancelButton());
+    }
+
+    private void StartPlan() => StartPlan(false);
+
+    private void StartPlan(bool terra)
     {
         if (scenario.Budget is { } budget)
         {
@@ -92,15 +115,22 @@ public partial class Workshop
                 return;
             }
         }
-        ConfirmStart(PreparePrograms);
+        ConfirmStart(() => PreparePrograms(terra));
     }
 
-    private void PreparePrograms() => CheckPrograms(async token =>
+    private void PreparePrograms(bool terra) => CheckPrograms(async token =>
     {
-        Episode next = CreateBattle();
+        Episode next = CreateBattle(terra);
+        TerraGame? game = null;
         Dictionary<string, LocalProgram>? prepared = null;
         try
         {
+            if (terra && !next.Finished)
+            {
+                game = await TerraGame.Connect(next, token);
+                TerraStarted!.Invoke(next, game);
+                return;
+            }
             prepared = next.Finished ? [] : await LocalProgram.PrepareAsync(next.Scenario.Actors,
                 trusted.ToDictionary(p => p.Key, p => p.Value.Path), next.Cycle.Memory, token);
             token.ThrowIfCancellationRequested();
@@ -109,6 +139,7 @@ public partial class Workshop
         }
         catch
         {
+            game?.Dispose();
             if (prepared != null) foreach (var program in prepared.Values) program.Dispose();
             next.Dispose();
             throw;

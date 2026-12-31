@@ -9,6 +9,7 @@
     <Compile Include="../App/MapShotDirections.cs" Link="MapShotDirections.cs" />
     <Compile Include="../App/TeamPresentation.cs" Link="TeamPresentation.cs" />
     <ProjectReference Include="../Model/Model.csproj" />
+    <Compile Include="../App/Terra/*.cs" Link="Terra/%(Filename)%(Extension)" />
     <Compile Include="../App/Voice/*.cs" Link="Voice/%(Filename)%(Extension)" />
     <Compile Include="../App/EquipmentGuide*.cs" Link="Presentation/%(Filename)%(Extension)" />
     <Compile Include="../App/DebriefText.cs" Link="Presentation/DebriefText.cs" />

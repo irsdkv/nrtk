@@ -107,7 +107,8 @@ public partial class Battle
         var cycle = episode.Cycle;
         string? selectedActor = perspectives[role]?.Actor;
         bool VisibleToUser(ActorProfile profile) => episode.PlayerSide == null || episode.PlayerSide == profile.Side;
-        bool Missing(ActorProfile profile) => !episode.Finished && profile.Program.External && !programs.ContainsKey(profile.Actor);
+        bool Missing(ActorProfile profile) => !episode.Finished && profile.Program.External &&
+            (profile.Program == TerraGame.Spec ? terraGame == null : !programs.ContainsKey(profile.Actor));
         var statuses = cycle.Status;
         bool Pending(ActorProfile profile) => cycle.TechnicalPause &&
             statuses.Any(s => s.Id.Actor == profile.Actor && !s.Ready);
@@ -163,7 +164,7 @@ public partial class Battle
         var retry = SheetButton("Повторить вызов", x, 311, 209);
         CaptionAt("С теми же вводными и памятью. Готовые ответы других агентов сохраняются.", x + 227, 297, 437, 69, Muted);
 
-        CaptionAt("Исполняемый файл агента", x, 397, width, 34, Teal, 18);
+        var heading = CaptionAt("Исполняемый файл агента", x, 397, width, 34, Teal, 18);
         var path = Put(new LineEdit
         {
             Name = "Executable", PlaceholderText = "Полный путь к доверенной программе"
@@ -192,7 +193,7 @@ public partial class Battle
             dialog.PopupCenteredRatio(.75f);
             AtlasUi.KeepDialogFocus(this, dialog, dialog.GetCancelButton());
         });
-        CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
+        var warning = CaptionAt("Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.",
             x, 493, width, 84, Muted);
         var connect = SheetButton("Доверяю файлу · подключить", x, 588, 313);
         var result = CaptionAt("", x, 643, width, 92, Teal, 17);
@@ -218,7 +219,8 @@ public partial class Battle
         connect.Pressed += async () =>
         {
             var actor = actors[choice.Selected];
-            if (checking != null || !episode.CanBind(actor.Actor)) return;
+            bool reconnect = actor.Program == TerraGame.Spec && terraGame != null;
+            if (checking != null || (reconnect ? !terraGame!.CanReconnect(actor.Actor) : !episode.CanBind(actor.Actor))) return;
             using var token = checking = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             result.AddThemeColorOverride("font_color", Teal);
             result.Text = "Проверяем программу и восстановление памяти…";
@@ -226,6 +228,23 @@ public partial class Battle
             LocalProgram? next = null;
             try
             {
+                if (actor.Program == TerraGame.Spec)
+                {
+                    if (reconnect)
+                    {
+                        await terraGame!.Reconnect(actor.Actor, token.Token);
+                        if (token.IsCancellationRequested || episode.Cycle != cycle) return;
+                        result.Text = "Штаб переподключён. Повторите вызов с сохранёнными вводными.";
+                    }
+                    else
+                    {
+                        var connected = await TerraGame.Connect(episode, token.Token);
+                        if (token.IsCancellationRequested || episode.Cycle != cycle) { connected.Dispose(); return; }
+                        terraGame = connected;
+                        result.Text = "Оба штаба подключены. Вернитесь на карту и продолжите бой.";
+                    }
+                    return;
+                }
                 next = await LocalProgram.OpenAsync(path.Text, actor, cycle.Memory(actor.Actor), token.Token);
                 if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 episode.Bind(actor.Actor, next);
@@ -245,7 +264,7 @@ public partial class Battle
             {
                 if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 result.AddThemeColorOverride("font_color", Red);
-                result.Text = VisibleToUser(actor) ? error.Message :
+                result.Text = VisibleToUser(actor) || actor.Program == TerraGame.Spec ? error.Message :
                     "Не удалось подключить программу. Выберите исходный файл без изменений.";
             }
             finally
@@ -266,13 +285,24 @@ public partial class Battle
             end.Disabled = disabled;
             choice.Disabled = checking != null;
             retry.Disabled = disabled || !pending || Missing(actor);
-            path.Editable = !disabled && episode.CanBind(actor.Actor);
+            bool terra = actor.Program == TerraGame.Spec;
+            heading.Text = terra ? "Terra medium · два штаба через Codex CLI" : "Исполняемый файл агента";
+            path.Visible = browse.Visible = !terra;
+            warning.Text = terra
+                ? "Сводки, состав, сообщения и указания обеих сторон отправляются в Codex раздельно. Расходуются лимиты аккаунта. Нужен вход через codex login."
+                : "Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.";
+            connect.Text = terra ? terraGame == null ? "Подключить оба штаба" : "Переподключить этот штаб"
+                : "Доверяю файлу · подключить";
+            path.Editable = !terra && !disabled && episode.CanBind(actor.Actor);
             browse.Disabled = !path.Editable;
-            connect.Disabled = !path.Editable || string.IsNullOrWhiteSpace(path.Text);
+            connect.Disabled = terra ? disabled || (terraGame == null ? !Missing(actor) : !terraGame.CanReconnect(actor.Actor))
+                : !path.Editable || string.IsNullOrWhiteSpace(path.Text);
             detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён."
+                : terra && Missing(actor) ? "Подтвердите подключение обоих штабов для продолжения."
                 : Missing(actor) && !VisibleToUser(actor) ? "Для продолжения нужен исходный файл без изменений. Подтвердите доверие повторно."
                 : Missing(actor) ? "Для продолжения выберите доверенный файл."
                 : call == null ? "Открытого вызова нет."
+                : terra && call.Error != null ? $"Сбой штаба · {call.Error}\nМожно переподключить только этот штаб и повторить вызов."
                 : call.Error != null ? $"Сбой программы · {(VisibleToUser(actor) ? call.Error : "ошибка вызова")}"
                 : !VisibleToUser(actor) ? (pending ? "Можно повторить вызов без замены программы." : "Программа подключена.")
                 : $"Цикл {call.Id.Cycle} · попытка {call.Id.Attempt} · " +

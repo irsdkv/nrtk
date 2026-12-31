@@ -1,8 +1,12 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Nrtk;
 
-public sealed record OperationFeedback(long TimeUs, string Kind, string Source, string Detail, long? CommandId);
+public sealed record OperationFeedback(long TimeUs, string Kind, string Source, string Detail, long? CommandId)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TaskOrder? Task { get; init; }
+}
 
 public sealed partial record ActorView
 {
@@ -32,7 +36,7 @@ public sealed partial class Episode
                     "control-answer" or "board-reply" or "stock-reply")
                 {
                     added ??= pending.ToBuilder();
-                    added.Add(new(e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId));
+                    added.Add(new(e.TimeUs, e.Kind, e.Source, e.Detail, e.CommandId) { Task = e.Task });
                 }
             }
             if (added != null) pending = added.ToImmutable();

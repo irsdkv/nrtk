@@ -162,6 +162,11 @@ public partial class Battle
                 return;
             }
             panel.Closed += Navigate;
+            panel.TerraStarted += (next, game) =>
+            {
+                if (Open(next)) terraGame = game;
+                else game.Dispose();
+            };
             panel.Started += (next, prepared) =>
             {
                 Open(next, prepared);

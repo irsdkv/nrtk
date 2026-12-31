@@ -201,6 +201,6 @@ public sealed partial class Episode
                 board.Edit(actor, edit, NowUs)) return;
             else if (action.Read != null && board.Read(actor, action.Read)) return;
         }
-        journal.Add(NowUs, "action-refused", actor, problem, command?.Id, actor);
+        journal.Add(NowUs, "action-refused", actor, problem, command?.Id, actor, task: action.Task);
     }
 }

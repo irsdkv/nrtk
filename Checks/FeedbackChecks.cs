@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Nrtk;
 
 static class FeedbackChecks
@@ -22,6 +24,7 @@ static class FeedbackChecks
     {
         string Read(string file) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", file));
         var source = Scenario.Read<Scenario>(Read("pass.json"));
+        RefusedTask(source, Read("catalog.json"));
         OutsideMap(source, Read("catalog.json"));
         Interrupted(source, Scenario.Read<Catalog>(Read("catalog.json")).Get("Гранит", 1));
         var actor = source.Actors[0] with { Program = new("feedback", "1", External: true), ConfirmCommands = true };
@@ -135,4 +138,47 @@ static class FeedbackChecks
             resumed.View("Первый").Inbox.Count == 0 && resumed.View("Второй").Inbox.Count == 0,
             "Local transmitter loss reaches the next decision once after resume, without names, retries or delivery.");
     }
+
+    sealed class TaskSender(TaskOrder task) : IActorProgram
+    {
+        public readonly List<ActorView> Inputs = [];
+        public ValueTask<ProgramReply> DecideAsync(ProgramCall call, CancellationToken token)
+        {
+            Inputs.Add(call.Input);
+            return new(new ProgramReply(call.Id.Cycle == 1 ? [new() { Task = task }] : [], "Проверка", call.Memory));
+        }
+    }
+
+    static void RefusedTask(Scenario source, string catalog)
+    {
+        var original = source.Actors[0];
+        var supervisor = new ActorProfile(original.Side, "Старший", "", default, false, false, 1, false) { Role = ActorRole.Leader };
+        var listener = supervisor with { Actor = "Слушатель" };
+        var task = new TaskOrder("Группа", "Личный запрос", "Содержание отправителя", Destination: new(31, 32));
+        var sender = new TaskSender(task);
+        var plan = source with
+        {
+            DurationUs = 3_000_000,
+            Actors = [original with { Superior = supervisor.Actor, Addresses = [new("Группа")],
+                Program = new("task-feedback", "1", External: true) }, source.Actors[1], supervisor, listener],
+            Groups = [new("Группа", [supervisor.Actor, listener.Actor])]
+        };
+        using var run = Episode.Load(catalog, Scenario.Write(plan));
+        run.Bind(original.Actor, sender);
+        run.Advance(2);
+        var returned = sender.Inputs.SelectMany(i => i.Feedback).Single(f => f.Kind == "action-refused");
+        Check.That(returned.Task == task && returned.CommandId == null &&
+            new[] { source.Actors[1].Actor, supervisor.Actor, listener.Actor }.All(actor =>
+                run.EventsFor(actor).All(e => e.Task == null && e.Input?.Feedback.All(f => f.Task == null) != false)),
+            "A task refusal returns the exact submitted payload only to its sender, never the group, supervisor or opponent.");
+        using var restored = Episode.Resume(run.Snapshot());
+        Check.That(restored.EventsFor(original.Actor).Any(e => e.Input?.Feedback.Any(f => f.Task == task) == true),
+            "Typed sender refusal evidence survives the existing archive format.");
+        var old = JsonSerializer.Deserialize<OperationFeedback>("""
+            {"timeUs":1,"kind":"action-refused","source":"Актор","detail":"Отказ","commandId":null}
+            """, JsonSerializerOptions.Web)!;
+        Check.That(old.Task == null && !JsonSerializer.SerializeToElement(old, JsonSerializerOptions.Web).TryGetProperty("task", out _),
+            "Old saves and non-task consumers retain the existing feedback shape when task correlation is absent.");
+    }
+
 }

@@ -13,6 +13,7 @@ public partial class Battle : Control
 
     private readonly CancellationTokenSource lifetime = new();
     private Dictionary<string, LocalProgram> programs = [];
+    private TerraGame? terraGame;
     private bool NeedsProgram => episode.NeedsProgram;
 
     public override async void _Ready()
@@ -28,7 +29,7 @@ public partial class Battle : Control
                 UpdateTextSampling();
             }
             var selected = new Dictionary<string, string>();
-            string? preset = null, archive = null;
+            string? preset = null, archive = null, terra = null;
             string? map = null, player = null;
             bool comparison = false;
             string[] args = OS.GetCmdlineUserArgs();
@@ -43,6 +44,7 @@ public partial class Battle : Control
                         i += 2;
                         break;
                     case "--resume" when i + 1 < args.Length && !args[i + 1].StartsWith("--"): archive = args[++i]; break;
+                    case "--terra" when i + 1 < args.Length: terra = args[++i]; break;
                     case "--command": preset = "command"; break;
                     case "--campaign": preset = "campaign"; break;
                     case "--service": preset = "service"; break;
@@ -66,7 +68,19 @@ public partial class Battle : Control
                 SetProcessInput(true);
                 return;
             }
-            if (archive == null) await StartPreset(preset ?? "pass", map, player, comparison, selected);
+            if (terra != null)
+            {
+                if (archive != null || selected.Count != 0 || preset != null || map != null || cutReturnUs != null)
+                    throw new ArgumentException("--terra запускает самостоятельный сценарий со встроенными операторами.");
+                var pass = ReadPreset("pass");
+                var side = player == null ? null : TeamPresentation.ResolvePlayerSide(player, pass.Goals.Select(g => g.Side));
+                var catalog = FieldCatalog.Extend(Scenario.Read<Catalog>(catalogJson));
+                var plan = TerraGame.Prepare(TerraGame.Preset(terra, catalog, pass, side), catalog);
+                if (comparison || DisplayServer.GetName() == "headless") plan = plan with { Mode = DecisionMode.Comparison };
+                Install(Episode.Load(Scenario.Write(catalog.ForScenario(plan)), Scenario.Write(plan)));
+                terraGame = await TerraGame.Connect(episode, lifetime.Token);
+            }
+            else if (archive == null) await StartPreset(preset ?? "pass", map, player, comparison, selected);
             else
             {
                 if (preset != null || map != null || player != null || comparison || cutReturnUs != null || selected.Count > 0)
@@ -164,6 +178,8 @@ public partial class Battle : Control
 
     private bool DisposePrograms(bool notify = false)
     {
+        terraGame?.Dispose();
+        terraGame = null;
         bool failed = false;
         foreach (var program in programs.Values)
         {

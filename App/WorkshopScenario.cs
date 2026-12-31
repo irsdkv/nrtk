@@ -433,7 +433,7 @@ public partial class Workshop
         }
     }
 
-    private Episode CreateBattle()
+    private Episode CreateBattle(bool terra)
     {
         var catalog = new Catalog(supplied.Format, ReadyBuilds).ForScenario(scenario);
         var sources = catalog.SpareSources();
@@ -445,7 +445,8 @@ public partial class Workshop
             OpponentFileSha256 = scenario.PlayerSide != null && a.Side != scenario.PlayerSide &&
                 trusted.TryGetValue(a.Actor, out var file) ? file.FileSha256 : null
         }).ToArray();
-        return Episode.Load(Scenario.Write(catalog), Scenario.Write(scenario with { Actors = actors }), cutReturnUs);
+        var plan = terra ? TerraGame.Prepare(scenario, catalog) : scenario with { Actors = actors };
+        return Episode.Load(Scenario.Write(catalog), Scenario.Write(plan), cutReturnUs);
     }
 
     private void Alert(string text, bool error = false)

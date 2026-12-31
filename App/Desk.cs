@@ -667,14 +667,17 @@ public partial class Battle
         var events = Entries;
         int first = Math.Max(0, events.Count - PageSize * 2);
         int cursor = previous == null ? 0 : checkedThrough;
-        if (cursor == 0 || directiveRequest?.Order <= first ||
-            previous?.Brief.DirectiveRevision != actor.Brief.DirectiveRevision || previous?.Brief.Directive != directive)
+        bool SameContext(ActorView input) => input.Actor == actor.Actor && input.Brief == actor.Brief &&
+            input.Assignment == actor.Assignment && input.Controls.SequenceEqual(actor.Controls) &&
+            input.Permissions.SequenceEqual(actor.Permissions);
+        // Retain an already witnessed request as its event leaves the lookup window.
+        // Fresh views/restores still reconstruct only from that bounded window.
+        if (cursor == 0 || previous == null || !SameContext(previous))
             directiveRequest = null;
         for (int i = events.Count - 1; i >= Math.Max(first, cursor); i--)
         {
             if (events[i] is not { Kind: "decision", Input: { } input, Request: { } command } entry ||
-                input.Actor != actor.Actor || command.Actor != actor.Actor ||
-                input.Brief.DirectiveRevision != actor.Brief.DirectiveRevision || input.Brief.Directive != directive) continue;
+                !SameContext(input) || command.Actor != actor.Actor) continue;
             directiveRequest = (entry.Order, command);
             break;
         }

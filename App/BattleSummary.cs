@@ -257,8 +257,12 @@ public partial class Battle
         if (view == null) { Say("Для указания выберите участника в «Чьи сведения»."); return; }
         if (view.Brief.Directive is { } directive)
         {
+            hudFeedback.TooltipText = directive.Text;
             if (AnswerFor(view.Brief) == null)
                 Say($"Указание записано. Ждём решения «{view.Actor}».", true);
+            else if (directiveRequest is { Request: { Function: FunctionKind.Drive } movement } &&
+                     row?.Sample != null && movement.Vehicle == row.Vehicle)
+                WriteHudMovement(row, movement, Say);
             else if (directiveRequest is { Request: var request } && row?.Sample?.LastResult is { } result &&
                      request.Vehicle == row.Vehicle && result.CommandId == request.Id)
             {
@@ -266,7 +270,6 @@ public partial class Battle
                 Say(result.Accepted ? "Режим и место — выше по снимку. Приём не подтверждает исполнение." : result.Reason);
             }
             else { Say($"«{view.Actor}» получил указание.", true); Say("Решение и ответ машины — в сведениях и журнале."); }
-            hudFeedback.TooltipText = directive.Text;
         }
         else if (FreshHudReport() is { Forwarded: { } mark } report)
         {
@@ -282,6 +285,61 @@ public partial class Battle
         else if (row != null && !ControlsFunction(view, row.Vehicle, FunctionKind.Drive))
             Say($"Просмотр «{row.Vehicle}». Право «{view.Actor}» управлять её движением не подтверждено.");
         else Say($"«{view.Actor}» решает, как действовать. Вы можете уточнить его задачу.");
+    }
+
+    private void WriteHudMovement(VehicleRow row, Command request, Action<string, bool> say)
+    {
+        var sample = row.Sample!;
+        var result = sample.LastResult;
+        bool matched = result?.CommandId == request.Id;
+        bool old = !row.Access || Stale(sample.SampleUs);
+        hudFeedback.TooltipText += $"\n\n«{view!.Actor}» → «{row.Vehicle}» · запрос №{Message.Number(request.Id)} от {HudClock(request.IssuedUs)}" +
+            $"\n{DriveText(request.Target, request.Ground, request.Flight)}" +
+            $"\nСнимок {HudClock(sample.SampleUs)} · {HudAge(sample.SampleUs)} назад" +
+            (result == null ? "\nВ снимке нет результата команды." :
+                $"\n{(matched ? "Ответ на этот запрос" : "Ответ на другую команду")} №{Message.Number(result.CommandId)} · {HudClock(result.AtUs)} · {result.Reason}") +
+            "\nПриём команды не подтверждает перемещение. Режим и расстояние описывают только указанный снимок.";
+        if (!matched)
+        {
+            say($"Запрос движения · {HudClock(request.IssuedUs)}", true);
+            say("В снимке нет ответа на этот запрос.", false);
+            return;
+        }
+        if (!result!.Accepted)
+        {
+            hudFeedback.PushColor(Red);
+            say($"Движение не принято · {HudClock(result.AtUs)}", true);
+            hudFeedback.Pop();
+            say(result.Reason.Length > 90 ? result.Reason[..87] + "…" : result.Reason, false);
+            say("Уточните указание; полный ответ — в сведениях.", false);
+            return;
+        }
+        string order = request.Ground switch
+        {
+            GroundOrder.Stop => "Стоп принят", GroundOrder.Off => "Выключение принято",
+            _ => "Маршрут принят"
+        };
+        say($"{order} · {HudClock(result.AtUs)}", true);
+        if (old) { say("Это результат команды; текущий ход неизвестен.", false); return; }
+        if (!sample.Drive && sample.Ground != GroundOrder.Off)
+        {
+            hudFeedback.PushColor(Red);
+            say("По снимку привод недоступен.", true);
+            hudFeedback.Pop();
+            say("Причина в снимке не указана. Сведения и журнал → Машина.", false);
+        }
+        else if (sample.Ground is GroundOrder.Go or GroundOrder.Reverse)
+        {
+            string mode = sample.Ground == GroundOrder.Reverse ? "назад" : "вперёд";
+            say(GroundDistance(row) is { } distance ? $"Режим: {mode} · до точки {distance}" :
+                row.CurrentFix ? $"По снимку: режим «{mode}»." : "Положение не обновлено; перемещение неизвестно.", false);
+        }
+        else say(sample.Ground switch
+        {
+            GroundOrder.Stop => "По снимку: режим «Стоп».",
+            GroundOrder.Off => "По снимку: привод выключен.",
+            _ => "Режим полёта и положение — по снимку выше."
+        }, false);
     }
 
     private void RunHudPrimary()

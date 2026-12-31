@@ -202,7 +202,7 @@ public partial class Workshop
         var read = YesNo("Чтение", grant?.Read == true);
         var publish = YesNo("Публикация", grant?.Publish == true);
         var edit = YesNo("Правка публикаций", grant?.Edit == true);
-        var seconds = Entry("Период подписки, с", (subscription?.IntervalUs / 1_000_000m)?.ToString() ?? "");
+        var seconds = NumericEntry("Период подписки, с", (subscription?.IntervalUs / 1_000_000m)?.ToString() ?? "", NumericVoiceKind.Seconds);
         Note("Без подписки оставьте период пустым. Запрет чтения не стирает уже полученные сведения.");
         readPlan = () =>
         {

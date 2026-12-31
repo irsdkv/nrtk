@@ -25,8 +25,8 @@ public partial class Workshop
     private void WindowFields(string link)
     {
         var current = scenario.Networks.FirstOrDefault(n => n.Link == link);
-        var open = Entry("Открытие, с от начала", Seconds(current?.OpenUs ?? 0));
-        var close = Entry("Закрытие, с от начала", Seconds(current?.CloseUs ?? scenario.DurationUs));
+        var open = NumericEntry("Открытие, с от начала", Seconds(current?.OpenUs ?? 0), NumericVoiceKind.Seconds);
+        var close = NumericEntry("Закрытие, с от начала", Seconds(current?.CloseUs ?? scenario.DurationUs), NumericVoiceKind.Seconds);
         Note("Вне окна связь по этому направлению недоступна. Внутри окна действуют перерывы направления и ограничения оборудования.");
         if (current != null)
             form.AddChild(Act("Снять ограничение по времени", () =>
@@ -53,11 +53,11 @@ public partial class Workshop
             provisionRow, i => provisionRow = i));
         var report = observe ? reports.ElementAtOrDefault(provisionRow) : null;
         var impact = observe ? null : impacts.ElementAtOrDefault(provisionRow);
-        var time = Entry("От начала боя, с", Seconds(report?.AtUs ?? impact?.AtUs ?? 0));
+        var time = NumericEntry("От начала боя, с", Seconds(report?.AtUs ?? impact?.AtUs ?? 0), NumericVoiceKind.Seconds);
         var point = Coordinates(report?.Center ?? impact?.Center);
-        var radius = Entry("Радиус области, м", (report?.RadiusM ?? impact?.RadiusM)?.ToString() ?? "");
-        var chance = Entry("Вероятность · 0–1", (report?.Chance ?? impact?.Chance)?.ToString() ?? "");
-        var magnitude = Entry(observe ? "Погрешность, м" : "Урон, ед.", (report?.ErrorM ?? impact?.Damage)?.ToString() ?? "");
+        var radius = NumericEntry("Радиус области, м", (report?.RadiusM ?? impact?.RadiusM)?.ToString() ?? "");
+        var chance = NumericEntry("Вероятность · 0–1", (report?.Chance ?? impact?.Chance)?.ToString() ?? "");
+        var magnitude = NumericEntry(observe ? "Погрешность, м" : "Урон, ед.", (report?.ErrorM ?? impact?.Damage)?.ToString() ?? "");
         var method = observe ? SelectField("Наблюдение", ["Визуальное", "Радиоизлучение"], report?.Radio == true ? 1 : 0) : null;
         var recipient = observe ? SelectField("Кому отправить", People, report == null ? 0 : Array.IndexOf(People, report.Recipient)) : null;
         Note(observe ? "Одна попытка получить отметку. Для визуального наблюдения важны свет и погода, для радионаблюдения — передача сигнала. Донесение идёт по обычной связи."

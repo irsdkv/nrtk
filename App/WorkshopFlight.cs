@@ -94,6 +94,8 @@ public partial class Workshop
         row.AddChild(empty);
         row.AddChild(full);
         fields.AddChild(row);
+        RegisterPropertyNumber(empty, label + " · без груза");
+        RegisterPropertyNumber(full, label + " · полная нагрузка");
         return () => new(Parse<double>(empty.Text, label + ", без груза"), Parse<double>(full.Text, label + ", с грузом"));
     }
 

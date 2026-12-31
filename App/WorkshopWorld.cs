@@ -52,7 +52,7 @@ public partial class Workshop
     {
         var environment = scenario.Environment;
         form.AddChild(Text("Время боя", 18, Teal, true));
-        var duration = Entry("Длительность · чч:мм:сс или с", ElapsedValue(scenario.DurationUs));
+        var duration = NumericEntry("Длительность · чч:мм:сс или с", ElapsedValue(scenario.DurationUs), NumericVoiceKind.Seconds);
         Note(scenario.Contest?.Kind switch
         {
             BattleKind.Elimination => "Обороне нужно сохранить хотя бы одну защищаемую машину до конца боя. Чем короче бой, тем меньше времени у атаки.",
@@ -61,21 +61,21 @@ public partial class Workshop
             BattleKind.Flag => "Чем короче бой, тем меньше времени у атаки, чтобы забрать флаг и доставить его на свою базу.",
             _ => "Задайте время, за которое машины должны успеть добраться до цели. 60 с = 1 мин. 72:00:00 = 72 ч."
         });
-        var start = Entry("Начало · 00:00:00–23:59:59", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"));
+        var start = NumericEntry("Начало · 00:00:00–23:59:59", TimeSpan.FromSeconds(environment.StartSecond).ToString(@"hh\:mm\:ss"), NumericVoiceKind.Clock);
         form.AddChild(Text("Освещение", 18, Teal, true));
-        var day = Entry("Свет днём · 0–1", environment.DayLight.ToString());
-        var night = Entry("Свет ночью · 0–1", environment.NightLight.ToString());
+        var day = NumericEntry("Свет днём · 0–1", environment.DayLight.ToString());
+        var night = NumericEntry("Свет ночью · 0–1", environment.NightLight.ToString());
         Note("День с 06:00 до 18:00. Чем меньше света, тем труднее заметить цель обычной камерой.");
         Note("Нажмите «Применить», затем «Обзор» или «Открыть на паузе». Для отмены до применения выберите «Сбросить поля», после — «Отменить правку».");
 
         var more = new Button { Name = "ClockDetails", ToggleMode = true, CustomMinimumSize = new(0, 36) };
         AtlasUi.Paint(more, Pale, Teal);
         form.AddChild(more);
-        var interval = Entry("Интервал решений, с", Seconds(scenario.IntervalUs));
+        var interval = NumericEntry("Интервал решений, с", Seconds(scenario.IntervalUs), NumericVoiceKind.Seconds);
         Note("Чем короче интервал, тем чаще участники могут принимать решения.");
-        var lifetime = Entry("Срок команды, с", Seconds(scenario.CommandLifetimeUs));
+        var lifetime = NumericEntry("Срок команды, с", Seconds(scenario.CommandLifetimeUs), NumericVoiceKind.Seconds);
         Note("Время отсчитывается с выдачи команды. Просроченную команду машина отклонит.");
-        var seed = Entry("Зерно случайности", scenario.Seed.ToString());
+        var seed = NumericEntry("Зерно случайности", scenario.Seed.ToString());
         Note("Целое число задаёт последовательность случайных значений. Для сравнения двух вариантов оставьте его прежним.");
         var grid = YesNo("Доступна электросеть", scenario.GridPowerAvailable);
         Note("Отметка о доступности сети сама по себе не даёт машинам питание.");
@@ -141,10 +141,10 @@ public partial class Workshop
             [.. weather.Select(w => $"{Seconds(w.AtUs)} с · туман {w.Fog} · облачность {w.Clouds}"), "+ Новая смена"],
             current == null ? weather.Length : Array.IndexOf(weather, current),
             i => weatherAt = i == weather.Length ? -1 : weather[i].AtUs));
-        var at = Entry("От начала, с", current == null ? "" : Seconds(current.AtUs));
-        var fog = Entry("Туман · 0–1", (current?.Fog ?? 0).ToString());
-        var clouds = Entry("Облачность · 0–1", (current?.Clouds ?? 0).ToString());
-        var level = Entry("Низ облаков, м", (current?.CloudBaseM ?? 0).ToString());
+        var at = NumericEntry("От начала, с", current == null ? "" : Seconds(current.AtUs), NumericVoiceKind.Seconds);
+        var fog = NumericEntry("Туман · 0–1", (current?.Fog ?? 0).ToString());
+        var clouds = NumericEntry("Облачность · 0–1", (current?.Clouds ?? 0).ToString());
+        var level = NumericEntry("Низ облаков, м", (current?.CloudBaseM ?? 0).ToString());
         Note("Для начальной погоды укажите 0 с. До первой смены небо ясное. Высота облаков отсчитывается от нуля карты. Условия действуют до следующей смены.");
         var others = weather.Where(w => w != current);
         if (current != null) form.AddChild(Removal("Удалить смену погоды", () =>

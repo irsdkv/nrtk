@@ -79,6 +79,7 @@ public partial class Workshop
             input.AccessibilityName = label;
             input.PlaceholderText = axis;
             column.AddChild(input);
+            RegisterPlanNumber(input, label);
             return input;
         }
         var x = Axis("X", "→", terrain.Width, current?.Start.Position.X);
@@ -88,7 +89,7 @@ public partial class Workshop
         fields.AddChild(proposal);
         EditPosition(map, terrain, current, x, y, proposal);
 
-        LineEdit Detail(string caption, string value)
+        LineEdit Detail(string caption, string value, bool numeric = false)
         {
             var line = new HBoxContainer();
             line.AddThemeConstantOverride("separation", 12);
@@ -99,9 +100,11 @@ public partial class Workshop
             input.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             input.TextChanged += _ => MarkFields();
             line.AddChild(input);
+            input.FocusEntered += () => planNumberVoice.ClearSelection();
+            if (numeric) RegisterPlanNumber(input, caption);
             return input;
         }
-        var heading = Detail("Курс, рад", current?.Start.Heading.ToString() ?? "0");
+        var heading = Detail("Курс, рад", current?.Start.Heading.ToString() ?? "0", numeric: true);
         heading.Name = "PlacementHeading";
         ShowDirection(heading);
         Hint("0 рад — вправо. Поворот по часовой стрелке.");
@@ -338,7 +341,7 @@ public partial class Workshop
         Note("Смещение от носителя. X вдоль курса, Y поперёк, Z вверх. Поворот от +X к +Y задаёт курс аппарата и направляющей.");
         Func<double> Input(string label, double value)
         {
-            var field = Entry(label, value.ToString());
+            var field = NumericEntry(label, value.ToString());
             return () => Parse<double>(field.Text, label);
         }
         var offset = mount?.Offset ?? new(0, 0, 2);
@@ -351,7 +354,7 @@ public partial class Workshop
         int railStart = form.GetChildCount();
         Note("Направляющие используют остаток мощности движителя носителя. Чем меньше число, тем выше приоритет. " +
             "При равном приоритете очередь определяется по имени аппарата.");
-        var priority = Entry("Приоритет направляющей", (mount?.Priority ?? 0).ToString());
+        var priority = NumericEntry("Приоритет направляющей", (mount?.Priority ?? 0).ToString());
         var run = mount?.Guide ?? new(100, 2, 1, 10);
         var length = Input("Длина пути, м", mount?.Guide == null ? 4 : mount.LengthM);
         var watts = Input("Мощность, Вт", run.Watts);
@@ -467,7 +470,7 @@ public partial class Workshop
             int? count = scalar ? vehicle.Charges :
                 saved.FirstOrDefault(s => s != null && s.Part == option.Part && s.Load == name)?.Charges;
             string label = $"{name} · {WorkshopNames.Part(design, option.Part)}";
-            var input = Entry(label, count?.ToString() ?? "");
+            var input = NumericEntry(label, count?.ToString() ?? "");
             input.PlaceholderText = "По сборке";
             input.GetParent().AddChild(Text($"из {option.Charges} шт.", 15, Muted));
             input.AddThemeColorOverride("font_placeholder_color", Muted);
@@ -483,11 +486,11 @@ public partial class Workshop
         }
         Labeled("Часть", Navigate("ConditionPart", ids.Select(i => WorkshopNames.Part(design, i) +
             (vehicle.Conditions.Any(c => c.Part == i) ? " *" : "")), index, i => conditionPart = ids[i]));
-        var durability = Entry("Прочность, ед.", current?.Durability?.ToString() ?? "");
+        var durability = NumericEntry("Прочность, ед.", current?.Durability?.ToString() ?? "");
         durability.PlaceholderText = $"По сборке · {part.Resistance.Durability}";
-        var outage = Entry("Отказ до, с от начала", Seconds(current?.OutageUntilUs ?? 0));
-        var energy = part.Kind == PartKind.Battery ? Entry("Заряд батареи, Дж", (current?.EnergyUj / 1_000_000m)?.ToString() ?? "") : null;
-        var fuel = part.Kind == PartKind.Generator ? Entry("Остаток топлива, мл", current?.FuelMl?.ToString() ?? "") : null;
+        var outage = NumericEntry("Отказ до, с от начала", Seconds(current?.OutageUntilUs ?? 0), NumericVoiceKind.Seconds);
+        var energy = part.Kind == PartKind.Battery ? NumericEntry("Заряд батареи, Дж", (current?.EnergyUj / 1_000_000m)?.ToString() ?? "") : null;
+        var fuel = part.Kind == PartKind.Generator ? NumericEntry("Остаток топлива, мл", current?.FuelMl?.ToString() ?? "") : null;
         if (energy != null) energy.PlaceholderText = $"По сборке · {power.CapacityUj / 1_000_000m}";
         if (fuel != null) fuel.PlaceholderText = $"По сборке · {power.FuelMl}";
         foreach (var input in new[] { durability, energy, fuel })
@@ -542,11 +545,11 @@ public partial class Workshop
             scenario.Contest == null ? end + 1 : 0);
         var attacker = SelectField("Сторона атаки", sides.Select(TeamPresentation.Name), Math.Max(0, end));
         attacker.Name = "AttackSide";
-        var capture = Entry("Захват подряд, с", scenario.Contest is { CaptureSeconds: > 0 } rules ? rules.CaptureSeconds.ToString() : "");
+        var capture = NumericEntry("Захват подряд, с", scenario.Contest is { CaptureSeconds: > 0 } rules ? rules.CaptureSeconds.ToString() : "", NumericVoiceKind.Seconds);
         capture.Name = "CaptureSeconds";
         capture.PlaceholderText = scenario.DurationUs >= 1_000_000 ? $"Целое число от 1 до {scenario.DurationUs / 1_000_000} с"
             : "Увеличьте длительность боя до 1 с или больше";
-        var limit = Entry("Бюджет, кр.", scenario.Budget?.Limit.ToString() ?? "");
+        var limit = NumericEntry("Бюджет, кр.", scenario.Budget?.Limit.ToString() ?? "");
         limit.Name = "PlanLimit";
         var cost = Text("", 15, Muted);
         cost.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -556,7 +559,7 @@ public partial class Workshop
         form.AddChild(guide);
         var center = Coordinates(goal.Center);
         var coordinates = form.GetChild<Control>(-1);
-        var radius = Entry("Радиус зоны, м", goal.RadiusM.ToString());
+        var radius = NumericEntry("Радиус зоны, м", goal.RadiusM.ToString());
         var function = SelectField("Функция", GoalFunctions, (int)goal.Function);
         var members = Fleet.ToDictionary(id => id, id => YesNo(id, goal.Vehicles?.Contains(id) ?? true));
 

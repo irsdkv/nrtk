@@ -18,14 +18,14 @@ public partial class Workshop
         var kind = SelectField("Тип участка", ["Заслон", "Завал", "Сетка", "Мина", "Ловушка", "Растяжка"],
             (int)(current?.Kind ?? SiteKind.Barrier));
         var point = Coordinates(current?.Body.Center);
-        var radius = Entry("Радиус, м", current?.Body.Radius.ToString() ?? "");
-        var height = Entry("Высота, м", current?.Body.Height.ToString() ?? "");
-        var bottom = Entry("Отметка основания, м", current?.Body.BaseZ?.ToString() ?? "");
+        var radius = NumericEntry("Радиус, м", current?.Body.Radius.ToString() ?? "");
+        var height = NumericEntry("Высота, м", current?.Body.Height.ToString() ?? "");
+        var bottom = NumericEntry("Отметка основания, м", current?.Body.BaseZ?.ToString() ?? "");
         bottom.PlaceholderText = "На поверхности";
         bottom.AddThemeColorOverride("font_placeholder_color", Muted);
         var material = SelectField("Класс воздействия", MaterialNames, (int)(current?.Hazard?.Material ?? MaterialClass.Standard));
-        var damage = Entry("Урон, ед.", (current?.Hazard?.DamagePerEnergy ?? 0).ToString());
-        var outage = Entry("Отказ, с", Seconds(current?.Hazard?.OutageUs ?? 0));
+        var damage = NumericEntry("Урон, ед.", (current?.Hazard?.DamagePerEnergy ?? 0).ToString());
+        var outage = NumericEntry("Отказ, с", Seconds(current?.Hazard?.OutageUs ?? 0), NumericVoiceKind.Seconds);
         bool Hazard() => kinds[kind.Selected] is SiteKind.Mine or SiteKind.Trap or SiteKind.Tripwire;
         void ShowImpact() => material.GetParent<Control>().Visible =
             damage.GetParent<Control>().Visible = outage.GetParent<Control>().Visible = Hazard();

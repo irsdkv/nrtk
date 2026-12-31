@@ -22,7 +22,7 @@ public partial class Workshop
             current == null ? all.Length : Array.IndexOf(all, current), i => resourceId = i == all.Length ? "" : all[i].Id));
         Note("Ресурсы общие для сценария. Изменение скорости затронет все направления, которые занимают этот ресурс. Они передают по очереди.");
         var name = current == null ? Entry("Имя ресурса", "") : null;
-        var speed = Entry("Предел, Б/с", (current?.BytesPerSecond ?? 1024).ToString());
+        var speed = NumericEntry("Предел, Б/с", (current?.BytesPerSecond ?? 1024).ToString());
         if (current != null)
         {
             form.AddChild(Removal("Удалить ресурс", () => UpdatePlan(scenario.RemoveResource(current))));
@@ -76,9 +76,9 @@ public partial class Workshop
         var from = SelectField("Откуда", ports.Select(t => t.Id), Index(current?.From, 0));
         var to = SelectField("Куда", ports.Select(t => t.Id), Index(current?.To, 1));
         var media = SelectField("Среда", [], -1);
-        var speed = Entry("Скорость, Б/с", (current?.BytesPerSecond ?? 1024).ToString());
-        var delay = Entry("Задержка, с", Seconds(current?.LatencyUs ?? 100_000));
-        var chance = Entry("Вероятность · 0–1", (current?.Success ?? 1).ToString());
+        var speed = NumericEntry("Скорость, Б/с", (current?.BytesPerSecond ?? 1024).ToString());
+        var delay = NumericEntry("Задержка, с", Seconds(current?.LatencyUs ?? 100_000), NumericVoiceKind.Seconds);
+        var chance = NumericEntry("Вероятность · 0–1", (current?.Success ?? 1).ToString());
         var group = YesNo("Групповая передача", current?.Multicast ?? false);
         Note("Для общей радиопередачи нужны одинаковые скорость и набор ресурсов. Успех приёма определяется для каждого адресата отдельно.");
         var frame = Labeled("Занять ресурсы", new ScrollContainer
@@ -159,8 +159,8 @@ public partial class Workshop
             [.. outages.Select(o => $"{Seconds(o.FromUs)} – {Seconds(o.UntilUs)} с"), "+ Новый перерыв"],
             outageIndex, i => outageIndex = i));
         var current = outages.ElementAtOrDefault(outageIndex);
-        var start = Entry("Начало, с от старта", Seconds(current?.FromUs ?? 0));
-        var end = Entry("Конец, с от старта", current == null ? "" : Seconds(current.UntilUs));
+        var start = NumericEntry("Начало, с от старта", Seconds(current?.FromUs ?? 0), NumericVoiceKind.Seconds);
+        var end = NumericEntry("Конец, с от старта", current == null ? "" : Seconds(current.UntilUs), NumericVoiceKind.Seconds);
         Note("Перерыв отключает только это направление. С момента окончания оно доступно, если позволяют окно сети, другие перерывы и состояние техники.");
         if (current != null)
             form.AddChild(Removal("Удалить перерыв", () => UpdatePlan(scenario with

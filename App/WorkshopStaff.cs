@@ -16,7 +16,7 @@ public partial class Workshop
             ["Квалификация и состояние", "Перерывы и сон", "Передача управления"], staffTab, i => staffTab = i));
         if (staffTab == 2)
         {
-            var delay = Entry("Подготовка смены, с", Seconds(scenario.HandoverUs));
+            var delay = NumericEntry("Подготовка смены, с", Seconds(scenario.HandoverUs), NumericVoiceKind.Seconds);
             Note("Время общее для обеих сторон. Пока идёт подготовка, действует прежнее назначение.");
             Note("Принять управление может свободный оператор с допуском к функции. Подготовка должна закончиться раньше, чем начнётся его перерыв или сон. При совпадении времени смена не начнётся.");
             readPlan = () =>
@@ -63,8 +63,8 @@ public partial class Workshop
         string[] vehicles = ["", .. Fleet];
         var place = SelectField("Место работы", ["Вне карты", .. Fleet], Array.IndexOf(vehicles, p.Vehicle ?? ""));
         place.Disabled = actor?.Local == true || stored;
-        var fatigue = Entry("Утомление · 0–1", p.Fatigue.ToString());
-        var debt = Entry("Недосып · 0–1", p.SleepDebt.ToString());
+        var fatigue = NumericEntry("Утомление · 0–1", p.Fatigue.ToString());
+        var debt = NumericEntry("Недосып · 0–1", p.SleepDebt.ToString());
         if (stored)
         {
             Note(actor == null
@@ -158,8 +158,8 @@ public partial class Workshop
             current == null ? p.Rest.Length : Array.IndexOf(p.Rest, current),
             i => restStart = i == p.Rest.Length ? -1 : p.Rest[i].StartUs));
         var kind = SelectField("Отдых", ["Перерыв", "Сон"], current?.Sleep == true ? 1 : 0);
-        var start = Entry("Начало · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.StartUs));
-        var end = Entry("Конец · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.EndUs));
+        var start = NumericEntry("Начало · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.StartUs), NumericVoiceKind.Seconds);
+        var end = NumericEntry("Конец · чч:мм:сс или с", current == null ? "" : AtlasUi.ElapsedClock(current.EndUs), NumericVoiceKind.Seconds);
         Note("Считайте часы от начала боя. Например, 60:00:00 — это 2 суток и 12 часов. Можно ввести 216000 секунд.");
         Note("С начала отдыха человек не работает и не даёт команд. Интервалы могут идти подряд. К работе можно вернуться в момент окончания последнего из них.");
         Note("На перерыве утомление снижается, а недосып растёт. Сон снижает и утомление, и недосып.");

@@ -59,6 +59,7 @@ public partial class Workshop
             fields.RemoveChild(field);
             field.QueueFree();
         }
+        propertyNumberVoice.Reset();
         fieldInset.AddThemeConstantOverride("margin_right", page == 0 ? 8 : 0);
         fields.AddThemeConstantOverride("separation", 7);
         read = section.GetItemId(index) switch
@@ -196,6 +197,7 @@ public partial class Workshop
         if (page == 0) caption.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         var control = Editable(value, page == 0 ? 220 : 103);
         control.AccessibilityName = label;
+        control.FocusEntered += () => propertyNumberVoice.ClearSelection();
         row.AddChild(caption);
         row.AddChild(control);
         fields.AddChild(row);
@@ -211,15 +213,18 @@ public partial class Workshop
         return control;
     }
 
-    private Func<T> Number<T>(string label, T value) where T : struct, System.Numerics.INumber<T>
+    private Func<T> Number<T>(string label, T value, NumericVoiceKind kind = NumericVoiceKind.Number)
+        where T : struct, System.Numerics.INumber<T>
     {
         var input = InputField(label, value.ToString(null, CultureInfo.InvariantCulture));
+        RegisterPropertyNumber(input, label, kind);
         return () => Parse<T>(input.Text, label);
     }
 
     private Func<T?> Optional<T>(string label, T? value) where T : struct, System.Numerics.INumber<T>
     {
         var input = InputField(label, value?.ToString(null, CultureInfo.InvariantCulture) ?? "");
+        RegisterPropertyNumber(input, label);
         return () => string.IsNullOrWhiteSpace(input.Text) ? null : Parse<T>(input.Text, label);
     }
 
@@ -227,9 +232,9 @@ public partial class Workshop
         T.TryParse(text.Replace(',', '.'), CultureInfo.InvariantCulture, out var v) && T.IsFinite(v)
             ? v : throw new ArgumentException($"Проверьте число в поле «{label}».");
 
-    private Func<long> Micro(string label, long value)
+    private Func<long> Micro(string label, long value, NumericVoiceKind kind = NumericVoiceKind.Number)
     {
-        var readValue = Number(label, value / 1_000_000m);
+        var readValue = Number(label, value / 1_000_000m, kind);
         return () => checked((long)decimal.Round(readValue() * 1_000_000m));
     }
 
@@ -271,6 +276,7 @@ public partial class Workshop
         Func<double> Measure(string label, double value, bool allowZero = false)
         {
             var input = InputField(label, value.ToString(CultureInfo.InvariantCulture));
+            RegisterPropertyNumber(input, label);
             return () =>
             {
                 try
@@ -344,6 +350,7 @@ public partial class Workshop
         Func<double> Coordinate(string label, Func<Transform3, double> value)
         {
             var field = InputField(label, value(t).ToString(CultureInfo.InvariantCulture));
+            RegisterPropertyNumber(field, label);
             if (mount != null) mount.ItemSelected += i =>
                 field.Text = value(i > 0 ? default : Design.PoseOf(selected)).ToString(CultureInfo.InvariantCulture);
             return () => Parse<double>(field.Text, label);

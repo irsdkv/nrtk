@@ -119,6 +119,12 @@ public partial class Workshop
         form = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         form.AddThemeConstantOverride("separation", 10);
         body.AddChild(form);
+        planNumberVoice = Put(new NumericVoiceRow { Name = "PlanNumericVoice" }, 302, 151, 834, 56);
+        planNumberVoice.VisibilityChanged += () =>
+        {
+            body.Position = new(302, planNumberVoice.Visible ? 215 : 151);
+            body.Size = new(834, planNumberVoice.Visible ? 460 : 524);
+        };
 
         submit = Put(Act("Применить", () => readPlan!(), edit: true), 842, 706, 144, 38);
         reset = Put(Act("Сбросить поля", () => { RefreshPlan(); Alert("Правки полей сброшены."); }, null, true),
@@ -363,6 +369,7 @@ public partial class Workshop
         back.Disabled = undo.Count == 0;
         Empty(menu);
         Empty(form);
+        planNumberVoice.Reset();
         body.ScrollVertical = 0;
         pendingFields = false;
         readPlan = null;

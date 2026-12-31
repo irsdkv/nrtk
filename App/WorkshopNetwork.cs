@@ -84,13 +84,13 @@ public partial class Workshop
         var current = node?.Station;
         var signature = current?.Signature ?? new();
         var point = Coordinates(current == null ? null : new(current.Position.X, current.Position.Y));
-        var height = Entry("Высота Z, м", (current?.Position.Z ?? 1).ToString());
+        var height = NumericEntry("Высота Z, м", (current?.Position.Z ?? 1).ToString());
         var available = YesNo("Включена", current?.Available ?? true);
-        var energy = Entry("Энергия, Дж", ((current?.EnergyUj ?? 1_000_000_000_000) / 1_000_000m).ToString());
-        var band = Entry("Диапазон", signature.Band.ToString());
-        var range = Entry("Дальность, м", signature.RangeM?.ToString() ?? "");
-        var signal = Entry("Радиосигнал · 0–1", signature.Radio.ToString());
-        var resistance = Entry("Устойчивость · 0–1", signature.Resistance.ToString());
+        var energy = NumericEntry("Энергия, Дж", ((current?.EnergyUj ?? 1_000_000_000_000) / 1_000_000m).ToString());
+        var band = NumericEntry("Диапазон", signature.Band.ToString());
+        var range = NumericEntry("Дальность, м", signature.RangeM?.ToString() ?? "");
+        var signal = NumericEntry("Радиосигнал · 0–1", signature.Radio.ToString());
+        var resistance = NumericEntry("Устойчивость · 0–1", signature.Resistance.ToString());
         Note("Диапазоны должны совпадать. Пустая дальность не ограничивает передачу по расстоянию. Отключение или разряд станции прерывает обмен.");
         var fields = TerminalFields(node, 8192);
         readPlan = () =>
@@ -159,8 +159,8 @@ public partial class Workshop
             form.AddChild(Removal("Удалить терминал и отключить его адреса", () => UpdatePlan(scenario.RemoveTerminal(node))));
         }
         var relay = YesNo("Ретрансляция", node?.Relay ?? relayDefault);
-        var queue = Entry("Очередь, байт", (node?.QueueBytes ?? capacity).ToString());
-        var watts = builtInWatts == null ? Entry("Передача, Вт", (node?.TransmitWatts ?? 2).ToString()) : null;
+        var queue = NumericEntry("Очередь, байт", (node?.QueueBytes ?? capacity).ToString());
+        var watts = builtInWatts == null ? NumericEntry("Передача, Вт", (node?.TransmitWatts ?? 2).ToString()) : null;
         if (builtInWatts != null) Note($"Встроенная радиостанция расходует при передаче {builtInWatts} Вт по профилю сборки.");
         Note("Ретрансляция разрешает проход чужих сообщений через терминал. Каждая следующая передача занимает канал, расходует энергию и требует места в очереди.");
         return () => new(node?.Id ?? "", "", "", Parse<int>(queue.Text, "Очередь"), relay.Selected == 1, node?.Addresses,

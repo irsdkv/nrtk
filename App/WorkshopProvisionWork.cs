@@ -12,8 +12,8 @@ public partial class Workshop
             provisionRow, i => provisionRow = i));
         var current = sites.ElementAtOrDefault(provisionRow);
         var name = current == null ? Entry("Название мастерской", "") : null;
-        var slots = Entry("Рабочих мест, шт.", (current?.Slots ?? 1).ToString());
-        var transfer = Entry("Передача работы, с", Seconds(current?.HandoverUs ?? 0));
+        var slots = NumericEntry("Рабочих мест, шт.", (current?.Slots ?? 1).ToString());
+        var transfer = NumericEntry("Передача работы, с", Seconds(current?.HandoverUs ?? 0), NumericVoiceKind.Seconds);
         Note("При 0 с техник должен успеть до отдыха. После перерыва продолжает тот же техник, при его потере работу начинают заново. При передаче сменщик сначала принимает работу, затем продолжает с места остановки.");
         var location = SelectField("Где работает техник", ["Вне карты", .. Fleet], Array.IndexOf(Fleet, current?.Vehicle) + 1);
         Note("На каждую работу нужен свободный техник в выбранном месте. Квалификация и место работы задаются в «Люди и смены».");
@@ -66,7 +66,7 @@ public partial class Workshop
         var kinds = Enum.GetValues<WorkKind>();
         var kind = SelectField("Вид работы", kinds.Select(WorkOrder.Label), Array.IndexOf(kinds, current?.Kind ?? WorkKind.Inspect));
         var target = SelectField("Часть · поставка", [], -1);
-        var time = Entry("Базовое время, с", Seconds(current?.DurationUs ?? 1_000_000));
+        var time = NumericEntry("Базовое время, с", Seconds(current?.DurationUs ?? 1_000_000), NumericVoiceKind.Seconds);
         var hint = Text("", 15, Muted);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         form.AddChild(hint);

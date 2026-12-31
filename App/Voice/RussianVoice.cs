@@ -5,6 +5,53 @@ namespace Nrtk;
 // Suggestions are opt-in for numeric and reference-command fields. Unknown speech stays intact.
 internal static class RussianVoice
 {
+    internal static string? SuggestSeconds(string text)
+    {
+        if (!Seconds(text, out decimal seconds, out _)) return null;
+        string value = seconds.ToString("0.############################", CultureInfo.InvariantCulture);
+        return value != text.Trim() ? value : null;
+    }
+
+    internal static string? SuggestClock(string text)
+    {
+        if (!Seconds(text, out decimal seconds, out bool hasUnits) || !hasUnits ||
+            seconds < 0 || seconds >= 86_400 || seconds != decimal.Truncate(seconds)) return null;
+        string clock = TimeSpan.FromSeconds((double)seconds).ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture);
+        return clock != text.Trim() ? clock : null;
+    }
+
+    private static bool Seconds(string text, out decimal seconds, out bool hasUnits)
+    {
+        seconds = 0;
+        hasUnits = false;
+        if (TryNumber(text, out string scalar)) return decimal.TryParse(scalar, CultureInfo.InvariantCulture, out seconds);
+        var words = text.Trim().TrimEnd('.', '!', '?').ToLowerInvariant()
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        int from = 0, previousUnit = int.MaxValue;
+        try
+        {
+            for (int i = 0; i < words.Length; i++)
+            {
+                int unit = words[i] switch
+                {
+                    "час" or "часа" or "часов" => 3_600,
+                    "минута" or "минуты" or "минут" => 60,
+                    "секунда" or "секунды" or "секунд" => 1,
+                    _ => 0
+                };
+                if (unit == 0) continue;
+                if (unit >= previousUnit || !TryNumber(string.Join(' ', words[from..i]), out string value) ||
+                    !decimal.TryParse(value, CultureInfo.InvariantCulture, out decimal number) || number < 0) return false;
+                seconds += checked(number * unit);
+                previousUnit = unit;
+                from = i + 1;
+                hasUnits = true;
+            }
+        }
+        catch (OverflowException) { return false; }
+        return hasUnits && from == words.Length;
+    }
+
     private static readonly string[] FixedCommands =
     [
         "Жди", "Действуй", "Жди задачи", "Без воздействия", "Воздействуй", "Оспаривай позицию",
@@ -61,7 +108,7 @@ internal static class RussianVoice
         number = "";
         if (!decimal.TryParse(text.Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
             CultureInfo.InvariantCulture, out decimal value)) return false;
-        number = value.ToString("G29", CultureInfo.InvariantCulture);
+        number = value.ToString("0.############################", CultureInfo.InvariantCulture);
         return true;
     }
 

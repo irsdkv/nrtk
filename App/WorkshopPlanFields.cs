@@ -60,6 +60,14 @@ public partial class Workshop
     {
         var input = Labeled(label, Field(value));
         input.TextChanged += _ => MarkFields();
+        input.FocusEntered += () => planNumberVoice.ClearSelection();
+        return input;
+    }
+
+    private LineEdit NumericEntry(string label, string value, NumericVoiceKind kind = NumericVoiceKind.Number)
+    {
+        var input = Entry(label, value);
+        RegisterPlanNumber(input, label, kind);
         return input;
     }
 
@@ -91,6 +99,7 @@ public partial class Workshop
         edit.AddThemeColorOverride("font_selected_color", Ink);
         edit.AddThemeFontSizeOverride("font_size", 16);
         edit.TextChanged += MarkFields;
+        edit.FocusEntered += () => planNumberVoice.ClearSelection();
         form.AddChild(edit);
         return edit;
     }
@@ -109,6 +118,7 @@ public partial class Workshop
             field.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             field.TextChanged += _ => MarkFields();
             row.AddChild(field);
+            RegisterPlanNumber(field, field == x ? "Точка · X, м" : "Точка · Y, м");
         }
         return () => ReadPoint(x, y);
     }

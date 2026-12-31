@@ -205,6 +205,7 @@ public partial class Workshop
             field.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             field.TextChanged += _ => MarkFields();
             row.AddChild(field);
+            RegisterPlanNumber(field, $"Точка нагрузки · {axis}, м");
             return field;
         }
         var point = actor.FieldTarget;

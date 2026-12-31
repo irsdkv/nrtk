@@ -24,16 +24,16 @@ public partial class Workshop
             ["На карте · по времени", "Вне карты · по времени", "На карте · перевозчиком", "На складе · только ремонт"],
             current?.WarehouseRepairOnly == true ? 3 : current?.Carrier != null ? 2 : current?.External == false ? 0 : 1);
         source.GetPopup().SetItemTooltip(3, "Получатель — этот же склад. Только материалы для работы «Ремонт на складе».");
-        var slots = Entry("Одновременно, заявок", (current?.Slots ?? 1).ToString());
-        var prep = Entry("Подготовка, с", Seconds(current?.PreparationUs ?? 1_000_000));
-        var travel = Entry("Путь в одну сторону, с", Seconds(current?.TransportUs > 0 ? current.TransportUs : 1_000_000));
+        var slots = NumericEntry("Одновременно, заявок", (current?.Slots ?? 1).ToString());
+        var prep = NumericEntry("Подготовка, с", Seconds(current?.PreparationUs ?? 1_000_000), NumericVoiceKind.Seconds);
+        var travel = NumericEntry("Путь в одну сторону, с", Seconds(current?.TransportUs > 0 ? current.TransportUs : 1_000_000), NumericVoiceKind.Seconds);
         var catalog = new Catalog(supplied.Format, ReadyBuilds);
         var carriers = scenario.Vehicles.Where(v => v.Side == Side && v.Vehicle != current?.Recipient &&
             !scenario.Stock.Any(i => i.Kind == StockKind.Equipment && i.Id == v.Vehicle) &&
             catalog.Builds.Any(b => b.Id == v.BuildId && b.Version == v.Version && b.Flight == null &&
                 b.Design.Owner(FunctionKind.Drive) != null && b.Design.CapacityKg > 0)).Select(v => v.Vehicle).ToArray();
         var carrier = SelectField("Перевозчик", carriers, Array.IndexOf(carriers, current?.Carrier?.Vehicle));
-        var reach = Entry("Радиус передачи, м", current?.Carrier?.ReachM.ToString() ?? "");
+        var reach = NumericEntry("Радиус передачи, м", current?.Carrier?.ReachM.ToString() ?? "");
         var pickup = scenario.WarehousePoint(warehouse);
         var help = Text(pickup == null ? "Нужен склад с адресом на стационарном терминале." :
             carriers.Length == 0 ? "Нужна другая наземная машина с приводом и грузоподъёмностью вне резерва." :
@@ -53,8 +53,8 @@ public partial class Workshop
         ShowMode();
         source.ItemSelected += _ => ShowMode();
         if (to != null) to.ItemSelected += _ => ShowMode();
-        var open = Entry("Начало приёма, с", Seconds(current?.OpenUs ?? 0));
-        var close = Entry("Конец приёма, с", current?.CloseUs is long end ? Seconds(end) : "");
+        var open = NumericEntry("Начало приёма, с", Seconds(current?.OpenUs ?? 0), NumericVoiceKind.Seconds);
+        var close = NumericEntry("Конец приёма, с", current?.CloseUs is long end ? Seconds(end) : "", NumericVoiceKind.Seconds);
         Note("Место занято с начала подготовки до прибытия или на время возврата. Конец приёма можно оставить пустым. Начатые поставки и возвраты продолжаются после закрытия.");
         if (current != null)
             form.AddChild(Removal("Удалить маршрут", () =>
@@ -159,7 +159,7 @@ public partial class Workshop
             int originalTarget = target.Selected;
             if (order?.RepairSerial is { } serial)
                 Note($"Ремонт только для экземпляра «{serial}». При смене запаса, получателя или работы привязка снимется.");
-            var quantity = Entry("Количество к выдаче", (order?.Quantity ?? 1).ToString());
+            var quantity = NumericEntry("Количество к выдаче", (order?.Quantity ?? 1).ToString());
             if (target.Selected < 0) Note("Уточните получателя и работу для этой поставки.");
             readOrder = () =>
             {
@@ -182,7 +182,7 @@ public partial class Workshop
         var authors = People.OrderByDescending(a => scenario.Permissions.Any(p => p.Key.Actor == a &&
             p.Key.Kind == PermissionKind.IssueStock && p.Key.Endpoint == warehouse && p.Allowed)).ToArray();
         var author = SelectField("Автор заявки", authors, current == null ? 0 : Array.IndexOf(authors, current.Author));
-        var time = Entry("От начала боя · чч:мм:сс или с", ElapsedValue(current?.AtUs ?? 0));
+        var time = NumericEntry("От начала боя · чч:мм:сс или с", ElapsedValue(current?.AtUs ?? 0), NumericVoiceKind.Seconds);
         Note(cancel ? "В этот момент склад получит запрос на отмену или возврат."
             : "Это время подачи заявки. Склад проверит право автора на выдачу и наличие запаса. Расписание не гарантирует поставку.");
         readPlan = () =>

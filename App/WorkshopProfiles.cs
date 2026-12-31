@@ -167,8 +167,8 @@ public partial class Workshop
         var speed = Number("Скорость, байт/с > 0", r.BytesPerSecond);
         var cmd = Number("Команда, байт > 0", r.CommandBytes);
         var sample = Number("Снимок, байт > 0", r.ReadingBytes);
-        var latency = Micro("Задержка, с ≥ 0", r.LatencyUs);
-        var lifetime = Micro("Срок доставки, с > 0", r.LifetimeUs);
+        var latency = Micro("Задержка, с ≥ 0", r.LatencyUs, NumericVoiceKind.Seconds);
+        var lifetime = Micro("Срок доставки, с > 0", r.LifetimeUs, NumericVoiceKind.Seconds);
         var queue = Number("Очередь, байт > 0", r.QueueBytes);
         var watts = Number("Передатчик, Вт > 0", draft.Assembly.TransmitWatts);
         return () => draft with { Radio = new(speed(), cmd(), sample(), latency(), lifetime(), queue()),
@@ -201,8 +201,8 @@ public partial class Workshop
         for (int i = 0; i < ids.Length; i++)
             active.SetItemDisabled(i + 1, !modules.TryGetValue(ids[i], out var part) || part.Parent != null);
 
-        var change = Micro("Переключение, с > 0", kit?.SwitchUs ?? 1_000_000);
-        var deploy = Micro("Размещение, с > 0", kit?.DeployUs ?? 3_000_000);
+        var change = Micro("Переключение, с > 0", kit?.SwitchUs ?? 1_000_000, NumericVoiceKind.Seconds);
+        var deploy = Micro("Размещение, с > 0", kit?.DeployUs ?? 3_000_000, NumericVoiceKind.Seconds);
         var watts = Number("На операцию, Вт > 0", kit?.WorkWatts ?? 5);
         Hint("Нужны питание и провод данных до контроллера. Запасной модуль закрепите как груз. В «Соединениях» оставьте провода подключёнными при снятии.");
         return () =>
@@ -319,8 +319,8 @@ public partial class Workshop
         }
         ShowDelivery(mode.Selected);
         mode.ItemSelected += ShowDelivery;
-        var delay = Micro("Доставка, с > 0", e.Delivery.DelayUs);
-        var busy = Micro("Занятость, с > 0", e.Delivery.BusyUs);
+        var delay = Micro("Доставка, с > 0", e.Delivery.DelayUs, NumericVoiceKind.Seconds);
+        var busy = Micro("Занятость, с > 0", e.Delivery.BusyUs, NumericVoiceKind.Seconds);
         var chance = Number("Попадание   0…1", e.Delivery.HitChance);
         var energy = Number("Энергия заряда > 0", e.Load.Energy);
         var factor = Number("Передача на 1 м   0…1", e.Load.TransmissionPerM);
@@ -370,13 +370,13 @@ public partial class Workshop
         Hint("Класс воздействия определяет, какое поглощение применит получатель.");
         var material = Pick(MaterialNames, (int)impact.Material);
         var damage = Number("Урон на единицу ≥ 0", impact.DamagePerEnergy);
-        var outage = Micro("Отказ, с ≥ 0", impact.OutageUs);
+        var outage = Micro("Отказ, с ≥ 0", impact.OutageUs, NumericVoiceKind.Seconds);
         var radius = Number("Радиус, м ≥ 0", impact.RadiusM);
 
         int zone = fields.GetChildCount();
         Hint("Свет повышает освещённость цели. Пропускание ниже единицы ухудшает видимость через зону.");
         var range = Number("Радиус зоны, м > 0", impact.RadiusM);
-        var duration = Micro("Длительность, с > 0", impact.Zone?.DurationUs ?? 8_000_000);
+        var duration = Micro("Длительность, с > 0", impact.Zone?.DurationUs ?? 8_000_000, NumericVoiceKind.Seconds);
         var light = Number("Свет   0…1", impact.Zone?.Light ?? 1);
         var visibility = Number("Пропускание   0…1", impact.Zone?.Visibility ?? 1);
 

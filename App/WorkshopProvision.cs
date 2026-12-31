@@ -109,8 +109,8 @@ public partial class Workshop
             else
             {
                 bool fuel = kind == StockKind.Fuel;
-                amount = Entry(fuel ? "Количество, мл" : "Количество, шт.", (current?.Quantity ?? 1).ToString());
-                mass = Entry(fuel ? "Масса 1 мл, кг" : "Масса 1 шт., кг", current?.UnitKg.ToString() ?? "0");
+                amount = NumericEntry(fuel ? "Количество, мл" : "Количество, шт.", (current?.Quantity ?? 1).ToString());
+                mass = NumericEntry(fuel ? "Масса 1 мл, кг" : "Масса 1 шт., кг", current?.UnitKg.ToString() ?? "0");
                 Note("Для перевозки машиной укажите массу единицы. При нулевой массе доступна только доставка по времени.");
             }
         }
@@ -152,11 +152,11 @@ public partial class Workshop
             $"{Caption(p.Build)} · {WorkshopNames.Part(p.Build.Design, p.Part.Id)} · {Kg(p.Part.Profile.MassKg)}"),
             current == null ? 0 : Array.FindIndex(parts, p => p.Model == current.Model));
         if (version.Selected < 0) Note("Нет прежней версии в составе стороны. Выберите другую часть или верните сборку.");
-        var durability = Entry("Прочность, ед.", current?.Durability.ToString() ?? "");
-        var energy = Entry(battery ? "Заряд, Дж" : "Энергия топлива, Дж", (current?.EnergyUj / 1_000_000m)?.ToString() ?? "");
+        var durability = NumericEntry("Прочность, ед.", current?.Durability.ToString() ?? "");
+        var energy = NumericEntry(battery ? "Заряд, Дж" : "Энергия топлива, Дж", (current?.EnergyUj / 1_000_000m)?.ToString() ?? "");
         durability.AddThemeColorOverride("font_placeholder_color", Muted);
         energy.AddThemeColorOverride("font_placeholder_color", Muted);
-        var outage = Entry("Отказ до, с от начала", Seconds(current?.OutageUntilUs ?? 0));
+        var outage = NumericEntry("Отказ до, с от начала", Seconds(current?.OutageUntilUs ?? 0), NumericVoiceKind.Seconds);
         void Limits()
         {
             if (version.Selected < 0) return;

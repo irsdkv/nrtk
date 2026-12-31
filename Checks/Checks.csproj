@@ -13,6 +13,7 @@
     <Compile Include="../App/EquipmentGuide*.cs" Link="Presentation/%(Filename)%(Extension)" />
     <Compile Include="../App/DebriefText.cs" Link="Presentation/DebriefText.cs" />
     <Compile Include="../App/EnduranceSelection.cs" Link="Presentation/EnduranceSelection.cs" />
+    <Compile Include="../App/VehicleVitals.cs" Link="Presentation/VehicleVitals.cs" />
     <Compile Include="../App/MatchRoster.cs" Link="Presentation/MatchRoster.cs" />
     <None Include="../App/Scenario/*.json" Link="Scenario/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -77,6 +77,7 @@ static class BattlePresentationChecks
         var previous = new Dictionary<string, Telemetry>();
         var releases = new HashSet<long>();
         int confirmed = 0, impacts = 0;
+        bool knownDamage = false;
         while (!run.Finished)
         {
             run.Advance(.1);
@@ -84,6 +85,9 @@ static class BattlePresentationChecks
             {
                 if (cue.Kind == BattleActionKind.Release) releases.Add(cue.CommandId);
                 if (cue.Kind == BattleActionKind.Impact) impacts++;
+                if (cue.Effect is { Target: { } target, Part: { } part, Before: { } a, After: { } b } &&
+                    b.Durability < a.Durability)
+                    knownDamage |= run.ResearchCondition(target).Faults.Any(f => f.Part == part && f.Damaged);
             }
             foreach (var actor in run.Scenario.Actors)
             {
@@ -97,6 +101,7 @@ static class BattlePresentationChecks
         Console.WriteLine($"First match presentation: {releases.Count} actual releases, {confirmed} delivered shot confirmations, {impacts} visible impact frames.");
         Check.That(releases.Count > 0 && confirmed > 0 && impacts > 0,
             "The real first match has visible, substantiated player shots as well as researcher impacts.");
+        Check.That(knownDamage, "A real battle's damaged node reaches the typed researcher condition projection.");
         using var saved = Episode.Resume(run.Snapshot());
         Check.That(saved.ResearchActions.Count == 0 && saved.Snapshot() == run.Snapshot(),
             "Transient presentation changes neither saves nor model history, and reopening does not replay old explosions.");

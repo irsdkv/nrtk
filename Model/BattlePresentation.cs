@@ -11,8 +11,15 @@ public sealed record BattleAction(long Number, long TimeUs, long DueUs, BattleAc
     string Source, long CommandId, string? Part, string? Load, Transform3 Origin, Point Aim,
     EffectPresentation? Effect = null);
 
+public sealed record ConditionFault(string Part, string Name, PartKind Kind,
+    System.Collections.Immutable.ImmutableArray<FunctionKind> Functions, bool Damaged,
+    bool Destroyed, long OutageUntilUs);
+
 public sealed record MachineCondition(bool Destroyed, double HullFraction, int DamagedParts,
-    int DestroyedParts, long OutageUntilUs);
+    int DestroyedParts, long OutageUntilUs)
+{
+    public System.Collections.Immutable.ImmutableArray<ConditionFault> Faults { get; init; } = [];
+}
 
 public sealed record ReportedRelease(long TimeUs, long SampleUs, Pose Pose, double ErrorM, string Part, string Load);
 
@@ -57,10 +64,19 @@ public sealed partial class Episode
         var unit = Unit(vehicle);
         var root = unit.Design.Root;
         var health = unit.Payload.Capture().Parts;
+        // Cargo is expendable stock, not the machine's working equipment.
+        var parts = unit.Design.Parts.Where(p => !unit.Design.InCargo(p.Id)).ToArray();
         return new(health[root.Id].Durability == 0,
             health[root.Id].Durability / root.Profile.Resistance.Durability,
-            unit.Design.Parts.Count(p => health[p.Id].Durability < p.Profile.Resistance.Durability),
-            health.Values.Count(p => p.Durability == 0), health.Values.Max(p => p.OutageUntilUs));
+            parts.Count(p => health[p.Id].Durability < p.Profile.Resistance.Durability),
+            parts.Count(p => health[p.Id].Durability == 0), parts.Max(p => health[p.Id].OutageUntilUs))
+        {
+            Faults = [.. parts.Where(p => health[p.Id].Durability < p.Profile.Resistance.Durability ||
+                    health[p.Id].OutageUntilUs > NowUs)
+                .Select(p => new ConditionFault(p.Id, p.Profile.Name, p.Profile.Kind, [.. p.Profile.Functions],
+                    health[p.Id].Durability < p.Profile.Resistance.Durability,
+                    health[p.Id].Durability == 0, health[p.Id].OutageUntilUs))]
+        };
     }
 
     private void RequireResearchPresentation()

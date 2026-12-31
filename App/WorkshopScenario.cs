@@ -64,7 +64,7 @@ public partial class Workshop
         Put(new ColorRect { Color = new("59706a") }, 168, 20, 1, 24);
         editorRole = Put(A.Text("", 16, A.White), 192, 0, 730, 64);
         editorRole.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        var launch = Put(Act("Открыть на паузе", StartPlan), 942, 12, 194, 40);
+        var launch = Put(Act("Открыть бой на паузе", StartPlan), 942, 12, 194, 40);
         A.Paint(launch, A.White, A.Ink);
         launch.AddThemeFontOverride("font", A.Bold);
         launch.AddThemeFontSizeOverride("font_size", 15);

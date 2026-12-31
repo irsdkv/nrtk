@@ -447,7 +447,9 @@ public partial class Workshop
         var info = Paragraph("Исходные сведения", a.InitialInfo);
         PayloadAdvice(a);
         var charter = Instruction(a, "Личный устав", a.Charter);
-        var directive = Instruction(a, "Указание · пустое поле снимает его", a.Directive?.Text ?? "");
+        var directive = Instruction(a, $"Исходное указание · участник «{a.Actor}»", a.Directive?.Text ?? "");
+        directive.Name = "InitialDirective";
+        directive.AccessibilityDescription = "Исходное указание выбранному участнику. Пустое поле снимает его.";
         var link = SelectField("К задаче", ["Без привязки", .. a.InitialTasks.Select(t => t.Id)],
             Array.FindIndex(a.InitialTasks, t => t.Id == a.Directive?.TaskId) + 1);
         if (a.Program == ProgramSpec.Reference)

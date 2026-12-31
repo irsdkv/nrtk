@@ -61,6 +61,9 @@ static class PlacementAssessmentChecks
             normal.Startup!.Contains("Зарядов 10") && empty.GoalHint!.Contains("недоступна") &&
             empty.Startup!.Contains("Зарядов 0") && empty.Warnings.Any(w => w.Contains("Заряды закончились")),
             "Preview the fitted machine's initial stock. An exhausted payload is advice, not a launch veto.");
+        Check.That(normal.GoalAvailableAtStart == true && empty.GoalAvailableAtStart == false &&
+            normal.GoalFunction == FunctionKind.Payload && empty.GoalFunction == FunctionKind.Payload,
+            "Expose the existing typed requirement and local availability without predicting future success.");
         using var battle = Episode.Load(Scenario.Write(new Catalog(2, ready).ForScenario(empty.Result!)), Scenario.Write(empty.Result!));
         var radio = goal with { Function = FunctionKind.Radio };
         var outage = target with { Conditions = [new(maars.Design.Owner(FunctionKind.Radio)!.Id, OutageUntilUs: 1000)] };
@@ -73,6 +76,13 @@ static class PlacementAssessmentChecks
             PlacementAssessment.Inspect(elimination, target, maars, ready).GoalHint!.Contains("нет обязательной") &&
             PlacementAssessment.Inspect(reserve, target, maars, ready).Startup == null,
             "Match the active goal and named participants. Do not claim readiness for a reserve.");
+        Check.That(Inspect(target, goal with { Vehicles = ["Другая"] }).GoalAvailableAtStart == null &&
+            PlacementAssessment.Inspect(elimination, target, maars, ready).GoalAvailableAtStart == null &&
+            PlacementAssessment.Inspect(reserve, target, maars, ready).GoalAvailableAtStart == null &&
+            Inspect(outage, radio).GoalAvailableAtStart == false &&
+            Inspect(outage, radio).GoalFunction == FunctionKind.Radio &&
+            PlacementAssessment.Inspect(elimination, target, maars, ready).GoalFunction == null,
+            "Unknown or inapplicable readiness stays unknown, while a temporary startup outage stays a startup fact.");
     }
 
     private static void CheckMechanisms(Scenario pass, Build[] ready)

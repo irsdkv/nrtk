@@ -6,6 +6,10 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
 {
     public string? GoalHint { get; init; }
     public string? Startup { get; init; }
+    // Local required-function availability, not eligibility or future success.
+    // Null means no required function or a reserve/mounted start not assessed here.
+    public bool? GoalAvailableAtStart { get; init; }
+    public FunctionKind? GoalFunction { get; init; }
 
     public static PlacementAssessment Inspect(Scenario plan, Placement target, Build build, Build[] ready)
     {
@@ -72,6 +76,7 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
                 ? "Машина в резерве." : mountedGroup ? "Старт с носителя не оценён." : null;
             string goalHint = "Машина не указана в цели стороны.";
             FunctionKind? required = null;
+            bool? goalAvailableAtStart = null;
             foreach (var goal in plan.Goals.Where(g => g.Side == unit.Side))
             {
                 if (plan.GoalArea(goal) is not { } area)
@@ -83,6 +88,7 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
                 required = goal.Function;
                 string? problem = unit.Unavailable(goal.Function, power);
                 string name = FunctionName(goal.Function);
+                goalAvailableAtStart = limit == null ? problem == null : null;
                 goalHint = $"Для цели нужна функция «{name}». " +
                     (limit ?? (problem == null ? "На борту при старте доступна." : "На борту при старте недоступна."));
                 if (problem != null)
@@ -120,6 +126,8 @@ public sealed record PlacementAssessment(Scenario? Result, string? Rejection, st
             return new(plan, null, [.. warnings])
             {
                 GoalHint = goalHint,
+                GoalAvailableAtStart = goalAvailableAtStart,
+                GoalFunction = required,
                 Startup = limit == null ? Status(FunctionKind.Drive, "Ход") + Status(FunctionKind.Camera, "Обзор") +
                     Status(FunctionKind.Payload, "Нагрузка") + $"Зарядов {unit.InitialCharges}" : null
             };

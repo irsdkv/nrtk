@@ -33,11 +33,7 @@ public partial class Workshop
             A.Place(modes, A.ActionButton("←   " + backLabel, backTo, AtlasAction.Secondary), 980, 88, 156, 40).Name = "ModesBack";
     }
 
-    private static string ModeTime(Scenario plan)
-    {
-        var duration = TimeSpan.FromMicroseconds(plan.DurationUs);
-        return duration.Seconds == 0 ? $"{duration.Minutes} мин" : $"{duration.Minutes} мин {duration.Seconds} с";
-    }
+    private static string ModeTime(Scenario plan) => DurationCaption(plan.DurationUs);
 
     private static void FocusChoice(Button choice, bool hideFocus)
     {

@@ -37,6 +37,8 @@ public partial class Battle
     private sealed partial class BattleMapCanvas : Control
     {
         public Action<double>? Advance { get; init; }
+        public Func<Vector2, string>? Hint { get; init; }
+        public override string _GetTooltip(Vector2 atPosition) => Hint?.Invoke(atPosition) ?? "";
         public override void _Process(double delta) => Advance?.Invoke(delta);
         public override void _EnterTree() => GetWindow().WindowInput += IdentifyGesture;
         public override void _ExitTree() => GetWindow().WindowInput -= IdentifyGesture;
@@ -59,7 +61,8 @@ public partial class Battle
         MoveChild(mapFrame, 0); // Keep notifications above the map.
         mapCanvas = AtlasUi.Place(mapFrame, new BattleMapCanvas
         {
-            MouseFilter = MouseFilterEnum.Pass, Advance = AdvanceMapCamera
+            MouseFilter = MouseFilterEnum.Pass, Advance = AdvanceMapCamera,
+            Hint = point => _GetTooltip(point + Origin), Theme = GD.Load<Theme>("res://MapTooltips.tres")
         }, 0, 0, MapSize, MapSize);
         mapCanvas.GuiInput += MapCameraInput;
         mapCanvas.Draw += () =>

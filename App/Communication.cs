@@ -641,9 +641,11 @@ public partial class Battle
                     : active.Paused ? "Закройте окно и продолжите бой. Указание попадёт в следующее решение, если останется в силе."
                     : "Указание попадёт в следующее решение, если останется в силе.";
                 status.Text = next + (targets.Length > 1 || written == 0 ? "\n" + string.Join("\n", results) : "") +
-                    (written > 0 ? " Ответ проверьте в событиях участника; выполнение наблюдайте отдельно." : "");
+                    (written > 0 ? targets.Length > 1 ? "\nОтветы проверьте в событиях участников. Выполнение наблюдайте отдельно."
+                        : " Ответ проверьте в событиях участника; выполнение наблюдайте отдельно." : "");
             }
             submitted = true;
+            if (mail) identity.Hide();
             Refresh();
             text.Editable = false;
             instructionTab.Disabled = mailTab.Disabled = recipients.Disabled = sender.Disabled = address.Disabled = confirm.Disabled = true;

@@ -59,14 +59,32 @@ public partial class Battle
     private readonly record struct ModelPick(MapSprite Sprite, Vector2 At, double Heading,
         float Scale, Vector2 Badge, TeamMarker Marker, MapDrawing Drawing, ImmutableArray<MechanismStatus> Mechanisms, IReadOnlyDictionary<string, double>? Bearings);
     private readonly Dictionary<string, ModelPick> modelPicks = [];
+    private readonly Dictionary<string, Rect2> mapUnitBounds = [];
     private Episode? pickEpisode;
     private string? pickActor;
 
     private void BeginMapPicks()
     {
         modelPicks.Clear();
+        mapUnitBounds.Clear();
         pickEpisode = episode;
         pickActor = view?.Actor;
+    }
+
+    // Full canvas-local envelope of paint from this map frame. Overlay consumers
+    // can clamp their own plaques to MapBounds when a body is partially clipped.
+    private bool TryMapUnitBounds(string vehicle, out Rect2 bounds)
+    {
+        bounds = default;
+        return ReferenceEquals(pickEpisode, episode) && pickActor == view?.Actor &&
+            !OverviewGrouped(vehicle) && mapUnitBounds.TryGetValue(vehicle, out bounds);
+    }
+
+    private void KeepMapUnitBounds(string vehicle, Rect2 bounds)
+    {
+        if (!MapBounds.Intersects(bounds)) return;
+        mapUnitBounds[vehicle] = mapUnitBounds.TryGetValue(vehicle, out var previous)
+            ? previous.Merge(bounds) : bounds;
     }
 
     private bool MapUnitHit(VehicleRow row, Vector2 pointer, float radius)
@@ -160,6 +178,10 @@ public partial class Battle
             Ring(mapCanvas, point, radius, tint, stale);
             bounds = bounds.Merge(new Rect2(point - Vector2.One * radius, Vector2.One * radius * 2));
         }
+        var envelope = bounds;
+        foreach (var corner in new Vector2[] { new(nose - 1,-4),new(nose + 8,0),new(nose - 1,4) })
+            envelope = envelope.Expand(point + corner.Rotated((float)pose.Heading));
+        KeepMapUnitBounds(row.Vehicle, envelope);
         labels.Add(bounds);
         string name = drawing.Id.StartsWith("Парк · ", StringComparison.Ordinal) ? drawing.Id[7..] : drawing.Id;
         caption = (zoom < 4 ? name : MapSprite.Caption(drawing)) + (view == null ? "" : " · на старте");

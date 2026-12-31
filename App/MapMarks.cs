@@ -106,6 +106,7 @@ public partial class Battle
                     if (body.Center == machine.Pose.Position) inset = Math.Max(inset, radius);
                     mapCanvas.DrawCircle(p, radius, new Color(Team(index), .23f), true, -1, true);
                     mapCanvas.DrawCircle(p, radius, Team(index), false, 1, true);
+                    KeepMapUnitBounds(machine.Vehicle,new Rect2(p-Vector2.One*radius,Vector2.One*radius*2));
                 }
             }
             string label = crowded && index != selected ? machine.Vehicle : MachineLabel(roster[index]).Text;
@@ -296,13 +297,14 @@ public partial class Battle
                     row.Station ? "СТ" : "";
                 var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side, TeamSides).Marker, station,
                     flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
-                DrawIcon(mapCanvas, point, tint, icon, scale);
+                KeepMapUnitBounds(row.Vehicle,DrawIcon(mapCanvas, point, tint, icon, scale));
             }
         }
         if (!model && (selected == index || stale))
         {
             float radius = 4 + 17 * scale;
             Ring(mapCanvas, point, radius, tint, stale);
+            KeepMapUnitBounds(row.Vehicle,new Rect2(point-Vector2.One*radius,Vector2.One*radius*2));
             if (inset is { } marker) inset = Math.Max(marker, radius);
         }
         Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset,
@@ -312,7 +314,7 @@ public partial class Battle
     private const float IconRadius = 16;
     private readonly record struct MapIcon(double Heading, TeamMarker Marker, string Station, bool? Wing, Color Skin);
 
-    private static void DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
+    private static Rect2 DrawIcon(Control mapCanvas, Vector2 point, Color tint, MapIcon icon, float scale = 1)
     {
         var size = Vector2.One * scale;
         mapCanvas.DrawSetTransform(point, (float)icon.Heading, size);
@@ -347,6 +349,10 @@ public partial class Battle
             mapCanvas.DrawCircle(Vector2.Zero, 3, icon.Skin);
         }
         mapCanvas.DrawSetTransform(Vector2.Zero);
+        var envelope=new Rect2(point-Vector2.One*IconRadius*scale,Vector2.One*IconRadius*scale*2);
+        foreach(var corner in new Vector2[]{new(16,-5),new(23,0),new(16,5)})
+            envelope=envelope.Expand(point+(corner*scale).Rotated((float)icon.Heading));
+        return envelope;
     }
 
     // Place captions after all visible symbols. The selected vehicle and objective

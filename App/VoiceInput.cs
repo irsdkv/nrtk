@@ -132,9 +132,10 @@ public partial class VoiceInput : HBoxContainer
         // Parent the nested dialog to the field's window so an existing modal keeps proper focus.
         overlay = new Control { Name = "VoiceOverlay", Size = field.GetWindow().Size };
         field.GetWindow().AddChild(overlay);
-        dialog.Canceled += Cancel;
-        dialog.Confirmed += Insert;
-        dialog.TreeExiting += Cancel;
+        var opened = dialog;
+        opened.Canceled += () => { if (ReferenceEquals(dialog, opened)) Cancel(); };
+        opened.Confirmed += () => { if (ReferenceEquals(dialog, opened)) Insert(); };
+        opened.TreeExiting += () => { if (ReferenceEquals(dialog, opened)) Cancel(); };
         AtlasUi.ShowDialog(overlay, dialog, body, closeOnConfirm: false);
         Render();
         start.GrabFocus();

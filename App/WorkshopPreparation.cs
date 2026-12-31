@@ -357,8 +357,11 @@ public partial class Workshop
                 description.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
                 if (goal != null)
                 {
+                    var assessment = build == null ? null : PlacementAssessment.Inspect(scenario, vehicle, build, ReadyBuilds);
                     var readiness = build == null ? ("Нет выбранной сборки. Нужна правка.", A.Rust)
-                        : PreparationEligibility(vehicle, build, PlacementAssessment.Inspect(scenario, vehicle, build, ReadyBuilds));
+                        : assessment!.GoalAvailableAtStart == true
+                            ? ($"На старте работает «{build.Design.Owner(assessment.GoalFunction!.Value)?.Profile.Name ?? "Устройство"}».", A.Teal)
+                            : PreparationEligibility(vehicle, build, assessment);
                     var state = A.Place(button, A.Text(readiness.Item1, 13, readiness.Item2), 88, 57, 515, 42);
                     state.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                     state.MaxLinesVisible = 2;

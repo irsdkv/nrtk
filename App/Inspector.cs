@@ -393,7 +393,7 @@ public partial class Battle
 
     public override void _GuiInput(InputEvent input)
     {
-        if (home?.Visible == true || sheet != null || workshop?.Visible == true || diagnostics != null || legend) return;
+        if (!MapInputAvailable) return;
         MapInput(input);
     }
 

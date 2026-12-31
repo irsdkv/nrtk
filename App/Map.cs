@@ -17,6 +17,8 @@ public partial class Battle
     private readonly List<(Rect2 Box, string Text, int Size)> mapNotes = [];
     private Vector2? mapPress;
     private bool mapDragged, initialCamera;
+    private long lastMapGesture;
+    private const string MapGestureId = "_nrtk_map_gesture_id";
     private Vector2 Origin => mapFrame.Position;
     private Rect2 MapBounds => new(Vector2.Zero, mapCanvas.Size);
     private float BaseScale => Math.Min(mapCanvas.Size.X / (float)episode.Terrain.Width,
@@ -36,6 +38,16 @@ public partial class Battle
     {
         public Action<double>? Advance { get; init; }
         public override void _Process(double delta) => Advance?.Invoke(delta);
+        public override void _EnterTree() => GetWindow().WindowInput += IdentifyGesture;
+        public override void _ExitTree() => GetWindow().WindowInput -= IdentifyGesture;
+
+        private static void IdentifyGesture(InputEvent input)
+        {
+            // Godot 4.8 dispatches each original gesture twice. GUI-local event
+            // copies preserve metadata, so identify the original before copying.
+            if (input is InputEventGesture && !input.HasMeta(MapGestureId))
+                input.SetMeta(MapGestureId, unchecked((long)input.GetInstanceId()));
+        }
     }
 
     private void MapControls()
@@ -47,8 +59,9 @@ public partial class Battle
         MoveChild(mapFrame, 0); // Keep notifications above the map.
         mapCanvas = AtlasUi.Place(mapFrame, new BattleMapCanvas
         {
-            MouseFilter = MouseFilterEnum.Ignore, Advance = AdvanceMapCamera
+            MouseFilter = MouseFilterEnum.Pass, Advance = AdvanceMapCamera
         }, 0, 0, MapSize, MapSize);
+        mapCanvas.GuiInput += MapCameraInput;
         mapCanvas.Draw += () =>
         {
             if (!HasSession || sheet != null) return;
@@ -231,7 +244,7 @@ public partial class Battle
     private void Magnify(float factor, Vector2 anchor)
     {
         float next = Mathf.Clamp(targetZoom * factor, 1, MaxZoom);
-        targetOffset = ClampMapOffset((anchor + targetOffset) * (next / targetZoom) - anchor, next);
+        targetOffset = ClampMapOffset((anchor + offset) * (next / zoom) - anchor, next);
         targetZoom = next;
         initialCamera = true;
     }
@@ -244,6 +257,47 @@ public partial class Battle
         targetOffset = offset;
         mapCanvas.QueueRedraw();
         mapTools.QueueRedraw();
+    }
+
+    private bool MapInputAvailable => HasSession && mapCanvas != null && mapCanvas.IsVisibleInTree() &&
+        home?.Visible != true && sheet == null && workshop?.Visible != true && diagnostics == null && !legend;
+
+    // This childless canvas receives only bare-map GUI input. Controls above it
+    // bubble to Battle, not sideways through the camera handler.
+    private void MapCameraInput(InputEvent input)
+    {
+        if (!MapInputAvailable) return;
+        Vector2 anchor;
+        float factor;
+        switch (input)
+        {
+            case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel:
+                anchor = wheel.Position;
+                float amount = wheel.Factor > 0 ? wheel.Factor : 1;
+                factor = MathF.Pow(1.25f, wheel.ButtonIndex == MouseButton.WheelUp ? amount : -amount);
+                break;
+            case InputEventMagnifyGesture pinch when pinch.Factor > 0:
+                anchor = pinch.Position;
+                factor = pinch.Factor;
+                break;
+            case InputEventPanGesture scroll when Math.Abs(scroll.Delta.Y) > Math.Abs(scroll.Delta.X):
+                anchor = scroll.Position;
+                // macOS reports precise trackpad scrolling in pixels. A short
+                // 32-pixel stroke has the same scale change as one wheel notch.
+                factor = MathF.Pow(1.25f, -scroll.Delta.Y / 32);
+                break;
+            default: return;
+        }
+        if (!MapBounds.HasPoint(anchor) || layersOpen &&
+            new Rect2(8, 46, 132, view == null ? 142 : 108).HasPoint(anchor)) return;
+        if (input is InputEventGesture)
+        {
+            long id = input.GetMeta(MapGestureId, unchecked((long)input.GetInstanceId())).AsInt64();
+            if (id == lastMapGesture) { mapCanvas.AcceptEvent(); return; }
+            lastMapGesture = id;
+        }
+        Magnify(factor, anchor);
+        mapCanvas.AcceptEvent();
     }
 
     private void MapInput(InputEvent input)
@@ -260,12 +314,6 @@ public partial class Battle
         }
         if (input is not InputEventMouseButton click) return;
         bool inside = MapBounds.HasPoint(click.Position - Origin);
-        if (click.Pressed && inside && click.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
-        {
-            Magnify(click.ButtonIndex == MouseButton.WheelUp ? 1.25f : .8f, click.Position - Origin);
-            AcceptEvent();
-            return;
-        }
         if (click.ButtonIndex is not (MouseButton.Left or MouseButton.Middle)) return;
         if (click.Pressed)
         {

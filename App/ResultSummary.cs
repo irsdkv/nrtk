@@ -250,15 +250,34 @@ public partial class Battle
 
         void LastInstruction()
         {
-            if (view?.Brief is not { DirectiveRevision: > 0 } brief || brief.Directive?.Author == TextAuthor.Scenario) return;
+            var participant = episode.View(actor.Actor);
+            if (participant.Brief is not { DirectiveRevision: > 0 } brief || brief.Directive?.Author == TextAuthor.Scenario) return;
             if (brief.Directive is not { } order)
             {
                 Heading("Указание снято");
                 return;
             }
             Heading($"\nУказание №{brief.DirectiveRevision}   ·   {Seconds(order.ChangedUs)}   ·   {order.Text}");
-            ReadAnswers();
-            if (AnswerFor(brief) is not { Decision.Reply: { } reply } answer)
+            var precedingReport = participant.Inbox.LastOrDefault(mail =>
+                mail.Forwarded != null && mail.ReceivedUs <= order.ChangedUs);
+            if (precedingReport?.Forwarded is { } mark)
+            {
+                Line($"Перед указанием доставлен доклад «{precedingReport.Sender}»: замер {Seconds(mark.SampleUs)} → получен {Seconds(precedingReport.ReceivedUs)}.");
+            }
+            var events = episode.EventsFor(actor.Actor);
+            Entry? answer = answered?.Input is { } cached && cached.Actor == actor.Actor &&
+                cached.Brief.DirectiveRevision == brief.DirectiveRevision && cached.Brief.Directive == brief.Directive
+                ? answered : null;
+            for (int i = events.Count - 1; answer == null && i >= Math.Max(0, events.Count - PageSize); i--)
+            {
+                var entry = events[i];
+                if (entry is not { Kind: "decision", Decision.Reply: not null, Input: { } input } ||
+                    input.Actor != actor.Actor || input.Brief.DirectiveRevision != brief.DirectiveRevision ||
+                    input.Brief.Directive != brief.Directive) continue;
+                answer = entry;
+                break;
+            }
+            if (answer is not { Decision.Reply: { } reply })
             {
                 text.AddText($"В последних {PageSize} записях ответ на эту редакцию не найден.\n");
                 return;
@@ -293,7 +312,7 @@ public partial class Battle
                     Heading("\nПоследний полученный снимок");
                     Line(LastContestSample(known));
                 }
-                suggestion = current == null ? ContestRetry(contest.Kind, contest.Attacking)
+                suggestion = current == null ? DebriefSuggestion(report, actor, current, null)
                     : $"Нажмите «Изменить состав». В пределах {current.Limit} кр. замените одну машину и сравните время сопротивления и потери техники.";
             }
             else

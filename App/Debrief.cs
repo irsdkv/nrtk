@@ -8,11 +8,13 @@ public partial class Battle
     {
         if (!episode.Finished) return;
         var actor = perspectives[role];
+        var known = actor == null ? null : episode.View(actor.Actor);
         var report = actor == null ? null : episode.ActorResult(actor.Actor);
         var research = actor == null ? episode.ResearchResults() : null;
         IReadOnlyList<Outcome> outcomes = report == null ? episode.Results : [report.Outcome];
         var contest = episode.Scenario.Contest;
         var current = workshop?.QuickDefenseResult(episode);
+        bool repeatPersonal = DebriefText.RepeatPersonalDirective(report?.Objective, known?.Brief, current != null);
         ShowSheet("");
         sheet!.Color = AtlasUi.Paper;
         Put(AtlasUi.Brand(() => { CloseSheet(); ShowHome(); }), 20, 11, 128, 54);
@@ -55,9 +57,8 @@ public partial class Battle
         string mapNote;
         if (actor != null)
         {
-            var known = episode.View(actor.Actor);
-            var marks = ActorSymbols(known, TeamSides).ToList();
-            Put(SummaryMap(size, known.Map!, known.NowUs, marks), 12, 151, size.X, size.Y);
+            var marks = ActorSymbols(known!, TeamSides).ToList();
+            Put(SummaryMap(size, known!.Map!, known.NowUs, marks), 12, 151, size.X, size.Y);
             mapNote = marks.Any(m => m.Kind == SummaryKind.Unit)
                 ? "Последние известные позиции · значок не подтверждает сохранность машины"
                 : "Позиции машин не получены · видны только доступные отметки";
@@ -87,20 +88,26 @@ public partial class Battle
         var objective = report?.Objective ?? (actor == null ? episode.ResearchSide(outcomes[0].Side).Objective : null);
         string reason = contest != null ? DebriefText.Referee(outcomes[0], objective, TeamSides) : report != null ? report.Outcome.Reason :
             string.Join(" · ", outcomes.Select(o => $"{TeamPresentation.Name(o.Side)}: {(o.Achieved ? "цель достигнута" : "цель не достигнута")}"));
-        string? lastCapture = null;
-        if (objective?.Contest is { Kind: BattleKind.Position or BattleKind.Endurance } capture &&
-            capture.Attacking != outcomes[0].Achieved &&
-            DebriefText.LastCapture(episode.CaptureHistory(actor?.Actor), episode.NowUs, capture.CaptureSeconds) is { } attempt)
-            lastCapture = attempt;
+        string? captureStory = objective?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance
+            ? DebriefText.CaptureStory(episode.CaptureHistory(actor?.Actor)) : null;
         Text(reason, left, 210, width, 62, 17, Ink, true).Name = "DebriefReason";
         Put(new ColorRect { Color = Rule }, left, 280, width, 1);
 
-        Text(contest?.Kind == BattleKind.Endurance ? "ВРЕМЯ СОПРОТИВЛЕНИЯ" : "МОДЕЛЬНОЕ ВРЕМЯ", left, 292, 224, 22, 12, Muted, true);
-        Text(AtlasUi.ElapsedClock(episode.NowUs), left, 313, 220, 34, 24, Ink, true).Name = "DebriefElapsed";
-        Text("из " + AtlasUi.ElapsedClock(episode.Scenario.DurationUs), left, 346, 220, 24, 14, Muted);
-        string condition = lastCapture ?? DebriefObjective(report?.Objective, actor == null);
-        Text(lastCapture == null ? "УСЛОВИЕ ЦЕЛИ" : "ПУБЛИЧНАЯ ОТМЕТКА СУДЬИ", left + 240, 292, width - 240, 22, 12, Muted, true);
-        Text(condition, left + 240, 315, width - 240, 60, 15);
+        if (captureStory != null)
+        {
+            Text("КАК ШЁЛ ЗАХВАТ", left, 292, 240, 22, 12, Muted, true);
+            Text($"{DebriefText.Clock(episode.NowUs)} из {DebriefText.Clock(episode.Scenario.DurationUs)}", left + 290, 292,
+                width - 290, 22, 14, Muted).HorizontalAlignment = HorizontalAlignment.Right;
+            Text(captureStory, left, 316, width, 62, 14).Name = "DebriefStory";
+        }
+        else
+        {
+            Text(contest?.Kind == BattleKind.Endurance ? "ВРЕМЯ СОПРОТИВЛЕНИЯ" : "МОДЕЛЬНОЕ ВРЕМЯ", left, 292, 224, 22, 12, Muted, true);
+            Text(DebriefText.Clock(episode.NowUs), left, 313, 220, 34, 24, Ink, true).Name = "DebriefElapsed";
+            Text("из " + DebriefText.Clock(episode.Scenario.DurationUs), left, 346, 220, 24, 14, Muted);
+            Text("УСЛОВИЕ ЦЕЛИ", left + 240, 292, width - 240, 22, 12, Muted, true);
+            Text(DebriefObjective(report?.Objective, actor == null), left + 240, 315, width - 240, 60, 15);
+        }
 
         string evidenceTitle, evidence, boundary;
         if (episode.PlayerScore is { } score && contest?.Kind == BattleKind.Endurance)
@@ -114,14 +121,30 @@ public partial class Battle
         {
             var sample = DebriefText.Observation(report, actor.Vehicle);
             evidenceTitle = sample == null ? "ЧТО ИЗВЕСТНО УЧАСТНИКУ" : $"ПОСЛЕДНИЙ СНИМОК · {sample.Vehicle}".ToUpperInvariant();
+            if (known!.Brief.Directive is { Author: TextAuthor.Player } order)
+            {
+                string instruction = string.Join(" ", order.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                if (instruction.Length > 64) instruction = instruction[..61] + "…";
+                evidenceTitle = $"ВАШЕ УКАЗАНИЕ · {DebriefText.Clock(order.ChangedUs)} · {instruction}";
+            }
             evidence = sample != null && report.Objective is { } observed
                 ? DebriefText.HistoricalReading(sample, observed.Function)
                 : report.Objective == null ? "Условия цели этому участнику неизвестны."
-                : LastContestSample(episode.View(actor.Actor));
-            boundary = sample == null ? "Нет замера, который объяснял бы итог. Сведения и решения доступны в журнале участника."
-                : $"Замер {AtlasUi.ElapsedClock(sample.SampleUs!.Value)} → получен {AtlasUi.ElapsedClock(sample.ReceivedUs!.Value)}. " +
-                    (episode.NowUs - sample.SampleUs >= actor.MaxAgeUs ? "Снимок устарел; состояние на финише неизвестно."
-                        : "Состояние после замера могло измениться; причина итога не доказана.");
+                : LastContestSample(known, compact: true);
+            boundary = sample == null ? "Журнал содержит полученные сведения и решения этого участника."
+                : $"Замер {DebriefText.Clock(sample.SampleUs!.Value)} → получен {DebriefText.Clock(sample.ReceivedUs!.Value)} " +
+                    $"(доставка {(sample.ReceivedUs.Value - sample.SampleUs.Value) / 100_000 / 10m:0.#} с).";
+            if (sample != null && episode.NowUs - sample.SampleUs >= actor.MaxAgeUs)
+            {
+                evidence += " · снимок устарел";
+                boundary += " На финише состояние неизвестно.";
+            }
+            if (sample?.Vehicle == actor.Vehicle && DebriefText.EmptyCaptureWeapon(report.Objective, actor.Vehicle,
+                known.Self, known.SelfReceivedUs))
+            {
+                evidence += " · зарядов нет";
+                boundary += " В круге нужен исправный привод и опора на сушу. Заряды для захвата не нужны.";
+            }
         }
         else if (research!.Candidates.Length > 0)
         {
@@ -138,17 +161,26 @@ public partial class Battle
                 $"{TeamPresentation.Name(s.Side)}: машин разрушено {s.Destroyed}, людей потеряно {s.OnMapLosses}"));
             boundary = "Игровые потери людей учитываются на карте. Трудозатраты и ресурсы — в подробном разборе.";
         }
-        Put(new ColorRect { Color = AtlasUi.Pale }, left, 386, width, 112);
-        Text(evidenceTitle, left + 14, 392, width - 28, 22, 11, Muted, true);
+        Put(new ColorRect { Color = AtlasUi.Pale }, left, 386, width, 122);
+        var evidenceHeading = Text(evidenceTitle, left + 14, 392, width - 28, 22, 11, Muted, true);
+        if (known?.Brief.Directive is { Author: TextAuthor.Player } personal)
+            evidenceHeading.TooltipText = $"Ваше указание в {AtlasUi.ElapsedClock(personal.ChangedUs)} · {personal.Text}";
         Text(evidence, left + 14, 416, width - 28, 39, 16, Ink, true).Name = "DebriefEvidence";
-        Text(boundary, left + 14, 456, width - 28, 36, 13, Muted);
+        var evidenceNote = Text(boundary, left + 14, 456, width - 28, 46, 13, Muted);
+        if (report != null && actor != null)
+        {
+            var sample = DebriefText.Observation(report, actor.Vehicle);
+            evidenceNote.TooltipText = sample?.SampleUs is { } at && sample.ReceivedUs is { } received
+                ? $"{actor.Actor} · замер {AtlasUi.ElapsedClock(at)} → получен {AtlasUi.ElapsedClock(received)}.\n{boundary}"
+                : boundary;
+        }
 
         string suggestion = DebriefSuggestion(report, actor, current, research);
         Put(new ColorRect { Color = AtlasUi.Sage }, left, 512, width, 141);
         Put(new ColorRect { Color = AtlasUi.Teal }, left, 512, 3, 141);
         Text("ОДНА ПРАВКА ДЛЯ СЛЕДУЮЩЕГО БОЯ", left + 16, 518, width - 32, 24, 12, Muted, true);
         Text(suggestion, left + 16, 543, width - 32, 55, 15).Name = "DebriefSuggestion";
-        Put(AtlasUi.ActionButton(current == null ? "Изменить исходную подготовку  →" : "Изменить состав обороны  →", () =>
+        void PrepareNext()
         {
             CloseSheet();
             if (current != null && workshop is { } panel)
@@ -160,7 +192,13 @@ public partial class Battle
                 });
             }
             else EnterWorkshop(AtlasPage.Setup, episode);
-        }, AtlasAction.Primary), left + 16, 604, width - 32, 39).Name = "DebriefPrepare";
+        }
+        void RepeatStart() { CloseSheet(); Restart(); }
+        Action primaryAction = repeatPersonal ? RepeatStart : PrepareNext;
+        Put(AtlasUi.ActionButton(repeatPersonal ? "Повторить без изменений  →" :
+            current == null ? "Изменить исходную подготовку  →" : "Изменить состав обороны  →",
+            primaryAction, AtlasAction.Primary), left + 16, 604, width - 32, 39)
+            .Name = repeatPersonal ? "DebriefRetry" : "DebriefPrepare";
         Put(AtlasUi.ActionButton("Сведения, события и границы вывода  ›", () =>
         {
             RemoveSheet();
@@ -171,10 +209,13 @@ public partial class Battle
         Put(AtlasUi.ActionButton("←  К началу", () => { CloseSheet(); ShowHome(); }, AtlasAction.Link), 24, 707, 143, 39);
         Text("Подготовка открывает исходные условия обеих сторон. Бой на диске не изменяется.",
             185, 703, 618, 47, 14, Muted);
-        var retry = Put(AtlasUi.ActionButton("Повторить без изменений", () => { CloseSheet(); Restart(); }, AtlasAction.Secondary),
+        Action secondaryAction = repeatPersonal ? PrepareNext : RepeatStart;
+        var secondary = Put(AtlasUi.ActionButton(repeatPersonal ? "Изменить исходную подготовку" : "Повторить без изменений", secondaryAction, AtlasAction.Secondary),
             831, 707, 305, 39);
-        retry.Name = "DebriefRetry";
-        retry.TooltipText = "Начать на паузе с исходными условиями. Указания во время боя не переносятся. Внешние программы нужно подключить заново.";
+        secondary.Name = repeatPersonal ? "DebriefPrepare" : "DebriefRetry";
+        const string retryHint = "Начать на паузе с исходными условиями. Указания во время боя не переносятся. Внешние программы нужно подключить заново.";
+        secondary.TooltipText = repeatPersonal ? "Открыть исходные условия этого боя для редактирования. Сохранение на диске не изменяется." : retryHint;
+        if (repeatPersonal) sheet!.GetNode<Button>("DebriefRetry").TooltipText = retryHint;
     }
 
     private string DebriefObjective(GoalBrief? goal, bool researcher)
@@ -199,7 +240,12 @@ public partial class Battle
         if (current != null)
             return $"Замените одну машину в пределах {current.Limit} кр. Сравните время сопротивления и потери отдельно от сметы.";
         if (report?.Objective is { } goal && actor != null)
+        {
+            var brief = episode.View(actor.Actor).Brief;
+            if (DebriefText.RepeatPersonalDirective(goal, brief, current != null))
+                return $"Повторите тот же состав и исходный план. Не повторяйте указание №{brief.DirectiveRevision} участнику «{actor.Actor}». Сравните начало непрерывного захвата.";
             return goal.Contest is { } contest ? ContestRetry(contest.Kind, contest.Attacking) : ActorExperiment(report, actor, goal);
+        }
         if (actor != null)
             return "Проверьте, кому в вашей стороне переданы цель и телеметрия. В следующем бою сравните время первого полученного снимка.";
         if (episode.Scenario.Contest is { } rules) return ContestRetry(rules.Kind);

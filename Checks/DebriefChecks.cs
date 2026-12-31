@@ -38,13 +38,38 @@ static class DebriefChecks
             DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("Нагрузка: Заряды закончились") &&
             DebriefText.HistoricalReading(own, FunctionKind.Payload).Contains("зарядов 0"),
             "A dated finding names the observed function and keeps actual payload/charge evidence.");
-        var attempt = new[] { new CaptureNotice(4_828_099, CaptureStage.Started),
-            new CaptureNotice(5_446_658, CaptureStage.Reset) };
-        Check.That(DebriefText.LastCapture(attempt, 720_000_000, 90) is { } last &&
-            last.Contains($"{0.6m:0.#} с из 90 с") &&
-            DebriefText.LastCapture([attempt[1]], 720_000_000, 90) == null &&
-            DebriefText.LastCapture([], 720_000_000, 90) == null &&
-            DebriefText.LastCapture([new(1_000_000, CaptureStage.Started)], 3_000_000, 90)!.Contains("2 с из 90 с"),
-            "Only a retained public interval can explain the last known attempt; never infer a missing start or call it the longest.");
+        CaptureNotice[] attempt = [new(16_647_280, CaptureStage.Started), new(30_123_200, CaptureStage.Reset)];
+        var won = DebriefText.CaptureStory([.. attempt, new(129_262_500, CaptureStage.Started),
+            new(219_262_500, CaptureStage.Completed)])!;
+        var lost = DebriefText.CaptureStory(attempt)!;
+        Check.That(won.Contains("00:30 — отсчёт прерван") && won.Contains("02:09 → 03:39") &&
+            won.Contains("позиция взята") && lost.Contains("После сброса завершённого захвата не было") &&
+            !lost.Contains("позиция взята") && !lost.Contains("перестала прерывать"),
+            "The real win and alternate timeout must tell different public stories, without inventing who caused either turn.");
+        Check.That(DebriefText.CaptureStory([]) == null &&
+            DebriefText.CaptureStory([attempt[1]])!.StartsWith("00:30 — отсчёт прерван") &&
+            DebriefText.CaptureStory([new(219_262_500, CaptureStage.Completed)])!.StartsWith("03:39 — позиция взята") &&
+            !DebriefText.CaptureStory([new(219_262_500, CaptureStage.Completed)])!.Contains("→") &&
+            DebriefText.CaptureStory([new(129_262_500, CaptureStage.Started)])!.Contains("до конца боя не завершена", StringComparison.OrdinalIgnoreCase),
+            "Retained notices keep their public meaning when a start is missing or capture is unfinished.");
+        Check.That(DebriefText.Clock(219_262_500) == "03:39" &&
+            DebriefText.Clock(72L * 3_600_000_000) == "72:00:00",
+            "The overview uses readable clocks without fractions or a 24-hour wrap.");
+        var personal = new ActorBrief(ActorRole.Operator, true, "", null, "",
+            new("", TextAuthor.Scenario, 1, 0), new("К точке 320 320", null, TextAuthor.Player, 40_000_000), 1, []);
+        Check.That(DebriefText.RepeatPersonalDirective(attack, personal, false) &&
+            !DebriefText.RepeatPersonalDirective(attack, personal with { Directive = null }, false) &&
+            !DebriefText.RepeatPersonalDirective(attack, personal, true) &&
+            !DebriefText.RepeatPersonalDirective(attack with { Contest = attack.Contest! with { Kind = BattleKind.Flag } }, personal, false),
+            "The personal-directive experiment and primary retry share one decision; other modes and defense composition keep preparation primary.");
+        var sample = new Telemetry("Атлас", 1, 218_000_000, new(default, 0), 100, 0, true, true, false, null)
+            { Ground = GroundOrder.Go };
+        Check.That(DebriefText.EmptyCaptureWeapon(attack, "Атлас", sample, 218_325_000) &&
+            !DebriefText.EmptyCaptureWeapon(attack with { Vehicles = [] }, "Атлас", sample, 218_325_000) &&
+            !DebriefText.EmptyCaptureWeapon(attack with { Function = FunctionKind.Payload }, "Атлас", sample, 218_325_000) &&
+            !DebriefText.EmptyCaptureWeapon(attack, "Атлас", sample with { Ground = null }, 218_325_000) &&
+            !DebriefText.EmptyCaptureWeapon(attack, "Атлас", sample with { Drive = false }, 218_325_000) &&
+            !DebriefText.EmptyCaptureWeapon(attack, "Атлас", sample, null),
+            "The no-ammo explanation requires a delivered own scoring ground-platform reading and a working drive; it cannot infer actual land support.");
     }
 }

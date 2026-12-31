@@ -128,7 +128,7 @@ public partial class Battle
     }
 
     // Flag and elimination have no per-vehicle zone evidence. Use only received telemetry.
-    private static string LastContestSample(ActorView actor)
+    private static string LastContestSample(ActorView actor, bool compact = false)
     {
         var sample = actor.Self;
         var received = actor.SelfReceivedUs;
@@ -140,7 +140,7 @@ public partial class Battle
             }
         if (sample == null || received == null) return "Телеметрия не получена.";
         bool old = actor.NowUs - sample.SampleUs >= actor.Assignment!.MaxAgeUs;
-        return $"{sample.Vehicle}   ·   замер {Seconds(sample.SampleUs)}   ·   получено {Seconds(received.Value)}" +
+        return $"{sample.Vehicle}   ·   замер {(compact ? DebriefText.Clock(sample.SampleUs) : Seconds(sample.SampleUs))}   ·   получено {(compact ? DebriefText.Clock(received.Value) : Seconds(received.Value))}" +
             (old ? "   ·   устарел" : "");
     }
 }

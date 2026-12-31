@@ -3,6 +3,46 @@ namespace Nrtk;
 // Keep the public verdict and a dated observation separate: neither is a causal explanation.
 internal static class DebriefText
 {
+    internal static string Clock(long us)
+    {
+        long seconds = us / 1_000_000;
+        return seconds < 3600 ? $"{seconds / 60:00}:{seconds % 60:00}"
+            : $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+    }
+
+    internal static string? CaptureStory(IEnumerable<CaptureNotice> history)
+    {
+        var notices = history.ToArray();
+        if (notices.Length == 0) return null;
+        var reset = notices.LastOrDefault(n => n.Stage == CaptureStage.Reset);
+        var last = notices[^1];
+        var start = notices.LastOrDefault(n => n.Stage == CaptureStage.Started &&
+            (reset == null || n.TimeUs > reset.TimeUs));
+        List<string> lines = [];
+        if (reset != null) lines.Add($"{Clock(reset.TimeUs)} — отсчёт прерван.");
+        if (last.Stage == CaptureStage.Completed)
+            lines.Add(start == null ? $"{Clock(last.TimeUs)} — позиция взята."
+                : $"{Clock(start.TimeUs)} → {Clock(last.TimeUs)} — непрерывный захват, позиция взята.");
+        else if (start != null)
+            lines.Add($"{Clock(start.TimeUs)} — новая попытка. До конца боя не завершена.");
+        else if (reset != null)
+            lines.Add("После сброса завершённого захвата не было.");
+        if (last.Stage == CaptureStage.Completed)
+            lines.Add("Состав круга в этих отметках не указан.");
+        else if (reset != null)
+            lines.Add("Причина сброса и состав круга здесь не сообщаются.");
+        return lines.Count == 0 ? null : string.Join("\n", lines);
+    }
+
+    internal static bool EmptyCaptureWeapon(GoalBrief? goal, string vehicle, Telemetry? sample, long? receivedUs) =>
+        goal is { Function: FunctionKind.Drive, Contest.Kind: BattleKind.Position or BattleKind.Endurance } &&
+        goal.Vehicles.Contains(vehicle) && sample is { HasPayload: true, Charges: 0, Drive: true, Ground: not null, Flight: null } &&
+        sample.Vehicle == vehicle && receivedUs != null;
+
+    internal static bool RepeatPersonalDirective(GoalBrief? goal, ActorBrief? brief, bool quickDefense) =>
+        !quickDefense && goal?.Contest?.Kind is BattleKind.Position or BattleKind.Endurance &&
+        brief?.Directive?.Author == TextAuthor.Player;
+
     internal static string Verdict(IReadOnlyList<Outcome> results, bool contest)
     {
         if (results.Count == 1)
@@ -62,20 +102,4 @@ internal static class DebriefText
             (function == FunctionKind.Payload && sample.Charges is { } charges ? $" · зарядов {charges}" : "");
     }
 
-    internal static string? LastCapture(IEnumerable<CaptureNotice> notices, long nowUs, int requiredSeconds)
-    {
-        long? start = null, last = null;
-        foreach (var notice in notices)
-        {
-            if (notice.Stage == CaptureStage.Started) start = notice.TimeUs;
-            else
-            {
-                if (start is { } since) last = notice.TimeUs - since;
-                start = null;
-            }
-        }
-        if (start is { } ongoing) last = nowUs - ongoing;
-        return last is { } elapsed ?
-            $"Последняя известная попытка · {elapsed / 100_000 / 10m:0.#} с из {requiredSeconds} с" : null;
-    }
 }

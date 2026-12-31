@@ -12,6 +12,7 @@ public partial class VoiceInput : HBoxContainer
     private TextEdit preview = null!;
     private Func<bool> current = null!;
     private Func<string> target = null!;
+    private Func<bool>? canPrepare;
     private Func<string, string?>? suggest;
     private Button microphone = null!;
     private Label status = null!;
@@ -43,9 +44,9 @@ public partial class VoiceInput : HBoxContainer
     private string FieldText => paragraph?.Text ?? scalar!.Text;
     private void ScalarEdited(string text) => Cancel();
 
-    private bool Current() => GodotObject.IsInstanceValid(field) && field.IsInsideTree() &&
-        IsVisibleInTree() &&
-        (paragraph?.Editable ?? scalar!.Editable) && current();
+    private bool Attached => GodotObject.IsInstanceValid(this.field) && this.field.IsInsideTree() && IsVisibleInTree();
+    private bool Current() => Attached && (paragraph?.Editable ?? scalar!.Editable) && current();
+    private bool CanOpen => Current() || draft == null && Attached && canPrepare?.Invoke() == true;
 
     private bool Valid()
     {
@@ -57,7 +58,7 @@ public partial class VoiceInput : HBoxContainer
 
     public override void _Process(double delta)
     {
-        microphone.Disabled = !Current();
+        microphone.Disabled = !CanOpen;
         if (draft == null) return;
         if (!Valid()) { Cancel(); return; }
         RenderInline();

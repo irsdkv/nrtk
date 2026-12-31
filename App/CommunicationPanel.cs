@@ -32,6 +32,7 @@ public partial class Battle
         private (string Sender, string Address, string Text, bool Confirm)? waiting;
         private readonly CheckBox confirmation;
         private string? lastProblem;
+        private (string Target, string Text, string[] Actors)? receipt;
         private Label? audienceLabel;
 
         public CommunicationPane(Battle owner, BattleCommunicationPanel panel, bool mail)
@@ -104,7 +105,7 @@ public partial class Battle
         {
             CancelBoundary();
             active = owner.episode;
-            audience = []; sender = address = null; snapshots.Clear(); bindings.Clear(); previousAddresses.Clear();
+            audience = []; sender = address = null; snapshots.Clear(); bindings.Clear(); previousAddresses.Clear(); receipt = null;
             fixedAudience = null; draftProblem = null; waiting = null; submitted = audienceEdited = removalArmed = false;
             problem = lastProblem = null; page = Page.Editor;
             string? id = owner.view?.Actor;
@@ -195,12 +196,52 @@ public partial class Battle
             removalArmed = false;
             Render(); panel.Layout();
         }
+        public bool CanPrepareNext => submitted && NextDraftProblem() == null;
+        public bool PrepareForVoice() => !submitted || PrepareNextDraft();
+
+        private string? NextDraftProblem()
+        {
+            if (active != owner.episode || active.Finished || active.TechnicallyStopped)
+                return "Сеанс завершён или изменился. Новый ввод недоступен.";
+            if (owner.battleInputReviewActive || waiting != null)
+                return "Сначала завершите текущий ввод или ожидание отправки.";
+            if (Field.Text != baseline)
+                return "Текст изменился. Проверьте его вручную перед новым вводом.";
+            if (mail)
+            {
+                if (!SenderAllowed) return "Выберите доступного отправителя явно.";
+                if (SelectedAddress() == null) return "Прежний адрес недоступен. Выберите разрешённый адрес явно.";
+            }
+            else if (audience.Length == 0 || audience.Any(id => !Authorized(id) || Profile(id)?.Program.AcceptsText != true))
+                return "Прежние получатели недоступны. Выберите участников явно.";
+            return null;
+        }
+
+        private bool PrepareNextDraft()
+        {
+            if (NextDraftProblem() is { } error)
+            {
+                status = error;
+                page = mail ? Page.Senders : Page.Recipients;
+                Render(); panel.Layout();
+                return false;
+            }
+            NewDraft();
+            return true;
+        }
+
         private void NewDraft()
         {
             owner.CancelCommunicationVoice(); CancelBoundary();
             submitted = audienceEdited = removalArmed = false; fixedAudience = null; draftProblem = null;
             snapshots.Clear(); bindings.Clear();
-            if (mail) { if (SenderAllowed) SelectSender(sender!); SetText(""); }
+            if (mail)
+            {
+                string? previousAddress = address;
+                if (SenderAllowed) SelectSender(sender!);
+                address = previousAddress;
+                SetText("");
+            }
             else
             {
                 audience = audience.Where(id => Authorized(id) && Profile(id)?.Program.AcceptsText == true).ToArray();
@@ -213,12 +254,13 @@ public partial class Battle
         public void Refresh()
         {
             if (active != owner.episode) return;
+            if (receipt is { } previous && previous.Actors.Any(id => !Authorized(id))) { receipt = null; Render(); }
             bool restricted = mail ? sender != null && !Authorized(sender) : audience.Any(id => !Authorized(id));
             if (restricted)
             {
                 owner.CancelCommunicationVoice(); CancelBoundary();
                 SetText(""); Field.ClearUndoHistory(); baseline = ""; audience = []; sender = address = null; senderSnapshot = null;
-                snapshots.Clear(); bindings.Clear(); fixedAudience = null; draftProblem = null;
+                snapshots.Clear(); bindings.Clear(); fixedAudience = null; draftProblem = null; receipt = null;
                 submitted = audienceEdited = removalArmed = false;
                 status = "Доступ к прежнему адресату изменился. Его текст и сведения скрыты. Выберите доступного участника.";
                 page = mail ? Page.Senders : Page.Recipients; Render();
@@ -286,7 +328,13 @@ public partial class Battle
             bool locked = submitted || waiting != null;
             Field.Editable = !locked && active == owner.episode && !active.Finished && !active.TechnicallyStopped;
             confirmation.Disabled = locked;
-            bool prepare = mail && !active.CanSave && !submitted;
+            if (submitted)
+            {
+                apply.Text = mail ? "Новое письмо" : "Изменить указание";
+                apply.Disabled = owner.battleInputReviewActive || active != owner.episode || active.Finished || active.TechnicallyStopped;
+                return;
+            }
+            bool prepare = mail && !active.CanSave;
             apply.Disabled = owner.battleInputReviewActive || active != owner.episode || active.Finished || active.TechnicallyStopped ||
                 (waiting == null && (submitted || ContextProblem() != null ||
                     (!prepare && !removalArmed && string.IsNullOrWhiteSpace(Field.Text)) ||
@@ -298,6 +346,11 @@ public partial class Battle
         private void PrimaryAction()
         {
             if (owner.battleInputReviewActive) return;
+            if (submitted)
+            {
+                if (PrepareNextDraft()) Field.GrabFocus();
+                return;
+            }
             if (mail && !submitted && (waiting != null || !active.CanSave)) ReachBoundary();
             else Submit();
         }
@@ -359,8 +412,13 @@ public partial class Battle
                     Button("Сменить получателя явно…", ChooseAudience);
                 }
             }
-            if (submitted) Button(mail ? "Новое письмо" : "Изменить указание", NewDraft);
-            else if (Busy) Button("Новый черновик · сбросить этот текст", NewDraft);
+            if (!submitted && Busy) Button("Новый черновик · сбросить этот текст", NewDraft);
+            if (!submitted && receipt is { } previous && previous.Actors.All(Authorized))
+            {
+                Note((mail ? "Предыдущее письмо · " : "Предыдущее указание · ") + previous.Target,
+                    AtlasUi.Muted, true, "CommunicationReceiptTarget");
+                Note(previous.Text, AtlasUi.Muted, false, "CommunicationReceipt");
+            }
         }
         private void Recipients()
         {
@@ -522,6 +580,7 @@ public partial class Battle
                 status = string.Join("\n", results) + (written == 0 ? "\nНичего не записано. Проверьте результаты." :
                     "\nПродолжите бой. Указание попадёт в следующее решение, если останется в силе. Ответы проверьте в событиях участников; выполнение наблюдайте отдельно.");
             }
+            receipt = (ShortTarget, status, mail ? [sender!] : audience.ToArray());
             submitted = true; audienceEdited = removalArmed = false; fixedAudience = null; draftProblem = null;
             page = Page.Editor; baseline = Field.Text;
             owner.Refresh(); Render(); scroll.ScrollVertical = 0; panel.Layout();

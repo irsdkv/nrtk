@@ -7,7 +7,7 @@ public partial class Battle
     private Action? cancelCommunicationVoice;
 
     private void AttachBattleInputVoice(TextEdit field, Func<bool> current, Func<string> target,
-        Func<string, string?> suggest, Action reveal, Action<bool> reviewActive)
+        Func<string, string?> suggest, Action reveal, Action<bool> reviewActive, Func<bool> canPrepare)
     {
         cancelCommunicationVoice?.Invoke();
         foreach (var child in battleVoiceMicHost.GetChildren())
@@ -16,7 +16,7 @@ public partial class Battle
             child.QueueFree();
         }
         cancelCommunicationVoice = VoiceInput.Attach(battleVoiceMicHost, battleVoiceReviewHost,
-            field, current, target, suggest, reveal, reviewActive);
+            field, current, target, suggest, reveal, reviewActive, canPrepare);
     }
 
     private void CancelCommunicationVoice() => cancelCommunicationVoice?.Invoke();

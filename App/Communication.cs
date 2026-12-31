@@ -167,8 +167,9 @@ public partial class Battle
                 () => mode == boundMode && (boundMode == BattleInputMode.Interface ? owner.BattleInterfaceInputCurrent() : boundPane.CurrentForVoice),
                 () => boundMode == BattleInputMode.Interface ? owner.BattleInterfaceInputTarget() : boundPane.Target,
                 value => boundMode == BattleInputMode.Interface || boundPane.SupportsReference ? RussianVoice.SuggestCommand(value) : null,
-                () => { Editing(); if (boundMode != BattleInputMode.Interface) boundPane.ShowEditor(); },
-                active => { if (mode == boundMode) { owner.battleInputReviewActive = active; Layout(); } });
+                () => { Editing(); if (boundMode != BattleInputMode.Interface && boundPane.PrepareForVoice()) boundPane.ShowEditor(); },
+                active => { if (mode == boundMode) { owner.battleInputReviewActive = active; Layout(); } },
+                () => mode == boundMode && boundMode != BattleInputMode.Interface && boundPane.CanPrepareNext);
         }
 
         public void Refresh()

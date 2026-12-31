@@ -14,9 +14,9 @@ public partial class VoiceInput
 
     public static Action Attach(Control micHost, Control reviewHost, TextEdit field,
         Func<bool> current, Func<string> target, Func<string, string?>? suggest = null,
-        Action? reveal = null, Action<bool>? reviewActive = null)
+        Action? reveal = null, Action<bool>? reviewActive = null, Func<bool>? canPrepare = null)
     {
-        var input = new VoiceInput { paragraph = field, inlineHost = reviewHost, reveal = reveal, reviewActive = reviewActive };
+        var input = new VoiceInput { paragraph = field, inlineHost = reviewHost, reveal = reveal, reviewActive = reviewActive, canPrepare = canPrepare };
         field.TextChanged += input.Cancel;
         field.TextSet += input.Cancel;
         return input.Bind(micHost, field, current, target, suggest);

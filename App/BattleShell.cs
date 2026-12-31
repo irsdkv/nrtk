@@ -26,11 +26,13 @@ public partial class Battle
         Paint(battleSession, AtlasUi.Deep, AtlasUi.White);
         AddChild(battleSession);
         var menu = battleSession.GetPopup();
+        menu.AboutToPopup += RefreshBattleShell;
         menu.AddItem("Сохранить бой · F5", 0);
         menu.AddItem("Загрузить бой · F9", 1);
         menu.AddItem("Начать сначала…", 2);
         menu.AddSeparator();
         menu.AddItem("Программы и восстановление…", 3);
+        menu.AddItem("Личный устав и задачи…", 11);
         menu.AddItem("Резерв · R", 4);
         menu.AddSeparator();
         menu.AddItem("Первый бой", 5);
@@ -48,6 +50,7 @@ public partial class Battle
                 case 1: LoadBattle(); break;
                 case 2: Restart(); break;
                 case 3: ShowSession(); break;
+                case 11 when view != null && !battleInputReviewActive: ShowPersonalBriefing(); break;
                 case 4: ShowReserve(); break;
                 case 5: Navigate(AtlasPage.Home); break;
                 case 6: Navigate(AtlasPage.Setup); break;
@@ -107,7 +110,12 @@ public partial class Battle
         if (battleSession == null) return;
         RefreshBattleClock();
         battleSession.TooltipText = "Сохранение, загрузка, перезапуск и другие разделы\n" + saveStatus?.Text;
-        battleSession.GetPopup().SetItemDisabled(battleSession.GetPopup().GetItemIndex(10), !episode.Finished);
+        var menu = battleSession.GetPopup();
+        menu.SetItemDisabled(menu.GetItemIndex(10), !episode.Finished);
+        int personal = menu.GetItemIndex(11);
+        menu.SetItemDisabled(personal, view == null || battleInputReviewActive);
+        menu.SetItemTooltip(personal, battleInputReviewActive ? "Завершите запись и проверку голоса." :
+            "Постоянная инструкция и задачи участника, чьи сведения открыты. Нижний черновик сохраняется.");
         battleFold.Text = battleSidebarFolded ? "Панель" : "Карта";
         battleFold.TooltipText = battleSidebarFolded ? "Показать панель боя · Esc" : "Больше карты · свернуть панель боя";
         LayoutBattleShell();

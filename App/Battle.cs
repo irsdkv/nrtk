@@ -195,6 +195,7 @@ public partial class Battle : Control
             window.OversamplingOverride = 0;
         }
         lifetime.Cancel();
+        mapModels.Dispose();
         episode?.Dispose();
         DisposePrograms();
         lifetime.Dispose();

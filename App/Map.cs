@@ -303,7 +303,7 @@ public partial class Battle
             if (row.Sample is { } sample && PositionTime(sample) is { } time)
                 label = old ? $"{row.Vehicle} · архив · позиция в {Seconds(time)}"
                     : $"{label} · снимок в {Seconds(sample.SampleUs)}";
-            details += $"\n{label}";
+            details += $"\n{label}" + ModelHoverDetail(row);
         }
         if (view == null)
         {

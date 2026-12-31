@@ -258,20 +258,32 @@ public partial class Battle
                 mapCanvas.DrawDashedLine(point.MoveToward(target, 20), target, tint, 2, 6);
             }
         }
-        if (selected == index || stale)
+        bool model = false;
+        if (actual == null || !contours)
+        {
+            model = DrawModel(index, pose, stale, scale, out var bounds, out var modelCaption);
+            if (model)
+            {
+                inset = Math.Max(point.Y - bounds.Position.Y, bounds.End.Y - point.Y);
+                if (selected == index)
+                    label += " · " + TeamPresentation.For(row.Side, TeamSides).Name + " · " + modelCaption;
+                else if (zoom >= 4 && !crowded) label += " · " + modelCaption;
+            }
+            else
+            {
+                Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
+                string station = actual != null ? StationSign(actual) :
+                    row.Station ? "СТ" : "";
+                var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side, TeamSides).Marker, station,
+                    flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
+                DrawIcon(mapCanvas, point, tint, icon, scale);
+            }
+        }
+        if (!model && (selected == index || stale))
         {
             float radius = 4 + 17 * scale;
             Ring(mapCanvas, point, radius, tint, stale);
             if (inset is { } marker) inset = Math.Max(marker, radius);
-        }
-        if (actual == null || !contours)
-        {
-            Color skin = actual == null ? Colors.White : Color.FromString(actual.Skin, Colors.White);
-            string station = actual != null ? StationSign(actual) :
-                row.Station ? "СТ" : "";
-            var icon = new MapIcon(pose.Heading, TeamPresentation.For(row.Side, TeamSides).Marker, station,
-                flight == null ? null : actual?.Wing ?? flight.Mode == AirMode.Wing, skin);
-            DrawIcon(mapCanvas, point, tint, icon, scale);
         }
         Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset);
     }

@@ -108,6 +108,10 @@ public static partial class FieldCatalog
                 MaxKg = port.MaxKg * mass + (rack ? p.CapacityKg : 0)
             };
         }
+        // Fictional ground balance: an unloaded preset tolerates 1 m/s against a
+        // fixed obstacle and loses a receiver at 6 m/s. Added load still raises
+        // severity. Cargo keeps its own profile, including after separation.
+        bool ground = p.Frame is FrameKind.Wheels or FrameKind.Tracks or FrameKind.Legs;
         for (int i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
@@ -141,7 +145,11 @@ public static partial class FieldCatalog
                     },
                     Ports = [.. profile.Ports.Select(Socket)],
                     Skin = profile.Kind == PartKind.Platform ? p.Skin : profile.Skin,
-                    Power = profile.Kind == PartKind.Controller ? new(DemandWatts: 2) : profile.Power
+                    Power = profile.Kind == PartKind.Controller ? new(DemandWatts: 2) : profile.Power,
+                    Resistance = ground ? profile.Resistance with
+                    {
+                        Contact = new(profile.Resistance.Durability / (35 * p.MassKg), p.MassKg)
+                    } : profile.Resistance
                 }
             };
         }

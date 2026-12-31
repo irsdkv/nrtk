@@ -49,11 +49,38 @@ static class FieldGroundChecks
             && FieldCatalog.Create(wheels).Drive.RoughSpeedFactor < FieldCatalog.Create(tracks).Drive.RoughSpeedFactor
             && FieldCatalog.Create(tracks).Drive.RoughSpeedFactor < FieldCatalog.Create(legs).Drive.RoughSpeedFactor,
             "Chassis changes must affect movement on rough ground.");
+        var presets = ground.SelectMany(family => family).ToArray();
+        foreach (var preset in new[] { presets.MinBy(p => p.MassKg)!, presets.MaxBy(p => p.MassKg)! })
+        {
+            var build = FieldCatalog.Create(preset);
+            Check.That(build.Design.Parts.Where(part => !part.Cargo).All(part =>
+            {
+                var resistance = part.Profile.Resistance;
+                var contact = resistance.Contact;
+                double gentle = contact.Damage(preset.MassKg * 4);
+                return contact.Damage(preset.MassKg) == 0 && gentle > 0 &&
+                    gentle < resistance.Durability * .1 &&
+                    contact.Damage(preset.MassKg * 25) > resistance.Durability * .6 &&
+                    contact.Damage(preset.MassKg * 36) >= resistance.Durability * (1 - 1e-12);
+            }), $"{preset.Name}: game mass must not turn a gentle bump into a fatal hit; serious crashes still damage fitted receivers.");
+        }
+        var authored = FieldCatalog.Create(wheels);
+        var hull = authored.Design.Root;
+        var custom = authored with { Design = authored.Design with
+        {
+            Parts = [.. authored.Design.Parts.Select(part => part == hull ? part with
+                { Profile = part.Profile with { Resistance = part.Profile.Resistance with { Contact = new(.07, 19) } } } : part)]
+        } };
+        var restored = Scenario.Read<Catalog>(Scenario.Write(new Catalog(2, [custom])));
+        Check.That(FieldCatalog.Extend(restored).Get(custom.Id, custom.Version).Design.Root.Profile.Resistance.Contact
+            == new ContactProfile(.07, 19), "Loading or extending an authored catalog cannot retune its contact profile.");
         Check.That(Find("ratel_m").Count == 4 && ground["ratel_h"].All(p => p.Count == 6)
             && Find("vatag").Count == 8 && Find("wolf", "Low Ground Pressure").Frame == FrameKind.Tracks,
             "Keep the photographed axle layouts and tracked conversion.");
 
         var rescue = FieldCatalog.Create(Find("courier", "Эвакуационный"));
+        Check.That(rescue.Design.Get("cargo").Profile.Resistance.Contact == new ContactProfile(.02, 5),
+            "Cargo retains its own contact profile after leaving the ground carrier.");
         var roller = FieldCatalog.Create(Find("courier", "Катковый трал"));
         var observation = FieldCatalog.Create(Find("trx"));
         Check.That(ground["courier"].Count() == 9 && rescue.Design.Get("cargo").Profile.Name == "Носилки"

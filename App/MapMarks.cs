@@ -323,9 +323,39 @@ public partial class Battle
         captions.Add(new(point, text, color, priority, inset, shortText));
     }
 
-    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions,
-        List<Rect2>? covered = null)
+    // Subtract only foreground indicator envelopes; caption placement stays unchanged.
+    private static IEnumerable<(Vector2 From, Vector2 To)> CaptionLeaderParts(
+        Vector2 start, Vector2 end, IEnumerable<Rect2> foreground)
     {
+        static bool Axis(float start, float delta, float min, float max, ref float enter, ref float exit)
+        {
+            if (delta == 0) return start >= min && start <= max;
+            float a = (min - start) / delta, b = (max - start) / delta;
+            enter = Math.Max(enter, Math.Min(a, b));
+            exit = Math.Min(exit, Math.Max(a, b));
+            return enter <= exit;
+        }
+        var delta = end - start;
+        var hidden = new List<(float Enter, float Exit)>();
+        foreach (var rect in foreground)
+        {
+            float enter = 0, exit = 1;
+            if (Axis(start.X, delta.X, rect.Position.X, rect.End.X, ref enter, ref exit) &&
+                Axis(start.Y, delta.Y, rect.Position.Y, rect.End.Y, ref enter, ref exit)) hidden.Add((enter, exit));
+        }
+        float cursor = 0;
+        foreach (var (enter, exit) in hidden.OrderBy(p => p.Enter))
+        {
+            if (enter > cursor) yield return (start.Lerp(end, cursor), start.Lerp(end, enter));
+            cursor = Math.Max(cursor, exit);
+        }
+        if (cursor < 1) yield return (start.Lerp(end, cursor), end);
+    }
+
+    private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions,
+        List<Rect2>? covered = null, IEnumerable<Rect2>? foreground = null)
+    {
+        var protectedRects = foreground?.Select(r => r.Grow(1)).ToArray() ?? [];
         var bounds = new Rect2(Vector2.One * 8, mapCanvas.Size - Vector2.One * 16);
         var font = AtlasUi.Bold;
         const TextServer.LineBreakFlag wrap = TextServer.LineBreakFlag.WordBound |
@@ -379,7 +409,8 @@ public partial class Battle
                     if (dy > clearance + 3 || Math.Abs(edge.X - at.X) > 12 || priority <= 0)
                     {
                         var start = at + (below ? Vector2.Down : Vector2.Up) * (inset ?? 10);
-                        mapCanvas.DrawLine(start, edge, new Color(color, .65f), 1, true);
+                        foreach (var (from, to) in CaptionLeaderParts(start, edge, protectedRects))
+                            mapCanvas.DrawLine(from, to, new Color(color, .65f), 1, true);
                     }
                     placed.Add((box, candidate, color, fontSize, strong));
                     found = true;

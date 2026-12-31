@@ -97,18 +97,11 @@ public partial class Battle
 
     private bool TryDetectionPlaque(Rect2 body, DetectionMark sign, string tag, out Rect2 rect, Rect2? ownPick = null)
     {
-        float width = tag.Length == 0 ? 18 : 24 + AtlasUi.Bold.GetStringSize(tag, fontSize: 11).X;
-        if (!TryDetectionSpace(body, new(width, 18), out rect, ownPick)) return false;
-        Color ink = sign == DetectionMark.Fresh ? Ink : new("485453");
-        if (tag.Length == 0) DrawDetectionTile(rect, sign);
-        else
-        {
-            mapCanvas.DrawRect(rect.Grow(1), Ink);
-            mapCanvas.DrawRect(rect, sign == DetectionMark.Fresh ? new Color("ffc654") : AtlasUi.White);
-            DrawDetectionEye(rect.Position + new Vector2(9, 9), sign, ink);
-            mapCanvas.DrawString(AtlasUi.Bold, rect.Position + new Vector2(21, 13), tag, fontSize: 11, modulate: ink);
-        }
-        labels.Add(rect.Grow(2));
+        float width = tag.Length == 0 ? 16 : 19 + AtlasUi.Bold.GetStringSize(tag, fontSize: 11).X;
+        if (!TryDetectionSpace(body, new(width, 14), out rect, ownPick)) return false;
+        DrawDetectionTile(new(rect.Position, new(16, 14)), sign);
+        if (tag.Length > 0) IndicatorText(rect.Position + new Vector2(18, 11), tag, Ink);
+        labels.Add(rect.Grow(1));
         return true;
     }
 
@@ -131,7 +124,7 @@ public partial class Battle
                 var clamped = new Vector2(Math.Clamp(at.X, 2, Math.Max(2, MapBounds.Size.X - size.X - 2)),
                     Math.Clamp(at.Y, 2, Math.Max(2, MapBounds.Size.Y - size.Y - 2)));
                 rect = new(clamped, size);
-                var space = rect.Grow(2);
+                var space = rect.Grow(1);
                 if (MapBounds.Encloses(space) && !body.Intersects(space) &&
                     !labels.Any(label => label != ownPick && label.Intersects(space))) return true;
             }
@@ -142,9 +135,18 @@ public partial class Battle
 
     private void DrawDetectionEye(Vector2 at, DetectionMark sign, Color tint)
     {
-        mapCanvas.DrawPolyline([at + new Vector2(-6, 0), at + new Vector2(-3, -3), at + new Vector2(3, -3),
-            at + new Vector2(6, 0), at + new Vector2(3, 3), at + new Vector2(-3, 3), at + new Vector2(-6, 0)], tint, 1.2f, true);
-        if (sign == DetectionMark.Fresh) mapCanvas.DrawCircle(at, 2, tint, true, -1, true);
+        void Stroke(Vector2[] points, float width = 1.2f)
+        {
+            mapCanvas.DrawPolyline(points, sign == DetectionMark.Fresh ? Ink : new Color(AtlasUi.White, .9f), width + 2, true);
+            mapCanvas.DrawPolyline(points, tint, width, true);
+        }
+        Stroke([at + new Vector2(-6, 0), at + new Vector2(-3, -3), at + new Vector2(3, -3),
+            at + new Vector2(6, 0), at + new Vector2(3, 3), at + new Vector2(-3, 3), at + new Vector2(-6, 0)]);
+        if (sign == DetectionMark.Fresh)
+        {
+            mapCanvas.DrawCircle(at, 2.8f, Ink, true, -1, true);
+            mapCanvas.DrawCircle(at, 1.8f, tint, true, -1, true);
+        }
         else if (sign == DetectionMark.Past)
         {
             mapCanvas.DrawCircle(at, 1.8f, tint, false, 1, true);
@@ -153,15 +155,14 @@ public partial class Battle
             mapCanvas.DrawCircle(clock, 3, tint, false, 1, true);
             mapCanvas.DrawPolyline([clock + new Vector2(0, -2), clock, clock + new Vector2(2, 0)], tint, 1, true);
         }
-        else if (sign == DetectionMark.None) mapCanvas.DrawLine(at + new Vector2(-6, 5), at + new Vector2(6, -5), tint, 1.6f, true);
-        else mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(-3, 4), "?", fontSize: 10, modulate: tint);
+        else if (sign == DetectionMark.None) Stroke([at + new Vector2(-6, 5), at + new Vector2(6, -5)], 1.6f);
+        else IndicatorText(at + new Vector2(-3, 4), "?", tint, 10);
     }
 
     private void DrawDetectionTile(Rect2 rect, DetectionMark sign)
     {
-        mapCanvas.DrawRect(rect.Grow(1), Ink);
-        mapCanvas.DrawRect(rect, sign == DetectionMark.Fresh ? new Color("ffc654") : AtlasUi.White);
-        DrawDetectionEye(rect.Position + new Vector2(9, 9), sign, sign == DetectionMark.Fresh ? Ink : new("485453"));
+        DrawDetectionEye(rect.GetCenter() - (sign == DetectionMark.Past ? new Vector2(0, 2) : Vector2.Zero),
+            sign, sign == DetectionMark.Fresh ? new("ffc654") : new("485453"));
     }
 
     private string GroupResearchDetectionHover(Vector2 pointer)

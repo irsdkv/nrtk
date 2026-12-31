@@ -9,6 +9,14 @@ public partial class Battle
     private Episode? mapVitalsEpisode;
     private string? mapVitalsActor;
 
+    private IEnumerable<Rect2> MapIndicatorBounds()
+    {
+        if (ReferenceEquals(mapVitalsEpisode, episode) && mapVitalsActor == view?.Actor)
+            foreach (var rect in mapVitalsRects.Values.Concat(groupVitalsRects.Values)) yield return rect;
+        if (ResearchDetectionVisible && ReferenceEquals(detectionEpisode, episode))
+            foreach (var rect in detectionRects.Values.Concat(groupDetectionRects.Values)) yield return rect;
+    }
+
     private bool MapVitalsHit(VehicleRow row, Vector2 pointer) =>
         ReferenceEquals(mapVitalsEpisode, episode) && mapVitalsActor == view?.Actor &&
         mapVitalsRects.TryGetValue(row.Vehicle, out var rect) && rect.HasPoint(pointer);
@@ -88,34 +96,32 @@ public partial class Battle
             bool detailed = zoom >= 1.45f && !old;
             string tag = old ? "арх" : VitalsWords.Compact(reading.ShortFault, CurrentVitalsDrawing(row));
             float stock = ResourceWidth(reading.AmmoShort, reading.EnergyShort);
-            float width = detailed ? Math.Max(32, Math.Max(stock, 24 + TextWidth(tag))) : 30;
+            float width = detailed ? Math.Max(26, Math.Max(stock, tag.Length == 0 ? 26 : 20 + TextWidth(tag))) : 26;
             detailed &= width <= 60;
             int warnings = old ? 0 : (reading.EmptyAmmo ? 1 : 0) + (reading.EmptyEnergy ? 1 : 0);
             if (!detailed)
             {
                 if (warnings > 0) tag = "";
-                width = warnings > 0 ? 24 + warnings * 17 : Math.Min(60, Math.Max(30, 24 + TextWidth(tag)));
+                width = warnings > 0 ? 20 + warnings * 17 : Math.Min(60, Math.Max(26, tag.Length == 0 ? 26 : 20 + TextWidth(tag)));
             }
-            float height = detailed ? 23 : 10;
+            float band = tag.Length > 0 || warnings > 0 || !PlainVitalsRail(reading) ? 10 : 4;
+            float height = detailed ? band + 12 : band;
             Rect2? pick = row.Position is { } position ? new Rect2(MapPoint(position) - Vector2.One * 22, Vector2.One * 44) : null;
             if (!TryVitalsSpace(body, new(width, height), out var rect, pick, !detailed))
             {
                 detailed = false;
-                float compactWidth = old ? 24 + TextWidth("арх") : warnings > 0 ? 24 + warnings * 17 : 30;
-                if (!TryVitalsSpace(body, new(compactWidth, 10), out rect, pick, true)) continue;
+                float compactWidth = old ? 20 + TextWidth("арх") : warnings > 0 ? 20 + warnings * 17 : 26;
                 tag = old ? "арх" : "";
+                band = tag.Length > 0 || warnings > 0 || !PlainVitalsRail(reading) ? 10 : 4;
+                if (!TryVitalsSpace(body, new(compactWidth, band), out rect, pick, true)) continue;
             }
-            mapCanvas.DrawRect(rect.Grow(1), new Color(AtlasUi.Ink, .85f));
-            mapCanvas.DrawRect(rect, new Color(AtlasUi.White, .96f));
-            var rail = new Rect2(rect.Position + new Vector2(2, 3),
-                new(tag.Length == 0 && (detailed || warnings == 0) ? rect.Size.X - 4 : 18, 4));
+            var rail = new Rect2(rect.Position + new Vector2(0, (band - 4) / 2),
+                new(tag.Length == 0 && (detailed || warnings == 0) ? rect.Size.X : 16, 4));
             DrawVitalsRail(rail, reading, old);
-            if (tag.Length > 0)
-                mapCanvas.DrawString(AtlasUi.Bold, rect.Position + new Vector2(23, 8), tag,
-                    fontSize: 10, modulate: old ? Muted : Ink);
-            if (detailed) DrawResources(rect.Position + new Vector2(2, 19), reading);
-            else if (!old) DrawDepletion(rect.Position + new Vector2(24, 8), reading.EmptyAmmo, reading.EmptyEnergy);
-            labels.Add(rect.Grow(2));
+            if (tag.Length > 0) IndicatorText(rect.Position + new Vector2(20, 8), tag, old ? Muted : Ink, 10);
+            if (detailed) DrawResources(rect.Position + new Vector2(1, band + 10), reading);
+            else if (!old) DrawDepletion(rect.Position + new Vector2(20, 8), reading.EmptyAmmo, reading.EmptyEnergy);
+            labels.Add(rect.Grow(1));
             mapVitalsRects[row.Vehicle] = rect;
         }
         if (!HasOverviewGroups) return;
@@ -131,12 +137,11 @@ public partial class Battle
             var body = new Rect2(group.At - Vector2.One * (group.Radius + 2), Vector2.One * (group.Radius + 2) * 2);
             bool ammo = known.Any(v => v.EmptyAmmo), energy = known.Any(v => v.EmptyEnergy);
             int warnings = (ammo ? 1 : 0) + (energy ? 1 : 0);
-            if (!TryVitalsSpace(body, new(warnings > 0 ? 24 + warnings * 17 : 30, 10), out var rect, sides: true)) continue;
-            mapCanvas.DrawRect(rect.Grow(1), new Color(AtlasUi.Ink, .85f));
-            mapCanvas.DrawRect(rect, AtlasUi.White);
-            DrawVitalsRail(new(rect.Position + new Vector2(2, 3), new(warnings > 0 ? 18 : 26, 4)), worst, false);
-            DrawDepletion(rect.Position + new Vector2(24, 8), ammo, energy, true);
-            labels.Add(rect.Grow(2));
+            float band = warnings > 0 || !PlainVitalsRail(worst) ? 10 : 4;
+            if (!TryVitalsSpace(body, new(warnings > 0 ? 20 + warnings * 17 : 26, band), out var rect, sides: true)) continue;
+            DrawVitalsRail(new(rect.Position + new Vector2(0, (band - 4) / 2), new(warnings > 0 ? 16 : 26, 4)), worst, false);
+            DrawDepletion(rect.Position + new Vector2(20, 8), ammo, energy, true);
+            labels.Add(rect.Grow(1));
             groupVitalsRects[group] = rect;
         }
     }
@@ -190,11 +195,11 @@ public partial class Battle
     {
         // Keep equipment, the upper team/observation signs and fixed UI clear.
         var corners = new List<Vector2>(12);
-        foreach (float y in new[] { body.End.Y + 4, body.Position.Y - size.Y - 4 })
+        foreach (float y in new[] { body.End.Y + 3, body.Position.Y - size.Y - 3 })
         foreach (float shift in new[] { 0f, -size.X / 2, size.X / 2 })
             corners.Add(new(body.GetCenter().X - size.X / 2 + shift, y));
         if (sides)
-            foreach (float x in new[] { body.End.X + 4, body.Position.X - size.X - 4 })
+            foreach (float x in new[] { body.End.X + 3, body.Position.X - size.X - 3 })
             foreach (float shift in new[] { 0f, -size.Y, size.Y })
                 corners.Add(new(x, body.GetCenter().Y - size.Y / 2 + shift));
         foreach (var corner in corners)
@@ -203,13 +208,28 @@ public partial class Battle
             var candidate = new Rect2(new(x, corner.Y), size);
             // The invisible own pick target can exceed a far glyph. Exclude
             // that exact reservation while preserving the real painted body.
-            if (!MapBounds.Encloses(candidate.Grow(2)) || body.Intersects(candidate.Grow(2)) ||
-                labels.Any(r => r != pick && r.Intersects(candidate.Grow(2)))) continue;
+            if (!MapBounds.Encloses(candidate.Grow(1)) || body.Intersects(candidate.Grow(1)) ||
+                labels.Any(r => r != pick && r.Intersects(candidate.Grow(1)))) continue;
             rect = candidate;
             return true;
         }
         rect = default;
         return false;
+    }
+
+    private static bool PlainVitalsRail(VehicleVitals reading) =>
+        reading.Condition == UnitCondition.Intact && !reading.Temporary && !reading.Unavailable;
+
+    private void IndicatorText(Vector2 at, string text, Color tint, int size = 11)
+    {
+        mapCanvas.DrawStringOutline(AtlasUi.Bold, at, text, fontSize: size, size: 1, modulate: new Color(AtlasUi.White, .92f));
+        mapCanvas.DrawString(AtlasUi.Bold, at, text, fontSize: size, modulate: tint);
+    }
+
+    private void IndicatorStroke(Vector2[] points, Color tint, float width = 1)
+    {
+        mapCanvas.DrawPolyline(points, new Color(AtlasUi.White, .9f), width + 2, true);
+        mapCanvas.DrawPolyline(points, tint, width, true);
     }
 
     private void DrawVitalsRail(Rect2 rail, VehicleVitals reading, bool old)
@@ -218,12 +238,14 @@ public partial class Battle
             reading.Temporary ? OutageBlue : reading.Unavailable ? ImpactOrange :
             reading.Condition == UnitCondition.Intact ? Teal : Muted;
         bool unknown = reading.Condition == UnitCondition.Unknown;
+        mapCanvas.DrawRect(rail, new Color(Muted, .35f));
         if (unknown)
             for (float x = 0; x < rail.Size.X; x += 6)
                 mapCanvas.DrawRect(new(rail.Position + new Vector2(x, 0), new(Math.Min(3, rail.Size.X - x), rail.Size.Y)), tint);
         else mapCanvas.DrawRect(rail, tint);
+        if (PlainVitalsRail(reading)) return;
         var at = rail.GetCenter();
-        mapCanvas.DrawRect(new(at - new Vector2(4, 3), new(8, 6)), AtlasUi.White);
+        mapCanvas.DrawCircle(at, 4, new Color(AtlasUi.White, .92f), true, -1, true);
         if (reading.Condition == UnitCondition.Lost)
         {
             mapCanvas.DrawLine(at - Vector2.One * 3, at + Vector2.One * 3, tint, 1.5f, true);
@@ -238,21 +260,20 @@ public partial class Battle
             mapCanvas.DrawPolyline([at + new Vector2(0, -2), at, at + new Vector2(2, 1)], tint, 1, true);
         }
         else if (unknown || reading.Unavailable)
-            mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(-3, 4), reading.Unavailable ? "!" : "?", fontSize: 10, modulate: tint);
-        else mapCanvas.DrawRect(new(at - new Vector2(4, 2), new(8, 4)), tint);
+            IndicatorText(at + new Vector2(-3, 4), reading.Unavailable ? "!" : "?", tint, 10);
     }
 
     private static float ResourceTextWidth(string text) => AtlasUi.Bold.GetStringSize(text, fontSize: 11).X;
-    private static float ResourceWidth(string ammo, string energy) => 26 + ResourceTextWidth(ammo) + ResourceTextWidth(energy);
+    private static float ResourceWidth(string ammo, string energy) => 24 + ResourceTextWidth(ammo) + ResourceTextWidth(energy);
 
     private void DrawResources(Vector2 at, VehicleVitals reading)
     {
         Color ammo = reading.EmptyAmmo ? Red : Ink, energy = reading.EmptyEnergy ? Red : Ink;
         StockIcon(at - new Vector2(0, 7), ammo, reading.HasPayload == false);
-        mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(9, 0), reading.AmmoShort, fontSize: 11, modulate: ammo);
+        IndicatorText(at + new Vector2(9, 0), reading.AmmoShort, ammo);
         at.X += 12 + ResourceTextWidth(reading.AmmoShort);
         BatteryIcon(at - new Vector2(0, 6), energy, reading.HasBattery == false, reading.EnergyUj > 0);
-        mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(10, 0), reading.EnergyShort, fontSize: 11, modulate: energy);
+        IndicatorText(at + new Vector2(10, 0), reading.EnergyShort, energy);
     }
 
     private void DrawDepletion(Vector2 at, bool ammo, bool energy, bool group = false)
@@ -260,35 +281,33 @@ public partial class Battle
         if (!ammo && !energy) return;
         // Exact zero only. The group exclamation means some member is empty.
         string mark = group ? "!" : "0";
-        var box = new Rect2(at - new Vector2(0, 7), new((ammo && energy ? 2 : 1) * 17, 9));
-        mapCanvas.DrawRect(box, AtlasUi.White);
         if (ammo)
         {
             StockIcon(at - new Vector2(0, 7), Red, false);
-            mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(9, 0), mark, fontSize: 11, modulate: Red);
+            IndicatorText(at + new Vector2(9, 0), mark, Red);
             at.X += 17;
         }
         if (energy)
         {
             BatteryIcon(at - new Vector2(0, 6), Red, false, false);
-            mapCanvas.DrawString(AtlasUi.Bold, at + new Vector2(10, 0), mark, fontSize: 11, modulate: Red);
+            IndicatorText(at + new Vector2(10, 0), mark, Red);
         }
     }
 
     private void StockIcon(Vector2 at, Color tint, bool absent)
     {
-        for (int i = 0; i < 3; i++) mapCanvas.DrawLine(at + new Vector2(i * 2, 2), at + new Vector2(i * 2, 7), tint, 1);
-        mapCanvas.DrawLine(at + new Vector2(0, 2), at + new Vector2(2, 0), tint, 1);
-        if (absent) mapCanvas.DrawLine(at + new Vector2(-1, 8), at + new Vector2(6, 0), tint, 1);
+        for (int i = 0; i < 3; i++) IndicatorStroke([at + new Vector2(i * 2, 2), at + new Vector2(i * 2, 7)], tint);
+        IndicatorStroke([at + new Vector2(0, 2), at + new Vector2(2, 0)], tint);
+        if (absent) IndicatorStroke([at + new Vector2(-1, 8), at + new Vector2(6, 0)], tint);
     }
 
     private void BatteryIcon(Vector2 at, Color tint, bool absent, bool positive)
     {
-        mapCanvas.DrawRect(new(at, new(7, 6)), tint, false);
-        mapCanvas.DrawLine(at + new Vector2(8, 2), at + new Vector2(8, 4), tint, 1);
-        if (absent) mapCanvas.DrawLine(at + new Vector2(-1, 7), at + new Vector2(8, -1), tint, 1);
-        else if (positive) mapCanvas.DrawPolyline([at + new Vector2(4, 1), at + new Vector2(2, 3),
-            at + new Vector2(5, 3), at + new Vector2(3, 5)], tint, 1, true);
+        IndicatorStroke([at, at + new Vector2(7, 0), at + new Vector2(7, 6), at + new Vector2(0, 6), at], tint);
+        IndicatorStroke([at + new Vector2(8, 2), at + new Vector2(8, 4)], tint);
+        if (absent) IndicatorStroke([at + new Vector2(-1, 7), at + new Vector2(8, -1)], tint);
+        else if (positive) IndicatorStroke([at + new Vector2(4, 1), at + new Vector2(2, 3),
+            at + new Vector2(5, 3), at + new Vector2(3, 5)], tint);
     }
 
     private void DrawVitalsLegend()

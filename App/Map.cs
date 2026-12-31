@@ -60,7 +60,7 @@ public partial class Battle
             DrawMapActionSignals();
             DrawResearchDetection();
             DrawInstructionPoint();
-            DrawCaptions(mapCanvas, labels, captions, mapDraftCovered);
+            DrawCaptions(mapCanvas, labels, captions, mapDraftCovered, MapIndicatorBounds());
             DrawTerrainLabels();
             DrawMapForeground();
             if (legend) DrawLegend();

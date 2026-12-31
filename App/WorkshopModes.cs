@@ -46,44 +46,93 @@ public partial class Workshop
         }), (uint)ConnectFlags.Deferred);
     }
 
-    private void ShowModes(BattleKind focus = BattleKind.Position)
+    private void ShowModes(BattleKind focus = BattleKind.Position) => ShowModeChoices(false, focus);
+
+    private void ShowExercises(BattleKind focus = BattleKind.Position) => ShowModeChoices(true, focus);
+
+    private void ShowModeChoices(bool exercises, BattleKind focus)
     {
         bool hideFocus = GetViewport().GuiGetFocusOwner()?.HasFocus(true) == false;
-        ModePage("Выберите тип боя", "Сначала посмотрите задачу. Бой откроется на паузе, и вы решите, когда начать.");
+        ModePage(exercises ? "Короткие упражнения" : "Выберите бой",
+            exercises ? "Небольшие составы и несколько минут, чтобы разобраться с одной задачей."
+                : "Выберите задачу и сторону. Состав и исходные указания проверьте в подготовке.",
+            exercises ? () => ShowModes() : null, "Командные бои");
         var pass = Battle.ReadPreset("pass");
+        var catalog = MatchCatalog;
+        string? player = firstSide;
         int n = 0;
-        foreach (var (kind, name) in PlanKinds)
+        foreach (var (kind, exerciseName) in PlanKinds)
         {
             if (kind == null) continue;
             bool endurance = kind == BattleKind.Endurance;
-            var choice = endurance ? enduranceSelection ??= new(PreparedEndurance.DefaultDefenders(MatchCatalog)) : null;
-            var plan = choice?.Prepare(pass, MatchCatalog) ?? ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[0].Side);
-            var card = A.Place(modes, A.ActionButton("", () => ShowMission(name, plan, choice), AtlasAction.Secondary),
+            EnduranceSelection? choice = !exercises && endurance
+                ? enduranceSelection ??= new(PreparedEndurance.DefaultDefenders(catalog)) : null;
+            var plan = exercises
+                ? ContestPresets.Create(pass, supplied, kind.Value, pass.Goals[endurance ? 1 : 0].Side)
+                : kind switch
+                {
+                    BattleKind.Position => CompetitiveMatches.Position(pass, catalog, player),
+                    BattleKind.Flag => CompetitiveMatches.Flag(pass, catalog, player),
+                    BattleKind.Elimination => CompetitiveMatches.Elimination(pass, catalog, player),
+                    BattleKind.Endurance => choice!.Prepare(pass, catalog),
+                    _ => throw new InvalidOperationException("Неизвестный тип готового боя.")
+                };
+            string name = exercises ? exerciseName : kind switch
+            {
+                BattleKind.Position => CompetitiveMatches.PositionTitle,
+                BattleKind.Flag => CompetitiveMatches.FlagTitle,
+                BattleKind.Elimination => CompetitiveMatches.EliminationTitle,
+                _ => exerciseName
+            };
+            void Open()
+            {
+                if (exercises || endurance) ShowMission(name, plan, choice);
+                else ShowTeamMission(name, plan);
+            }
+            var card = A.Place(modes, A.ActionButton("", Open, AtlasAction.Secondary),
                 24 + n % 2 * 564, 152 + n / 2 * 254, 548, 238);
-            card.Name = $"Mode{kind}";
+            card.Name = $"{(exercises ? "Exercise" : "Mode")}{kind}";
             card.AccessibilityName = name;
-            A.Place(card, Battle.ModeStamp(plan, supplied), 3, 3, 190, 232);
+            A.Place(card, Battle.ModeStamp(plan, catalog), 3, 3, 190, 232);
             var number = A.Place(card, new ColorRect { Color = A.Ink, MouseFilter = MouseFilterEnum.Ignore }, 10, 12, 36, 27);
             ModeText(number, $"{++n:00}", 0, 0, 36, 27, 14, true, A.White).HorizontalAlignment = HorizontalAlignment.Center;
-            ModeText(card, $"{ModeTime(plan)}   /   {(endurance ? "ОБОРОНА" : "АТАКА ИЛИ ОБОРОНА")}", 208, 16, 323, 26, 14, true, A.Muted);
-            ModeText(card, name, 208, 44, 323, 65, 24).VerticalAlignment = VerticalAlignment.Top;
+            string horizon = !exercises && endurance
+                ? $"{DurationCaption(EnduranceMinutes[0] * 60_000_000L)}–{DurationCaption(EnduranceMinutes[^1] * 60_000_000L)}"
+                : "до " + ModeTime(plan);
+            string meta = $"{new Terrain(plan.Map).Name.ToUpperInvariant()} · {horizon.ToUpperInvariant()}";
+            ModeText(card, meta, 208, 12, 323, 25, 13, true, A.Muted);
+            string cardTitle = exercises ? name : kind switch
+            {
+                BattleKind.Position => "Контроль переправы",
+                BattleKind.Flag => "Флаг и возвращение",
+                _ => exerciseName
+            };
+            ModeText(card, cardTitle, 208, 42, 323, 63, 24).VerticalAlignment = VerticalAlignment.Top;
             string aim = kind switch
             {
-                BattleKind.Position => "Займите позицию без соперника или прервите захват своей машиной.",
-                BattleKind.Elimination => "Уничтожьте выбранную машину обороны или сохраните её до конца боя.",
-                BattleKind.Endurance => $"Соберите отряд. Бюджет — до {plan.Budget!.Limit} кр. Не дайте захватить позицию.",
-                _ => "Увезите флаг обороны на свою базу или помешайте доставке."
+                BattleKind.Position => exercises ? "Займите круг без соперника или прервите захват."
+                    : $"Удержите переправу {DurationCaption(plan.Contest!.CaptureSeconds * 1_000_000L)} подряд или сорвите захват.",
+                BattleKind.Elimination => "Уничтожьте все защищаемые платформы или сохраните хотя бы одну.",
+                BattleKind.Endurance => $"{TeamPresentation.Name(plan.Budget!.Side)}: оборона в пределах {plan.Budget.Limit:N0} кр. Не отдайте позицию и сохраните платформу.",
+                _ => exercises ? "Увезите флаг на свою базу или помешайте доставке."
+                    : "Увезите флаг на свою базу или сорвите возвращение через переправы."
             };
-            ModeText(card, aim, 208, 111, 321, 75).VerticalAlignment = VerticalAlignment.Top;
-            ModeText(card, "Разобрать задачу   →", 208, 189, 321, 35, 16, true, A.Teal);
-            if (kind == focus) FocusChoice(card, hideFocus);
+            ModeText(card, aim, 208, 108, 321, 65, 16).VerticalAlignment = VerticalAlignment.Top;
+            var own = MatchRoster.Read(plan, plan.Budget?.Side ?? plan.Goals[0].Side);
+            ModeText(card, !exercises && endurance
+                ? $"{own.Deployed} на старте + {own.Reserve} в резерве · атака {choice!.Attackers} всего"
+                : MatchForce(plan), 208, 172, 321, 27, 12, tint: A.Muted);
+            ModeText(card, exercises ? "Разобрать задачу   →" : endurance ? "Задача и бюджет   →" : "Сторона и подготовка   →",
+                208, 200, 321, 29, 15, true, A.Teal);
+            if (kind == focus && !card.Disabled) FocusChoice(card, hideFocus);
         }
 
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
-        ModeText(modes, "Короткая тренировка", 24, 703, 204, 42, 16, true);
-        ModeText(modes, "Оборона на истощение · 1–3 машины · 3 мин 40 с.", 235, 703, 590, 42, 15, tint: A.Muted);
-        A.Place(modes, A.ActionButton("Открыть упражнение   →", () => ShowMission("Короткая оборона",
-            ContestPresets.Create(pass, supplied, BattleKind.Endurance, pass.Goals[1].Side)), AtlasAction.Secondary), 855, 704, 281, 42);
+        ModeText(modes, exercises ? "Командные бои" : "Короткие упражнения", 24, 703, 220, 42, 16, true);
+        ModeText(modes, exercises ? "Большие участки, разные роли и конечный резерв."
+            : "Захват, выживание, флаг и бюджет на небольших составах.", 260, 703, 570, 42, 14, tint: A.Muted);
+        A.Place(modes, A.ActionButton(exercises ? "Выбрать бой   →" : "К упражнениям   →", exercises
+            ? () => ShowModes() : () => ShowExercises(), AtlasAction.Secondary), 855, 704, 281, 42);
     }
 
     private void ShowMission(string name, Scenario plan, EnduranceSelection? endurance = null)
@@ -94,7 +143,7 @@ public partial class Workshop
         var ground = new Terrain(plan.Map);
         string side = attacking ? "атака" : "оборона";
         ModePage(name, $"{TeamPresentation.For(plan.PlayerSide).Name}  ·  {side}     /     {ground.Name}  ·  {ground.Width} × {ground.Height} м     /     Лимит {ModeTime(plan)}",
-            () => ShowModes(rules.Kind));
+            endurance == null ? () => ShowExercises(rules.Kind) : () => ShowModes(rules.Kind));
         const int size = 522, x = 586, w = 550;
         A.Place(modes, Battle.MissionMap(plan, size), 24, 152, size, size);
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);

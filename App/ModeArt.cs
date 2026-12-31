@@ -15,7 +15,8 @@ public partial class Battle
             if (g.Side == plan.EndWhen) marks.Add(HomeZone(g.Center, g.RadiusM));
             else marks.AddRange(Site(g.Center, g.RadiusM, plan.Contest!.Kind, new(0, FlagState.AtBase)));
         }
-        foreach (var v in plan.Vehicles.Where(v => v.Side == plan.PlayerSide && plan.Contest!.Kind != BattleKind.Endurance))
+        foreach (var v in plan.Vehicles.Where(v => (plan.PlayerSide == null || v.Side == plan.PlayerSide) &&
+                     !MatchRoster.Stored(plan, v) && plan.Contest!.Kind != BattleKind.Endurance))
         {
             var icon = new MapIcon(v.Start.Heading, TeamPresentation.For(v.Side, knownSides).Marker, "", null, Colors.White);
             marks.Add(new(SummaryKind.Unit, v.Start.Position, 0, v.Vehicle, TeamSymbols.Color(v.Side, knownSides), Icon: icon));

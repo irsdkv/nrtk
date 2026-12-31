@@ -8,6 +8,7 @@ public partial class Workshop
     private EnduranceSelection? enduranceSelection, quickEndurance, retryEndurance;
     private Scenario? retryEnduranceSource;
     private Catalog? quickDefenseCatalog;
+    private static readonly int[] EnduranceMinutes = [60, 90, 120, 180];
 
     private Catalog MatchCatalog => new(supplied.Format, ReadyBuilds);
     private static string EnduranceName(Build build) => build.Origin?.Name ?? build.Id;
@@ -28,11 +29,13 @@ public partial class Workshop
         A.Place(modes, new ColorRect { Color = A.Rule }, x, 350, w, 1);
         ModeText(modes, $"ВЫ · {choice.Defenders.Length} ПЛАТФОРМ + ОБЕСПЕЧЕНИЕ", x, 365, w, 26, 14, true);
         ModeText(modes, $"{quote.Total:N0} из {budget.Limit:N0} кредитов", x, 395, w, 42, 28);
-        ModeText(modes, "В смете — разведчик, машина связи, четыре машины резерва, ремонт и сменные батареи. " +
-            "Резерв помогает, но не заменяет защищаемые платформы.", x, 445, w, 82, 16).VerticalAlignment = VerticalAlignment.Top;
-        ModeText(modes, $"ПРОТИВНИК · {choice.Attackers} МАШИН ВСЕГО", x, 538, w, 26, 14, true, A.Rust);
+        ModeText(modes, "Обеспечение и запас уже оплачены. Резерв не заменяет защищаемые платформы. " +
+            "«Без воздействия» бережёт заряды, «Воздействуй» разрешает огонь. Ремонт узла расходует материал и не пополняет заряды. " +
+            "Купленный резерв выходит частями. Его можно запросить раньше.",
+            x, 445, w, 114, 15).VerticalAlignment = VerticalAlignment.Top;
+        ModeText(modes, $"ПРОТИВНИК · {choice.Attackers} МАШИН ВСЕГО", x, 572, w, 26, 14, true, A.Rust);
         ModeText(modes, "12 начинают на карте, остальные прибывают из конечного резерва. " +
-            "Новые машины не создаются. Связь, прибытие и снабжение могут нарушиться в бою.", x, 567, w, 76, 16)
+            "Новые машины не создаются. Связь, прибытие и снабжение могут нарушиться в бою.", x, 605, w, 63, 15)
             .VerticalAlignment = VerticalAlignment.Top;
         ModeText(modes, $"Продержитесь {ModeTime(plan)}. По истечении времени побеждает оборона.",
             24, 698, 830, 50, 16, true);
@@ -62,10 +65,9 @@ public partial class Workshop
         ModeText(modes, "Длительность", 24, 151, 112, 35, 14, true, A.Muted);
         var duration = A.Place(modes, new OptionButton { Name = "EnduranceDuration" }, 142, 151, 118, 36);
         A.StyleChoice(duration);
-        int[] minutes = [60, 90, 120, 180];
-        foreach (int value in minutes) duration.AddItem(DurationCaption(value * 60_000_000L));
-        duration.Select(Array.IndexOf(minutes, choice.Minutes));
-        duration.ItemSelected += i => ShowEnduranceRoster(name, choice with { Minutes = minutes[i] }, slot, selected, retry, duration.Name);
+        foreach (int value in EnduranceMinutes) duration.AddItem(DurationCaption(value * 60_000_000L));
+        duration.Select(Array.IndexOf(EnduranceMinutes, choice.Minutes));
+        duration.ItemSelected += i => ShowEnduranceRoster(name, choice with { Minutes = EnduranceMinutes[i] }, slot, selected, retry, duration.Name);
         ModeText(modes, "Противник · всего", 282, 151, 143, 35, 14, true, A.Muted);
         var opposition = A.Place(modes, new SpinBox
         {
@@ -145,6 +147,7 @@ public partial class Workshop
         bool canAdd = choice.Defenders.Length < PreparedEndurance.MaxDefenders && choice.Attackers < choice.MaximumAttackers;
         var added = choice with { Defenders = [.. choice.Defenders, selected] };
         long? addTotal = canAdd ? added.Estimate(pass, catalog).Quote.Total : null;
+        long? addedStock = addTotal - quote.Total - Prices.Quote(selected).Total;
         bool canRemove = choice.Defenders.Length > PreparedEndurance.MinDefenders;
         var removed = choice with { Defenders = [.. choice.Defenders.Where((_, i) => i != slot)] };
         long? removeTotal = canRemove ? removed.Estimate(pass, catalog).Quote.Total : null;
@@ -172,7 +175,9 @@ public partial class Workshop
 
         long front = quote.Lines.Where(l => plan.Goals.Single(g => g.Side == plan.Budget.Side).Vehicles!.Contains(l.Item)).Sum(l => l.Amount);
         ModeText(modes, $"Платформы {front:N0} кр. + обеспечение и запас {quote.Total - front:N0} кр.", 24, 600, 764, 27, 15, true);
-        ModeText(modes, "Обеспечение: связь, воздушный обзор, 4 машины резерва, ремонт и батареи. Люди не входят в смету.",
+        ModeText(modes, addedStock is > 0
+            ? $"При добавлении сборки запас для неё стоит ещё {addedStock:N0} кр. Он уже включён в показанную сумму."
+            : "Обеспечение: связь, воздушный обзор, 4 машины резерва, ремонт и батареи.",
             24, 630, 764, 48, 14, tint: A.Muted).VerticalAlignment = VerticalAlignment.Top;
         A.Place(modes, A.ActionButton("Полная смета   ›", () => ShowEnduranceCosts(quote), AtlasAction.Link),
             805, 600, 331, 34).Name = "EnduranceCosts";

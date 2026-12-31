@@ -67,8 +67,9 @@ public partial class Battle
         paper.SetContentMarginAll(10);
         entry.AddThemeStyleboxOverride("normal", paper);
         body.AddChild(entry);
-        var examples = new VBoxContainer();
+        var examples = new VBoxContainer { Name = "VoiceControlExamples" };
         examples.AddThemeConstantOverride("separation", 4);
+        examples.AddChild(Copy("Примеры · нажатие только подставляет текст"));
         var context = VoiceContext();
         var sample = context.Eligible.FirstOrDefault();
         Example("Покажи заряд", "покажи заряд");
@@ -77,24 +78,13 @@ public partial class Battle
         if (context.Eligible.Length > 1)
             Example($"Указание для {context.Eligible[0]} и {context.Eligible[1]}", "указание " + context.Eligible[0] + " и " + context.Eligible[1]);
         if (context.Addresses.FirstOrDefault() is { } firstAddress) Example("Чат: " + firstAddress, "открой чат " + firstAddress);
-        var exampleScroll = new ScrollContainer
-        {
-            Name = "VoiceControlExamples", CustomMinimumSize = new(548, 92),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
         examples.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        exampleScroll.AddChild(examples);
-        body.AddChild(exampleScroll);
+        body.AddChild(examples);
         body.AddChild(Copy("Числа: «сорок пять, восемьдесят два». Имена — точно как в списках. «Отменить ввод» закрывает окно; принятый маршрут сохраняется."));
         var result = Copy("Введите команду или выберите пример.", true);
         result.Name = "VoiceControlResult";
-        var resultScroll = new ScrollContainer
-        {
-            CustomMinimumSize = new(548, 80), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
-        };
         result.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        resultScroll.AddChild(result);
-        body.AddChild(resultScroll);
+        body.AddChild(result);
         Action? cancelVoice = null;
         dialog.Canceled += Close;
         dialog.TreeExiting += () => cancelVoice?.Invoke();

@@ -67,7 +67,7 @@ static class CrewPlayChecks
             "An explicit player instruction can authorize a scout's ordinary installed payload.");
 
         var supportProfile = profile with { Actor = "support", Vehicle = "helper", Charter = "Поддерживай позицию" };
-        var reserve = View(supportProfile, new(90, 80));
+        var reserve = View(supportProfile, supportProfile.Destination);
         var broken = reserve.Self! with { Vehicle = "broken", Drive = false };
         var informed = start with
         {
@@ -84,9 +84,19 @@ static class CrewPlayChecks
         var response = Run(responding);
         Check.That(message.Address == "support" && message.Forwarded == scout.Contact &&
             response.Actions.Single().Command is { Function: FunctionKind.Drive } movement &&
-            movement.Target == scout.Contact!.Estimate && response.Reason.Contains("свежую отметку") &&
+            movement.Target != scout.Contact!.Estimate && movement.Target != Run(reserve).Actions.Single().Command?.Target &&
+            movement.Target.DistanceTo(reserve.Objective!.Center) < reserve.Objective.RadiusM &&
+            response.Reason.Contains("своего сектора") &&
             Run(informed with { Inbox = [] }).Actions.All(a => a.Send == null),
-            "A delivered scout report changes a capable teammate's route through the lead; it grants no firing contact.");
+            "A delivered scout report changes a capable teammate's local lane through the lead; it grants no firing contact.");
+        var otherSector = supportProfile with { Actor = "other", Vehicle = "other-car", Destination = new(100, 60) };
+        var separate = View(otherSector, otherSector.Destination) with { Inbox = responding.Inbox };
+        Check.That(Run(separate).Actions.Single().Command!.Target.DistanceTo(response.Actions.Single().Command!.Target) > 10,
+            "The same report preserves separate arrival room for differently assigned teammates.");
+        var exhausted = responding with { Self = responding.Self! with { Charges = 0, Payload = false } };
+        Check.That(Run(exhausted).Actions.Single().Command?.Target == Run(exhausted with { Inbox = [] }).Actions.Single().Command?.Target &&
+            Run(exhausted).Reason.Contains("удерживаю свой сектор"),
+            "An exhausted support holds its scoring sector instead of shuffling after reports it cannot act on.");
         var expired = View(supportProfile, new(90, 80), 9_000_000) with { Inbox = responding.Inbox };
         Check.That(Run(expired, response.Memory).Actions.All(a => a.Command?.Target != scout.Contact!.Estimate) &&
             Run(informed with { NowUs = 9_000_000 }).Actions.All(a => a.Send == null),

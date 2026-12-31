@@ -67,10 +67,12 @@ public sealed partial class ReferenceProgram
             double radius = objective.RadiusM * (intent.Position switch
             {
                 PositionRole.Scout => 1.15,
-                PositionRole.Support => .75,
-                _ => .4
+                _ => .7
             });
-            double heading = angle + (leg - 1) * Math.PI / 2;
+            // Ground teammates keep their assigned arrival lanes, including a stalled-route retry.
+            // Only reconnaissance sweeps through the other sectors of the public circle.
+            double heading = angle + (intent.Position == PositionRole.Scout ? (leg - 1) * Math.PI / 2 :
+                leg > 1 ? (leg % 2 == 0 ? .12 : -.12) : 0);
             return new(objective.Center.X + radius * Math.Cos(heading),
                 objective.Center.Y + radius * Math.Sin(heading));
         }
@@ -85,24 +87,29 @@ public sealed partial class ReferenceProgram
         string purpose = intent.Position switch
         {
             PositionRole.Scout => "Разведка · проверяю следующий сектор позиции",
-            PositionRole.Support => "Поддержка · занимаю свой сектор позиции",
+            PositionRole.Support => !self.Payload || self.Charges <= 0
+                ? "Поддержка · воздействие недоступно, удерживаю свой сектор"
+                : "Поддержка · занимаю свой сектор позиции",
             _ => leg == 0 ? "Позиция · выхожу в назначенный сектор" : "Позиция · занимаю и удерживаю круг"
         };
         // A report supplies a place to investigate, never a personal firing observation.
         // When it expires, the public role waypoint is selected again on this very call.
-        if (intent.Position != PositionRole.Scout && !state.Detour &&
+        if (leg > 0 && intent.Position != PositionRole.Scout && !state.Detour &&
+            intent.UsePayload && self.Payload && self.Charges > 0 &&
             PositionContact(view, inboxOnly: intent.Position == PositionRole.Contest) is { } mark)
         {
-            double distance = mark.Estimate.DistanceTo(objective.Center);
-            double radius = objective.RadiusM * (intent.Position == PositionRole.Support ? 1.5 : .6);
-            double scale = distance == 0 ? 1 : Math.Min(1, radius / distance);
-            target = new(objective.Center.X + (mark.Estimate.X - objective.Center.X) * scale,
-                objective.Center.Y + (mark.Estimate.Y - objective.Center.Y) * scale);
+            // A report changes the actor's local observation position, not a shared rendezvous.
+            // Retain room for other assigned sectors instead of driving onto the reported machine.
+            Point lane = Waypoint(1);
+            double distance = mark.Estimate.DistanceTo(lane);
+            double scale = distance == 0 ? 0 : Math.Min(1, objective.RadiusM * .05 / distance);
+            target = new(lane.X + (mark.Estimate.X - lane.X) * scale,
+                lane.Y + (mark.Estimate.Y - lane.Y) * scale);
             // Fresh estimates wander within their stated error. Keep a useful accepted approach.
             if (target.DistanceTo(state.Target) <= Math.Max(arrival, mark.ErrorM)) target = state.Target;
             purpose = intent.Position == PositionRole.Support
-                ? "Поддержка · проверяю свежую отметку, воздействую по своим наблюдениям"
-                : "Позиция · встречаю отмеченного соперника внутри круга";
+                ? "Поддержка · уточняю обзор отметки из своего сектора"
+                : "Позиция · встречаю отмеченного соперника в своём секторе";
         }
 
         double remaining = self.Pose.Position.DistanceTo(target);

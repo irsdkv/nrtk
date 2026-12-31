@@ -351,7 +351,7 @@ public partial class Workshop
         int railStart = form.GetChildCount();
         Note("Направляющие используют остаток мощности движителя носителя. Чем меньше число, тем выше приоритет. " +
             "При равном приоритете очередь определяется по имени аппарата.");
-        var priority = Number("Приоритет направляющей", mount?.Priority ?? 0);
+        var priority = Entry("Приоритет направляющей", (mount?.Priority ?? 0).ToString());
         var run = mount?.Guide ?? new(100, 2, 1, 10);
         var length = Input("Длина пути, м", mount?.Guide == null ? 4 : mount.LengthM);
         var watts = Input("Мощность, Вт", run.Watts);
@@ -391,7 +391,8 @@ public partial class Workshop
             double path = guide ? length() : 0;
             if (guide && path <= 0) throw new InvalidDataException("Длина направляющей должна быть больше нуля.");
             return new(source.Vehicle, new(x(), y(), z(), yaw()), mass(), size(),
-                guide ? new(watts(), acceleration(), braking(), limit()) : null, path, guide ? priority() : 0, Feed: feed);
+                guide ? new(watts(), acceleration(), braking(), limit()) : null, path,
+                guide ? Parse<int>(priority.Text, "Приоритет направляющей") : 0, Feed: feed);
         }
         readPlan = () =>
         {

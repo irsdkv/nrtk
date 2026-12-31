@@ -22,6 +22,7 @@ public partial class Workshop
 
     private void PreparationDestination(Placement vehicle, PositionMap map)
     {
+        if (PinnedBuild(vehicle) is { Flight: null } build && build.Design.Owner(FunctionKind.Drive) == null) return;
         var (driver, problem) = DestinationDriver(vehicle);
         if (problem == null)
         {

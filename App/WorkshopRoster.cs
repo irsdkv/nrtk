@@ -56,6 +56,17 @@ public partial class Workshop
     {
         public override string _GetTooltip(Vector2 atPosition) =>
             GetParent<PositionMap>()._GetTooltip(Position + atPosition);
+
+        public override bool _HasPoint(Vector2 point)
+        {
+            if (!new Rect2(Vector2.Zero,Size).HasPoint(point)) return false;
+            var at = Position + point;
+            var nearest = GetParent().GetChildren().OfType<PositionMarker>()
+                .Where(marker => marker.Visible && marker.MouseFilter != MouseFilterEnum.Ignore && marker.GetRect().HasPoint(at))
+                .OrderBy(marker => marker.GetRect().GetCenter().DistanceSquaredTo(at))
+                .ThenByDescending(marker => marker.GetIndex()).FirstOrDefault();
+            return ReferenceEquals(this,nearest);
+        }
     }
 
     private PositionMap PositionsMap(Terrain terrain, Placement? current, int extent, bool selectVehicle)
@@ -88,7 +99,9 @@ public partial class Workshop
             }
         };
         // Mounted aircraft use their carrier, not their fallback ground coordinates.
-        foreach (var v in scenario.Vehicles.Where(v => v.Mount == null).OrderBy(v => v == current))
+        var shown=scenario.Vehicles.Where(v=>v.Mount==null&&terrain.Contains(v.Start.Position)).ToArray();
+        var positions=selectVehicle?DeploymentGlyphPositions(terrain,size,shown,current?.Mount?.Carrier??current?.Vehicle):null;
+        foreach (var v in shown.OrderBy(v => v == current || current?.Mount?.Carrier==v.Vehicle))
         {
             var p = MapPixel(terrain, size, v.Start.Position);
             if (!terrain.Contains(v.Start.Position)) continue;
@@ -106,27 +119,42 @@ public partial class Workshop
             A.Paint(marker, Colors.Transparent, A.White, 0);
             bool reserve = InReserve(v);
             var identity = TeamPresentation.For(v.Side, TeamSides).Marker;
+            var glyph = PinnedBuild(v) is { } build ? MapGlyph.From(MapDrawing.From(build))
+                : new MapGlyph(null, MapGlyph.Domain.Ground, MapGlyph.Tool.Unknown);
+            marker.TooltipText += "\n" + glyph.Caption;
+            marker.AccessibilityName = marker.TooltipText;
             marker.Draw += () =>
             {
                 var center = marker.Size / 2;
-                float radius = marker.Size.X / 2;
+                if(selected)marker.DrawRect(new Rect2(center-Vector2.One*13,Vector2.One*26),A.White);
                 if (reserve)
                 {
-                    marker.DrawRect(new Rect2(Vector2.Zero, marker.Size), A.White);
-                    marker.DrawRect(new Rect2(Vector2.Zero, marker.Size), color, false);
-                    radius -= 2;
+                    var box = new Rect2(center-Vector2.One*13,Vector2.One*26);
+                    marker.DrawRect(box,A.White);
+                    marker.DrawRect(box,color,false,1.5f);
                 }
-                else TeamSymbols.Draw(marker, center, radius, identity, A.White);
-                TeamSymbols.Draw(marker, center, radius - 1, identity, color);
+                glyph.Draw(marker,center,selected?24:22,color,identity);
+                if (selected) MapGlyph.Selection(marker,center,28,A.Ink);
             };
-            // A text glyph changes the button's minimum height and shifts its hit centre.
-            if (selected) marker.Draw += () =>
-                marker.DrawPolyline([new(5, 10), new(9, 14), new(15, 6)], A.White, 2, true);
+            // Drawn pictograms do not change the button's minimum size. The same
+            // true world point remains the centre of drawing, hit area and tooltip.
             marker.AddThemeFontSizeOverride("font_size", 1);
             map.AddChild(marker);
-            marker.Size = Vector2.One * (selected ? 20 : 12);
-            marker.Position = p - marker.Size / 2;
+            marker.Size = Vector2.One * (selected ? 40 : 28);
+            var display=positions?[v.Vehicle]??p;
+            marker.Position = display - marker.Size / 2;
+            if(display.DistanceTo(p)>2)
+            {
+                map.Draw+=()=>
+                {
+                    map.DrawLine(p,display,A.White,3,true);
+                    map.DrawLine(p,display,A.Ink,1,true);
+                    map.DrawCircle(p,2.5f,A.White,true,-1,true);
+                    map.DrawCircle(p,1.4f,color,true,-1,true);
+                };
+            }
         }
+        if(selectVehicle)map.TooltipText+="\nТочка — исходная позиция; короткая линия ведёт к значку.";
         return map;
     }
 

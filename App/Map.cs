@@ -53,6 +53,7 @@ public partial class Battle
         {
             if (!HasSession || sheet != null) return;
             DrawMap(view);
+            DrawMapOverview();
             if (view == null) DrawWorld(machines);
             else DrawEstimates(view);
             DrawMapActionSignals();
@@ -286,6 +287,7 @@ public partial class Battle
                 if (gap < distance) (distance, nearest) = (gap, i);
             }
             if (nearest >= 0) Select(nearest);
+            else TryFrameOverviewGroup(click.Position - Origin);
         }
         AcceptEvent();
     }
@@ -340,7 +342,7 @@ public partial class Battle
             string hint = ArchiveHint(atPosition - Origin, Archive());
             if (hint != "") details += "\n" + hint;
         }
-        return info + details;
+        return info + details + OverviewHint(atPosition - Origin);
     }
 
     private static string ArchiveHint(Vector2 cursor, IEnumerable<(Vector2 At, string Text)> archive, bool result = false)
@@ -412,6 +414,7 @@ public partial class Battle
     {
         var ground = episode.Terrain;
         BeginMapPicks();
+        BuildMapOverview();
         labels.Clear();
         captions.Clear();
         mapNotes.Clear();
@@ -426,7 +429,7 @@ public partial class Battle
         Relief.DrawDetail(mapCanvas, ground, ScaleM, offset);
         mapCanvas.DrawRect(MapBounds, new Color("898571"), false);
         foreach (var row in roster)
-            if (row.Position is { } position && ground.Contains(position))
+            if (!OverviewGrouped(row.Vehicle) && row.Position is { } position && ground.Contains(position))
                 labels.Add(new Rect2(MapPoint(position) - Vector2.One * 22, Vector2.One * 44));
         if (showGrid) Plane.DrawGrid(labels);
 

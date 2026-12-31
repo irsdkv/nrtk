@@ -246,6 +246,7 @@ public partial class Battle
     private void MarkMachine(int index, Pose pose, FlightStatus? flight, string label,
         bool stale, Machine? actual = null, float scale = 1, bool crowded = false, float? inset = null)
     {
+        if (OverviewGrouped(roster[index].Vehicle)) return;
         var point = MapPoint(pose.Position);
         Color tint = stale ? Muted : Team(index);
         var row = roster[index];
@@ -331,14 +332,16 @@ public partial class Battle
 
     // Place captions after all visible symbols. The selected vehicle and objective
     // get first choice; coincident vehicles keep their actual positions.
-    private readonly record struct MapCaption(Vector2 At, string Text, Color Color, int Priority, float? Inset = null, string? ShortText = null);
+    private readonly record struct MapCaption(Vector2 At, string Text, Color Color, int Priority, float? Inset = null,
+        string? ShortText = null, Action<Rect2>? Placed = null);
     private readonly List<MapCaption> captions = [];
 
-    private void Caption(Vector2 point, string text, Color color, int priority = 0, float? inset = null, string? shortText = null)
+    private void Caption(Vector2 point, string text, Color color, int priority = 0, float? inset = null,
+        string? shortText = null, Action<Rect2>? placed = null)
     {
         if (!MapBounds.Grow(1).HasPoint(point)) return;
         labels.Add(new Rect2(point - Vector2.One * 10, Vector2.One * 20));
-        captions.Add(new(point, text, color, priority, inset, shortText));
+        captions.Add(new(point, text, color, priority, inset, shortText, placed));
     }
 
     private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions)
@@ -353,7 +356,7 @@ public partial class Battle
         List<Vector2> unlabeledArchives = [];
         foreach (var caption in captions.OrderByDescending(c => c.Priority))
         {
-            var (at, fullText, color, priority, inset, shortText) = caption;
+            var (at, fullText, color, priority, inset, shortText, onPlaced) = caption;
             bool strong = priority >= 3;
             int fontSize = strong ? 14 : 12;
             string text = !strong && shortText != null ? shortText : fullText;
@@ -392,6 +395,7 @@ public partial class Battle
                         mapCanvas.DrawLine(start, edge, new Color(color, .65f), 1, true);
                     }
                     placed.Add((box, candidate, color, fontSize, strong));
+                    onPlaced?.Invoke(box);
                     found = true;
                     break;
                 }

@@ -88,6 +88,7 @@ public partial class Battle
 
     private bool MapUnitHit(VehicleRow row, Vector2 pointer, float radius)
     {
+        if (OverviewGrouped(row.Vehicle)) return false;
         if (row.Position is not { } at || !episode.Terrain.Contains(at)) return false;
         if (ReferenceEquals(pickEpisode, episode) && pickActor == view?.Actor &&
             modelPicks.TryGetValue(row.Vehicle, out var pick))

@@ -12,19 +12,32 @@ internal sealed partial class PartSkin
 
     private PartSkin(Vector3 size) => this.size = size;
 
+    // Keep render-only scales invertible and coordinates within float precision.
+    // The model and saved catalog retain the exact authored values.
+    private const float DrawingLimit = 8192;
+    private static Vector3 SizeOf(PartProfile p)
+    {
+        static float Axis(double value) => (float)Math.Clamp(value, 1e-6, DrawingLimit);
+        return new(Axis(p.LengthM), Axis(p.HeightM), Axis(p.WidthM));
+    }
+
+    public static Transform3D Pose(Transform3 pose)
+    {
+        static float Position(double value) => (float)Math.Clamp(value, -DrawingLimit, DrawingLimit);
+        float yaw = (float)pose.Yaw;
+        if (!float.IsFinite(yaw)) yaw = (float)Math.Atan2(Math.Sin(pose.Yaw), Math.Cos(pose.Yaw));
+        return new(new Basis(Vector3.Up, yaw), new(Position(pose.X), Position(pose.Z), -Position(pose.Y)));
+    }
+
     public static Transform3D Transform(Build build, Part part)
     {
-        var pose = build.Design.PoseOf(part.Id);
-        var p = part.Profile;
-        var scale = new Vector3((float)p.LengthM, (float)p.HeightM, (float)p.WidthM);
-        return new(new Basis(Vector3.Up, (float)pose.Yaw) * Basis.FromScale(scale),
-            new((float)pose.X, (float)pose.Z, -(float)pose.Y));
+        var pose = Pose(build.Design.PoseOf(part.Id));
+        return new(pose.Basis * Basis.FromScale(SizeOf(part.Profile)), pose.Origin);
     }
 
     public static List<Face> Geometry(Build build, Part part)
     {
-        var p = part.Profile;
-        var skin = new PartSkin(new((float)p.LengthM, (float)p.HeightM, (float)p.WidthM));
+        var skin = new PartSkin(SizeOf(part.Profile));
         skin.Draw(build, part);
         return skin.faces;
     }

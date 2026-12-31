@@ -202,8 +202,7 @@ public partial class AssemblyView : VBoxContainer
         surface.QueueRedraw();
     }
 
-    private static Transform3D Pose(Transform3 p) => new(new Basis(Vector3.Up, (float)p.Yaw),
-        new Vector3((float)p.X, (float)p.Z, -(float)p.Y));
+    private static Transform3D Pose(Transform3 p) => PartSkin.Pose(p);
 
     private void Rebuild()
     {

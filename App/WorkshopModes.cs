@@ -35,7 +35,7 @@ public partial class Workshop
 
     private static string ModeTime(Scenario plan) => DurationCaption(plan.DurationUs);
 
-    private static void FocusChoice(Button choice, bool hideFocus)
+    private static void FocusChoice(Control choice, bool hideFocus)
     {
         choice.GrabFocus(hideFocus);
         // Back from the catalog or editor reveals this page without rebuilding it.

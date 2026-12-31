@@ -9,11 +9,35 @@ public partial class Workshop
     private Scenario? retryEnduranceSource;
     private Catalog? quickDefenseCatalog;
     private static readonly int[] EnduranceMinutes = [60, 90, 120, 180];
+    private EnduranceCatalogEntry[] enduranceCatalog = [];
 
     private Catalog MatchCatalog => new(supplied.Format, ReadyBuilds);
-    private static string EnduranceName(Build build) => build.Origin?.Name ?? build.Id;
-    private static string EnduranceRole(Build build) => string.Join(" · ", EquipmentGuide.Capabilities(build)
-        .Where(s => s is not "движение" and not "радиосвязь").Take(3)) is { Length: > 0 } role ? role : "Наблюдение и связь";
+    private string EnduranceName(Build build) => EnduranceCatalogEntry.NameOf(build,
+        versions.Builds.Any(b => ReferenceEquals(b, build)));
+
+    private EnduranceCatalogEntry[] EnduranceOptions(Catalog catalog)
+    {
+        var builds = PreparedEndurance.DefenseOptions(catalog);
+        if (!builds.SequenceEqual(enduranceCatalog.Select(e => e.Build), ReferenceEqualityComparer.Instance))
+            enduranceCatalog = [.. builds.Select(b => EnduranceCatalogEntry.Inspect(b,
+                versions.Builds.Any(v => ReferenceEquals(v, b))))];
+        return enduranceCatalog;
+    }
+
+    private static string EnduranceRow(EnduranceCatalogEntry entry)
+    {
+        string Fit(string text, float width)
+        {
+            if (A.Body.GetStringSize(text, fontSize: 14).X <= width) return text;
+            while (text.Length > 1 && A.Body.GetStringSize(text + "…", fontSize: 14).X > width)
+                text = text[..^1];
+            return text + "…";
+        }
+        // Price stays visible even for a long personal name or a combined toolkit.
+        string suffix = $" · в.{entry.Build.Version} · {entry.Price:N0} кр.";
+        return Fit(entry.Name, 252 - A.Body.GetStringSize(suffix, fontSize: 14).X) + suffix +
+            "\n" + Fit(entry.Role, 252);
+    }
 
     private void ShowPreparedEndurance(string name, Scenario plan, EnduranceSelection choice, bool hideFocus)
     {
@@ -46,15 +70,18 @@ public partial class Workshop
     }
 
     private void ShowEnduranceRoster(string name, EnduranceSelection choice, int slot = 0, Build? selected = null,
-        (Action Back, Action<Episode> Launched)? retry = null, string? focus = null)
+        (Action Back, Action<Episode> Launched)? retry = null, string? focus = null, EndurancePurpose? purpose = null)
     {
         if (retry == null) enduranceSelection = choice;
         else retryEndurance = choice;
         var catalog = MatchCatalog;
         var pass = Battle.ReadPreset("pass");
-        var options = PreparedEndurance.DefenseOptions(catalog);
+        var entries = EnduranceOptions(catalog);
         slot = Math.Clamp(slot, 0, choice.Defenders.Length - 1);
         selected ??= choice.Defenders[slot];
+        var preview = entries.Single(e => ReferenceEquals(e.Build, selected));
+        purpose ??= preview.Preferred;
+        var options = entries.Where(e => e.Matches(purpose.Value)).OrderBy(e => e.Name).ThenBy(e => e.Build.Version).ToArray();
         var (plan, quote) = choice.Estimate(pass, catalog);
         var current = choice.Defenders[slot];
         long remaining = plan.Budget!.Limit - quote.Total;
@@ -67,7 +94,7 @@ public partial class Workshop
         A.StyleChoice(duration);
         foreach (int value in EnduranceMinutes) duration.AddItem(DurationCaption(value * 60_000_000L));
         duration.Select(Array.IndexOf(EnduranceMinutes, choice.Minutes));
-        duration.ItemSelected += i => ShowEnduranceRoster(name, choice with { Minutes = EnduranceMinutes[i] }, slot, selected, retry, duration.Name);
+        duration.ItemSelected += i => ShowEnduranceRoster(name, choice with { Minutes = EnduranceMinutes[i] }, slot, selected, retry, duration.Name, purpose);
         ModeText(modes, "Противник · всего", 282, 151, 143, 35, 14, true, A.Muted);
         var opposition = A.Place(modes, new SpinBox
         {
@@ -82,9 +109,9 @@ public partial class Workshop
             opposition.AddThemeColorOverride(state + "_icon_modulate", A.Ink);
         foreach (string state in new[] { "up_disabled", "down_disabled" })
             opposition.AddThemeColorOverride(state + "_icon_modulate", A.Muted);
-        opposition.ValueChanged += n => ShowEnduranceRoster(name, choice with { AttackerCount = (int)n }, slot, selected, retry, opposition.Name);
+        opposition.ValueChanged += n => ShowEnduranceRoster(name, choice with { AttackerCount = (int)n }, slot, selected, retry, opposition.Name, purpose);
         A.Place(modes, A.ActionButton("По длительности", () => ShowEnduranceRoster(name,
-            choice with { AttackerCount = null }, slot, selected, retry), AtlasAction.Link), 536, 151, 161, 36);
+            choice with { AttackerCount = null }, slot, selected, retry, purpose: purpose), AtlasAction.Link), 536, 151, 161, 36);
         ModeText(modes, $"Всего с резервом · {plan.Vehicles.Length} / 300", 730, 151, 406, 35, 15, true, A.Muted)
             .HorizontalAlignment = HorizontalAlignment.Right;
 
@@ -107,82 +134,134 @@ public partial class Workshop
         {
             var build = choice.Defenders[i];
             int row = roster.AddItem($"{i + 1:00}   {EnduranceName(build)} · {Prices.Quote(build).Total} кр.");
-            roster.SetItemTooltip(row, $"Оборона {i + 1:00} · {Caption(build)}\n{EnduranceRole(build)}");
+            roster.SetItemTooltip(row, $"Оборона {i + 1:00} · {Caption(build)}\n{entries.Single(e => ReferenceEquals(e.Build, build)).Role}");
         }
         roster.Select(slot);
         roster.EnsureCurrentIsVisible();
-        roster.ItemSelected += i => ShowEnduranceRoster(name, choice, (int)i, selected, retry, roster.Name);
+        // A different target starts at its installed build, never an unnoticed old proposal.
+        roster.ItemSelected += i => ShowEnduranceRoster(name, choice, (int)i, retry: retry, focus: roster.Name);
 
-        ModeText(modes, $"Сборка для места {slot + 1:00}", 540, 199, 596, 29, 16, true);
-        var models = A.Place(modes, new OptionButton
+        ModeText(modes, $"Кандидат на место {slot + 1:00}", 540, 199, 290, 29, 16, true);
+        var purposes = A.Place(modes, new OptionButton { Name = "EndurancePurpose" }, 837, 195, 299, 36);
+        A.StyleChoice(purposes);
+        foreach (string caption in new[] { "Орудия", "Обзор без орудия", "Обеспечение", "Все подходящие" })
+            purposes.AddItem(caption);
+        purposes.Select((int)purpose.Value);
+        purposes.TooltipText = "По установленному оборудованию. Фильтр не меняет состав и открытую карточку. Все подходящие машины доступны в последнем разделе.";
+        purposes.ItemSelected += i => ShowEnduranceRoster(name, choice, slot, selected, retry, purposes.Name, (EndurancePurpose)i);
+        var models = A.Place(modes, new ItemList
         {
-            Name = "EnduranceBuild", FitToLongestItem = false, ClipText = true
-        }, 540, 235, 596, 40);
-        A.StyleChoice(models);
-        foreach (var build in options) models.AddItem($"{EnduranceName(build)} · в. {build.Version} · {Prices.Quote(build).Total} кр.");
-        models.Select(Array.IndexOf(options, selected));
-        models.TooltipText = "Готовые наземные машины и ваши сохранённые версии. Воздушная разведка и связь уже куплены отдельно.";
-        models.ItemSelected += i => ShowEnduranceRoster(name, choice, slot, options[i], retry, models.Name);
-        A.Place(modes, MachinePortrait.Create(selected), 540, 291, 142, 114);
-        ModeText(modes, EnduranceName(selected), 700, 291, 436, 34, 24);
-        var source = versions.Builds.Any(b => ReferenceEquals(b, selected)) ? EquipmentSource.Published :
-            selected.Origin == null ? EquipmentSource.Example : EquipmentSource.Field;
-        var descriptionScroll = A.Place(modes, new ScrollContainer
+            Name = "EnduranceBuild", FixedColumnWidth = 260, SameColumnWidth = true, MaxTextLines = 2,
+            IconMode = ItemList.IconModeEnum.Top,
+            SelectMode = ItemList.SelectModeEnum.Single,
+            AccessibilityName = "Сборки для сравнения. Выбор не меняет состав."
+        }, 540, 235, 288, 224);
+        models.AddThemeFontOverride("font", A.Body);
+        models.AddThemeFontSizeOverride("font_size", 14);
+        models.AddThemeColorOverride("font_color", A.Ink);
+        models.AddThemeColorOverride("font_selected_color", A.White);
+        models.AddThemeConstantOverride("v_separation", 12);
+        models.AddThemeStyleboxOverride("panel", Box(A.White));
+        StylePartRows(models, Box(A.Deep));
+        foreach (var entry in options)
         {
-            Name = "EnduranceDescription", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            FollowFocus = true
-        }, 700, 330, 436, 134);
-        A.StyleDetails(descriptionScroll, "Описание выбранной сборки");
-        var description = A.Text(EquipmentGuide.Describe(selected, source), 15, A.Ink);
-        description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        descriptionScroll.AddChild(description);
-        var (speed, range, charges) = EquipmentCatalog.Nominal(selected);
-        ModeText(modes, $"По штату · до {speed:0.##} м/с · обзор до {range:0.##} м · зарядов {charges ?? 0}",
-            540, 469, 596, 25, 14, tint: A.Muted);
+            int row = models.AddItem(EnduranceRow(entry));
+            models.SetItemTooltip(row, $"{Caption(entry.Build)} · {(entry.Personal ? "Моя версия" : entry.Build.Origin == null ? "Игровая сборка" : "Игровой аналог")}\n" +
+                $"{entry.Role} · {entry.Price:N0} кр. за сборку\n{entry.Brief}");
+        }
+        int modelIndex = Array.FindIndex(options, e => ReferenceEquals(e.Build, selected));
+        if (modelIndex >= 0)
+        {
+            models.Select(modelIndex);
+            models.EnsureCurrentIsVisible();
+        }
+        if (options.Length == 0) ModeText(modes, "В разделе нет сборок.\nВыберите «Все подходящие».", 552, 247, 264, 70, 14, tint: A.Muted);
+        models.TooltipText = "Выбор открывает сравнение, но не покупает машину. Цена строки — сборка без дополнительного запаса. Полная смета показана ниже.";
+        var candidatePanel = A.Place(modes, new Control
+        {
+            Name = "EnduranceCandidate", MouseFilter = MouseFilterEnum.Ignore
+        }, 0, 0, 1160, 760);
+        void RefreshCandidate(Build candidate)
+        {
+            selected = candidate;
+            var entry = entries.Single(e => ReferenceEquals(e.Build, candidate));
+            foreach (var child in candidatePanel.GetChildren())
+            {
+                candidatePanel.RemoveChild(child);
+                child.QueueFree();
+            }
+            A.Place(candidatePanel, MachinePortrait.Create(candidate), 842, 235, 96, 82);
+            var previewName = ModeText(candidatePanel, EnduranceName(candidate), 946, 235, 190, 52, 20);
+            previewName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            previewName.TooltipText = $"{Caption(candidate)} · {(entry.Personal ? "Моя версия" : "Готовая сборка")}";
+            ModeText(candidatePanel, (ReferenceEquals(current, candidate) ? "В составе" : "Кандидат") +
+                $"\nВерсия {candidate.Version}" + (entry.Personal ? " · моя" : ""),
+                946, 280, 190, 44, 13, true, A.Muted).Name = "EndurancePreviewKind";
+            var descriptionScroll = A.Place(candidatePanel, new ScrollContainer
+            {
+                Name = "EnduranceDescription", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                FollowFocus = true
+            }, 842, 329, 294, 130);
+            A.StyleDetails(descriptionScroll, "Описание выбранной сборки");
+            var description = A.Text(entry.Brief, 14, A.Ink);
+            description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            descriptionScroll.AddChild(description);
+            var (speed, range, charges) = EquipmentCatalog.Nominal(candidate);
+            ModeText(candidatePanel, $"По штату · до {speed:0.##} м/с · обзор до {range:0.##} м · зарядов {charges ?? 0}",
+                540, 469, 596, 25, 14, tint: A.Muted);
 
-        // Preview only the selected actions, never one full scenario per catalog row.
-        var swapped = choice with { Defenders = [.. choice.Defenders.Select((b, i) => i == slot ? selected : b)] };
-        bool same = current == selected;
-        var comparison = ModeText(modes, same ? $"Назначена на место {slot + 1:00}" :
-            $"Сейчас · {EnduranceName(current)} → {EnduranceName(selected)}", 540, 498, 596, 25, 16, true);
-        comparison.TooltipText = comparison.Text;
-        long swapTotal = same ? quote.Total : swapped.Estimate(pass, catalog).Quote.Total;
-        bool canAdd = choice.Defenders.Length < PreparedEndurance.MaxDefenders && choice.Attackers < choice.MaximumAttackers;
-        var added = choice with { Defenders = [.. choice.Defenders, selected] };
-        long? addTotal = canAdd ? added.Estimate(pass, catalog).Quote.Total : null;
-        long? addedStock = addTotal - quote.Total - Prices.Quote(selected).Total;
-        bool canRemove = choice.Defenders.Length > PreparedEndurance.MinDefenders;
-        var removed = choice with { Defenders = [.. choice.Defenders.Where((_, i) => i != slot)] };
-        long? removeTotal = canRemove ? removed.Estimate(pass, catalog).Quote.Total : null;
-        string Preview(long total) => $"{quote.Total:N0} → {total:N0} кр. · " +
-            (total > quote.Limit ? $"не хватит {total - quote.Limit:N0}" : $"остаток {quote.Limit - total:N0}");
-        ModeText(modes, same ? "" : Preview(swapTotal), 540, 524, 596, 24, 15,
-            tint: swapTotal > quote.Limit ? A.Rust : A.Teal).Name = "EnduranceChangeQuote";
-        var swap = A.Place(modes, A.ActionButton("Заменить выбранную", () => ShowEnduranceRoster(name, swapped,
-            slot, selected, retry, "EnduranceBuild"), AtlasAction.Secondary), 540, 552, 250, 40);
-        swap.Name = "EnduranceSwap";
-        swap.Disabled = same;
-        var add = A.Place(modes, A.ActionButton("+ Добавить" + (addTotal == null ? "" : $"\n{quote.Total:N0} → {addTotal:N0} кр."), () => ShowEnduranceRoster(name, added,
-            added.Defenders.Length - 1, selected, retry, "EnduranceBuild"), addTotal > quote.Limit ? AtlasAction.Danger : AtlasAction.Secondary), 800, 548, 163, 47);
-        add.AddThemeFontSizeOverride("font_size", 13);
-        add.Name = "EnduranceAdd";
-        add.Disabled = !canAdd;
-        add.TooltipText = addTotal is { } total ? Preview(total) : choice.Defenders.Length == PreparedEndurance.MaxDefenders
-            ? "Все 16 мест заняты. Для замены выберите место слева." : "Достигнут предел 300 машин. Уменьшите состав противника.";
-        var remove = A.Place(modes, A.ActionButton("− Убрать" + (removeTotal == null ? "" : $"\n{quote.Total:N0} → {removeTotal:N0} кр."), () => ShowEnduranceRoster(name, removed,
-            Math.Min(slot, removed.Defenders.Length - 1), selected, retry, "EnduranceRoster"), AtlasAction.Secondary), 973, 548, 163, 47);
-        remove.AddThemeFontSizeOverride("font_size", 13);
-        remove.Name = "EnduranceRemove";
-        remove.Disabled = !canRemove;
-        remove.TooltipText = removeTotal is { } less ? Preview(less) : "Нужны хотя бы 10 защищаемых платформ. Для экономии замените выбранную машину.";
+            // Preview only the candidate actions, never one full scenario per catalog row.
+            var swapped = choice with { Defenders = [.. choice.Defenders.Select((b, i) => i == slot ? candidate : b)] };
+            bool same = current == candidate;
+            var comparison = ModeText(candidatePanel, same ? $"Назначена на место {slot + 1:00}" :
+                $"Место {slot + 1:00} · {EnduranceName(current)} в.{current.Version} → {EnduranceName(candidate)} в.{candidate.Version}",
+                540, 498, 596, 25, 16, true);
+            comparison.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            comparison.TooltipText = comparison.Text;
+            long swapTotal = same ? quote.Total : swapped.Estimate(pass, catalog).Quote.Total;
+            bool canAdd = choice.Defenders.Length < PreparedEndurance.MaxDefenders && choice.Attackers < choice.MaximumAttackers;
+            var added = choice with { Defenders = [.. choice.Defenders, candidate] };
+            long? addTotal = canAdd ? added.Estimate(pass, catalog).Quote.Total : null;
+            long? addedStock = addTotal - quote.Total - Prices.Quote(candidate).Total;
+            bool canRemove = choice.Defenders.Length > PreparedEndurance.MinDefenders;
+            var removed = choice with { Defenders = [.. choice.Defenders.Where((_, i) => i != slot)] };
+            long? removeTotal = canRemove ? removed.Estimate(pass, catalog).Quote.Total : null;
+            string Preview(long total) => $"{quote.Total:N0} → {total:N0} кр. · " +
+                (total > quote.Limit ? $"не хватит {total - quote.Limit:N0}" : $"остаток {quote.Limit - total:N0}");
+            ModeText(candidatePanel, same ? "" : Preview(swapTotal), 540, 524, 596, 24, 15,
+                tint: swapTotal > quote.Limit ? A.Rust : A.Teal).Name = "EnduranceChangeQuote";
+            var swap = A.Place(candidatePanel, A.ActionButton("Заменить выбранную", () => ShowEnduranceRoster(name, swapped,
+                slot, candidate, retry, "EnduranceBuild", purpose), AtlasAction.Secondary), 540, 552, 250, 40);
+            swap.Name = "EnduranceSwap";
+            swap.Disabled = same;
+            var add = A.Place(candidatePanel, A.ActionButton("+ Добавить" + (addTotal == null ? "" : $"\n{quote.Total:N0} → {addTotal:N0} кр."), () => ShowEnduranceRoster(name, added,
+                added.Defenders.Length - 1, candidate, retry, "EnduranceBuild", purpose), addTotal > quote.Limit ? AtlasAction.Danger : AtlasAction.Secondary), 800, 548, 163, 47);
+            add.AddThemeFontSizeOverride("font_size", 13);
+            add.Name = "EnduranceAdd";
+            add.Disabled = !canAdd;
+            add.TooltipText = addTotal is { } total ? Preview(total) : choice.Defenders.Length == PreparedEndurance.MaxDefenders
+                ? "Все 16 мест заняты. Для замены выберите место слева." : "Достигнут предел 300 машин. Уменьшите состав противника.";
+            var remove = A.Place(candidatePanel, A.ActionButton("− Убрать" + (removeTotal == null ? "" : $"\n{quote.Total:N0} → {removeTotal:N0} кр."), () => ShowEnduranceRoster(name, removed,
+                Math.Min(slot, removed.Defenders.Length - 1), retry: retry, focus: "EnduranceRoster"), AtlasAction.Secondary), 973, 548, 163, 47);
+            remove.AddThemeFontSizeOverride("font_size", 13);
+            remove.Name = "EnduranceRemove";
+            remove.Disabled = !canRemove;
+            remove.TooltipText = removeTotal is { } less ? Preview(less) : "Нужны хотя бы 10 защищаемых платформ. Для экономии замените выбранную машину.";
+
+            ModeText(candidatePanel, addedStock is > 0
+                ? $"При добавлении сборки запас для неё стоит ещё {addedStock:N0} кр. Он уже включён в показанную сумму."
+                : "Обеспечение: связь, воздушный обзор, 4 машины резерва, ремонт и батареи.",
+                24, 630, 764, 48, 14, tint: A.Muted).VerticalAlignment = VerticalAlignment.Top;
+            foreach (var button in candidatePanel.GetChildren().OfType<Button>())
+                if (button.Disabled) button.FocusMode = FocusModeEnum.None;
+        }
+        RefreshCandidate(selected);
+        // Keep the list, focus, scroll and incremental-search buffer alive while browsing.
+        models.ItemSelected += i => RefreshCandidate(options[i].Build);
 
         long front = quote.Lines.Where(l => plan.Goals.Single(g => g.Side == plan.Budget.Side).Vehicles!.Contains(l.Item)).Sum(l => l.Amount);
         ModeText(modes, $"Платформы {front:N0} кр. + обеспечение и запас {quote.Total - front:N0} кр.", 24, 600, 764, 27, 15, true);
-        ModeText(modes, addedStock is > 0
-            ? $"При добавлении сборки запас для неё стоит ещё {addedStock:N0} кр. Он уже включён в показанную сумму."
-            : "Обеспечение: связь, воздушный обзор, 4 машины резерва, ремонт и батареи.",
-            24, 630, 764, 48, 14, tint: A.Muted).VerticalAlignment = VerticalAlignment.Top;
         A.Place(modes, A.ActionButton("Полная смета   ›", () => ShowEnduranceCosts(quote), AtlasAction.Link),
             805, 600, 331, 34).Name = "EnduranceCosts";
         ModeText(modes, quote.Affordable ? $"Остаётся {remaining:N0} из {quote.Limit:N0} кр." : $"Не хватает {-remaining:N0} кр.\nЗамените или уберите машину.",
@@ -197,7 +276,7 @@ public partial class Workshop
             if (target is SpinBox number) number.GetLineEdit().GrabFocus(hideFocus);
             else target.GrabFocus(hideFocus);
         }
-        else FocusChoice(swap.Disabled ? models : swap, hideFocus);
+        else FocusChoice(models, hideFocus);
     }
 
     private void ShowEnduranceCosts(PriceQuote quote)

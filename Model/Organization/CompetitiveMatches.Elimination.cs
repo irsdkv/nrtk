@@ -78,7 +78,8 @@ public static partial class CompetitiveMatches
         {
             var points = StreetCircuit(loops[loop], lane, entry);
             string lead = side == "Север" ? "Альфа" : "Бета";
-            Add(side, actor, vehicle, equipment, start, points[^1], "Ищи противника; Доложи " + lead,
+            Add(side, actor, vehicle, equipment, start, points[^1],
+                actor == lead ? "Ищи противника" : "Ищи противника; Доложи " + lead,
                 side == "Север" ? "Поиск" : "Прикрытие", "Машина проверяет свой уличный маршрут. Свежий доклад даёт место для проверки, но воздействие требует собственного наблюдения и расходует конечные заряды.",
                 side == "Север", points[..^1]);
         }

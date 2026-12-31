@@ -28,7 +28,18 @@ static class CompetitiveEliminationChecks
                 "Both sides receive a living own team through ordinary links without free observation feeds.");
         }
         using var run = Episode.Load(builds, Scenario.Write(plan));
-        run.Advance(30);
+        run.Advance(6);
+        var leadDecisions = run.EventsFor("Альфа").Where(e => e.Kind == "decision").ToArray();
+        Check.That(leadDecisions.Any(e => e.Request?.Function == FunctionKind.Drive) &&
+            leadDecisions.All(e => e.Decision?.Reply is { } reply && !reply.Reason.Contains("Недоступен адрес доклада")),
+            "The prepared lead follows its search route without repeatedly reporting an unavailable self-address.");
+        var wing = run.View("Вектор");
+        var contact = new Contact(wing.Assignment!.Vehicle, run.NowUs, new(900, 600), 2);
+        var report = new ReferenceProgram().DecideAsync(new(default,
+            wing with { Contact = contact, ContactReceivedUs = run.NowUs }, "{}"), default).Result;
+        Check.That(report.Actions.Any(a => a.Send is { Address: "Альфа" } mail && mail.Forwarded == contact),
+            "Another prepared hunter still sends its fresh personal observation to the lead through its ordinary address.");
+        run.Advance(24);
         Check.That(new[] { "Зоркий", "Луч" }.All(id => run.Machines.Single(m => m.Vehicle == id).Z > 5) &&
             run.View("Бета").Objective is { Vehicles: ["Парус"] } &&
             run.View("Контур").Objective is { Vehicles.IsEmpty: true } &&

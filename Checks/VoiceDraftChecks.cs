@@ -52,6 +52,17 @@ static class VoiceDraftChecks
             Check.That(!draft.TryInsert("Дубликат", replace, true, "Участник А", "Старый текст", out _), "An accepted preview cannot apply twice");
         }
 
+        using (var draft = Create(new Capture(), (_, _) => Task.FromResult("двадцать")))
+        {
+            await draft.StartAsync();
+            await draft.FinishAsync();
+            Check.That(!draft.TryInsert("20\n30", false, true, "Участник А", "Старый текст", out string kept, singleLine: true) &&
+                kept == "Старый текст" && draft.State == VoiceDraftState.Review, "Scalar multiline preview stays editable without changing the field");
+            Check.That(draft.TryInsert("20", false, true, "Участник А", "Старый текст", out string value, singleLine: true) &&
+                value == "20", "Explicit scalar insertion replaces instead of appending to its old value");
+            Check.That(draft.Transcript == "двадцать", "A correction never changes the raw recognized transcript");
+        }
+
         using (var draft = Create(new Capture(), (_, _) => Task.FromResult("")))
         {
             await draft.StartAsync();

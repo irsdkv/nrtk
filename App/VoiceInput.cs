@@ -6,41 +6,72 @@ namespace Nrtk;
 public partial class VoiceInput : HBoxContainer
 {
     private static VoiceInput? active;
-    private TextEdit field = null!, preview = null!;
+    private Control field = null!;
+    private TextEdit? paragraph;
+    private LineEdit? scalar;
+    private TextEdit preview = null!;
     private Func<bool> current = null!;
     private Func<string> target = null!;
+    private Func<string, string?>? suggest;
     private Button microphone = null!, start = null!, stop = null!;
     private Label status = null!, clock = null!;
+    private RichTextLabel? raw, proposed;
+    private VBoxContainer? correction;
+    private string? proposal;
+    private string suggestionProblem = "", insertionProblem = "";
     private CheckBox replace = null!;
     private ConfirmationDialog? dialog;
     private Control? overlay;
     private VoiceDraft? draft;
 
-    public static Action Attach(Control actions, TextEdit field, Func<bool> current, Func<string> target)
+    public static Action Attach(Control actions, TextEdit field, Func<bool> current, Func<string> target,
+        Func<string, string?>? suggest = null)
     {
-        var input = new VoiceInput { field = field, current = current, target = target, Name = "VoiceInput" };
-        input.microphone = AtlasUi.ActionButton("Голосом…", input.Open, AtlasAction.Secondary);
-        input.microphone.Name = "VoiceOpen";
-        input.microphone.TooltipText = "Русская диктовка в это поле. Передача текста подтверждается отдельно.";
-        input.microphone.AccessibilityName = "Голосовой ввод в выбранное поле";
-        input.microphone.CustomMinimumSize = new(112, 34);
-        input.AddChild(input.microphone);
-        actions.AddChild(input);
+        var input = new VoiceInput { paragraph = field };
         field.TextChanged += input.Cancel;
         field.TextSet += input.Cancel;
-        field.TreeExiting += input.Cancel;
-        return input.Cancel;
+        return input.Bind(actions, field, current, target, suggest);
     }
 
+    public static Action Attach(Control actions, LineEdit field, Func<bool> current, Func<string> target,
+        Func<string, string?>? suggest = null)
+    {
+        var input = new VoiceInput { scalar = field };
+        field.TextChanged += input.ScalarEdited;
+        return input.Bind(actions, field, current, target, suggest);
+    }
+
+    private Action Bind(Control actions, Control field, Func<bool> current, Func<string> target,
+        Func<string, string?>? suggest)
+    {
+        this.field = field;
+        this.current = current;
+        this.target = target;
+        this.suggest = suggest;
+        Name = "VoiceInput";
+        microphone = AtlasUi.ActionButton("Голосом…", Open, AtlasAction.Secondary);
+        microphone.Name = "VoiceOpen";
+        microphone.TooltipText = "Русская диктовка в это поле. Передача текста подтверждается отдельно.";
+        microphone.AccessibilityName = "Голосовой ввод в выбранное поле";
+        microphone.CustomMinimumSize = new(112, 34);
+        AddChild(microphone);
+        actions.AddChild(this);
+        field.TreeExiting += Cancel;
+        return Cancel;
+    }
+
+    private string FieldText => paragraph?.Text ?? scalar!.Text;
+    private void ScalarEdited(string text) => Cancel();
+
     private bool Current() => GodotObject.IsInstanceValid(field) && field.IsInsideTree() &&
-        field.IsVisibleInTree() && field.Editable && current();
+        field.IsVisibleInTree() && (paragraph?.Editable ?? scalar!.Editable) && current();
 
     private bool Valid()
     {
         if (draft == null) return false;
         // A dead scene must not be asked to read a disposed recipient or binding selector.
         if (!Current()) { draft.Dispose(); return false; }
-        return draft.Validate(true, target(), field.Text);
+        return draft.Validate(true, target(), FieldText);
     }
 
     public override void _Process(double delta)
@@ -67,10 +98,14 @@ public partial class VoiceInput : HBoxContainer
         // A second field cannot leave the first microphone or late transcript alive.
         if (GodotObject.IsInstanceValid(active)) active!.Cancel();
         active = this;
-        draft = new VoiceDraft(session, target(), field.Text);
+        draft = new VoiceDraft(session, target(), FieldText);
+        proposal = null;
+        suggestionProblem = insertionProblem = "";
         dialog = new ConfirmationDialog
         {
-            Name = "VoiceDraft", Title = "Голосовой ввод", OkButtonText = "Вставить в поле", CancelButtonText = "Отмена"
+            Name = "VoiceDraft", Title = "Голосовой ввод",
+            OkButtonText = scalar == null ? "Вставить в поле" : FieldText.Length == 0 ? "Вставить значение" : "Заменить значение",
+            CancelButtonText = "Отмена"
         };
         var body = new VBoxContainer { CustomMinimumSize = new(548, 0) };
         body.AddThemeConstantOverride("separation", 8);
@@ -104,10 +139,46 @@ public partial class VoiceInput : HBoxContainer
         status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         status.CustomMinimumSize = new(548, 58);
         body.AddChild(status);
+        if (scalar != null)
+        {
+            var original = AtlasUi.DialogText(548, 36);
+            original.Name = "VoiceOriginalValue";
+            original.Text = "Текущее значение: " + (FieldText.Length == 0 ? "пусто" : FieldText);
+            body.AddChild(original);
+        }
+        raw = null;
+        correction = null;
+        if (suggest != null)
+        {
+            raw = AtlasUi.DialogText(548, 48);
+            raw.Name = "VoiceRaw";
+            raw.Visible = false;
+            body.AddChild(raw);
+            correction = new VBoxContainer { Name = "VoiceCorrection", Visible = false };
+            correction.AddThemeConstantOverride("separation", 4);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 8);
+            proposed = AtlasUi.DialogText(366, 48);
+            proposed.Name = "VoiceSuggestion";
+            proposed.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(proposed);
+            var use = AtlasUi.ActionButton("Взять правку", () =>
+            {
+                if (proposal == null || !Valid() || draft!.Busy) return;
+                preview.Text = proposal;
+                preview.GrabFocus();
+            }, AtlasAction.Secondary);
+            use.Name = "VoiceUseSuggestion";
+            use.CustomMinimumSize = new(170, 34);
+            row.AddChild(use);
+            correction.AddChild(row);
+            correction.AddChild(AtlasUi.Text("«Взять правку» меняет только текст для вставки.", 14, AtlasUi.Muted));
+            body.AddChild(correction);
+        }
         body.AddChild(AtlasUi.Text("Текст для вставки · можно исправить вручную", 15, AtlasUi.Ink, true));
         preview = new TextEdit
         {
-            Name = "VoicePreview", CustomMinimumSize = new(548, 126),
+            Name = "VoicePreview", CustomMinimumSize = new(548, scalar == null ? 126 : 88),
             WrapMode = TextEdit.LineWrappingMode.Boundary, PlaceholderText = "Результат диктовки появится здесь…"
         };
         preview.AddThemeFontOverride("font", AtlasUi.Body);
@@ -120,10 +191,14 @@ public partial class VoiceInput : HBoxContainer
         paper.SetBorderWidthAll(1);
         paper.SetContentMarginAll(10);
         preview.AddThemeStyleboxOverride("normal", paper);
+        preview.TextChanged += PreviewEdited;
+        preview.TextSet += PreviewEdited;
         body.AddChild(preview);
-        replace = new CheckBox { Name = "VoiceReplace", Text = "Заменить прежний текст поля", Visible = field.Text.Length > 0 };
+        replace = new CheckBox { Name = "VoiceReplace", Text = "Заменить прежний текст поля", Visible = scalar == null && FieldText.Length > 0 };
         body.AddChild(replace);
-        var hint = AtlasUi.Text(field.Text.Length == 0
+        var hint = AtlasUi.Text(scalar != null
+            ? "Вставка заменит значение поля. Затем подтвердите изменение обычным способом."
+            : FieldText.Length == 0
             ? "Русский · локально. Вставка не отправляет и не применяет текст."
             : "По умолчанию добавим текст с новой строки. Вставка не отправляет и не применяет его.", 14, AtlasUi.Muted);
         hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -159,7 +234,15 @@ public partial class VoiceInput : HBoxContainer
         Render();
         await operation;
         if (draft != pending || !Valid()) return;
-        if (pending.State == VoiceDraftState.Review) preview.Text = pending.Transcript;
+        if (pending.State == VoiceDraftState.Review)
+        {
+            if (raw != null)
+            {
+                raw.Text = "Распознано: " + pending.Transcript;
+                raw.Visible = !string.IsNullOrWhiteSpace(pending.Transcript);
+            }
+            preview.Text = pending.Transcript;
+        }
         Render();
         preview.GrabFocus();
     }
@@ -172,20 +255,58 @@ public partial class VoiceInput : HBoxContainer
         stop.Disabled = draft.State != VoiceDraftState.Recording;
         preview.Editable = !draft.Busy;
         replace.Disabled = draft.Busy;
+        if (correction != null) correction.Visible = !draft.Busy && proposal != null;
         dialog!.GetOkButton().Disabled = draft.Busy || string.IsNullOrWhiteSpace(preview.Text);
-        status.Text = draft.Message;
+        status.Text = insertionProblem.Length > 0 ? insertionProblem : suggestionProblem.Length > 0 ? suggestionProblem : draft.Message;
         var elapsed = draft.Elapsed;
         clock.Text = $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00} / 02:00";
     }
 
+    private void PreviewEdited()
+    {
+        insertionProblem = suggestionProblem = "";
+        proposal = null;
+        if (suggest != null && draft is { Busy: false })
+        {
+            try
+            {
+                string? value = suggest(preview.Text);
+                if (!string.IsNullOrWhiteSpace(value) && value != preview.Text) proposal = value;
+            }
+            catch (Exception)
+            {
+                suggestionProblem = "Правка недоступна. Исправьте текст вручную.";
+            }
+            proposed!.Text = "Предлагаемая правка: " + proposal;
+        }
+        Render();
+    }
+
     private void Insert()
     {
-        if (!Valid() || !draft!.TryInsert(preview.Text, replace.ButtonPressed,
-            true, target(), field.Text, out string text)) { Cancel(); return; }
+        if (!Valid()) { Cancel(); return; }
+        if (!draft!.TryInsert(preview.Text, replace.ButtonPressed,
+            true, target(), FieldText, out string text, singleLine: scalar != null))
+        {
+            if (scalar != null && preview.Text.IndexOfAny(['\r', '\n']) >= 0)
+                insertionProblem = "Для этого поля нужна одна строка. Исправьте текст для вставки.";
+            Render();
+            return;
+        }
         Cancel();
-        field.Text = text;
-        field.SetCaretLine(field.GetLineCount() - 1);
-        field.SetCaretColumn(field.GetLine(field.GetCaretLine()).Length);
+        if (paragraph != null)
+        {
+            paragraph.Text = text;
+            paragraph.SetCaretLine(paragraph.GetLineCount() - 1);
+            paragraph.SetCaretColumn(paragraph.GetLine(paragraph.GetCaretLine()).Length);
+        }
+        else
+        {
+            scalar!.Text = text;
+            scalar.CaretColumn = scalar.Text.Length;
+            // LineEdit.Text does not emit its ordinary edit signal; submission remains separate.
+            scalar.EmitSignal(LineEdit.SignalName.TextChanged, scalar.Text);
+        }
         field.GrabFocus();
     }
 
@@ -202,5 +323,16 @@ public partial class VoiceInput : HBoxContainer
         if (active == this) active = null;
     }
 
-    public override void _ExitTree() => Cancel();
+    public override void _ExitTree()
+    {
+        Cancel();
+        // A shared numeric row may rebind while the old field remains in the editor.
+        if (GodotObject.IsInstanceValid(paragraph))
+        {
+            paragraph!.TextChanged -= Cancel;
+            paragraph.TextSet -= Cancel;
+        }
+        if (GodotObject.IsInstanceValid(scalar)) scalar!.TextChanged -= ScalarEdited;
+        if (GodotObject.IsInstanceValid(field)) field.TreeExiting -= Cancel;
+    }
 }

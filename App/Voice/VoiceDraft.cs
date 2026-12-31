@@ -68,11 +68,13 @@ internal sealed class VoiceDraft(VoiceSession session, string target, string ori
             : "Не удалось выполнить голосовой ввод. Повторите запись или введите текст вручную.";
     }
 
-    public bool TryInsert(string preview, bool replace, bool current, string target, string text, out string result)
+    public bool TryInsert(string preview, bool replace, bool current, string target, string text, out string result,
+        bool singleLine = false)
     {
         result = text;
         if (!Validate(current, target, text) || Busy || string.IsNullOrWhiteSpace(preview)) return false;
-        result = replace || OriginalText.Length == 0 ? preview
+        if (singleLine && preview.IndexOfAny(['\r', '\n']) >= 0) return false;
+        result = singleLine || replace || OriginalText.Length == 0 ? preview
             : OriginalText + (OriginalText.EndsWith('\n') ? "" : "\n") + preview;
         Dispose();
         return true;

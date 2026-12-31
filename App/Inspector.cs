@@ -346,6 +346,7 @@ public partial class Battle
             }
             return;
         }
+        ReleaseBattleFeedFocusOutside(input);
         if (input is not InputEventKey { Pressed: true, Echo: false } key) return;
         var focused = GetViewport().GuiGetFocusOwner();
         bool editing = focused is TextEdit or LineEdit && focused.IsVisibleInTree();
@@ -360,6 +361,8 @@ public partial class Battle
             return;
         }
         if (editing) return; // Let text and ordinary GUI navigation reach the editor.
+        if (BattleFeedKeyboardActive && key.Keycode is Key.Space or Key.Enter or Key.KpEnter or
+            Key.Up or Key.Down or Key.Left or Key.Right or Key.Pageup or Key.Pagedown or Key.Home or Key.End) return;
         if (key.Keycode is Key.Up or Key.Down or Key.Pageup or Key.Pagedown &&
             GetViewport().GuiGetFocusOwner() is RichTextLabel text && text.GetVScrollBar().IsVisibleInTree()) return;
         switch (key.Keycode)

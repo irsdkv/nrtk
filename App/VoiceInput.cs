@@ -49,11 +49,12 @@ public partial class VoiceInput : HBoxContainer
         this.target = target;
         this.suggest = suggest;
         Name = "VoiceInput";
-        microphone = AtlasUi.ActionButton("Голосом…", Open, AtlasAction.Secondary);
+        microphone = AtlasUi.ActionButton(inlineHost == null ? "Голосом…" : "Голос",
+            inlineHost == null ? Open : ToggleInline, AtlasAction.Secondary);
         microphone.Name = "VoiceOpen";
         microphone.TooltipText = "Русская диктовка в это поле. Передача текста подтверждается отдельно.";
         microphone.AccessibilityName = "Голосовой ввод в выбранное поле";
-        microphone.CustomMinimumSize = new(112, 34);
+        microphone.CustomMinimumSize = inlineHost == null ? new(112, 34) : new(72, 36);
         AddChild(microphone);
         actions.AddChild(this);
         field.TreeExiting += Cancel;
@@ -64,7 +65,8 @@ public partial class VoiceInput : HBoxContainer
     private void ScalarEdited(string text) => Cancel();
 
     private bool Current() => GodotObject.IsInstanceValid(field) && field.IsInsideTree() &&
-        field.IsVisibleInTree() && (paragraph?.Editable ?? scalar!.Editable) && current();
+        (inlineHost == null ? field.IsVisibleInTree() : IsVisibleInTree()) &&
+        (paragraph?.Editable ?? scalar!.Editable) && current();
 
     private bool Valid()
     {
@@ -86,9 +88,7 @@ public partial class VoiceInput : HBoxContainer
     private void Open()
     {
         if (!Current()) return;
-        var assets = VoiceAssets.FromApplication(ProjectSettings.GlobalizePath("res://"),
-            OS.GetExecutablePath(), OS.HasFeature("template"));
-        Open(new VoiceSession(assets));
+        Open(CreateVoiceSession());
     }
 
     // The session parameter also permits synthetic UI checks without an OS device.
@@ -280,6 +280,7 @@ public partial class VoiceInput : HBoxContainer
 
     private void Render()
     {
+        if (inlineHost != null) { RenderInline(); return; }
         if (draft == null || !GodotObject.IsInstanceValid(dialog)) return;
         start.Disabled = draft.Busy;
         start.Text = draft.State == VoiceDraftState.Review ? "Записать заново" : "Начать запись";
@@ -308,15 +309,17 @@ public partial class VoiceInput : HBoxContainer
             {
                 suggestionProblem = "Правка недоступна. Исправьте текст вручную.";
             }
-            proposed!.Text = "Предлагаемая правка: " + proposal;
+            proposed!.Text = (inlineHost == null ? "Предлагаемая правка: " : "Правка: ") + proposal;
         }
         Render();
     }
 
-    private void Insert()
+    private void Insert() => Insert(replace.ButtonPressed);
+
+    private void Insert(bool replacing)
     {
         if (!Valid()) { Cancel(); return; }
-        if (!draft!.TryInsert(preview.Text, replace.ButtonPressed,
+        if (!draft!.TryInsert(preview.Text, replacing,
             true, target(), FieldText, out string text, singleLine: scalar != null))
         {
             if (scalar != null && preview.Text.IndexOfAny(['\r', '\n']) >= 0)
@@ -343,8 +346,11 @@ public partial class VoiceInput : HBoxContainer
 
     private void Cancel()
     {
+        bool wasInlineReview = inlineHost != null && draft != null;
         draft?.Dispose();
         draft = null;
+        if (GodotObject.IsInstanceValid(inlineDetails)) inlineDetails!.Hide();
+        if (inlineHost != null && GodotObject.IsInstanceValid(microphone)) microphone.Text = "Голос";
         var closing = dialog;
         dialog = null;
         // Release the exclusive window immediately, before a second field opens this frame.
@@ -352,11 +358,17 @@ public partial class VoiceInput : HBoxContainer
         if (GodotObject.IsInstanceValid(overlay) && !overlay!.IsQueuedForDeletion()) overlay.QueueFree();
         overlay = null;
         if (active == this) active = null;
+        if (wasInlineReview) reviewActive?.Invoke(false);
     }
 
     public override void _ExitTree()
     {
         Cancel();
+        if (GodotObject.IsInstanceValid(inlineDetails))
+        {
+            inlineDetails!.GetParent()?.RemoveChild(inlineDetails);
+            inlineDetails.QueueFree();
+        }
         // A shared numeric row may rebind while the old field remains in the editor.
         if (GodotObject.IsInstanceValid(paragraph))
         {

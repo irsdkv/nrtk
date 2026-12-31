@@ -21,7 +21,7 @@ public partial class Workshop
         var catalog = MatchCatalog;
         var quote = Prices.Quote(plan, catalog, budget.Side);
         ModeText(modes, "ВАША ЗАДАЧА   /   СИНИЕ · ОБОРОНА", x, 152, w, 26, 14, true, A.Teal);
-        ModeText(modes, "Удержите переправу", x, 182, w, 43, 29);
+        ModeText(modes, "Удержите позицию", x, 182, w, 43, 29);
         ModeText(modes, $"Красные захватят круг за {plan.Contest!.CaptureSeconds} с без ваших машин с рабочим приводом. " +
             "Въезд защитника обнуляет отсчёт. Уничтожение всех выбранных платформ также завершит бой поражением.",
             x, 236, w, 105, 17).VerticalAlignment = VerticalAlignment.Top;
@@ -73,15 +73,18 @@ public partial class Workshop
             Step = 1, Value = choice.Attackers, UpdateOnTextChanged = false
         }, 432, 151, 92, 36);
         opposition.TooltipText = $"От 12 до {choice.MaximumAttackers}. Вместе с вашими платформами и обеспечением — не более 300 машин. Резерв входит в число.";
+        A.StyleField(opposition.GetLineEdit());
+        opposition.AddThemeColorOverride("up_icon_modulate", A.Ink);
+        opposition.AddThemeColorOverride("down_icon_modulate", A.Ink);
         opposition.ValueChanged += n => ShowEnduranceRoster(name, choice with { AttackerCount = (int)n }, slot, selected, retry, opposition.Name);
         A.Place(modes, A.ActionButton("По длительности", () => ShowEnduranceRoster(name,
             choice with { AttackerCount = null }, slot, selected, retry), AtlasAction.Link), 536, 151, 161, 36);
-        ModeText(modes, $"{plan.Vehicles.Length} / 300 машин в бою", 730, 151, 406, 35, 15, true, A.Muted)
+        ModeText(modes, $"Всего с резервом · {plan.Vehicles.Length} / 300", 730, 151, 406, 35, 15, true, A.Muted)
             .HorizontalAlignment = HorizontalAlignment.Right;
 
         ModeText(modes, $"Ваши защищаемые платформы · {choice.Defenders.Length} / {PreparedEndurance.MaxDefenders}",
             24, 199, 490, 29, 16, true);
-        ModeText(modes, "Все начинают на карте. Уцелейте хотя бы одной платформой.", 24, 229, 490, 37, 14, tint: A.Muted);
+        ModeText(modes, "Все начинают на карте. Хотя бы одна из них должна уцелеть.", 24, 229, 490, 37, 14, tint: A.Muted);
         var roster = A.Place(modes, new ItemList
         {
             Name = "EnduranceRoster", FixedColumnWidth = 464, SameColumnWidth = true,
@@ -93,6 +96,7 @@ public partial class Workshop
         roster.AddThemeColorOverride("font_selected_color", A.White);
         roster.AddThemeConstantOverride("v_separation", 14);
         roster.AddThemeStyleboxOverride("panel", Box(A.White));
+        StylePartRows(roster, Box(A.Deep));
         for (int i = 0; i < choice.Defenders.Length; i++)
         {
             var build = choice.Defenders[i];
@@ -117,17 +121,26 @@ public partial class Workshop
         ModeText(modes, EnduranceName(selected), 700, 291, 436, 34, 24);
         var source = versions.Builds.Any(b => ReferenceEquals(b, selected)) ? EquipmentSource.Published :
             selected.Origin == null ? EquipmentSource.Example : EquipmentSource.Field;
-        var description = ModeText(modes, EquipmentGuide.Describe(selected, source), 700, 330, 436, 105, 15);
-        description.VerticalAlignment = VerticalAlignment.Top;
-        description.TooltipText = description.Text;
+        var descriptionScroll = A.Place(modes, new ScrollContainer
+        {
+            Name = "EnduranceDescription", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true
+        }, 700, 330, 436, 134);
+        A.StyleDetails(descriptionScroll, "Описание выбранной сборки");
+        var description = A.Text(EquipmentGuide.Describe(selected, source), 15, A.Ink);
+        description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        description.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        descriptionScroll.AddChild(description);
         var (speed, range, charges) = EquipmentCatalog.Nominal(selected);
         ModeText(modes, $"По штату · до {speed:0.##} м/с · обзор до {range:0.##} м · зарядов {charges ?? 0}",
-            540, 443, 596, 30, 14, tint: A.Muted);
-        ModeText(modes, $"Сейчас · {EnduranceName(current)} → {EnduranceName(selected)}", 540, 480, 596, 32, 16, true);
+            540, 469, 596, 25, 14, tint: A.Muted);
 
         // Preview only the selected actions, never one full scenario per catalog row.
         var swapped = choice with { Defenders = [.. choice.Defenders.Select((b, i) => i == slot ? selected : b)] };
         bool same = current == selected;
+        var comparison = ModeText(modes, same ? $"Назначена на место {slot + 1:00}" :
+            $"Сейчас · {EnduranceName(current)} → {EnduranceName(selected)}", 540, 498, 596, 25, 16, true);
+        comparison.TooltipText = comparison.Text;
         long swapTotal = same ? quote.Total : swapped.Estimate(pass, catalog).Quote.Total;
         bool canAdd = choice.Defenders.Length < PreparedEndurance.MaxDefenders && choice.Attackers < choice.MaximumAttackers;
         var added = choice with { Defenders = [.. choice.Defenders, selected] };
@@ -137,14 +150,14 @@ public partial class Workshop
         long? removeTotal = canRemove ? removed.Estimate(pass, catalog).Quote.Total : null;
         string Preview(long total) => $"{quote.Total:N0} → {total:N0} кр. · " +
             (total > quote.Limit ? $"не хватит {total - quote.Limit:N0}" : $"остаток {quote.Limit - total:N0}");
-        ModeText(modes, same ? "Эта версия уже назначена." : Preview(swapTotal), 540, 513, 596, 32, 16,
+        ModeText(modes, same ? "" : Preview(swapTotal), 540, 524, 596, 24, 15,
             tint: swapTotal > quote.Limit ? A.Rust : A.Teal).Name = "EnduranceChangeQuote";
         var swap = A.Place(modes, A.ActionButton("Заменить выбранную", () => ShowEnduranceRoster(name, swapped,
             slot, selected, retry, "EnduranceBuild"), AtlasAction.Secondary), 540, 552, 250, 40);
         swap.Name = "EnduranceSwap";
         swap.Disabled = same;
         var add = A.Place(modes, A.ActionButton("+ Добавить" + (addTotal == null ? "" : $"\n{quote.Total:N0} → {addTotal:N0} кр."), () => ShowEnduranceRoster(name, added,
-            added.Defenders.Length - 1, selected, retry, "EnduranceBuild"), AtlasAction.Secondary), 800, 548, 163, 47);
+            added.Defenders.Length - 1, selected, retry, "EnduranceBuild"), addTotal > quote.Limit ? AtlasAction.Danger : AtlasAction.Secondary), 800, 548, 163, 47);
         add.AddThemeFontSizeOverride("font_size", 13);
         add.Name = "EnduranceAdd";
         add.Disabled = !canAdd;
@@ -163,14 +176,18 @@ public partial class Workshop
             24, 630, 764, 48, 14, tint: A.Muted).VerticalAlignment = VerticalAlignment.Top;
         A.Place(modes, A.ActionButton("Полная смета   ›", () => ShowEnduranceCosts(quote), AtlasAction.Link),
             805, 600, 331, 34).Name = "EnduranceCosts";
-        ModeText(modes, quote.Affordable ? $"Остаётся {remaining:N0} из {quote.Limit:N0} кр." : $"Не хватает {-remaining:N0} кр. Замените дорогую машину.",
-            805, 638, 331, 41, 16, true, quote.Affordable ? A.Teal : A.Rust).Name = "EnduranceBalance";
+        ModeText(modes, quote.Affordable ? $"Остаётся {remaining:N0} из {quote.Limit:N0} кр." : $"Не хватает {-remaining:N0} кр.\nЗамените или уберите машину.",
+            805, 632, 331, 49, 16, true, quote.Affordable ? A.Teal : A.Rust).Name = "EnduranceBalance";
         A.Place(modes, new ColorRect { Color = A.Rule }, 24, 688, 1112, 1);
         ModeText(modes, $"Смета на бой · {quote.Total:N0} / {quote.Limit:N0} кр.", 24, 701, 640, 47, 20, true);
         ModeActions(name, plan, 699, 701, 437, retry?.Launched, choice, quote.Affordable);
         foreach (var button in modes.GetChildren().OfType<Button>())
             if (button.Disabled) button.FocusMode = FocusModeEnum.None;
-        if (focus != null && modes.FindChild(focus, false, false) is Control target) target.GrabFocus(hideFocus);
+        if (focus != null && modes.FindChild(focus, false, false) is Control target)
+        {
+            if (target is SpinBox number) number.GetLineEdit().GrabFocus(hideFocus);
+            else target.GrabFocus(hideFocus);
+        }
         else FocusChoice(swap.Disabled ? models : swap, hideFocus);
     }
 

@@ -353,7 +353,7 @@ public partial class Workshop
         static string Requirement(Goal g) => g.Function switch
         {
             FunctionKind.Payload => "рабочая нагрузка с питанием, каналом управления и зарядом",
-            FunctionKind.Camera => "включённая камера с питанием, управлением и данными",
+            FunctionKind.Camera => "включённый датчик, питание, управление и линия данных",
             FunctionKind.Drive => "включённый исправный привод",
             FunctionKind.Controller => "работающий контроллер",
             _ => "работающая радиосвязь"

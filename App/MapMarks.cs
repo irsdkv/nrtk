@@ -285,7 +285,8 @@ public partial class Battle
             Ring(mapCanvas, point, radius, tint, stale);
             if (inset is { } marker) inset = Math.Max(marker, radius);
         }
-        Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset);
+        Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset,
+            stale ? $"{row.Vehicle} · архив" : row.Vehicle);
     }
 
     private const float IconRadius = 16;
@@ -330,83 +331,98 @@ public partial class Battle
 
     // Place captions after all visible symbols. The selected vehicle and objective
     // get first choice; coincident vehicles keep their actual positions.
-    private readonly record struct MapCaption(Vector2 At, string Text, Color Color, int Priority, float? Inset = null);
+    private readonly record struct MapCaption(Vector2 At, string Text, Color Color, int Priority, float? Inset = null, string? ShortText = null);
     private readonly List<MapCaption> captions = [];
 
-    private void Caption(Vector2 point, string text, Color color, int priority = 0, float? inset = null)
+    private void Caption(Vector2 point, string text, Color color, int priority = 0, float? inset = null, string? shortText = null)
     {
         if (!MapBounds.Grow(1).HasPoint(point)) return;
         labels.Add(new Rect2(point - Vector2.One * 10, Vector2.One * 20));
-        captions.Add(new(point, text, color, priority, inset));
+        captions.Add(new(point, text, color, priority, inset, shortText));
     }
 
     private static void DrawCaptions(Control mapCanvas, List<Rect2> labels, List<MapCaption> captions)
     {
-        var bounds = new Rect2(Vector2.Zero, mapCanvas.Size);
+        var bounds = new Rect2(Vector2.One * 8, mapCanvas.Size - Vector2.One * 16);
         var font = AtlasUi.Bold;
         const TextServer.LineBreakFlag wrap = TextServer.LineBreakFlag.WordBound |
             TextServer.LineBreakFlag.Adaptive | TextServer.LineBreakFlag.TrimStartEdgeSpaces |
             TextServer.LineBreakFlag.TrimEndEdgeSpaces;
-        List<(Rect2 Box, string Text, Color Color, int Size)> placed = [];
+        List<(Rect2 Box, string Text, Color Color, int Size, bool Strong)> placed = [];
         List<(Vector2 At, Rect2 Box)> labeledArchives = [];
         List<Vector2> unlabeledArchives = [];
-        foreach (var (at, text, color, priority, inset) in captions.OrderByDescending(c => c.Priority))
+        foreach (var caption in captions.OrderByDescending(c => c.Priority))
         {
-            int fontSize = priority > 0 ? 14 : 13;
-            float width = Math.Clamp(font.GetStringSize(text, fontSize: fontSize).X + 18, 68, 260);
-            float height = width < 260 ? 23 : font.GetMultilineStringSize(text, HorizontalAlignment.Center,
-                width - 14, fontSize, 3, wrap).Y + 6;
-            float x = Math.Clamp(at.X - width / 2, 34, bounds.Size.X - width - 4);
-            // Once a cluster of old estimates has a caption, keep additional labels
-            // close to their rings. Isolated pairs still get the full placement search.
+            var (at, fullText, color, priority, inset, shortText) = caption;
+            bool strong = priority >= 3;
+            int fontSize = strong ? 14 : 12;
+            string text = !strong && shortText != null ? shortText : fullText;
             bool nearby = priority == NearbyOnly || priority == ArchivedEstimate &&
                 labeledArchives.Any(p => p.At.DistanceTo(at) < 90) &&
                 captions.Count(c => c.Priority == ArchivedEstimate && c.At.DistanceTo(at) < 90) >= 3;
-            int before = placed.Count;
-            int attempts = nearby ? 4 : 16;
-            for (int i = 0; i < attempts; i++)
+            bool found = false;
+            // A selected long model name may use the concise label when the
+            // surrounding units leave no room. Full detail stays in its tooltip/card.
+            foreach (string candidate in strong && shortText != null ? new[] { text, shortText } : new[] { text })
             {
-                bool below = (i % 2 == 0) != (priority == 2);
-                float dy = 26 + i / 2 * 27;
-                var box = new Rect2(x, below ? at.Y + dy : at.Y - dy - height, width, height);
-                if (!bounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
-                var edge = new Vector2(box.GetCenter().X, below ? box.Position.Y : box.End.Y);
-                float distance = at.DistanceTo(edge);
-                if (nearby && distance > 64) continue;
-                if (priority == ArchivedEstimate) labeledArchives.Add((at, box));
-                labels.Add(box.Grow(2));
-                if (distance > 34 || priority <= 0)
-                    mapCanvas.DrawLine(at.MoveToward(edge, inset ?? (priority is 0 or ArchivedEstimate ? 8 : 17)), edge, color, 1, true);
-                placed.Add((box, text, color, fontSize));
-                break;
+                float limit = strong ? 258 : 210;
+                float width = Math.Clamp(font.GetStringSize(candidate, fontSize: fontSize).X + 16, 44, limit);
+                float height = Math.Max(22, font.GetMultilineStringSize(candidate, HorizontalAlignment.Center,
+                    width - 14, fontSize, 3, wrap).Y + 5);
+                float clearance = Math.Max(inset ?? (priority is 0 or ArchivedEstimate ? 8 : 17), 13) + 7;
+                int tiers = strong || priority == 2 ? 4 : nearby ? 2 : 3;
+                for (int attempt = 0; attempt < tiers * 6; attempt++)
+                {
+                    int tier = attempt / 6;
+                    bool below = (attempt % 2 == 0) != (priority == 2);
+                    int side = attempt % 6 / 2;
+                    float shift = side == 0 ? 0 : (side == 1 ? -1 : 1) * Math.Min(54, width * .32f);
+                    float x = Math.Clamp(at.X - width / 2 + shift, bounds.Position.X, bounds.End.X - width);
+                    float dy = clearance + tier * 24;
+                    var box = new Rect2(x, below ? at.Y + dy : at.Y - dy - height, width, height);
+                    if (!bounds.Encloses(box) || labels.Any(r => r.Intersects(box))) continue;
+                    var edge = new Vector2(Math.Clamp(at.X, box.Position.X + 5, box.End.X - 5),
+                        below ? box.Position.Y : box.End.Y);
+                    if (nearby && at.DistanceTo(edge) > clearance + 54) continue;
+                    if (priority == ArchivedEstimate) labeledArchives.Add((at, box));
+                    labels.Add(box.Grow(3));
+                    if (dy > clearance + 3 || Math.Abs(edge.X - at.X) > 12 || priority <= 0)
+                    {
+                        var start = at + (below ? Vector2.Down : Vector2.Up) * (inset ?? 10);
+                        mapCanvas.DrawLine(start, edge, new Color(color, .65f), 1, true);
+                    }
+                    placed.Add((box, candidate, color, fontSize, strong));
+                    found = true;
+                    break;
+                }
+                if (found) break;
             }
-            if (priority == ArchivedEstimate && placed.Count == before) unlabeledArchives.Add(at);
+            if (priority == ArchivedEstimate && !found) unlabeledArchives.Add(at);
         }
-        // A single hint goes on the outer edge of a nearby archive caption.
-        // Give all actual labels and symbols first choice of space.
         foreach (var (at, box) in labeledArchives)
         {
             if (!unlabeledArchives.Any(p => p.DistanceTo(at) < 90)) continue;
             const string hint = "Наведите курсор на отметки";
-            float width = Math.Max(box.Size.X, font.GetStringSize(hint, fontSize: 13).X + 18);
-            float x = Math.Clamp(box.GetCenter().X - width / 2, 34, bounds.Size.X - width - 4);
+            float width = font.GetStringSize(hint, fontSize: 12).X + 16;
+            float x = Math.Clamp(box.GetCenter().X - width / 2, bounds.Position.X, bounds.End.X - width);
             bool below = box.Position.Y > at.Y;
-            var area = new Rect2(x, below ? box.End.Y + 3 : box.Position.Y - 26, width, 23);
-            bool Free() => bounds.Encloses(area) && !labels.Any(r => r.Intersects(area));
-            if (!Free())
-            {
-                area.Position += new Vector2(0, below ? 26 : -26);
-                if (!Free()) continue;
-            }
-            placed.Add((area, hint, AtlasUi.Deep, 13));
+            var area = new Rect2(x, below ? box.End.Y + 4 : box.Position.Y - 26, width, 22);
+            if (!bounds.Encloses(area) || labels.Any(r => r.Intersects(area))) continue;
+            labels.Add(area);
+            placed.Add((area, hint, AtlasUi.Deep, 12, false));
             break;
         }
-        // Even a low-priority leader must never run over a caption.
-        foreach (var (box, text, color, fontSize) in placed)
+        // Draw leaders before plates, so they never paint over a label.
+        foreach (var (box, text, color, fontSize, strong) in placed)
         {
-            mapCanvas.DrawRect(box, color);
-            mapCanvas.DrawMultilineString(font, box.Position + new Vector2(7, 16), text,
-                HorizontalAlignment.Center, box.Size.X - 14, fontSize, 3, AtlasUi.White, wrap);
+            mapCanvas.DrawRect(box, strong ? color : new Color("fffdf1ed"));
+            if (!strong)
+            {
+                mapCanvas.DrawRect(box, new Color(color, .30f), false, 1);
+                mapCanvas.DrawRect(new Rect2(box.Position, new Vector2(2, box.Size.Y)), color);
+            }
+            mapCanvas.DrawMultilineString(font, box.Position + new Vector2(7, fontSize + 2), text,
+                HorizontalAlignment.Center, box.Size.X - 14, fontSize, 3, strong ? AtlasUi.White : Ink, wrap);
         }
     }
 }

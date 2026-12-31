@@ -14,6 +14,7 @@ public partial class Battle
     private Button zoomOut = null!, zoomIn = null!, wholeMap = null!, layerButton = null!, reserveMap = null!;
     private float zoom = 1, targetZoom = 1;
     private Vector2 offset, targetOffset;
+    private readonly List<(Rect2 Box, string Text, int Size)> mapNotes = [];
     private Vector2? mapPress;
     private bool mapDragged, initialCamera;
     private Vector2 Origin => mapFrame.Position;
@@ -56,6 +57,8 @@ public partial class Battle
             else DrawEstimates(view);
             DrawMapActionSignals();
             DrawCaptions(mapCanvas, labels, captions);
+            DrawTerrainLabels();
+            DrawMapForeground();
             if (legend) DrawLegend();
         };
         mapTools = AtlasUi.Place(mapFrame, new Control
@@ -120,6 +123,7 @@ public partial class Battle
     {
         if (!HasSession) return;
         float width = mapCanvas.Size.X, height = mapCanvas.Size.Y;
+        mapTools.DrawRect(new Rect2(width - 48, 8, 40, 52), new Color("fffdf4e8"));
         var north = new Vector2(width - 28, 31);
         mapTools.DrawString(AtlasUi.Bold, north + new Vector2(-5, -11), "С", fontSize: 12, modulate: Ink);
         mapTools.DrawColoredPolygon([north + new Vector2(0,-6), north + new Vector2(-8,20),
@@ -401,6 +405,8 @@ public partial class Battle
         var ground = episode.Terrain;
         labels.Clear();
         captions.Clear();
+        mapNotes.Clear();
+        labels.Add(MapHeadingBounds);
         labels.Add(new Rect2(8, 8, 84, layersOpen ? 182 : 40));
         labels.Add(new Rect2(MapBounds.Size.X - 48, 8, 40, 52));
         labels.Add(new Rect2(8, MapBounds.Size.Y - 48, 270, 42));
@@ -424,45 +430,11 @@ public partial class Battle
             if (view == null && WorldCarrier() is { } carrier) DrawPennant(Plane, carrier, labels);
         }
 
-        var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;
-        var time = TimeSpan.FromSeconds(start + episode.NowUs / 1_000_000);
-        string heading = $"{ground.Name}   ·   {time:hh\\:mm\\:ss}";
-        float width = AtlasUi.Bold.GetStringSize(heading, fontSize: 14).X + 22;
-        var box = new Rect2(98, 12, width, 32);
-        if (labels.Any(rect => rect.Intersects(box))) box.Position = new(MapBounds.Size.X - width - 12, 26);
-        if (!labels.Any(rect => rect.Intersects(box)))
-        {
-            mapCanvas.DrawRect(box, AtlasUi.Deep);
-            MapText(box.Position.X + 11, box.Position.Y + 21, heading, 14, AtlasUi.White, true);
-            labels.Add(box);
-        }
-
         if (view == null)
         {
             var sky = episode.Scenario.Environment.At(episode.NowUs);
             string ceiling = sky.Clouds > 0 ? $" от {sky.CloudBaseM:0.#} м" : "";
             MapNote($"Свет {sky.Daylight:0%}  ·  Туман {sky.Fog:0%}  ·  Облака {sky.Clouds:0%}{ceiling}");
-        }
-        foreach (var (pixel, height) in zoom >= 2 ? relief.DetailLabels : relief.Labels)
-        {
-            Vector2 at = pixel * ((float)ground.Width / MapSize) * ScaleM - offset;
-            var space = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
-            if (!MapBounds.Encloses(space) || labels.Any(l => l.Intersects(space))) continue;
-            mapCanvas.DrawCircle(at, height > 9 ? 10 : 8, Parchment);
-            MapText(at.X - (height > 9 ? 7 : 3.5f), at.Y + 4, $"{height}", 12, Bronze, true);
-            labels.Add(space);
-        }
-        foreach (float x in new[] { .25f, .75f })
-        foreach (float y in new[] { .15f, .85f })
-        {
-            var at = new Vector2(x, y) * MapBounds.Size;
-            Point p = Coordinates(Origin + at);
-            var space = new Rect2(at - new Vector2(3, 10), new Vector2(42, 20));
-            if (labels.Any(l => l.Intersects(space)) ||
-                !ground.Contains(p) || ground.Obstacles.Any(o => o.Center.DistanceTo(p) < o.Radius + 38 / ScaleM)) continue;
-            mapCanvas.DrawCircle(at, 2, Ink);
-            MapText(at.X + 5, at.Y + 4, $"{ground.HeightAt(p):0.0}", 13, Ink, true);
-            labels.Add(space);
         }
         DrawPublications();
         if (!showTask) return;
@@ -493,15 +465,68 @@ public partial class Battle
         }
     }
 
+    private string MapHeading
+    {
+        get
+        {
+            var start = view == null ? episode.Scenario.Environment.StartSecond : view.Map!.StartSecond;
+            var time = TimeSpan.FromSeconds(start + episode.NowUs / 1_000_000);
+            return $"{episode.Terrain.Name}   ·   {time:hh\\:mm\\:ss}";
+        }
+    }
+
+    private Rect2 MapHeadingBounds => new(98, 12, AtlasUi.Bold.GetStringSize(MapHeading, fontSize: 14).X + 22, 32);
+
+    private void DrawMapForeground()
+    {
+        // These describe the map and viewpoint, not physical objects. Keep them
+        // above even a large aircraft that passes beneath the fixed overlay.
+        var box = MapHeadingBounds;
+        mapCanvas.DrawRect(box, AtlasUi.Deep);
+        MapText(box.Position.X + 11, box.Position.Y + 21, MapHeading, 14, AtlasUi.White, true);
+        foreach (var (area, text, size) in mapNotes)
+        {
+            mapCanvas.DrawRect(area, new Color("fffdf4ed"));
+            MapText(area.Position.X + 9, area.Position.Y + 17, text, size, Ink);
+        }
+    }
+
     private void MapNote(string text)
     {
         int size = AtlasUi.Body.GetStringSize(text, fontSize: 13).X > MapBounds.Size.X - 62 ? 11 : 13;
-        var rect = new Rect2(34, MapBounds.Size.Y - 80, AtlasUi.Body.GetStringSize(text, fontSize: size).X + 18, 25);
-        for (int i = 0; i < 5 && labels.Any(l => l.Intersects(rect)); i++)
-            rect.Position = new(i % 2 == 0 ? MapBounds.Size.X - rect.Size.X - 10 : 34, MapBounds.Size.Y - 80 - (i + 1) / 2 * 28);
-        mapCanvas.DrawRect(rect, new Color("fffdf4eb"));
-        MapText(rect.Position.X + 9, rect.Position.Y + 17, text, size, Ink);
+        float width = AtlasUi.Body.GetStringSize(text, fontSize: size).X + 18;
+        var rect = new Rect2(12, MapBounds.Size.Y - 78 - mapNotes.Count * 28, width, 25);
         labels.Add(rect);
+        mapNotes.Add((rect, text, size));
+    }
+
+    private void DrawTerrainLabels()
+    {
+        var ground = episode.Terrain;
+        foreach (var (pixel, height) in zoom >= 2 ? relief.DetailLabels : relief.Labels)
+        {
+            Vector2 at = pixel * ((float)ground.Width / MapSize) * ScaleM - offset;
+            var space = new Rect2(at - Vector2.One * 10, Vector2.One * 20);
+            if (!MapBounds.Encloses(space) || labels.Any(l => l.Intersects(space))) continue;
+            var baseline = at + new Vector2(height > 9 ? -7 : -3.5f, 4);
+            mapCanvas.DrawStringOutline(AtlasUi.Body, baseline, $"{height}", fontSize: 12,
+                size: 3, modulate: new Color(Parchment, .9f));
+            MapText(baseline.X, baseline.Y, $"{height}", 12, Bronze);
+            labels.Add(space);
+        }
+        if (!showGrid) return;
+        foreach (float x in new[] { .25f, .75f })
+        foreach (float y in new[] { .15f, .85f })
+        {
+            var at = new Vector2(x, y) * MapBounds.Size;
+            Point p = Coordinates(Origin + at);
+            var space = new Rect2(at - new Vector2(3, 10), new Vector2(42, 20));
+            if (labels.Any(l => l.Intersects(space)) ||
+                !ground.Contains(p) || ground.Obstacles.Any(o => o.Center.DistanceTo(p) < o.Radius + 38 / ScaleM)) continue;
+            mapCanvas.DrawCircle(at, 2, Ink);
+            MapText(at.X + 5, at.Y + 4, $"{ground.HeightAt(p):0.0}", 13, Ink, true);
+            labels.Add(space);
+        }
     }
 
     private void DrawLegend()

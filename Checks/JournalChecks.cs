@@ -4,6 +4,7 @@ static class JournalChecks
 {
     public static void Run()
     {
+        DelayedDecision();
         using var log = new Journal();
         log.Add(0, "start", "A", "first", audience: "A");
         log.Add(0, "private", "B", "secret", audience: "B");
@@ -40,5 +41,18 @@ static class JournalChecks
                 e.Input.Inbox[^1].Text == $"mail-{i}" && e.Input.Assignment?.Destination.X == i / 100,
                 "Reading another page must recover only the actor's inbox prefix, latest sample and actual task.");
         }
+    }
+
+    private static void DelayedDecision()
+    {
+        using var log = new Journal();
+        var before = new ActorView("HQ", 0, null, null, null, null);
+        var after = before with { NowUs = 1, Inbox = [new(1, "Lt", 0, 1, "report", null)] };
+        log.Add(1, "command-knowledge", "HQ", "received", audience: "HQ", input: after);
+        log.Add(2, "decision", "HQ", "in flight", audience: "HQ", input: before);
+        for (int i = 2; i <= Journal.Capacity; i++) log.Add(i, "world", "A", "");
+        Check.That(log.For("HQ")[0].Input!.Inbox.Single().Text == "report" &&
+            log.For("HQ")[1].Input!.Inbox.IsEmpty,
+            "Opening an archived page preserves the delivered mail and the earlier input of a delayed decision.");
     }
 }

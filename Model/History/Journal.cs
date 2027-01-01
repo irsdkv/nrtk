@@ -135,7 +135,11 @@ public sealed partial class Journal : IDisposable
             tail = new();
         }
         if (entry.Audience is { } actor) Recipient(actor);
-        if (entry.Input is { } view) mail[view.Actor] = view.Inbox;
+        // The inbox is append-only. A decision may finish with an older input
+        // after a longer prefix was already referenced by a knowledge entry.
+        if (entry.Input is { } view &&
+            (!mail.TryGetValue(view.Actor, out var known) || view.Inbox.Count > known.Count))
+            mail[view.Actor] = view.Inbox;
         tail.Add(entry);
         Index.Observe(entry);
     }

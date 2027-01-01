@@ -183,6 +183,8 @@ public partial class Battle
         CaptionAt("Повтор использует те же вводные и память. Готовые ответы других участников сохраняются.", x, 355, width, 36, Muted, 14);
 
         var heading = CaptionAt("Исполняемый файл агента", x, 397, width, 34, Teal, 18);
+        bool planBacked = terraSession && TerraGame.ProviderFor(episode.Scenario) == TerraProvider.ChatGptPlan;
+        string? planRegistration = null, planAccountLabel = null;
         var path = Put(new LineEdit
         {
             Name = "Executable", PlaceholderText = "Полный путь к доверенной программе"
@@ -242,6 +244,44 @@ public partial class Battle
         choice.ItemSelected += _ => pathVoice.ClearSelection();
         pathVoice.ActivityChanged += () => updatePrograms?.Invoke();
 
+        var accountSettings = SheetButton("Аккаунт ChatGPT и лимиты…", x, 443, width);
+        accountSettings.Name = "PlanAccountSettings";
+        accountSettings.Visible = false;
+        accountSettings.Pressed += () =>
+        {
+            if (!planBacked || pathVoice.Busy) return;
+            var source = episode;
+            var sourceSheet = sheet;
+            var dialog = new ConfirmationDialog { Name = "PlanReconnectAccount", Title = "Лимит ChatGPT", OkButtonText = "Выбрать аккаунт", CancelButtonText = "Отмена" };
+            bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.Visible && ReferenceEquals(source, episode) &&
+                ReferenceEquals(sourceSheet, sheet) && episode.Cycle == cycle;
+            var accountPanel = new PlanAccountPanel(Current, PlanUiActions)
+            {
+                BeforeSignOut = () =>
+                {
+                    planRegistration = planAccountLabel = null;
+                    if (terraGame != null)
+                        foreach (var agent in terraGame.Agents)
+                            if (terraGame.CanDisconnect(agent.Actor)) terraGame.Disconnect(agent.Actor);
+                    updatePrograms?.Invoke();
+                }
+            };
+            accountPanel.CustomMinimumSize = new(600, 0);
+            accountPanel.Changed += () => dialog.GetOkButton().Disabled = !accountPanel.CanContinue;
+            dialog.Canceled += accountPanel.Deactivate;
+            dialog.Confirmed += () =>
+            {
+                if (!Current() || !accountPanel.CanContinue) return;
+                planRegistration = accountPanel.Registration;
+                planAccountLabel = accountPanel.AccountLabel;
+                accountPanel.Deactivate();
+                dialog.GetParent().QueueFree();
+                updatePrograms?.Invoke();
+            };
+            AtlasUi.ShowDialog(this, dialog, accountPanel, "ВХОД НЕ ОТПРАВЛЯЕТ ДАННЫЕ БОЯ", closeOnConfirm: false);
+            accountPanel.Activate(terraGame?.PlanRegistration, TerraGame.ModelFor(episode.Scenario));
+        };
+
         Paint(end, Red, Colors.White);
 
         CancellationTokenSource? checking = null;
@@ -289,6 +329,10 @@ public partial class Battle
             {
                 if (TerraGame.IsTerra(actor.Program))
                 {
+                    if (planBacked && planRegistration == null)
+                        throw new InvalidOperationException("Сначала выберите аккаунт в «Аккаунт ChatGPT и лимиты…». Данные боя не отправлены.");
+                    if (planBacked && terraGame != null && terraGame.PlanRegistration != planRegistration)
+                        throw new InvalidOperationException("Этот бой закреплён за другим аккаунтом ChatGPT. Выберите его и повторите подключение.");
                     if (reconnect)
                     {
                         foreach (var target in HiddenTerra(actor) ? hidden : [actor])
@@ -300,7 +344,8 @@ public partial class Battle
                     }
                     else
                     {
-                        var connected = await TerraGame.Connect(episode, token.Token);
+                        var account = planBacked ? PlanAuth.Shared.Bind(planRegistration!) : null;
+                        var connected = await TerraGame.Connect(episode, token.Token, planAccount: account);
                         if (token.IsCancellationRequested || episode.Cycle != cycle) { connected.Dispose(); return; }
                         if (!ReferenceEquals(episode, connected.Episode))
                         {
@@ -331,7 +376,9 @@ public partial class Battle
             {
                 if (token.IsCancellationRequested || episode.Cycle != cycle) return;
                 result.AddThemeColorOverride("font_color", Red);
-                result.Text = HiddenTerra(actor) ? "Не удалось восстановить командование другой стороны. Проверьте codex login, сеть и доступ к Terra; затем повторите подключение." :
+                result.Text = HiddenTerra(actor) ? planBacked
+                    ? "Не удалось восстановить командование другой стороны. Проверьте вход, выбранную модель и лимиты ChatGPT. Затем повторите подключение."
+                    : "Не удалось восстановить командование другой стороны. Проверьте codex login, сеть и доступ к Terra; затем повторите подключение." :
                     VisibleToUser(actor) || TerraGame.IsTerra(actor.Program) ? error.Message :
                     "Не удалось подключить программу. Выберите исходный файл без изменений.";
             }
@@ -358,17 +405,25 @@ public partial class Battle
             disconnect.Visible = terra && VisibleToUser(actor) &&
                 terraAgent?.Deciding == true;
             disconnect.Disabled = disabled || terraGame?.CanDisconnect(actor.Actor) != true;
-            heading.Text = terra ? "Terra · командир high, лейтенанты medium" : "Исполняемый файл агента";
+            heading.Text = terra ? planBacked ? "Лимит ChatGPT · " + TerraGame.ModelFor(episode.Scenario)
+                : "Terra · командир high, лейтенанты medium" : "Исполняемый файл агента";
             path.Visible = browse.Visible = !terra;
+            accountSettings.Visible = terra && planBacked;
+            accountSettings.Disabled = disabled || pathVoice.Busy;
+            accountSettings.Text = planAccountLabel == null ? "Аккаунт ChatGPT и лимиты…" : $"{planAccountLabel} · аккаунт и лимиты…";
+            accountSettings.ClipText = true;
+            accountSettings.TooltipText = accountSettings.Text;
             warning.Text = terra
-                ? "Разрешённые вводные, история, сообщения и указания командиров и лейтенантов отправляются в Codex раздельно через ваш аккаунт. Нужен codex login; расходуются лимиты. Сохранение не хранит разрешение на подключение."
+                ? planBacked
+                    ? "Разрешённые вводные, история, сообщения и указания отправляются в OpenAI. Используется лимит выбранного аккаунта ChatGPT или кредиты. Командир high, лейтенанты medium. Сохранение не хранит аккаунт и согласие."
+                    : "Разрешённые вводные, история, сообщения и указания командиров и лейтенантов отправляются в Codex раздельно через ваш аккаунт. Нужен codex login; расходуются лимиты. Сохранение не хранит разрешение на подключение."
                 : "Программа получит права пользователя компьютера. Для продолжения нужны та же версия, возможности и поддержка сохранённой памяти.";
             connect.Text = terra ? terraGame == null ? "Разрешаю · подключить всех" :
                 HiddenTerra(actor) ? "Разрешаю · восстановить сторону" : "Разрешаю · переподключить"
                 : "Доверяю файлу · подключить";
             path.Editable = !terra && !disabled && episode.CanBind(actor.Actor);
             browse.Disabled = !path.Editable;
-            connect.Disabled = pathVoice.Busy || (terra ? disabled || (terraGame == null ? !Missing(actor) : !Reconnectable(actor))
+            connect.Disabled = pathVoice.Busy || (terra ? disabled || planBacked && planRegistration == null || (terraGame == null ? !Missing(actor) : !Reconnectable(actor))
                 : !path.Editable || string.IsNullOrWhiteSpace(path.Text));
             detail.Text = detail.TooltipText = episode.Finished ? "Бой завершён."
                 : terra && Missing(actor) ? "Подтвердите отправку вводных для переподключения всех сохранённых командиров и лейтенантов. Мир, приказы и склад сохраняются."

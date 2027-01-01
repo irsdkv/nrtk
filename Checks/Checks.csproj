@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
     <Compile Include="../App/MapShotDirections.cs" Link="MapShotDirections.cs" />
     <Compile Include="../App/TeamPresentation.cs" Link="TeamPresentation.cs" />
     <ProjectReference Include="../Model/Model.csproj" />

@@ -168,7 +168,7 @@ internal sealed class TerraOrganizationTools : ITerraToolModule
                     list.Add(new(new(headquarters.Side, change.Actor, "", default, false, false, headquarters.MaxAgeUs, false)
                     {
                         Role = ActorRole.Leader, Superior = context.Actor, Division = change.Name ?? change.Actor,
-                        InitialInfo = change.Prompt, Charter = change.Prompt, Program = headquarters.Program,
+                        InitialInfo = change.Prompt, Charter = change.Prompt, Program = TerraGame.LieutenantProgram(headquarters.Program),
                         ReceivePublicObjective = true, OpponentFileSha256 = headquarters.OpponentFileSha256
                     }, [], [], []));
                     index = list.Count - 1;

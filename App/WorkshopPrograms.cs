@@ -12,6 +12,9 @@ public partial class Workshop
     private string terraInitialInstruction = "";
     private PlayerInstructionDuration terraInitialDuration = PlayerInstructionDuration.UntilCancelled;
     private DecisionMode terraMode = DecisionMode.Interactive;
+    private TerraProvider terraProvider = TerraProvider.CodexCli;
+    private string? terraModel, terraRegistration;
+    internal PlanAccountActions? PlanUiActions { get; init; }
 
     private void ProgramForm(ActorProfile actor)
     {
@@ -106,6 +109,7 @@ public partial class Workshop
             OkButtonText = "Разрешаю отправку · готовить бой", CancelButtonText = "Отмена"
         };
         var source = scenario;
+        bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.Visible && ReferenceEquals(source, scenario);
         var content = new VBoxContainer { CustomMinimumSize = new(600, 0) };
         content.AddThemeConstantOverride("separation", 8);
         void Caption(string value, bool strong = false)
@@ -114,8 +118,29 @@ public partial class Workshop
             label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             label.CustomMinimumSize = new(600, 0); content.AddChild(label);
         }
-        Caption("У каждой стороны — командир Terra high. Он сам выбирает от нуля до пяти лейтенантов Terra medium, составляет план и ведёт бой.", true);
-        Caption("Codex CLI отправит в Codex через вашу учётную запись разрешённые вводные каждой стороны: карту, состав, сводки, сообщения, указания и историю. Нужны codex login, сеть и доступ к модели; расходуются лимиты аккаунта.");
+        Caption("У каждой стороны — командир high. Он сам выбирает от нуля до пяти лейтенантов medium, составляет план и ведёт бой.", true);
+        var provider = new OptionButton { Name = "TerraProvider", CustomMinimumSize = new(0, 28) };
+        AtlasUi.StyleChoice(provider);
+        provider.AddItem("Codex CLI · Terra"); provider.AddItem("Лимит ChatGPT · прямой API");
+        provider.Select(terraProvider == TerraProvider.ChatGptPlan ? 1 : 0);
+        content.AddChild(provider);
+        var disclosure = AtlasUi.Text("", 15, Ink);
+        disclosure.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        content.AddChild(disclosure);
+        var account = new PlanAccountPanel(Current, PlanUiActions);
+        content.AddChild(account);
+        bool voiceBusy = false;
+        void Admission() => dialog.GetOkButton().Disabled = voiceBusy || provider.Selected == 1 && !account.CanContinue;
+        void ProviderChanged()
+        {
+            disclosure.Text = provider.Selected == 1
+                ? "OpenAI получит разрешённые вводные каждой стороны. Они включают карту, состав, сводки, сообщения, указания и историю. Используется лимит выбранного аккаунта ChatGPT или кредиты. Установка Codex CLI не требуется."
+                : "Codex CLI отправит в Codex через вашу учётную запись разрешённые вводные каждой стороны. Они включают карту, состав, сводки, сообщения, указания и историю. Нужны codex login, сеть и доступ к Terra. Расходуются лимиты аккаунта.";
+            if (provider.Selected == 1) account.Activate(); else account.Deactivate();
+            Admission();
+        }
+        provider.ItemSelected += _ => ProviderChanged();
+        account.Changed += Admission;
         Caption("До готовности обеих сторон часы стоят на 00:00. Операторы и бортовые программы исполняют только выбранные поручения. Можно наблюдать весь бой без ввода.");
         if (scenario.Contest is { } rules) Caption("Правило судейства: " + CommandScenarios.Rule(rules.Kind));
         var mode = new OptionButton { Name = "TerraDecisionMode", CustomMinimumSize = new(0, 28) };
@@ -151,26 +176,30 @@ public partial class Workshop
         duration.Select((int)terraInitialDuration); content.AddChild(duration);
         var voiceReview = new VBoxContainer(); content.AddChild(voiceReview);
         Action? cancelVoice = null;
-        bool Current() => GodotObject.IsInstanceValid(dialog) && dialog.Visible && ReferenceEquals(source, scenario);
         if (scenario.PlayerSide != null)
             cancelVoice = VoiceInput.Attach(actions, voiceReview, instruction, Current,
                 () => "Предстартовое указание · командир " + TeamNames.Genitive(source.PlayerSide!).ToLowerInvariant(),
-                activeChanged: active => { dialog.GetOkButton().Disabled = active; mode.Disabled = duration.Disabled = active; });
-        dialog.Canceled += () => cancelVoice?.Invoke();
+                activeChanged: active => { voiceBusy = active; mode.Disabled = duration.Disabled = provider.Disabled = active; Admission(); });
+        dialog.Canceled += () => { cancelVoice?.Invoke(); account.Deactivate(); };
         dialog.Confirmed += () =>
         {
             cancelVoice?.Invoke();
             if (!Current()) { Alert("План изменился. Откройте подключение заново; ничего не отправлено.", true); return; }
+            if (provider.Selected == 1 && !account.CanContinue) return;
             terraInitialInstruction = instruction.Text;
             terraInitialDuration = (PlayerInstructionDuration)duration.Selected;
             terraMode = mode.Selected == 1 ? DecisionMode.Comparison : DecisionMode.Interactive;
+            terraProvider = provider.Selected == 1 ? TerraProvider.ChatGptPlan : TerraProvider.CodexCli;
+            terraModel = terraProvider == TerraProvider.ChatGptPlan ? account.Model : null;
+            terraRegistration = terraProvider == TerraProvider.ChatGptPlan ? account.Registration : null;
             dialog.GetParent().QueueFree(); StartPlan(true);
         };
         var scroll = new ScrollContainer { CustomMinimumSize = new(650, 480),
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         content.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(content);
-        AtlasUi.ShowDialog(this, dialog, scroll, "ПОДКЛЮЧЕНИЕ CODEX · ЯВНОЕ СОГЛАСИЕ", closeOnConfirm: false);
+        AtlasUi.ShowDialog(this, dialog, scroll, "КОМАНДИРЫ · ЯВНОЕ СОГЛАСИЕ НА ОТПРАВКУ", closeOnConfirm: false);
+        ProviderChanged();
     }
 
     private void StartPlan() => StartPlan(false);
@@ -194,7 +223,7 @@ public partial class Workshop
     {
         Episode next;
         try { next = CreateBattle(terra); }
-        catch (FileNotFoundException) when (terra)
+        catch (FileNotFoundException) when (terra && terraProvider == TerraProvider.CodexCli)
         {
             throw new InvalidOperationException("Нужен Codex CLI 0.179.0 или новее. Установите его и выполните codex login, затем повторите подготовку. Бой не начат.");
         }
@@ -237,7 +266,12 @@ public partial class Workshop
                     RenderProgress();
                 });
                 RenderProgress();
-                try { game = await TerraGame.Connect(next, token, progress); }
+                try
+                {
+                    var account = terraProvider == TerraProvider.ChatGptPlan
+                        ? PlanAuth.Shared.Bind(terraRegistration ?? throw new InvalidOperationException("Сначала подключите аккаунт ChatGPT.")) : null;
+                    game = await TerraGame.Connect(next, token, progress, account);
+                }
                 finally { showProgress = false; preflightRefresh = null; }
                 token.ThrowIfCancellationRequested();
                 if (!ReferenceEquals(next, game.Episode)) { next.Dispose(); next = game.Episode; }
@@ -255,8 +289,10 @@ public partial class Workshop
             game?.Dispose();
             if (prepared != null) foreach (var program in prepared.Values) program.Dispose();
             next.Dispose();
-            if (terra && next.PlayerSide != null && error is not OperationCanceledException)
-                throw new InvalidOperationException("Подготовка командования не завершена. Проверьте codex login, сеть и доступ к Terra; затем повторите. Бой не начат.");
+            if (terra && (next.PlayerSide != null || terraProvider == TerraProvider.ChatGptPlan) && error is not OperationCanceledException)
+                throw new InvalidOperationException(terraProvider == TerraProvider.ChatGptPlan
+                    ? "Подготовка командования не завершена. " + error.Message + " Проверьте вход, модель и лимиты ChatGPT. Затем повторите. Бой не начат."
+                    : "Подготовка командования не завершена. Проверьте codex login, сеть и доступ к Terra; затем повторите. Бой не начат.");
             throw;
         }
     });
@@ -291,7 +327,7 @@ public partial class Workshop
         }
         catch (Exception error)
         {
-            if (IsInstanceValid(this) && IsInsideTree()) Alert(LocalFile.Explain(error), true);
+            if (IsInstanceValid(this) && IsInsideTree()) Alert(error is ResponsesFailure ? error.Message : LocalFile.Explain(error), true);
         }
         finally
         {

@@ -2,6 +2,8 @@ using System.Text.Json;
 
 namespace Nrtk;
 
+internal enum TerraProvider { CodexCli, ChatGptPlan }
+
 internal interface ITerraSession : IDisposable
 {
     Task Start(CancellationToken token);

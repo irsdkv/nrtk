@@ -26,6 +26,19 @@ internal sealed class TerraPreparation : IDisposable
     public bool IsReady(string actor) => ready.TryGetValue(actor, out long value) && value == Revision(actor);
     public bool AllReady => Scenario.Actors.Where(a => TerraGame.IsTerra(a.Program)).All(a => IsReady(a.Actor));
     public void Ready(string actor) => ready[actor] = Revision(actor);
+
+    // The accepted public plan is local knowledge of its author. It neither
+    // sends mail nor changes the confirmed preparation inputs/readiness.
+    public void RecordPlan(string actor, string text)
+    {
+        long number = Scenario.CommandPreparationMessages.Select(m => m.Number).DefaultIfEmpty().Max() + 1;
+        var plan = Scenario with { CommandPreparationMessages = [.. Scenario.CommandPreparationMessages,
+            new(number, actor, actor, "plan", text)] };
+        var nextDraft = source.CreateCommandPreparationDraft(plan);
+        var previous = draft;
+        Scenario = plan; draft = nextDraft;
+        previous.Dispose();
+    }
     public DetachmentSetup[] Detachments(string commander) => detachments.GetValueOrDefault(commander) ?? [];
     public CommandPreparationMessage[] Messages(string actor) => [.. Scenario.CommandPreparationMessages
         .Where(m => m.Recipient == actor || m.Sender == actor)];
@@ -62,7 +75,7 @@ internal sealed class TerraPreparation : IDisposable
         var normalized = next.Select(d => d with
         {
             Leader = d.Leader with { Side = leader.Side, Superior = commander, Role = ActorRole.Leader,
-                Program = TerraGame.LieutenantSpec, OpponentFileSha256 = leader.OpponentFileSha256 }
+                Program = TerraGame.LieutenantProgram(leader.Program), OpponentFileSha256 = leader.OpponentFileSha256 }
         }).ToArray();
         var previous = Detachments(commander);
         var plan = CommandPreparation.Organize(Scenario, commander, normalized);

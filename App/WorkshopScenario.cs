@@ -469,7 +469,7 @@ public partial class Workshop
             OpponentFileSha256 = scenario.PlayerSide != null && a.Side != scenario.PlayerSide &&
                 trusted.TryGetValue(a.Actor, out var file) ? file.FileSha256 : null
         }).ToArray();
-        var plan = terra ? TerraGame.Prepare(scenario with { Mode = terraMode }, catalog) : scenario with { Actors = actors };
+        var plan = terra ? TerraGame.Prepare(scenario with { Mode = terraMode }, catalog, terraProvider, terraModel) : scenario with { Actors = actors };
         return Episode.Load(Scenario.Write(catalog), Scenario.Write(plan), cutReturnUs);
     }
 

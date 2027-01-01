@@ -187,6 +187,7 @@ internal sealed partial class TerraGame
                 if (!prepared.TryGetValue(turn.Actor, out var previous))
                     prepared[turn.Actor] = previous = [];
                 previous.AddRange(turn.Actions);
+                if (responses != null && preparation!.IsReady(turn.Actor)) preparation.RecordPlan(turn.Actor, reply.Reason);
                 if (turn.PlayerRevision > 0) preparedAcknowledgments[turn.Actor] = new(turn.PlayerRevision, reply.Reason);
             }
             else

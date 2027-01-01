@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.26.0" />
     <EmbeddedResource Include="Atlas/*.png" LogicalName="Atlas/%(Filename)%(Extension)" />
     <ProjectReference Include="../Model/Model.csproj" />
   </ItemGroup>

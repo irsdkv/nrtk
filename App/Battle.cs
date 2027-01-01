@@ -14,6 +14,7 @@ public partial class Battle : Control
     private readonly CancellationTokenSource lifetime = new();
     private Dictionary<string, LocalProgram> programs = [];
     private TerraGame? terraGame;
+    internal PlanAccountActions? PlanUiActions { get; init; }
     private bool NeedsProgram => episode.NeedsProgram;
     private bool CommandConnectionFailed => terraGame?.Agents.Any(a => a.Error != null) == true;
 

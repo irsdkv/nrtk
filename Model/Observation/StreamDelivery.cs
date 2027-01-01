@@ -81,7 +81,8 @@ public sealed partial class Episode
             live ??= new(source, state.Sequence, state.SampleUs, [.. reading.Detections]);
             bool raw = receiver.Vehicle == source && receiver.Interpretation != null;
             delivery.Send(source, actor, new() { Live = live, Signals = raw ? reading.Signals : null },
-                Scenario.Live.PortionBytes(raw), Scenario.Live.LifetimeUs, local: local);
+                Scenario.Live.PortionBytes(raw), Scenario.Live.LifetimeUs,
+                replaceKey: Scenario.CommandModel ? "live:" + source : null, local: local);
         }
     }
 }

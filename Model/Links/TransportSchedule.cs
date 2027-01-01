@@ -23,8 +23,10 @@ internal sealed partial class Transport
         }
     }
 
-    private static int Compare(Batch x, Batch y)
+    private int Compare(Batch x, Batch y)
     {
+        if (commandModel && (x.Message.ReplaceKey == null) != (y.Message.ReplaceKey == null))
+            return x.Message.ReplaceKey == null ? -1 : 1;
         int order = x.QueuedUs.CompareTo(y.QueuedUs);
         if (order == 0) order = x.Message.Id.CompareTo(y.Message.Id);
         if (order == 0) order = x.Attempt.CompareTo(y.Attempt);
@@ -200,13 +202,11 @@ internal sealed partial class Transport
             else
             {
                 var relay = b with { Node = node, Hop = b.Hop + 1, QueuedUs = NowUs };
-                if (Available(node) < b.Message.Bytes && !waiting.Exists(other => Compatible(other, relay)))
-                    Log(relay, "overflow", "очередь ретранслятора заполнена");
-                else
-                {
-                    Group(waiting, relay);
-                    Log(relay, "relay", "принято ретранслятором");
-                }
+                bool shared = waiting.Exists(other => Compatible(other, relay));
+                long? slot = shared ? NowUs : Reserve(relay, b.Message.Bytes);
+                if (slot == null) continue;
+                Group(waiting, relay with { QueuedUs = slot.Value });
+                Log(relay, "relay", "принято ретранслятором");
             }
         }
     }

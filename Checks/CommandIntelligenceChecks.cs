@@ -250,6 +250,10 @@ static class CommandIntelligenceChecks
         string Read(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Scenario", name));
         var catalog = FieldCatalog.Extend(Scenario.Read<Catalog>(Read("catalog.json")));
         var plan = CommandScenarios.Prepare(PreparedBattles.Grove(Scenario.Read<Scenario>(Read("pass.json")), catalog, null), catalog);
+        var lead = plan.Actors.Single(a => a.Actor == "Альфа");
+        Check.That(lead.Feeds.Any(f => f.Source == "Кедр") && lead.Feeds.Any(f => f.Source == lead.Vehicle && f.Live) &&
+            !lead.Feeds.Any(f => f.Source == "Искра"),
+            "Removing the scripted lead overview keeps own and relief feeds without duplicating every subordinate stream.");
         plan = plan with { DurationUs = 180_000_000, Actors = [.. plan.Actors.Select(a => a.Actor == "Альфа"
             ? a with { Role = ActorRole.Commander, Program = new("grove-channel-fixture", "1", External: true),
                 Feeds = [new(a.Vehicle, true, false)] } : a)] };

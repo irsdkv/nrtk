@@ -76,6 +76,10 @@ public sealed partial class Episode
                 $"{report.Id} · редакция {report.Revision} · {report.Stage} · {report.Reason}", OperatorStatus: report)));
     }
 
+    private static bool FlagChanged(CommandReport? previous, CommandReport current) =>
+        current.CarryingFlag is bool carrying && previous?.CarryingFlag != carrying &&
+        (carrying || previous?.CarryingFlag == true);
+
     private void ObserveCommandEntry(Entry entry)
     {
         if (!Scenario.CommandModel || entry.Audience is not { } recipient || !actors.ContainsKey(recipient)) return;
@@ -89,15 +93,21 @@ public sealed partial class Episode
             // remain in the journal but cannot overwrite the current picture.
             bool changed = previous == null || report.Sequence > previous.Sequence;
             if (changed) state.Latest[key] = report;
-            if (previous?.Id == report.Id) return;
+            bool snapshot = report.Telemetry != null || report.Observation != null;
+            if (previous?.Id == report.Id || snapshot && !changed) return;
             if (changed)
             {
                 ReportTransitions(recipient, previous, report);
                 ForwardOperatorEscortReport(recipient, report);
             }
             if (CommandParent(recipient) is { } parent && !report.Receipts.Any(r => r.Actor == parent))
+            {
+                // Preserve a pickup/drop as an individual event. Ordinary updates
+                // share a waiting slot per authorized stream at each hop.
                 delivery.Send(recipient, parent, new() { CommandReport = report with { Telemetry = report.Telemetry?.ForPeer() } },
-                    CommandReportBytes(report), Scenario.Mail.LifetimeUs);
+                    CommandReportBytes(report), Scenario.Mail.LifetimeUs,
+                    replaceKey: snapshot && !FlagChanged(previous, report) ? "report:" + key : null);
+            }
             return;
         }
         if (entry.Kind is "decision" or "command-knowledge" or "command-notifications" ||

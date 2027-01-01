@@ -49,8 +49,10 @@ public static class PreparedTeams
                 (lead || m.Operator.Actor == actor.Actor || m.ReliefActor == actor.Actor));
             return actor with
             {
-                Feeds = [.. visible.Select(m => new Feed(m.Operator.Vehicle,
-                    Live: m.Operator.Actor == actor.Actor))],
+                Feeds = [.. visible.Select(m => new Feed(m.Operator.Vehicle, Live: m.Operator.Actor == actor.Actor)
+                {
+                    LeadOverviewOnly = lead && m.Operator.Actor != actor.Actor && m.ReliefActor != actor.Actor
+                })],
                 Addresses = [.. machines.Where(m => m.Operator.Side == actor.Side && m.Operator.Actor != actor.Actor)
                     .Select(m => new MailAddress(m.Operator.Actor))]
             };

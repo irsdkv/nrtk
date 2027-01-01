@@ -81,6 +81,7 @@ static class TransportChecks
         SharedReceiver();
         CompletionLoss(channels[0]);
         Relay();
+        CommandTraffic();
         SharedPower();
         ReceiverBus();
     }
@@ -273,6 +274,53 @@ static class TransportChecks
             unit.Equipment.EnergyUj == initial - 42 * Second &&
             journal.For("a").Select(e => e.Kind).SequenceEqual(["queued", "sending", "sent"]),
             "Restoring camera supply permits exactly one paid send before the original deadline.");
+    }
+
+    private static void CommandTraffic()
+    {
+        bool open = false, alternate = false;
+        using var journal = new Journal();
+        Transport Create() => new([.. Nodes, new("s", "", "", 1024, true)],
+            [new("ar", "a", "r", ["a"], 512, 0), new("rb", "r", "b", ["r"], 512, 0),
+             new("as", "a", "s", ["a"], 512, 0), new("sb", "s", "b", ["b"], 512, 0)],
+            Channels, id => id == "s" && !alternate ? TerminalState.Offline : TerminalState.Ready,
+            edge => new(edge.BytesPerSecond, 1), new(1), journal, id => id != "r" || open, commandModel: true);
+        var net = Create();
+        var arrivals = new List<long>();
+        void Send(long id, string? stream, int bytes = 512)
+        {
+            var m = new Message(id, "a", ["b"], net.NowUs, 20 * Second, bytes, new(Text: "test"), ReplaceKey: stream);
+            net.TrySend(m, 1, "a", [new("b", "b")]);
+            net.Start();
+        }
+        void Step()
+        {
+            net.Advance(net.NextUs, (_, _) => { });
+            net.Settle((_, _) => { }, (m, _) => arrivals.Add(m.Id));
+            net.Start();
+        }
+
+        Send(1, "A"); Step();
+        Send(2, "B"); Step();
+        Send(3, "A"); Step();
+        var state = net.Capture();
+        Check.That(state.Waiting.Length == 2 && state.Waiting.Single(b => b.Message.Id == 3).QueuedUs == Second,
+            "The refreshed stream keeps the relay slot's turn and the new packet's own timestamps.");
+        net = Create();
+        net.Restore(Scenario.Read<Transport.State>(Scenario.Write(state)));
+        Send(4, null); Step();
+        Check.That(net.Capture().Waiting.Length == 2 && net.Capture().Waiting.Any(b => b.Message.Id == 4),
+            "A full relay admits a discrete message by displacing only a waiting snapshot.");
+        alternate = true;
+        Send(5, "C");
+        Check.That(net.Receiving("s"), "Another equally short powered path takes new traffic while the first relay is full.");
+        open = true;
+        net.Start();
+        Check.That(net.Capture().Sending.Single(a => a.Batch.Node == "r").Batch.Message.Id == 4,
+            "Control traffic leaves before background updates without preempting an active transmission.");
+        while (net.NextUs != long.MaxValue) Step();
+        Check.That(arrivals.Count == 3 && arrivals.Contains(4) && arrivals.Contains(5) && !arrivals.Contains(1),
+            "Only accepted current packets can arrive, each after both physical hops.");
     }
 
     private static void Relay()

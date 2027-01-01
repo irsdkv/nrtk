@@ -92,7 +92,8 @@ public sealed partial class Episode
     {
         var (links, resources) = Scenario.NetworkLinks(roster, nodes);
         var network = new Transport(nodes, links, resources, terminals.State, Condition, random, journal,
-            terminals.Start, terminals.Stop, (id, outgoing) => terminals.DataRate(id, outgoing) > 0);
+            terminals.Start, terminals.Stop, (id, outgoing) => terminals.DataRate(id, outgoing) > 0,
+            commandModel: Scenario.CommandModel);
         terminals.ValidateLinks(links);
         foreach (var outage in Scenario.Outages)
             if (outage == null || outage.FromUs < 0 || outage.FromUs >= outage.UntilUs ||

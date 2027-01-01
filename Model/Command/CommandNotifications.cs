@@ -123,10 +123,9 @@ public sealed partial class Episode
         if (current.Telemetry is { } telemetry)
         {
             var before = previous?.Telemetry;
-            if (current.CarryingFlag is bool carrying && previous?.CarryingFlag != carrying &&
-                (carrying || previous?.CarryingFlag == true))
+            if (FlagChanged(previous, current))
                 Wake(actor, "flag-carrier", current.Source,
-                    $"«{current.Source}» подтвердил: {(carrying ? "несёт флаг" : "больше не несёт флаг")} · измерено {current.SampleUs} мкс", position);
+                    $"«{current.Source}» подтвердил: {(current.CarryingFlag == true ? "несёт флаг" : "больше не несёт флаг")} · измерено {current.SampleUs} мкс", position);
             if (before != null && (before.Drive != telemetry.Drive || before.Camera != telemetry.Camera ||
                 before.Payload != telemetry.Payload))
             {

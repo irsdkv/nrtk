@@ -11,7 +11,9 @@ internal sealed partial class Transport
     private bool Valid(Batch b)
     {
         var m = b.Message;
-        if (m.Id <= 0 || m.Bytes <= 0 || m.CreatedUs < 0 || m.CreatedUs > b.QueuedUs ||
+        // A rolling sample can inherit an older slot, never an earlier transmission.
+        if (m.Id <= 0 || m.Bytes <= 0 || m.CreatedUs < 0 || m.CreatedUs > NowUs || b.QueuedUs < 0 ||
+            m.CreatedUs > b.QueuedUs && (!commandModel || m.ReplaceKey == null) ||
             b.QueuedUs > NowUs || m.DeadlineUs <= NowUs || b.Attempt <= 0 || b.Copies.Length == 0 ||
             !nodes.TryGetValue(b.Node, out var node) || m.Bytes > node.QueueBytes ||
             b.Copies.DistinctBy(c => c.Target.Address).Count() != b.Copies.Length) return false;
@@ -65,7 +67,7 @@ internal sealed partial class Transport
             if (!Valid(b) || b.RecheckUs != long.MaxValue || a.Chances.Length != b.Copies.Length ||
                 a.Chances.Any(p => !double.IsFinite(p) || p != -1 && p is < 0 or > 1) || a.Chances.All(p => p < 0) ||
                 !double.IsFinite(a.Rate) || a.Rate <= 0 || a.Rate > rates[Edge(b).Id] ||
-                a.SinceUs < b.QueuedUs || a.SinceUs > NowUs || !double.IsFinite(a.PriorBytes) ||
+                a.SinceUs < Math.Max(b.QueuedUs, b.Message.CreatedUs) || a.SinceUs > NowUs || !double.IsFinite(a.PriorBytes) ||
                 a.PriorBytes < 0 || a.PriorBytes >= b.Message.Bytes || Finish(a) <= NowUs ||
                 occupied.Overlaps(Edge(b).Resources) || startSender?.Invoke(b.Node) == false)
                 throw Invalid();

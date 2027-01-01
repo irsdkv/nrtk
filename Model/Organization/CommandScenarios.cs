@@ -61,12 +61,16 @@ public static class CommandScenarios
             throw new InvalidDataException("Для управления командирами нужен бой с объявленными правилами цели.");
         var builds = plan.Vehicles.ToDictionary(v => v.Vehicle, v => catalog.Get(v.BuildId, v.Version));
         string rules = Rule(contest.Kind);
+        var managed = plan.PermissionAdmins.Select(a => a.Key)
+            .Where(k => k.Kind is PermissionKind.Telemetry or PermissionKind.Live)
+            .Select(k => (k.Actor, k.Scope)).ToHashSet();
         return plan with
         {
             CommandModel = true,
             Actors = [.. plan.Actors.Select(a => a with
             {
                 TypedOrdersOnly = true,
+                Feeds = [.. a.Feeds.Where(f => !f.LeadOverviewOnly || f.Live || managed.Contains((a.Actor, f.Source)))],
                 Role = a.Role is ActorRole.Commander or ActorRole.Leader
                     ? a.Local ? ActorRole.Onboard : ActorRole.Operator : a.Role,
                 Destination = a.Vehicle.Length == 0 ? default : plan.Vehicles.Single(v => v.Vehicle == a.Vehicle).Start.Position,

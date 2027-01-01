@@ -34,6 +34,7 @@ internal sealed partial class Transport
     private readonly Func<string, bool, bool>? dataPath;
     private readonly Random random;
     private readonly Journal journal;
+    private readonly bool commandModel;
     private readonly List<Batch> waiting = [];
     private readonly List<Active> active = [];
     private readonly List<Flight> sent = [];
@@ -43,7 +44,7 @@ internal sealed partial class Transport
     public Transport(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources,
         Func<string, TerminalState> status, Func<TransportLink, LinkCondition> condition,
         Random random, Journal journal, Func<string, bool>? startSender = null, Action<string>? stopSender = null,
-        Func<string, bool, bool>? dataPath = null)
+        Func<string, bool, bool>? dataPath = null, bool commandModel = false)
     {
         Validate(nodes, links, resources);
         this.nodes = nodes.ToDictionary(n => n.Id);
@@ -58,6 +59,7 @@ internal sealed partial class Transport
         this.startSender = startSender;
         this.stopSender = stopSender;
         this.dataPath = dataPath;
+        this.commandModel = commandModel;
     }
 
     public static void Validate(TerminalProfile[] nodes, TransportLink[] links, TransportResource[] resources)
@@ -154,9 +156,11 @@ internal sealed partial class Transport
     {
         if (to == null || !configured && status(from) != TerminalState.Ready) return [];
         var reached = new Dictionary<string, TransportLink>();
-        var frontier = new Queue<string>();
-        frontier.Enqueue(from);
-        while (frontier.TryDequeue(out var node))
+        // Stay on shortest usable paths. Resolve equal-length alternatives
+        // by committed relay traffic, then by the original link order.
+        var frontier = new PriorityQueue<string, (int Hops, long Load, int Order)>();
+        frontier.Enqueue(from, default);
+        while (frontier.TryDequeue(out var node, out var rank))
         {
             foreach (var edge in outgoing[node])
             {
@@ -171,10 +175,29 @@ internal sealed partial class Transport
                     path.Reverse();
                     return [.. path];
                 }
-                frontier.Enqueue(edge.To);
+                long load = commandModel && !configured ? RelayLoad(edge.To) : 0;
+                frontier.Enqueue(edge.To, (rank.Hops + 1, rank.Load + load, reached.Count));
             }
         }
         return [];
+    }
+
+    private long RelayLoad(string node)
+    {
+        bool Incoming(Batch b)
+        {
+            foreach (var c in b.Copies)
+                if (c.Path.Length > b.Hop + 1 && links[c.Path[b.Hop]].To == node) return true;
+            return false;
+        }
+        long bytes = 0;
+        foreach (var b in waiting)
+            if (b.Node == node || Incoming(b)) bytes += b.Message.Bytes;
+        foreach (var a in active)
+            if (a.Batch.Node == node || Incoming(a.Batch)) bytes += a.Batch.Message.Bytes;
+        foreach (var f in sent)
+            if (Incoming(f.Batch)) bytes += f.Batch.Message.Bytes;
+        return bytes;
     }
 
     private bool Compatible(Batch a, Batch b)
@@ -215,41 +238,78 @@ internal sealed partial class Transport
                 path.Length == 0 ? After(1_000_000) : long.MaxValue));
         }
 
-        long free = Available(origin);
-        if (message.ReplaceKey != null)
-        {
-            bool Replaceable(Batch b) => b.Hop == 0 && b.Node == origin && b.Message.Sender == message.Sender &&
-                b.Message.ReplaceKey == message.ReplaceKey && b.Message.Recipients.Length == message.Recipients.Length &&
-                b.Message.Recipients.All(message.Recipients.Contains) && b.Message.DeadlineUs > NowUs;
-            foreach (var b in waiting)
-                if (Replaceable(b)) free += b.Message.Bytes;
-            if ((long)batches.Count * message.Bytes > free)
-            {
-                Log(batches[0], "overflow", "недостаточно места для снимка", true);
-                return [];
-            }
-            waiting.RemoveAll(b =>
-            {
-                if (!Replaceable(b)) return false;
-                Log(b, "replaced", "заменён новым снимком");
-                return true;
-            });
-        }
-
+        // A grouped snapshot replaces its entire previous submission atomically.
+        long? slot = message.ReplaceKey == null ? null : Reserve(batches[0], (long)batches.Count * message.Bytes);
+        if (message.ReplaceKey != null && slot == null) return [];
         var accepted = new List<string>();
         foreach (var b in batches)
         {
-            if (free < message.Bytes)
-            {
-                Log(b, "overflow", "очередь заполнена", true);
-                continue;
-            }
-            waiting.Add(b);
-            free -= message.Bytes;
+            if ((slot ?? Reserve(b, message.Bytes)) is not long since) continue;
+            waiting.Add(b with { QueuedUs = since });
             foreach (var c in b.Copies) accepted.Add(c.Target.Address);
             Log(b, "queued", "в очереди", true);
         }
         return [.. accepted];
+    }
+
+    // The slot keeps its turn while its contents, route and deadline change.
+    // Neither an active transfer nor an in-flight packet can be displaced.
+    private long? Reserve(Batch batch, long bytes)
+    {
+        var message = batch.Message;
+        long free = Available(batch.Node);
+        long since = NowUs;
+        bool Here(Batch b) => b.Node == batch.Node && b.Message.DeadlineUs > NowUs;
+        if (message.ReplaceKey != null && (batch.Hop == 0 || commandModel))
+        {
+            bool SameStream(Batch b) => Here(b) && (b.Hop == 0) == (batch.Hop == 0) &&
+                b.Message.Sender == message.Sender && b.Message.ReplaceKey == message.ReplaceKey &&
+                b.Message.Recipients.Length == message.Recipients.Length && b.Message.Recipients.All(message.Recipients.Contains) &&
+                (batch.Hop == 0 || b.Copies[0].Target == batch.Copies[0].Target);
+            bool found = false;
+            foreach (var b in waiting)
+            {
+                if (!SameStream(b)) continue;
+                found = true;
+                // Two paths may have different transit times.
+                if (commandModel && b.Message.Id >= message.Id)
+                {
+                    Log(batch, "replaced", "в очереди уже есть более новый снимок");
+                    return null;
+                }
+                if (commandModel) since = Math.Min(since, b.QueuedUs);
+                free += b.Message.Bytes;
+            }
+            if (found && free >= bytes)
+                waiting.RemoveAll(b =>
+                {
+                    if (!SameStream(b)) return false;
+                    Log(b, "replaced", "заменён новым снимком");
+                    return true;
+                });
+        }
+        else if (commandModel && free < bytes)
+        {
+            // Only replaceable traffic can yield buffer space to a discrete
+            // message. Do not evict anything if the message still cannot fit.
+            var victims = new List<Batch>();
+            foreach (var b in waiting.OrderByDescending(b => b.QueuedUs))
+            {
+                if (!Here(b) || b.Message.ReplaceKey == null) continue;
+                victims.Add(b);
+                free += b.Message.Bytes;
+                if (free >= bytes) break;
+            }
+            if (free >= bytes)
+                foreach (var b in victims)
+                {
+                    waiting.Remove(b);
+                    Log(b, "replaced", "снимок вытеснен разовым сообщением", true);
+                }
+        }
+        if (free >= bytes) return since;
+        Log(batch, "overflow", batch.Hop == 0 ? "очередь заполнена" : "очередь ретранслятора заполнена", true);
+        return null;
     }
 
     public void CancelWaiting(long messageId, string address)

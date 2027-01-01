@@ -377,6 +377,8 @@ public partial class Battle
             case Key.F2: ShowWorkshop(); break;
             case Key.F3: ShowWorkshop(true); break;
             case Key.F5: Save(); break;
+            case Key.F6 when !key.AltPressed && !key.CtrlPressed && !key.MetaPressed && !key.ShiftPressed:
+                ToggleCallsigns(); break;
             case Key.R: ShowReserve(); break;
             case Key.F9: LoadBattle(); break;
             case >= Key.Key1 and <= Key.Key9:

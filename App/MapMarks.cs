@@ -164,7 +164,8 @@ public partial class Battle
                 var at = MapPoint(initial);
                 Ring(mapCanvas, at, 9, Muted, true);
                 KeepMapUnitBounds(row.Vehicle, new Rect2(at - Vector2.One * 11, Vector2.One * 22));
-                Caption(at, $"{row.Vehicle} · исходное 00:00", Muted, index == selected ? 0 : NearbyOnly, 11);
+                if (showCallsigns)
+                    Caption(at, $"{row.Vehicle} · исходное 00:00", Muted, index == selected ? 0 : NearbyOnly, 11);
                 announced = true;
             }
             var reports = recipient.Streams.Where(s => s.Slice.Source == row.Vehicle)
@@ -309,8 +310,9 @@ public partial class Battle
             KeepMapUnitBounds(row.Vehicle,new Rect2(point-Vector2.One*radius,Vector2.One*radius*2));
             if (inset is { } marker) inset = Math.Max(marker, radius);
         }
-        Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset,
-            stale ? $"{row.Vehicle} · архив" : row.Vehicle);
+        if (showCallsigns)
+            Caption(point, label, tint, selected == index ? 3 : crowded ? NearbyOnly : 1, inset,
+                stale ? $"{row.Vehicle} · архив" : row.Vehicle);
     }
 
     private const float IconRadius = 16;

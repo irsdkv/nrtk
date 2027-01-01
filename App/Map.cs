@@ -9,8 +9,8 @@ public partial class Battle
     private static readonly Color Bronze = new("794b0a"), Parchment = new("f3eedc");
     private Relief relief = null!;
     private Control mapCanvas = null!, mapTools = null!, mapFrame = null!;
-    private bool showGrid, showTask = true, contours, legend, layersOpen;
-    private Button grid = null!, tasks = null!, shapes = null!, legendButton = null!;
+    private bool showGrid, showTask = true, showCallsigns = true, contours, legend, layersOpen;
+    private Button grid = null!, tasks = null!, callsigns = null!, shapes = null!, legendButton = null!;
     private Button zoomOut = null!, zoomIn = null!, wholeMap = null!, layerButton = null!, reserveMap = null!;
     private float zoom = 1, targetZoom = 1;
     private Vector2 offset, targetOffset;
@@ -103,6 +103,7 @@ public partial class Battle
         layerButton = Tool("MapLayers", "Слои", () => { layersOpen = !layersOpen; if (layersOpen) legend = false; RefreshControls(); }, "Сетка, задача, габариты и условные знаки", 76);
         grid = Tool("MapGrid", "Сетка", () => { showGrid = !showGrid; RefreshControls(); }, "A1 — юго-запад. Буквы — на восток, числа — на север. Шаг постоянный; координаты в метрах доступны при наведении.", 124);
         tasks = Tool("MapTasks", "Задача", () => { showTask = !showTask; RefreshControls(); }, "Известные ориентиры и маршруты", 124);
+        callsigns = Tool("MapCallsigns", "Позывные · F6", ToggleCallsigns, "Показать или скрыть подписи машин · F6", 124);
         shapes = Tool("MapBounds", "Габариты", () => { contours = !contours; RefreshControls(); }, "Расчётные габариты вместо моделей · K", 124);
         legendButton = Tool("MapLegend", "Легенда", () => { legend = !legend; if (legend) layersOpen = false; RefreshControls(); }, "Условные знаки · Esc закрывает", 124);
         reserveMap = Tool("MapReserve", "Резерв", ShowReserve, "Запасы, заявки, поставки и работы · Пауза · R", 82);
@@ -130,8 +131,9 @@ public partial class Battle
         layerButton.Position = new(12, 12);
         grid.Position = new(12, 50);
         tasks.Position = new(12, 84);
-        shapes.Position = new(12, 118);
-        legendButton.Position = new(12, 152);
+        callsigns.Position = new(12, 118);
+        shapes.Position = new(12, 152);
+        legendButton.Position = new(12, 186);
         reserveMap.Position = new(12, height - 44);
         mapTools.QueueRedraw();
     }
@@ -161,9 +163,15 @@ public partial class Battle
         mapTools.DrawString(AtlasUi.Body, new(122 + bar, height - 23), $"{distance:0.##} м", fontSize: 12, modulate: Ink);
         if (layersOpen)
         {
-            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 142 : 108), AtlasUi.Paper);
-            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 142 : 108), Rule, false);
+            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 176 : 142), AtlasUi.Paper);
+            mapTools.DrawRect(new Rect2(8, 46, 132, view == null ? 176 : 142), Rule, false);
         }
+    }
+
+    private void ToggleCallsigns()
+    {
+        showCallsigns = !showCallsigns;
+        RefreshControls();
     }
 
     private void RefreshLayers()
@@ -172,9 +180,10 @@ public partial class Battle
             AtlasUi.Paint(button, active ? AtlasUi.Deep : AtlasUi.White, active ? AtlasUi.White : Ink);
         Toggle(grid, showGrid);
         Toggle(tasks, showTask);
-        grid.Visible = tasks.Visible = legendButton.Visible = layersOpen;
+        Toggle(callsigns, showCallsigns);
+        grid.Visible = tasks.Visible = callsigns.Visible = legendButton.Visible = layersOpen;
         shapes.Visible = layersOpen && view == null;
-        legendButton.Position = new(12, view == null ? 152 : 118);
+        legendButton.Position = new(12, view == null ? 186 : 152);
         Toggle(shapes, contours);
         Toggle(legendButton, legend);
         Toggle(layerButton, layersOpen);
@@ -470,7 +479,7 @@ public partial class Battle
         mapDraftCovered.Clear();
         mapDraftTransform = (ScaleM, offset, mapCanvas.Size);
         labels.Add(MapHeadingBounds);
-        labels.Add(new Rect2(8, 8, layersOpen ? 132 : 84, layersOpen ? view == null ? 182 : 148 : 40));
+        labels.Add(new Rect2(8, 8, layersOpen ? 132 : 84, layersOpen ? view == null ? 216 : 182 : 40));
         labels.Add(new Rect2(MapBounds.Size.X - 48, 8, 40, 52));
         labels.Add(new Rect2(8, MapBounds.Size.Y - 48, 270, 42));
         labels.Add(new Rect2(MapBounds.Size.X - 184, MapBounds.Size.Y - 48, 176, 42));

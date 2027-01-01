@@ -290,8 +290,14 @@ internal sealed partial class TerraGame : IDisposable
             using var wake = CancellationTokenSource.CreateLinkedTokenSource(token);
             var incoming = requested.WaitAsync(wake.Token);
             responses.Add(incoming);
-            await Task.WhenAny(responses).WaitAsync(token);
-            wake.Cancel();
+            try { await Task.WhenAny(responses).WaitAsync(token); }
+            finally
+            {
+                wake.Cancel();
+                // Retire this waiter before it can consume a later tool's signal.
+                try { await incoming; }
+                catch (OperationCanceledException) when (wake.IsCancellationRequested) { }
+            }
             Pump();
             if (headquarters.Values.FirstOrDefault(h => h.Error != null) is { } failed)
             {

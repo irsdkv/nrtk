@@ -102,9 +102,10 @@ public partial class Battle
         if (battleReportHost == null || battleReportReader == null) return;
         bool research = ResearchBattleFeed, reading = research && battleReportReader.Visible;
         battleReportActorColumn.Root.Visible = !research;
-        battleReportTeams.Visible = research && !reading;
+        battleReportTeams.Visible = research && episode.Scenario.CommandModel && !reading;
         foreach (var column in new[] { battleReportRed, battleReportBlue })
-            column.Empty.Text = battleResearchRecovering ? "Ищем последние доклады…" : "Лента пуста. История — в журнале.";
+            column.Empty.Text = battleResearchRecovering ? "Ищем решения…" :
+                "Пока нет решений командования.";
         var common = battleNotices.Where(n => n.Lane == BattleFeedLane.Common).ToArray();
         bool commonVisible = research && !reading && common.Length > 0 && battleReportHost.Size.Y >= 164;
         battleReportCommon.Visible = commonVisible;
@@ -118,13 +119,21 @@ public partial class Battle
                 $"Получено/зафиксировано {At(notice.TimeUs)}\nПоказано одно из {common.Length} последних общих сообщений. Остальная история — в «Журнале».";
         }
         else if (!reading) battleReportCommonKey = null;
-        battleReportScope.Text = research ? "Исследователь" : $"Сведения: {view?.Actor}";
+        if (research && !episode.Scenario.CommandModel)
+        {
+            battleReportAuto.Hide();
+            battleReportScope.Text = "Бой без Terra";
+            battleReportScope.TooltipText = "В этом бою действуют встроенные программы. Для решений командиров выберите «Командиры Terra…» при подготовке.";
+            return;
+        }
+        battleReportAuto.Show();
+        battleReportScope.Text = research ? "Решения штабов" : $"Сведения: {view?.Actor}";
         if (research && common.Length > 0 && !commonVisible && !reading) battleReportScope.Text += $" · общие {common.Length}";
         if (research && (battleResearchRecovering || battleResearchLiveCursor < Entries.Count))
-            battleReportScope.Text = "Исследователь · загрузка";
+            battleReportScope.Text = "Ищем решения…";
         else if (battleReportCursor < Entries.Count) battleReportScope.Text += " · ещё события";
         battleReportScope.TooltipText = (research && (battleResearchRecovering || battleResearchLiveCursor < Entries.Count)
-            ? "Восстанавливаем последние доклады небольшими шагами. Уже найденные сведения сохраняют исходное время.\n" : "") + (research ? "Исследователь · события мира. Красные слева, синие справа; неизвестная сторона и общие события отдельно." : battleReportScope.Text) +
+            ? "Восстанавливаем решения небольшими шагами. Уже найденные сведения сохраняют исходное время.\n" : "") + (research ? "Пояснения и поручения командиров и лейтенантов Terra. Красные слева, Синие справа. Исполнение проверяйте в журнале." : battleReportScope.Text) +
             "\nЭто краткая лента последних сведений. Полная история — в журнале.\nСтарые доклады остаются датированными сведениями; принятие команды не подтверждает действие.";
     }
 
@@ -192,8 +201,10 @@ public partial class Battle
             }
             float footerHeight = Mathf.Ceil(age.GetThemeFont("font").GetHeight(age.GetThemeFontSize("font_size")));
             if (reply != null) footerHeight = Math.Max(footerHeight, reply.GetCombinedMinimumSize().Y);
-            int maxLines = narrow && column.Scroll.Size.Y > 0 &&
-                sourceHeight + 2 * lineHeight + spacing + footerHeight + 6 > column.Scroll.Size.Y - 10 ? 1 : 2;
+            int maxLines = narrow ? 6 : 2;
+            if (narrow && column.Scroll.Size.Y > 0)
+                maxLines = Math.Clamp((int)((column.Scroll.Size.Y - sourceHeight - footerHeight - 16 + spacing) /
+                    (lineHeight + spacing)), 1, maxLines);
             gist.MaxLinesVisible = maxLines;
             gist.CustomMinimumSize = Vector2.Zero;
             gist.CustomMaximumSize = new(width, maxLines * lineHeight + (maxLines - 1) * spacing);
@@ -229,7 +240,7 @@ public partial class Battle
         string destination = notice.Recipient != null && notice.Recipient != notice.Source ? $" → {notice.Recipient}" : "";
         row.Source.Text = $"{HudClock(notice.TimeUs)} · {notice.SourceCaption ?? notice.Source}{destination}";
         row.Source.TooltipText = row.Source.Text;
-        string preview = $"{notice.Title}: {notice.Gist}";
+        string preview = ResearchBattleFeed ? notice.Gist : $"{notice.Title}: {notice.Gist}";
         if (row.Gist.Text != preview) { row.Gist.Text = preview; row.Layout(); }
         row.Gist.TooltipText = "Нажмите, чтобы прочитать доклад полностью";
         bool old = notice.Kind != BattleNoticeKind.Mail && notice.SampleUs is { } sample && Stale(sample);
@@ -264,7 +275,9 @@ public partial class Battle
         text.AddThemeFontSizeOverride("normal_font_size", 13); text.AddThemeColorOverride("default_color", Ink);
         StyleTextSelection(text); body.AddChild(text);
         text.AddText($"Получено/зафиксировано {At(notice.TimeUs)}\n");
-        if (notice.MailId is { } id && view is { } actor && id <= actor.Inbox.Count)
+        if (ResearchBattleFeed && notice.Detail != null)
+            text.AddText(notice.Detail + "\n");
+        else if (notice.MailId is { } id && view is { } actor && id <= actor.Inbox.Count)
         {
             var mail = actor.Inbox[(int)id - 1];
             text.AddText($"Написано {At(mail.CreatedUs)}\n{mail.Text}\n");

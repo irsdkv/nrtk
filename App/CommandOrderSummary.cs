@@ -166,6 +166,11 @@ public partial class Battle
         if (order.Operation == OperatorOrderOperation.Cancel)
             return "Отмена поручения" + (row.Program == null ? "" : " машине «" + row.Program.Vehicle + "»");
         if (row.Program is not { } program) return "Программа и машина в поручении не указаны.";
+        return DescribeProgram(program);
+    }
+
+    private string DescribeProgram(OperatorProgram program)
+    {
         string action = OperatorPrograms.Descriptions.Single(d => d.Kind == program.Kind).Name;
         string PointName(Point p) => (GameGrid.For(episode.Terrain).At(p)?.Address is { } cell ? cell + " · " : "") + PositionText(p);
         string parameters = program.Destination is { } point ? " → " + PointName(point) : "";

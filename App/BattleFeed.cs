@@ -116,7 +116,8 @@ public partial class Battle
         {
             bool pending = (view?.Inbox.Count ?? 0) > battleMailCursor;
             for (int i = Math.Max(battleReportCursor, entries.Count - 8); !pending && i < entries.Count; i++)
-                pending = BattleFeedText.Event(entries[i], view == null) != null;
+                pending = ResearchBattleFeed ? CommandNotice(entries[i]) != null :
+                    BattleFeedText.Event(entries[i], view == null) != null;
             if (pending) battleReportUnread = Math.Max(1, battleReportUnread);
             battleReportWasVisible = false; return;
         }

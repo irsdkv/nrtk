@@ -28,6 +28,11 @@ public partial class Battle
 
     private bool ReadBattleResearchFeed(IReadOnlyList<Entry> entries, bool resumed, bool following)
     {
+        if (!episode.Scenario.CommandModel)
+        {
+            battleReportCursor = battleResearchLiveCursor = entries.Count;
+            return false;
+        }
         // This method is called only for a visible, explicitly selected researcher.
         if (!battleResearchRecovering && resumed && entries.Count > battleResearchLiveCursor)
         {
@@ -40,7 +45,7 @@ public partial class Battle
         int budget = PageSize * 2;
         bool Read(Entry entry)
         {
-            var notice = BattleFeedText.Event(entry, true);
+            var notice = CommandNotice(entry);
             return notice != null && AddBattleNotice(notice with
             {
                 Lane = BattleFeedTeams.For(episode.Scenario, entry),

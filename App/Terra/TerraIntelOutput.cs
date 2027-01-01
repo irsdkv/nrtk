@@ -205,13 +205,26 @@ internal static class TerraIntelOutput
         }
         bool reduced = false;
         var view = snapshot.Current is { } current ? current with { CommandReports = [] } : null;
-        object? preview = Preview(JsonSerializer.SerializeToElement(new { snapshot.Reports, current = view }, TerraToolJson.Options), 0, ref reduced);
+        var vehicles = TerraBriefing.Vehicles(snapshot, view).ToArray();
+        object? preview = Preview(JsonSerializer.SerializeToElement(new
+        {
+            vehicles = vehicles.Select(v => v.Card()),
+            reports = snapshot.Reports.Where(r => r.Report.Fact != null), current = view
+        }, TerraToolJson.Options), 0, ref reduced);
         object Result(object? data) => new { snapshot.Actor, snapshot.AtUs, snapshot.Through,
             view = "summary", reportCount = snapshot.Reports.Length, currentAvailable = snapshot.Current != null,
             preview = data, unreadDetails = true,
             details = new { tool = "situation", snapshot.AtUs, snapshot.Through, offset = 0 } };
         var result = Result(preview);
-        return Bytes(result) <= MaxBytes ? result : Result(null);
+        if (Bytes(result) <= MaxBytes) return result;
+        // Large rosters still get a useful, bounded freshness overview.
+        result = Result(new { vehicles = vehicles.Select(v => new
+            { v.Source, v.Status, ageUs = v.State?.AgeUs, observationAgeUs = v.Observation?.AgeUs }) });
+        return Bytes(result) <= MaxBytes ? result : Result(new
+        {
+            vehicleCount = vehicles.Length, stale = vehicles.Count(v => v.State?.Stale == true),
+            unknown = vehicles.Count(v => v.State == null)
+        });
     }
 
     internal static object TextPart(string text, int offset, int limit, Func<string, int, object> describe)

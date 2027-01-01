@@ -12,7 +12,7 @@ internal sealed class TerraOrganizationTools : ITerraToolModule
     public IReadOnlyList<TerraTool> Tools { get; } = [
         new("roster", "Своя организация: непосредственное подчинение, принадлежность машин, управляющие функций и личные задачи. Принадлежность не даёт управление функцией.", TerraToolJson.Schema(Empty), Research: true),
         new("resources", "При подготовке — объявленные силы, складские запасы, закреплённый резерв и маршруты. В бою — только полученный складской учёт, свои запросы и последние подтверждённые результаты.", TerraToolJson.Schema(Empty), Research: true),
-        new("communications", "Личные адреса и известные права. При подготовке перечислены разрешённые терминалы стороны для размещения лейтенантов; выбранный терминал сохраняется в организации.", TerraToolJson.Schema(Empty), Research: true),
+        new("communications", "Личные адреса и права. До старта доступны терминалы для размещения лейтенантов. В бою local показывает свой терминал, занятость общей очереди в байтах и свои ожидания подтверждения с номером попытки. streams показывает возраст и путь полученных данных. linkEvents группирует события связи на начало решения. Эти сведения не устанавливают причину молчания удалённой машины.", TerraToolJson.Schema(Empty), Research: true),
         new("unit", "Объявленная комплектация своей доступной машины и только полученные донесения о ней. Отсутствие донесений не означает исправность или отсутствие машины.",
             TerraToolJson.Schema("""{"type":"object","properties":{"vehicle":{"type":"string"}},"required":["vehicle"],"additionalProperties":false}"""), Research: true),
         new("assign_control", "Назначить допущенного кандидата на функцию (handover). При подготовке меняет начальное назначение и снимает затронутую готовность; в бою распоряжение доставляется машине и проходит её проверку/подготовку. expectedNumber берётся из roster.Controls. candidate=null освобождает функцию; принадлежность машины не меняется.",
@@ -59,8 +59,10 @@ internal sealed class TerraOrganizationTools : ITerraToolModule
                 string vehicle = TerraToolJson.Get<UnitArgs>(args).Vehicle;
                 var equipment = context.View.OperatorEquipment.FirstOrDefault(e => e.Vehicle == vehicle);
                 if (equipment == null) throw new ArgumentException("Нет доступной объявленной комплектации этой машины.");
+                var known = context.Episode.CommandSituationOf(context.Actor, includeCurrent: false);
                 return TerraToolJson.Success(new { equipment,
-                    reports = context.Episode.CommandSituationOf(context.Actor).Reports.Where(r => r.Report.Source == vehicle),
+                    latest = TerraBriefing.Vehicles(known, context.View).FirstOrDefault(v => v.Source == vehicle)?.Card(),
+                    reports = known.Reports.Where(r => r.Report.Source == vehicle),
                     travel = context.View.TravelProfiles.FirstOrDefault(p => p.Vehicle == vehicle),
                     control = context.View.Controls.Where(c => c.Vehicle == vehicle) });
             }
@@ -123,10 +125,25 @@ internal sealed class TerraOrganizationTools : ITerraToolModule
             {
                 var scenario = context.Preparation?.Scenario ?? context.Episode.Scenario;
                 string side = scenario.Actors.Single(a => a.Actor == context.Actor).Side;
+                if (!context.Preparing)
+                {
+                    var known = context.Episode.CommandSituationOf(context.Actor, includeCurrent: false);
+                    var linkEvents = context.DecisionWindow?.Reasons.Where(w => w.Kind is
+                        "overflow" or "expired" or "interrupted" or "unconfirmed" or "periodic-data" or "freshness");
+                    return TerraToolJson.Success(new
+                    {
+                        context.View.Addresses, context.View.Permissions,
+                        local = context.Episode.CommunicationsOf(context.Actor),
+                        streams = TerraBriefing.Vehicles(known, context.View).Select(v => v.Link()),
+                        linkEvents = (linkEvents ?? []).GroupBy(w => (w.Kind, w.Source))
+                            .Select(g => new { g.Key.Kind, g.Key.Source, count = g.Count(), lastUs = g.Last().TimeUs,
+                                last = g.Last().Detail, position = g.Last().Position })
+                    });
+                }
                 return TerraToolJson.Success(new { context.View.Addresses, context.View.Permissions,
-                    terminals = context.Preparing ? scenario.Terminals.Where(t => t.Station is { } station
+                    terminals = scenario.Terminals.Where(t => t.Station is { } station
                         ? station.Side == side && station.Available && station.EnergyUj > 0
-                        : scenario.Vehicles.Any(v => v.Vehicle == t.Vehicle && scenario.SideOf(v.Vehicle) == side)) : [] });
+                        : scenario.Vehicles.Any(v => v.Vehicle == t.Vehicle && scenario.SideOf(v.Vehicle) == side)) });
             }
             if (name is "create_detachment" or "change_detachment" or "allocate")
             {

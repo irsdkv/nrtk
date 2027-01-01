@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Text.Json;
 
 namespace Nrtk;
 
@@ -21,6 +22,13 @@ static class CommandIntelligenceChecks
     }
     private static Journal Journal(Episode battle) => (Journal)typeof(Episode)
         .GetField("journal", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(battle)!;
+
+    private static JsonElement Tool(Episode battle, string actor, string name, CommandDecisionWindow? window = null)
+    {
+        var context = new TerraToolContext(battle, actor, battle.View(actor), false, [], decisionWindow: window);
+        var result = new TerraToolCatalog().Invoke(context, name, JsonSerializer.SerializeToElement(new { }));
+        return JsonSerializer.SerializeToElement(result, TerraToolJson.Options).GetProperty("result");
+    }
 
     public static void Run()
     {
@@ -233,6 +241,14 @@ static class CommandIntelligenceChecks
             !battle.EventsFor("HQ").Any(e => e.Kind == "report-response") &&
             !battle.EventsFor("Lt").Any(e => e.Kind == "report-request-received"),
             "Requesting another actor's report cannot return an instant local lookup while the request link is down.");
+        var links = Tool(battle, "HQ", "communications");
+        var local = links.GetProperty("local");
+        Check.That(local.GetProperty("queuedBytes").GetInt32() > 0 &&
+            local.GetProperty("awaitingAck").EnumerateArray().Single().GetProperty("recipient").GetString() == "Lt" &&
+            Tool(battle, "Lt", "communications").GetProperty("local").GetProperty("awaitingAck")
+                .EnumerateArray().All(p => p.GetProperty("recipient").GetString() != "Lt") &&
+            !links.GetProperty("streams").EnumerateArray().Any(s => s.GetProperty("source").GetString() == "Вега"),
+            "A commander can diagnose its own queue and unconfirmed request without reading another station's waits or enemy feeds.");
         using var resumed = Episode.Resume(battle.Snapshot());
         resumed.Bind("HQ", new Requester());
         AdvanceTo(resumed, 6_000_000);
@@ -459,6 +475,7 @@ static class CommandIntelligenceChecks
         Check.That(afterDrop is { CarryingFlag: false, Sequence: 20_001 } &&
             battle.CommandHistory("HQ", kind: "event:flag-carrier", source: "Атлас").Items.Length == 2,
             "The later negative own sample clears the named carrier and preserves both acquisition and loss transitions.");
+        var window = battle.BeginCommandDecision("HQ");
         Journal(battle).Add(battle.NowUs, "command-report", "Атлас", "newer permitted generic peer sample", audience: "HQ", report:
             new("telemetry:Атлас:20002", "telemetry", "Атлас", 20_002, battle.NowUs, [new("HQ", battle.NowUs)],
                 carrying.ForPeer() with { Sequence = 20_002, SampleUs = battle.NowUs }));
@@ -467,6 +484,16 @@ static class CommandIntelligenceChecks
             battle.CommandHistory("HQ", kind: "event:flag-carrier", source: "Атлас").Items.Length == 2 &&
             afterDrop != (afterDrop with { CarryingFlag = null }),
             "An old positive sample cannot replace a newer loss or add a duplicate wake; unknown and confirmed false have distinct value semantics.");
+        var refresh = Tool(battle, "HQ", "briefing", window);
+        var situation = refresh.GetProperty("situation");
+        var card = situation.GetProperty("vehicles").EnumerateArray().Single(v => v.GetProperty("source").GetString() == "Атлас");
+        Check.That(refresh.GetProperty("decision").GetProperty("through").GetInt32() == window.Through &&
+            situation.GetProperty("through").GetInt32() > window.Through &&
+            card.GetProperty("telemetry").GetProperty("evidence").GetProperty("sampleUs").GetInt64() == battle.NowUs &&
+            !card.GetProperty("flag").GetProperty("carryingFlag").GetBoolean() &&
+            card.GetProperty("flag").GetProperty("evidence").GetProperty("sampleUs").GetInt64() == dropped.SampleUs,
+            "A refreshed briefing has one current vehicle card, independently aged flag evidence and an unchanged decision history boundary.");
+        battle.CompleteCommandDecision("HQ", window.Attempt, false);
         AdvanceTo(battle, 7_000_000);
         using var resumed = Episode.Resume(battle.Snapshot());
         Check.That(resumed.View("HQ").CommandReports.SequenceEqual(battle.View("HQ").CommandReports) &&

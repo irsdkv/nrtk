@@ -218,6 +218,8 @@ internal sealed partial class Transport
         else queue[index] = queue[index] with { Copies = [.. queue[index].Copies, .. b.Copies] };
     }
 
+    public int QueuedBytes(string node) => checked((int)(nodes[node].QueueBytes - Available(node)));
+
     private long Available(string node)
     {
         long free = nodes[node].QueueBytes;

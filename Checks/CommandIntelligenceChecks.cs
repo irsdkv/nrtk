@@ -204,8 +204,8 @@ static class CommandIntelligenceChecks
         int expired = battle.CommandHistory("HQ", kind: "event:freshness", source: "Атлас").Items.Length;
         AdvanceTo(battle, 3_500_000);
         Check.That(expired == 1 && battle.CommandHistory("HQ", kind: "event:freshness", source: "Атлас").Items.Length == 1 &&
-            !battle.PendingCommandWakes("HQ").Any(w => w.Kind == "freshness" && w.Source == "Атлас"),
-            "A freshness boundary records exactly one summary event; increasing age does not repeat it or force a default call.");
+            battle.PendingCommandWakes("HQ").Count(w => w.Kind == "freshness" && w.Source == "Атлас") == 1,
+            "Loss of the last fresh telemetry triggers a single decision, never a repeated call as it ages.");
         var retained = new Contact("Атлас", 0, new(40, 80), 2);
         log.Add(battle.NowUs, "command-report", "Атлас", "fresh empty capture with old contact", audience: "HQ", report:
             new("observation:retained", "observation", "Атлас", 40, battle.NowUs,
@@ -269,6 +269,11 @@ static class CommandIntelligenceChecks
             battle.View("Альфа").CommandReports.Any(r => r.Fact?.OperatorOrder is { Stage: OperatorOrderStage.Completed } order &&
                 order.Order.Id == "grove-return" && order.Order.Program?.Destination == new Point(185, 294)),
             "The Grove commander learns the subordinate machine through delivered upward reports, without a direct telemetry-feed bypass.");
+        var completion = battle.EventsFor("Альфа").Where(e => e.Report?.Fact?.OperatorOrder is
+            { Stage: OperatorOrderStage.Completed, Order.Id: "grove-return" }).ToArray();
+        Check.That(completion.Length == 1 && completion[0].Report!.Receipts is [{ Actor: "Вектор" }, { Actor: "Альфа" }] &&
+            battle.View("Альфа").OperatorReports.Any(r => r.Id == "grove-return" && r.Stage == OperatorOrderStage.Completed &&
+                r.ReceivedUs == completion[0].TimeUs), "One delivered operator reply supplies both the typed order and the issuer's status.");
         battle.SetDirective("Альфа", new("Future directive at sixty seconds"));
         using var resumed = Episode.Resume(battle.Snapshot());
         Check.That(resumed.CommandSituationOf("Альфа", 0).Current is { SentOperatorOrders.Length: 0, OperatorReports.Length: 0, Brief.Directive: null } &&
@@ -468,6 +473,14 @@ static class CommandIntelligenceChecks
             resumed.CommandSituationOf("HQ", 5_000_000).Reports.Any(r => r.Report.CarryingFlag == true) &&
             resumed.CommandSituationOf("HQ").Reports.Any(r => r.Report.CarryingFlag == false),
             "Saved and historical recipient knowledge preserves sampled carrier acquisition and the later loss.");
+        AdvanceTo(resumed, 8_500_000);
+        Check.That(!resumed.PendingCommandWakes("HQ").Any(w => w.Kind == "freshness" && w.Source == "Атлас" && w.TimeUs >= 8_000_000),
+            "Expiry of an older flag cue does not report a telemetry outage while a newer authorized measurement is fresh.");
+        resumed.SetCommandSubscriptions("HQ", [new("quiet", "freshness", CommandNotificationMode.Summary)]);
+        AdvanceTo(resumed, 10_000_000);
+        Check.That(resumed.EventsFor("HQ").Count(e => e.Kind == "event:freshness" && e.Source == "Атлас" && e.TimeUs >= 8_000_000) == 1 &&
+            !resumed.PendingCommandWakes("HQ").Any(w => w.Kind == "freshness" && w.Source == "Атлас" && w.TimeUs >= 8_000_000),
+            "One shared age transition honors an explicit summary-only subscription.");
         using var ordinary = Start();
         publish.Invoke(ordinary, ["Альфа", carrying]);
         Check.That(ordinary.View("Альфа").CommandReports.Single(r => r.Source == "Атлас" && r.Telemetry != null).CarryingFlag == null &&

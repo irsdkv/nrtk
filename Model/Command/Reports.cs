@@ -80,6 +80,20 @@ public sealed partial class Episode
         current.CarryingFlag is bool carrying && previous?.CarryingFlag != carrying &&
         (carrying || previous?.CarryingFlag == true);
 
+    private static bool RedundantTelemetry(CommandIntel state, CommandReport report) =>
+        report.Telemetry != null && report.CarryingFlag == null && OtherTelemetry(state, report)?.Sequence >= report.Sequence;
+
+    // When the issuer is the immediate superior, the confirmed operator
+    // reply already travels over this edge. Attach only the matching update.
+    private CommandReport? OperatorReceipt(OperatorOrderReport reply)
+    {
+        if (!Scenario.CommandModel || CommandParent(reply.Recipient) != reply.Sender) return null;
+        var update = Intelligence(reply.Recipient).Latest.GetValueOrDefault(OrderKey(reply.Recipient, reply.Id));
+        return update?.Fact?.OperatorOrder is { } order && order.Sender == reply.Sender &&
+            order.Order.Revision == reply.Revision && order.Sequence == reply.Sequence &&
+            order.StatusVersion == reply.StatusVersion && order.Stage == reply.Stage ? update : null;
+    }
+
     private void ObserveCommandEntry(Entry entry)
     {
         if (!Scenario.CommandModel || entry.Audience is not { } recipient || !actors.ContainsKey(recipient)) return;
@@ -102,6 +116,9 @@ public sealed partial class Episode
             }
             if (CommandParent(recipient) is { } parent && !report.Receipts.Any(r => r.Actor == parent))
             {
+                if (report.Fact?.OperatorOrder is { } order && order.Order.Recipient == recipient && order.Sender == parent)
+                    return; // Sent with the confirmed reply, including its original measurement time.
+                if (RedundantTelemetry(state, report)) return;
                 // Preserve a pickup/drop as an individual event. Ordinary updates
                 // share a waiting slot per authorized stream at each hop.
                 delivery.Send(recipient, parent, new() { CommandReport = report with { Telemetry = report.Telemetry?.ForPeer() } },
@@ -122,8 +139,14 @@ public sealed partial class Episode
             Fact: new(entry.Kind, entry.Detail, entry.CommandId, entry.Task)));
     }
 
-    private int CommandReportBytes(CommandReport report) => report.Telemetry != null && machines.TryGetValue(report.Source, out var source)
-        ? source.Build.Radio.ReadingBytes : report.Observation != null ? Scenario.Live.Bytes : Scenario.Mail.MessageBytes;
+    private int CommandReportBytes(CommandReport report) => report switch
+    {
+        { Telemetry: not null } when machines.TryGetValue(report.Source, out var source) => source.Build.Radio.ReadingBytes,
+        { Observation: not null } => Scenario.Live.Bytes,
+        // These are short references to a numbered transmission, not its payload.
+        { Kind: "ack" or "unconfirmed" or "operator-order-sent" } => Scenario.Mail.AckBytes,
+        _ => Scenario.Mail.MessageBytes
+    };
 
     private static bool StructuralKnowledge(string kind) => kind is "task" or "intervention" or "command-parent" or
         "assignment-notice" or "permission-notice" or "control-answer" or "stock-reply" or "board-reply" or
@@ -133,7 +156,7 @@ public sealed partial class Episode
     private static bool Reportable(string kind) => kind is
         "task" or "task-received" or "control-answer" or "assignment-notice" or "permission-notice" or
         "stock-reply" or "mail" or "ack" or "unconfirmed" or "action-refused" or
-        "operator-order-sent" or "operator-order-received" or "operator-order-admitted" or
+        "operator-order-sent" or
         "command-request" or "command-allocation" or "command-resource" or "command-mission" or
         "command-parent" or "command-organization-notice" or "reinforcement-request" or "reinforcement-received" or "reinforcement-report" or
         "command-reserve-result" or "command-detachment-close";

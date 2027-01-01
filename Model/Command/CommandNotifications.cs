@@ -16,6 +16,14 @@ public sealed partial class Episode
     private static bool IsStale(CommandIntel state, CommandReport report, long atUs) =>
         (report.Telemetry != null || report.Observation != null) && atUs - report.SampleUs >= Freshness(state, report);
 
+    // Own flag cues have their own access-controlled history, but both
+    // authorized copies describe one vehicle and one telemetry timeline.
+    private static CommandReport? OtherTelemetry(CommandIntel state, CommandReport report) =>
+        state.Latest.GetValueOrDefault((report.CarryingFlag == null ? "own-flag:" : "telemetry:") + report.Source);
+
+    private static string FreshnessKey(CommandReport report) =>
+        report.Telemetry != null ? "telemetry:" + report.Source : ReportKey(report);
+
     private static Observation[] Marks(ObservationSlice? slice) => slice == null ? [] :
         [.. slice.Observations.GroupBy(o => o.Measurement).Select(group => group
             .OrderByDescending(o => o.Area != null).ThenByDescending(o => o.Type != null).First())];
@@ -54,7 +62,8 @@ public sealed partial class Episode
                     ? [(r.Id, -1)] : [])).Distinct().Count();
     }
 
-    private void Wake(string actor, string kind, string source, string detail, int position, bool mandatory = false)
+    private void Wake(string actor, string kind, string source, string detail, int position, bool mandatory = false,
+        bool urgent = false)
     {
         if (Finished) return;
         var state = Intelligence(actor);
@@ -72,9 +81,10 @@ public sealed partial class Episode
         // Ordinary measurements and progress accumulate for the next review.
         // Explicit subscriptions can request finer immediate notification.
         if (!mandatory && matches.Length > 0 && matches.All(s => s.Mode == CommandNotificationMode.Journal)) return;
-        bool routine = kind is "observation" or "freshness" or "ack" or
+        bool routine = kind is "observation" or "freshness" or "ack" or "overflow" or "expired" or "interrupted" or
             "operator-order-admitted" or "operator-order-status" or "operator-order-report";
-        bool immediate = mandatory || matches.Length == 0 && !routine || matches.Any(s => s.Mode == CommandNotificationMode.Immediate);
+        bool immediate = mandatory || matches.Length == 0 && (urgent || !routine) ||
+            matches.Any(s => s.Mode == CommandNotificationMode.Immediate);
         var wake = new CommandWake(NowUs, kind, source, detail, position, immediate, mandatory);
         state.Pending.Add(wake);
     }
@@ -87,7 +97,9 @@ public sealed partial class Episode
             "operator-order-admitted" or "operator-order-status" or "operator-order-report" or "command-request" or "command-allocation" or
             "reinforcement-request" or "reinforcement-received" or "reinforcement-report" or "objective" or "command-organization-notice" or "report-response" or
             "command-reserve-result" or "command-detachment-close";
-        if (mandatory || ordinary || Intelligence(actor).Subscriptions.Any(s => s.Kind == entry.Kind || s.Kind == "*"))
+        bool localFailure = entry.Kind is "overflow" or "expired" or "interrupted" &&
+            Actor(actor).Role is ActorRole.Commander or ActorRole.Leader;
+        if (mandatory || ordinary || localFailure || Intelligence(actor).Subscriptions.Any(s => s.Kind == entry.Kind || s.Kind == "*"))
             Wake(actor, entry.Kind, entry.Source, entry.Detail, journal.For(actor).Count, mandatory);
     }
 
@@ -122,10 +134,12 @@ public sealed partial class Episode
         }
         if (current.Telemetry is { } telemetry)
         {
-            var before = previous?.Telemetry;
             if (FlagChanged(previous, current))
                 Wake(actor, "flag-carrier", current.Source,
                     $"«{current.Source}» подтвердил: {(current.CarryingFlag == true ? "несёт флаг" : "больше не несёт флаг")} · измерено {current.SampleUs} мкс", position);
+            var other = OtherTelemetry(state, current);
+            if (other?.Sequence >= current.Sequence) return;
+            var before = (other != null && (previous == null || other.Sequence > previous.Sequence) ? other : previous)?.Telemetry;
             if (before != null && (before.Drive != telemetry.Drive || before.Camera != telemetry.Camera ||
                 before.Payload != telemetry.Payload))
             {
@@ -144,12 +158,15 @@ public sealed partial class Episode
                     Wake(actor, subscription.Kind, current.Source, $"{subscription.Id} · {prior} → {value}", position);
             }
         }
-        string key = ReportKey(current);
+        string key = FreshnessKey(current);
+        bool telemetryUpdate = current.Telemetry != null;
         bool stale = IsStale(state, current, NowUs);
         if (!stale && state.Stale.Remove(key))
-            Wake(actor, "freshness", current.Source, "Получено свежее подтверждение после просрочки", position);
+            Wake(actor, "freshness", current.Source, telemetryUpdate ? "Снова получена свежая телеметрия" :
+                "Снова получены свежие наблюдения", position, urgent: telemetryUpdate);
         else if (stale && state.Stale.Add(key))
-            Wake(actor, "freshness", current.Source, "Полученное измерение уже устарело", position);
+            Wake(actor, "freshness", current.Source, telemetryUpdate ? "Полученная телеметрия уже устарела" :
+                "Полученные наблюдения уже устарели", position, urgent: telemetryUpdate);
         if (current.LastContact is { } confirmed && NowUs - confirmed.SampleUs < Freshness(state, current) && state.Stale.Remove("contact:" + key))
             Wake(actor, "freshness", current.Source, "Получена новая свежая отметка после просрочки", position);
         foreach (var subscription in state.Subscriptions.Where(s => s.Kind == "periodic-data" && s.PeriodUs != null && SourceMatches(s, current.Source)))
@@ -177,8 +194,12 @@ public sealed partial class Episode
                 Wake(actor, "periodic-review", actor, "Наступил периодический обзор", journal.For(actor).Count);
                 state.NextReviewUs = NowUs > long.MaxValue - interval ? null : NowUs + interval;
             }
-            foreach (var (key, report) in state.Latest)
+            foreach (var (storedKey, report) in state.Latest)
             {
+                if (report.Telemetry == null && report.Observation == null) continue;
+                if (report.Telemetry != null && Scenario.Contest?.Kind == BattleKind.Flag && OtherTelemetry(state, report) is { } other &&
+                    (other.Sequence > report.Sequence || other.Sequence == report.Sequence && report.CarryingFlag == null)) continue;
+                string key = report.CarryingFlag == null ? storedKey : FreshnessKey(report);
                 if (report.LastContact is { } contact && NowUs - contact.SampleUs >= Freshness(state, report) && state.Stale.Add("contact:" + key))
                 {
                     Wake(actor, "freshness", report.Source, "Последняя известная отметка устарела", journal.For(actor).Count);
@@ -189,7 +210,8 @@ public sealed partial class Episode
                 }
                 if (IsStale(state, report, NowUs) && state.Stale.Add(key))
                 {
-                    Wake(actor, "freshness", report.Source, "Возраст измерения пересёк срок свежести", journal.For(actor).Count);
+                    Wake(actor, "freshness", report.Source, report.Telemetry != null ? "Телеметрия устарела, состояние машины не подтверждено" :
+                        "Наблюдения устарели", journal.For(actor).Count, urgent: report.Telemetry != null);
                     foreach (var subscription in state.Subscriptions.Where(s => s.Kind == "region" && SourceMatches(s, report.Source)))
                     {
                         int before = RegionCount(state, subscription, NowUs, forceFreshKey: key);
@@ -198,10 +220,9 @@ public sealed partial class Episode
                             Wake(actor, "region", report.Source, subscription.Id + " · свежих отметок больше нет", journal.For(actor).Count);
                     }
                 }
-                if (report.Telemetry != null || report.Observation != null)
-                    foreach (var subscription in state.Subscriptions.Where(s => s.Kind == "periodic-data" && s.PeriodUs != null && SourceMatches(s, report.Source)))
-                        if (NowUs - report.SampleUs >= subscription.PeriodUs && state.Stale.Add("periodic-data:" + subscription.Id + ":" + key))
-                            Wake(actor, "periodic-data", report.Source, subscription.Id + " · очередные данные не получены в срок", journal.For(actor).Count);
+                foreach (var subscription in state.Subscriptions.Where(s => s.Kind == "periodic-data" && s.PeriodUs != null && SourceMatches(s, report.Source)))
+                    if (NowUs - report.SampleUs >= subscription.PeriodUs && state.Stale.Add("periodic-data:" + subscription.Id + ":" + key))
+                        Wake(actor, "periodic-data", report.Source, subscription.Id + " · очередные данные не получены в срок", journal.For(actor).Count);
             }
             foreach (var subscription in state.Subscriptions.Where(s => s.Kind == "time" && s.Threshold != null))
                 if (Scenario.DurationUs - NowUs <= subscription.Threshold && state.Stale.Add("time:" + subscription.Id))

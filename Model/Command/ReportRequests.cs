@@ -40,8 +40,10 @@ public sealed partial class Episode
             !CommandAncestors(recipient).Contains(message.Sender)) return null;
         // This is a factual response from already received local knowledge.
         // It does not sample a vehicle, invoke a model or read the research world.
-        var reports = Intelligence(recipient).Latest.Values
+        var state = Intelligence(recipient);
+        var reports = state.Latest.Values
             .Where(r => r.Telemetry != null || r.Observation != null || r.Fact != null)
+            .Where(r => !RedundantTelemetry(state, r))
             .OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Source, StringComparer.Ordinal).ToArray();
         journal.Add(NowUs, "report-request-received", message.Sender,
             $"Получен запрос «{request.Id}» · известных сведений {reports.Length}", message.Id, recipient);
@@ -61,8 +63,14 @@ public sealed partial class Episode
         // Delivery reuses this frozen result on a retry. Replaying it cannot
         // turn a transport repeat into a new measurement or a later snapshot.
         foreach (var response in result.ReportResponses)
+        {
+            // A repeated request packet can replace its own waiting copy only.
+            // A separate request and its numbered parts remain independent.
+            var sample = response.Report is { Telemetry: not null } or { Observation: not null };
             delivery.Send(recipient, message.Sender, new() { ReportResponse = response },
-                Scenario.Mail.MessageBytes, Scenario.Mail.LifetimeUs);
+                sample ? CommandReportBytes(response.Report!) : Scenario.Mail.MessageBytes, Scenario.Mail.LifetimeUs,
+                replaceKey: sample ? $"reply:{message.Id}:{response.Part}" : null);
+        }
     }
 
     private DeliveryResult? ReceiveCommandReportResponse(Message message, string recipient)

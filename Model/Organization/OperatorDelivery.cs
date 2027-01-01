@@ -386,7 +386,8 @@ public sealed partial class Episode
     private void SendOperatorReport(OperatorOrderReport report)
     {
         var mail = Scenario.Mail;
-        delivery.Send(report.Recipient,report.Sender,new() { OperatorReport = report },mail.MessageBytes,mail.LifetimeUs,confirm:true);
+        delivery.Send(report.Recipient,report.Sender,new() { OperatorReport = report, CommandReport = OperatorReceipt(report) },
+            mail.MessageBytes,mail.LifetimeUs,confirm:true);
     }
 
     private DeliveryResult ReceiveOperatorReport(Message message,string recipient)
@@ -401,7 +402,10 @@ public sealed partial class Episode
             operatorReports.Add(report with { ReceivedUs = NowUs });
             journal.Add(NowUs,"operator-order-report",message.Sender,
                 $"{report.Id} · редакция {report.Revision} · {report.Stage} · {report.Reason}",message.Id,recipient);
-            PublishCommandOperatorStatus(recipient,report with { ReceivedUs = NowUs });
+            // Recheck current hierarchy on receipt. The issuer's own return
+            // channel stays independent of any later change of command.
+            if (message.Body.CommandReport == null || staff.Absent(recipient) || ReceiveCommandReport(message, recipient) == null)
+                PublishCommandOperatorStatus(recipient,report with { ReceivedUs = NowUs });
             var sent = operatorSent.First(s => s.Sender == recipient && s.Packet.Order.Recipient == message.Sender &&
                 s.Packet.Order.Id == report.Id && s.Packet.Order.Revision == report.Revision);
             if (report.Stage is OperatorOrderStage.Accepted or OperatorOrderStage.Running && sent.Packet.Order.Program is

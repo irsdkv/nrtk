@@ -96,8 +96,10 @@ public sealed partial class Episode
         return state;
     }
 
+    private static string OrderKey(string recipient, string id) => "operator-order:" + Scenario.Write(new[] { recipient, id });
+
     private static string ReportKey(CommandReport report) => report.Fact?.OperatorOrder is { } order
-        ? "operator-order:" + Scenario.Write(new[] { order.Order.Recipient, order.Order.Id })
+        ? OrderKey(order.Order.Recipient, order.Order.Id)
         : report.Fact?.OperatorStatus is { } status
             ? "operator-status:" + Scenario.Write(new[] { status.Recipient, status.Id, report.Receipts[0].Actor })
             : report.Telemetry != null && report.CarryingFlag != null ? "own-flag:" + report.Source
@@ -328,7 +330,7 @@ public sealed partial class Episode
         state.Subscriptions = [.. subscriptions];
         foreach (var (key, report) in state.Latest)
         {
-            if (!IsStale(state, report, NowUs)) state.Stale.Remove(key);
+            if (!IsStale(state, report, NowUs)) state.Stale.Remove(FreshnessKey(report));
             if (report.LastContact is { } contact && NowUs - contact.SampleUs < Freshness(state, report))
                 state.Stale.Remove("contact:" + key);
         }

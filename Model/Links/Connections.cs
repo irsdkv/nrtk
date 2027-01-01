@@ -3,6 +3,9 @@ using System.Collections.Immutable;
 namespace Nrtk;
 
 public sealed record LinkOutage(string Link, long FromUs, long UntilUs);
+public sealed record PendingConfirmation(long Number, string? Recipient, int Attempt, long CreatedUs, long DeadlineUs);
+public sealed record CommandCommunications(long AtUs, string? Terminal, TerminalState? State, int QueueBytes,
+    int QueuedBytes, bool Sending, PendingConfirmation[] AwaitingAck);
 
 public sealed partial record Scenario
 {
@@ -213,6 +216,8 @@ public sealed partial class Episode
             if (body.PermissionChange?.Key.Kind == PermissionKind.IssueStock) stock.Refresh(body.PermissionChange.Key);
             return result;
         }
+        // An operator reply may carry the same typed status for the command chain.
+        if (body.OperatorReport != null) return ReceiveOperatorReport(message, recipient);
         // A named inbox can still receive mail. Do not feed a vacant post in-flight readings or reports.
         if (staff.Absent(recipient) && (body.Reading != null || body.Live != null ||
             body.Revision != null || body.StockReport != null || body.CommandReport != null ||
@@ -230,7 +235,6 @@ public sealed partial class Episode
             return ReceiveReinforcement(message, recipient);
         if (body.OperatorEscort != null) return ReceiveOperatorEscort(message, recipient);
         if (body.OperatorOrder != null) return ReceiveOperatorOrder(message, recipient);
-        if (body.OperatorReport != null) return ReceiveOperatorReport(message, recipient);
         if (body.Stock != null || body.StockQuery != null || body.StockReport != null) return ReceiveStock(message, recipient);
         if (body.Task != null) return ReceiveTask(message, recipient);
         if (body.Command is { } command)
@@ -297,6 +301,24 @@ public sealed partial class Episode
     }
 
     private bool SameStation(string from, string to) => SharedStation(from, to) == TerminalState.Ready;
+
+    // The terminal can measure its shared buffer. Only the sender may see
+    // its acknowledgment waits. No remote status or route probe is involved.
+    public CommandCommunications CommunicationsOf(string actor)
+    {
+        Actor(actor);
+        string? id = terminals.Resolve(actor);
+        // Mail groups have already been expanded internally. Never expose
+        // their names, member counts or partial ACKs via a transport view.
+        string? Recipient(Message m) => m.Body.Text == null && m.Body.Forwarded == null &&
+            m.Recipients is [var address] && delivery.Addresses(actor).Any(a => !a.Group && a.Address == address)
+                ? address : null;
+        var pending = delivery.PendingAcks.Where(p => p.Message.Sender == actor && p.Message.DeadlineUs > NowUs)
+            .Select(p => new PendingConfirmation(Message.Number(p.Message.Id), Recipient(p.Message),
+                p.Attempt, p.Message.CreatedUs, p.Message.DeadlineUs));
+        return new(NowUs, id, id == null ? null : terminals.State(id), id == null ? 0 : terminals[id].QueueBytes,
+            id == null ? 0 : transport.QueuedBytes(id), id != null && transport.Sending(id), [.. pending]);
+    }
 
     public bool Connection(string from, string to) => SameStation(from, to) ||
         terminals.Resolve(from) is { } source &&

@@ -170,7 +170,7 @@ public partial class Battle
     private void FillUnits(string? vehicle)
     {
         units.Clear();
-        foreach (var row in roster) units.AddItem($"{row.Vehicle}   /   {TeamPresentation.Name(row.Side)}");
+        foreach (var row in roster) units.AddItem($"{UnitCaption(row)}   /   {TeamPresentation.Name(row.Side)}");
         units.Disabled = roster.Length == 0;
         if (units.Disabled) units.AddItem(view == null ? "Нет машин на карте" : "Нет источников");
         selected = Math.Max(0, Array.FindIndex(roster, r => r.Vehicle == (vehicle ?? view?.Assignment?.Vehicle)));
@@ -402,6 +402,13 @@ public partial class Battle
         MapInput(input);
     }
 
+    private string UnitCaption(VehicleRow row)
+    {
+        if (HudDrawing(row) is not { } drawing) return row.Vehicle;
+        string model = MapSprite.ModelName(drawing.Id);
+        return model == row.Vehicle ? row.Vehicle : $"{row.Vehicle} · {model}";
+    }
+
     private static void SelectIdentity(OptionButton list, int index, string? name, string hint)
     {
         list.Select(index);
@@ -423,7 +430,13 @@ public partial class Battle
         roles.AccessibilityName = perspectives[role] == null ? "Чьи сведения: исследователь" : $"Чьи сведения: участник {perspectives[role]!.Actor}";
         roles.TooltipText = "Чьи сведения\n" + roles.TooltipText;
         Paint(roles, Ink, Colors.White);
-        SelectIdentity(units, selected, roster.Length == 0 ? null : Selected.Vehicle,
+        string? unitName = roster.Length == 0 ? null : UnitCaption(Selected);
+        if (unitName != null)
+        {
+            string item = $"{unitName}   /   {TeamPresentation.Name(Selected.Side)}";
+            if (units.GetItemText(selected) != item) units.SetItemText(selected, item);
+        }
+        SelectIdentity(units, selected, unitName,
             "Выбор машины · ← и → или щелчок по карте");
         Paint(units, roster.Length == 0 ? Muted : Team(selected), Colors.White);
         RefreshLayers();

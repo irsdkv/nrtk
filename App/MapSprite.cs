@@ -45,11 +45,9 @@ internal sealed partial class MapSprite : IDisposable
 
     public static string Caption(Build drawing) => Caption(new SkinModel(drawing));
     public static string Caption(MapDrawing drawing) => Caption(new SkinModel(drawing));
-    private static string Caption(SkinModel drawing)
-    {
-        string name = drawing.Id.StartsWith("Парк · ", StringComparison.Ordinal) ? drawing.Id[7..] : drawing.Id;
-        return $"{name} · в. {drawing.Version}";
-    }
+    public static string ModelName(string id) =>
+        id.StartsWith("Парк · ", StringComparison.Ordinal) ? id[7..] : id;
+    private static string Caption(SkinModel drawing) => $"{ModelName(drawing.Id)} · в. {drawing.Version}";
 
     public void Dispose()
     {
